@@ -36,45 +36,34 @@
  * Regenerate with `scripts/gen-bff-delegation.py`; do not hand-edit.
  */
 
-import { Controller } from '@nestjs/common'
-import { Implement } from '@orpc/nest'
+import { Controller } from "@nestjs/common";
+import { Implement } from "@orpc/nest";
 
-import { healthContract } from '@deployer/health-contracts'
-import { accessDelegated, procedure } from '@deployer/nest-effect'
+import { healthContract } from "@deployer/health-contracts";
+import { accessDelegated, procedure } from "@deployer/nest-effect";
 
-import { ServiceClients } from '../../../clients/service-clients'
+import { ServiceClients } from "../../../clients/service-clients";
 
 @Controller()
 export class HealthDelegationController {
-    @Implement(healthContract.check)
-    check() {
-        return procedure(healthContract.check)
-            .use(
-                accessDelegated(
-                    'health decides this procedure; the BFF forwards the caller credentials'
-                )
-            )
-            .effect(function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('health', healthContract)
-                    .check(input)
-            })
-    }
 
-    @Implement(healthContract.detailed)
-    detailed() {
-        return procedure(healthContract.detailed)
-            .use(
-                accessDelegated(
-                    'health decides this procedure; the BFF forwards the caller credentials'
-                )
-            )
-            .effect(function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('health', healthContract)
-                    .detailed(input)
-            })
-    }
+	@Implement(healthContract.check)
+	check() {
+		return procedure(healthContract.check)
+			.use(accessDelegated("health decides this procedure; the BFF forwards the caller credentials"))
+			.effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("health", healthContract).check(input);
+		});
+	}
+
+	@Implement(healthContract.detailed)
+	detailed() {
+		return procedure(healthContract.detailed)
+			.use(accessDelegated("health decides this procedure; the BFF forwards the caller credentials"))
+			.effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("health", healthContract).detailed(input);
+		});
+	}
 }

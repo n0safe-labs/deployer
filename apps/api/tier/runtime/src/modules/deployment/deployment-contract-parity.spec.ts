@@ -6,6 +6,8 @@ import { describe, expect, it, vi } from 'vitest'
 
 import {
     RUNTIME_RUNNER_KINDS,
+    deploymentBuilderKindSchema,
+    deploymentRunnerKindSchema,
     runtimeRunnerOptionsSchema,
 } from '@deployer/contracts-entities'
 import { DockerEngine } from '@deployer/docker'
@@ -14,10 +16,6 @@ import {
     STANDARD_DOMAIN_ORPC_CODE,
 } from '@deployer/orpc-utils'
 import { deploymentTriggerInputSchema } from '@deployer/runtime-contracts/modules/deployment/crud'
-import {
-    deploymentBuilderKindSchema,
-    deploymentRunnerKindSchema,
-} from '@deployer/shared/core/modules/deployment/services/deployment-provider-builder-runner-state-machine.service'
 import { SwarmCluster } from '@deployer/swarm'
 
 import { RuntimeConflict } from '../../core/runtime.errors'

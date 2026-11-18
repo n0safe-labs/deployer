@@ -36,29 +36,24 @@
  * Regenerate with `scripts/gen-bff-delegation.py`; do not hand-edit.
  */
 
-import { Controller } from '@nestjs/common'
-import { Implement } from '@orpc/nest'
+import { Controller } from "@nestjs/common";
+import { Implement } from "@orpc/nest";
 
-import { accessDelegated, procedure } from '@deployer/nest-effect'
-import { servicePreviewTopologyContract } from '@deployer/project-contracts'
+import { accessDelegated, procedure } from "@deployer/nest-effect";
+import { servicePreviewTopologyContract } from "@deployer/project-contracts";
 
-import { ServiceClients } from '../../../clients/service-clients'
+import { ServiceClients } from "../../../clients/service-clients";
 
 @Controller()
 export class ServicePreviewTopologyDelegationController {
-    @Implement(servicePreviewTopologyContract.resolve)
-    resolve() {
-        return procedure(servicePreviewTopologyContract.resolve)
-            .use(
-                accessDelegated(
-                    'project decides this procedure; the BFF forwards the caller credentials'
-                )
-            )
-            .effect(function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('project', servicePreviewTopologyContract)
-                    .resolve(input)
-            })
-    }
+
+	@Implement(servicePreviewTopologyContract.resolve)
+	resolve() {
+		return procedure(servicePreviewTopologyContract.resolve)
+			.use(accessDelegated("project decides this procedure; the BFF forwards the caller credentials"))
+			.effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("project", servicePreviewTopologyContract).resolve(input);
+		});
+	}
 }

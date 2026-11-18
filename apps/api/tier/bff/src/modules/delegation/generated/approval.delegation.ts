@@ -36,93 +36,64 @@
  * Regenerate with `scripts/gen-bff-delegation.py`; do not hand-edit.
  */
 
-import { Controller } from '@nestjs/common'
-import { Implement } from '@orpc/nest'
+import { Controller } from "@nestjs/common";
+import { Implement } from "@orpc/nest";
 
-import { approvalContract } from '@deployer/identity-contracts'
-import { accessDelegated, procedure } from '@deployer/nest-effect'
+import { approvalContract } from "@deployer/identity-contracts";
+import { accessDelegated, procedure } from "@deployer/nest-effect";
 
-import { ServiceClients } from '../../../clients/service-clients'
+import { ServiceClients } from "../../../clients/service-clients";
 
 @Controller()
 export class ApprovalDelegationController {
-    @Implement(approvalContract.request)
-    request() {
-        return procedure(approvalContract.request)
-            .use(
-                accessDelegated(
-                    'identity decides this procedure; the BFF forwards the caller credentials'
-                )
-            )
-            .effect(function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('identity', approvalContract)
-                    .request(input)
-            })
-    }
 
-    @Implement(approvalContract.list)
-    list() {
-        return procedure(approvalContract.list)
-            .use(
-                accessDelegated(
-                    'identity decides this procedure; the BFF forwards the caller credentials'
-                )
-            )
-            .effect(function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('identity', approvalContract)
-                    .list(input)
-            })
-    }
+	@Implement(approvalContract.request)
+	request() {
+		return procedure(approvalContract.request)
+			.use(accessDelegated("identity decides this procedure; the BFF forwards the caller credentials"))
+			.effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("identity", approvalContract).request(input);
+		});
+	}
 
-    @Implement(approvalContract.decide)
-    decide() {
-        return procedure(approvalContract.decide)
-            .use(
-                accessDelegated(
-                    'identity decides this procedure; the BFF forwards the caller credentials'
-                )
-            )
-            .effect(function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('identity', approvalContract)
-                    .decide(input)
-            })
-    }
+	@Implement(approvalContract.list)
+	list() {
+		return procedure(approvalContract.list)
+			.use(accessDelegated("identity decides this procedure; the BFF forwards the caller credentials"))
+			.effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("identity", approvalContract).list(input);
+		});
+	}
 
-    @Implement(approvalContract.consume)
-    consume() {
-        return procedure(approvalContract.consume)
-            .use(
-                accessDelegated(
-                    'identity decides this procedure; the BFF forwards the caller credentials'
-                )
-            )
-            .effect(function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('identity', approvalContract)
-                    .consume(input)
-            })
-    }
+	@Implement(approvalContract.decide)
+	decide() {
+		return procedure(approvalContract.decide)
+			.use(accessDelegated("identity decides this procedure; the BFF forwards the caller credentials"))
+			.effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("identity", approvalContract).decide(input);
+		});
+	}
 
-    @Implement(approvalContract.require)
-    require() {
-        return procedure(approvalContract.require)
-            .use(
-                accessDelegated(
-                    'identity decides this procedure; the BFF forwards the caller credentials'
-                )
-            )
-            .effect(function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('identity', approvalContract)
-                    .require(input)
-            })
-    }
+	@Implement(approvalContract.consume)
+	consume() {
+		return procedure(approvalContract.consume)
+			.use(accessDelegated("identity decides this procedure; the BFF forwards the caller credentials"))
+			.effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("identity", approvalContract).consume(input);
+		});
+	}
+
+	@Implement(approvalContract.require)
+	require() {
+		return procedure(approvalContract.require)
+			.use(accessDelegated("identity decides this procedure; the BFF forwards the caller credentials"))
+			.effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("identity", approvalContract).require(input);
+		});
+	}
 }

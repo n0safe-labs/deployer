@@ -3,6 +3,7 @@ import { DatabaseModule } from '@deployer/shared/core/modules/database/database.
 import { EnvModule, EnvService } from '@deployer/shared/config/env/env.module'
 
 import { DatabasePort } from '@project/core/database/database.port'
+import { ConfigHistoryModule } from '@/modules/config-history/config-history.module'
 import { ProjectDomainModule } from '@/modules/project/project.module'
 
 import { ConfigRepoController } from './controllers/config-repo.controller'
@@ -21,7 +22,12 @@ import { ConfigRepoService } from './services/config-repo.service'
  */
 export class ConfigRepoModule extends createModuleContext(
     {
-        imports: [DatabaseModule, EnvModule, ProjectDomainModule],
+        imports: [
+            DatabaseModule,
+            EnvModule,
+            ProjectDomainModule,
+            ConfigHistoryModule,
+        ],
         controllers: [ConfigRepoController],
         providers: [
             effectHostProvider(),

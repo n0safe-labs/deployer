@@ -1,6 +1,7 @@
-import type {
-    DeploymentObservabilityContext,
-    RuntimeRunnerOptions,
+import {
+    RUNTIME_RUNNER_KINDS,
+    type DeploymentObservabilityContext,
+    type RuntimeRunnerOptions,
 } from '@deployer/contracts-entities'
 
 import type { DeploymentStorageBinding } from '../deployment/storage/base/storage-provider.interface'
@@ -20,18 +21,33 @@ export type HealthGateConfig = {
 }
 
 /**
- * DEPLOY-069: the SERVICE's saved health-check settings, resolved at plan time
- * (`services.health_check_*` → release manifest → runner). Defaults are the DB
- * defaults: path `/health`, interval 30 s, timeout 10 s, retries 3.
+ * DEPLOY-069/PROJ-047: the SERVICE's saved health-check settings, resolved at
+ * plan time (`services.health_check_*` → release manifest → runner). Defaults are
+ * the DB defaults: HTTP GET on http://127.0.0.1, path `/health`, every 30 s with a
+ * 10 s timeout, 3 retries and no start period.
  */
 export type ServiceHealthCheckConfig = {
     /** Probe path on the container port, leading slash included. */
     path: string
-    /** Container port the probe targets; null when the service declares no port. */
+    /** Probe port: the dedicated probe port, else the service port; null = no probe. */
     port: number | null
     intervalSeconds: number
     timeoutSeconds: number
     retries: number
+    /** HTTP method of the probe (ignored when `command` is set). */
+    method: 'GET' | 'HEAD' | 'POST'
+    /** HTTP scheme of the probe (ignored when `command` is set). */
+    scheme: 'http' | 'https'
+    /** Host the probe targets; loopback unless the service says otherwise. */
+    host: string
+    /** Grace period before failed probes count (`StartPeriod`), in seconds. */
+    startPeriodSeconds: number
+    /** Required HTTP status; null accepts any 2xx. */
+    expectedStatus: number | null
+    /** Required response-body substring; null checks only the status. */
+    expectedText: string | null
+    /** Shell command run in the container instead of the HTTP probe. */
+    command: string | null
 }
 
 /**
@@ -87,6 +103,15 @@ export type RuntimeDeploymentContext = {
     healthCheckUrl: string | null
     cpuShares?: number
     memoryLimitBytes?: number
+    /** PROJ-042: the reservation the scheduler counts, when it differs from the cap. */
+    cpuReservationShares?: number
+    memoryReservationBytes?: number
+    /** PROJ-042: the saved task restart policy and the cap that parks a crash loop. */
+    restartPolicy?: 'none' | 'on-failure' | 'any'
+    restartMaxAttempts?: number
+    restartDelaySeconds?: number
+    /** PROJ-042: shutdown grace a task gets before it is killed. */
+    stopGraceSeconds?: number
     /** Replica count resolved from the service config (DEPLOY-060); swarm honours it, a single container cannot. */
     replicas?: number
     networkMode?: string
@@ -148,16 +173,7 @@ export type RuntimeExecutionResult = {
     }
 }
 
-export const DEPLOYMENT_RUNTIME_RUNNER_TYPES = [
-    'docker',
-    'dockerfile',
-    'docker_compose',
-    'nixpacks',
-    'buildpack',
-    'railpack',
-    'static',
-    'swarm',
-] as const
+export const DEPLOYMENT_RUNTIME_RUNNER_TYPES = RUNTIME_RUNNER_KINDS
 
 export type DeploymentRuntimeRunnerType =
     (typeof DEPLOYMENT_RUNTIME_RUNNER_TYPES)[number]

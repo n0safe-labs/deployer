@@ -36,64 +36,47 @@
  * Regenerate with `scripts/gen-bff-delegation.py`; do not hand-edit.
  */
 
-import { Controller } from '@nestjs/common'
-import { Implement } from '@orpc/nest'
+import { Controller } from "@nestjs/common";
+import { Implement } from "@orpc/nest";
 
-import { previewsContract } from '@deployer/fleet-contracts'
-import { destroyPreviewContract } from '@deployer/fleet-contracts'
-import { extendPreviewContract } from '@deployer/fleet-contracts'
-import { listProjectPreviewsContract } from '@deployer/fleet-contracts'
-import { accessDelegated, procedure } from '@deployer/nest-effect'
+import { previewsContract } from "@deployer/fleet-contracts";
+import { destroyPreviewContract } from "@deployer/fleet-contracts";
+import { extendPreviewContract } from "@deployer/fleet-contracts";
+import { listProjectPreviewsContract } from "@deployer/fleet-contracts";
+import { accessDelegated, procedure } from "@deployer/nest-effect";
 
-import { ServiceClients } from '../../../clients/service-clients'
+import { ServiceClients } from "../../../clients/service-clients";
 
 @Controller()
 export class PreviewsDelegationController {
-    @Implement(listProjectPreviewsContract)
-    listProjectPreviews() {
-        return procedure(listProjectPreviewsContract)
-            .use(
-                accessDelegated(
-                    'fleet decides this procedure; the BFF forwards the caller credentials'
-                )
-            )
-            .effect(function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('fleet', previewsContract)
-                    .listProjectPreviews(input)
-            })
-    }
 
-    @Implement(extendPreviewContract)
-    extendPreview() {
-        return procedure(extendPreviewContract)
-            .use(
-                accessDelegated(
-                    'fleet decides this procedure; the BFF forwards the caller credentials'
-                )
-            )
-            .effect(function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('fleet', previewsContract)
-                    .extendPreview(input)
-            })
-    }
+	@Implement(listProjectPreviewsContract)
+	listProjectPreviews() {
+		return procedure(listProjectPreviewsContract)
+			.use(accessDelegated("fleet decides this procedure; the BFF forwards the caller credentials"))
+			.effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", previewsContract).listProjectPreviews(input);
+		});
+	}
 
-    @Implement(destroyPreviewContract)
-    destroyPreview() {
-        return procedure(destroyPreviewContract)
-            .use(
-                accessDelegated(
-                    'fleet decides this procedure; the BFF forwards the caller credentials'
-                )
-            )
-            .effect(function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('fleet', previewsContract)
-                    .destroyPreview(input)
-            })
-    }
+	@Implement(extendPreviewContract)
+	extendPreview() {
+		return procedure(extendPreviewContract)
+			.use(accessDelegated("fleet decides this procedure; the BFF forwards the caller credentials"))
+			.effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", previewsContract).extendPreview(input);
+		});
+	}
+
+	@Implement(destroyPreviewContract)
+	destroyPreview() {
+		return procedure(destroyPreviewContract)
+			.use(accessDelegated("fleet decides this procedure; the BFF forwards the caller credentials"))
+			.effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", previewsContract).destroyPreview(input);
+		});
+	}
 }

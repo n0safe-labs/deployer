@@ -1,5 +1,12 @@
 import z from 'zod/v4'
 
+import { watchPathsSchema } from './watch-paths'
+
+/**
+ * PROJ-046 / DEPLOY-041: `watchPaths` is carried by every repository-backed
+ * provider (gitlab/bitbucket reuse this shape). A push that touches none of
+ * them does not deploy the service; an absent list keeps the old behaviour.
+ */
 export const githubProviderConfigSchema = z
     .object({
         providerAppId: z.string().optional(),
@@ -12,6 +19,7 @@ export const githubProviderConfigSchema = z
         autoSyncEnabled: z.boolean(),
         webhookEnabled: z.boolean(),
         authSecretRef: z.string().min(1),
+        watchPaths: watchPathsSchema,
     })
     .strict()
 
@@ -28,6 +36,7 @@ export const artifactBundleProviderConfigSchema = z
         autoSyncEnabled: z.boolean(),
         webhookEnabled: z.boolean(),
         authSecretRef: z.string().min(1),
+        watchPaths: watchPathsSchema,
     })
     .strict()
 
@@ -45,6 +54,7 @@ export const manualProviderConfigSchema = z
         autoSyncEnabled: z.boolean(),
         webhookEnabled: z.boolean(),
         authSecretRef: z.string().min(1),
+        watchPaths: watchPathsSchema,
     })
     .strict()
 

@@ -4,9 +4,11 @@ import path from 'node:path'
 
 import { Context, Duration, Effect } from 'effect'
 
-import type { DeploymentSourceCheckoutContext } from '@deployer/contracts-entities'
+import type {
+    DeploymentBuilderKind,
+    DeploymentSourceCheckoutContext,
+} from '@deployer/contracts-entities'
 import { toRegistryConfig } from '@deployer/docker'
-import type { DeploymentBuilderKind } from '@deployer/shared/core/modules/deployment/services/deployment-provider-builder-runner-state-machine.service'
 import type { GitHubService } from '@deployer/shared/core/modules/git/github/services/github.service'
 import { beginHeavyWork } from '@deployer/shared/core/utils/heavy-work.registry'
 

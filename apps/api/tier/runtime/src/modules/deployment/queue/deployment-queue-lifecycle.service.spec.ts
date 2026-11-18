@@ -391,4 +391,49 @@ describe('DeploymentQueueLifecycleService', () => {
             expect(limit).toBe(500)
         })
     })
+
+    // ─── PROJ-089: the production approval hold ─────────────────────────────
+    describe('production approval hold', () => {
+        it('does not claim a job parked for approval until it is released', async () => {
+            await run(
+                service.enqueueQueueJob({
+                    type: 'deploy',
+                    maxAttempts: 3,
+                    idempotencyKey: 'hold:1',
+                    payload: basePayload,
+                    availableAt: '9999-12-31T23:59:59.000Z',
+                })
+            )
+
+            const parked = await run(service.claimQueueJobs(claimInput))
+            expect(parked.claimed).toHaveLength(0)
+
+            const released = await run(
+                service.releaseQueueJobHold(basePayload.deploymentId)
+            )
+            expect(released?.status).toBe('queued')
+
+            const claimable = await run(service.claimQueueJobs(claimInput))
+            expect(claimable.claimed).toHaveLength(1)
+        })
+
+        it('announces a released job to the worker at once', async () => {
+            const queued = collect(service.jobQueued)
+            await queued.ready()
+            await run(
+                service.enqueueQueueJob({
+                    type: 'deploy',
+                    maxAttempts: 3,
+                    idempotencyKey: 'hold:2',
+                    payload: basePayload,
+                    availableAt: '9999-12-31T23:59:59.000Z',
+                })
+            )
+            expect(queued.seen).toHaveLength(0)
+
+            await run(service.releaseQueueJobHold(basePayload.deploymentId))
+            await new Promise((resolve) => setTimeout(resolve, 0))
+            expect(queued.seen).toHaveLength(1)
+        })
+    })
 })

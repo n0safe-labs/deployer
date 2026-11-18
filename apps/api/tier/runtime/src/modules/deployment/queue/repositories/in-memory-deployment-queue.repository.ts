@@ -277,6 +277,26 @@ export class InMemoryDeploymentQueueRepository implements DeploymentQueueReposit
         })
     }
 
+    releaseApprovalHold(
+        deploymentId: string
+    ): ReturnType<DeploymentQueueRepositoryShape['releaseApprovalHold']> {
+        return Effect.sync(() => {
+            const job = [...this.jobs.values()].find(
+                (candidate) =>
+                    candidate.payload.deploymentId === deploymentId &&
+                    candidate.status === 'queued'
+            )
+            if (job === undefined) return null
+            const released: DeploymentQueueJob = {
+                ...job,
+                availableAt: new Date().toISOString(),
+                updatedAt: new Date().toISOString(),
+            }
+            this.jobs.set(job.id, released)
+            return released
+        })
+    }
+
     reapExpiredLeases(
         now: Date = new Date()
     ): ReturnType<DeploymentQueueRepositoryShape['reapExpiredLeases']> {

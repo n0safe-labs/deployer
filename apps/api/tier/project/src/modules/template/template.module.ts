@@ -7,6 +7,7 @@ import { DatabaseModule } from '@deployer/shared/core/modules/database/database.
 import { ProjectCoreModule } from '@deployer/shared/core/modules/project/project-core.module'
 import { ServiceClientModule } from '@deployer/shared/server'
 
+import { ConfigHistoryModule } from '@/modules/config-history/config-history.module'
 import { ProjectDomainModule } from '@/modules/project/project.module'
 import { ServiceDomainModule } from '@/modules/service/service.module'
 
@@ -31,6 +32,7 @@ export class TemplateDomainModule extends createModuleContext(
             DatabaseModule,
             ProjectCoreModule,
             ServiceClientModule.forRoot(),
+            ConfigHistoryModule,
             ProjectDomainModule,
             ServiceDomainModule,
         ],

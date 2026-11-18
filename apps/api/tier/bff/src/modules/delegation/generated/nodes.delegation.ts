@@ -36,189 +36,124 @@
  * Regenerate with `scripts/gen-bff-delegation.py`; do not hand-edit.
  */
 
-import { Controller } from '@nestjs/common'
-import { Implement } from '@orpc/nest'
+import { Controller } from "@nestjs/common";
+import { Implement } from "@orpc/nest";
 
-import { nodesContract } from '@deployer/fleet-contracts'
-import { accessDelegated, procedure } from '@deployer/nest-effect'
+import { nodesContract } from "@deployer/fleet-contracts";
+import { accessDelegated, procedure } from "@deployer/nest-effect";
 
-import { ServiceClients } from '../../../clients/service-clients'
+import { ServiceClients } from "../../../clients/service-clients";
 
 @Controller()
 export class NodesDelegationController {
-    @Implement(nodesContract.listServers)
-    listServers() {
-        return procedure(nodesContract.listServers)
-            .use(
-                accessDelegated(
-                    'fleet decides this procedure; the BFF forwards the caller credentials'
-                )
-            )
-            .effect(function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('fleet', nodesContract)
-                    .listServers(input)
-            })
-    }
 
-    @Implement(nodesContract.setServerCapacity)
-    setServerCapacity() {
-        return procedure(nodesContract.setServerCapacity)
-            .use(
-                accessDelegated(
-                    'fleet decides this procedure; the BFF forwards the caller credentials'
-                )
-            )
-            .effect(function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('fleet', nodesContract)
-                    .setServerCapacity(input)
-            })
-    }
+	@Implement(nodesContract.listServers)
+	listServers() {
+		return procedure(nodesContract.listServers)
+			.use(accessDelegated("fleet decides this procedure; the BFF forwards the caller credentials"))
+			.effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", nodesContract).listServers(input);
+		});
+	}
 
-    @Implement(nodesContract.listAllocations)
-    listAllocations() {
-        return procedure(nodesContract.listAllocations)
-            .use(
-                accessDelegated(
-                    'fleet decides this procedure; the BFF forwards the caller credentials'
-                )
-            )
-            .effect(function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('fleet', nodesContract)
-                    .listAllocations(input)
-            })
-    }
+	@Implement(nodesContract.setServerCapacity)
+	setServerCapacity() {
+		return procedure(nodesContract.setServerCapacity)
+			.use(accessDelegated("fleet decides this procedure; the BFF forwards the caller credentials"))
+			.effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", nodesContract).setServerCapacity(input);
+		});
+	}
 
-    @Implement(nodesContract.listMyAllocations)
-    listMyAllocations() {
-        return procedure(nodesContract.listMyAllocations)
-            .use(
-                accessDelegated(
-                    'fleet decides this procedure; the BFF forwards the caller credentials'
-                )
-            )
-            .effect(function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('fleet', nodesContract)
-                    .listMyAllocations(input)
-            })
-    }
+	@Implement(nodesContract.listAllocations)
+	listAllocations() {
+		return procedure(nodesContract.listAllocations)
+			.use(accessDelegated("fleet decides this procedure; the BFF forwards the caller credentials"))
+			.effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", nodesContract).listAllocations(input);
+		});
+	}
 
-    @Implement(nodesContract.upsertAllocation)
-    upsertAllocation() {
-        return procedure(nodesContract.upsertAllocation)
-            .use(
-                accessDelegated(
-                    'fleet decides this procedure; the BFF forwards the caller credentials'
-                )
-            )
-            .effect(function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('fleet', nodesContract)
-                    .upsertAllocation(input)
-            })
-    }
+	@Implement(nodesContract.listMyAllocations)
+	listMyAllocations() {
+		return procedure(nodesContract.listMyAllocations)
+			.use(accessDelegated("fleet decides this procedure; the BFF forwards the caller credentials"))
+			.effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", nodesContract).listMyAllocations(input);
+		});
+	}
 
-    @Implement(nodesContract.deleteAllocation)
-    deleteAllocation() {
-        return procedure(nodesContract.deleteAllocation)
-            .use(
-                accessDelegated(
-                    'fleet decides this procedure; the BFF forwards the caller credentials'
-                )
-            )
-            .effect(function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('fleet', nodesContract)
-                    .deleteAllocation(input)
-            })
-    }
+	@Implement(nodesContract.upsertAllocation)
+	upsertAllocation() {
+		return procedure(nodesContract.upsertAllocation)
+			.use(accessDelegated("fleet decides this procedure; the BFF forwards the caller credentials"))
+			.effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", nodesContract).upsertAllocation(input);
+		});
+	}
 
-    @Implement(nodesContract.checkMyAdmission)
-    checkMyAdmission() {
-        return procedure(nodesContract.checkMyAdmission)
-            .use(
-                accessDelegated(
-                    'fleet decides this procedure; the BFF forwards the caller credentials'
-                )
-            )
-            .effect(function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('fleet', nodesContract)
-                    .checkMyAdmission(input)
-            })
-    }
+	@Implement(nodesContract.deleteAllocation)
+	deleteAllocation() {
+		return procedure(nodesContract.deleteAllocation)
+			.use(accessDelegated("fleet decides this procedure; the BFF forwards the caller credentials"))
+			.effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", nodesContract).deleteAllocation(input);
+		});
+	}
 
-    @Implement(nodesContract.createMyAdmissionRequest)
-    createMyAdmissionRequest() {
-        return procedure(nodesContract.createMyAdmissionRequest)
-            .use(
-                accessDelegated(
-                    'fleet decides this procedure; the BFF forwards the caller credentials'
-                )
-            )
-            .effect(function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('fleet', nodesContract)
-                    .createMyAdmissionRequest(input)
-            })
-    }
+	@Implement(nodesContract.checkMyAdmission)
+	checkMyAdmission() {
+		return procedure(nodesContract.checkMyAdmission)
+			.use(accessDelegated("fleet decides this procedure; the BFF forwards the caller credentials"))
+			.effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", nodesContract).checkMyAdmission(input);
+		});
+	}
 
-    @Implement(nodesContract.listMyAdmissionRequests)
-    listMyAdmissionRequests() {
-        return procedure(nodesContract.listMyAdmissionRequests)
-            .use(
-                accessDelegated(
-                    'fleet decides this procedure; the BFF forwards the caller credentials'
-                )
-            )
-            .effect(function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('fleet', nodesContract)
-                    .listMyAdmissionRequests(input)
-            })
-    }
+	@Implement(nodesContract.createMyAdmissionRequest)
+	createMyAdmissionRequest() {
+		return procedure(nodesContract.createMyAdmissionRequest)
+			.use(accessDelegated("fleet decides this procedure; the BFF forwards the caller credentials"))
+			.effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", nodesContract).createMyAdmissionRequest(input);
+		});
+	}
 
-    @Implement(nodesContract.listAdmissionRequests)
-    listAdmissionRequests() {
-        return procedure(nodesContract.listAdmissionRequests)
-            .use(
-                accessDelegated(
-                    'fleet decides this procedure; the BFF forwards the caller credentials'
-                )
-            )
-            .effect(function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('fleet', nodesContract)
-                    .listAdmissionRequests(input)
-            })
-    }
+	@Implement(nodesContract.listMyAdmissionRequests)
+	listMyAdmissionRequests() {
+		return procedure(nodesContract.listMyAdmissionRequests)
+			.use(accessDelegated("fleet decides this procedure; the BFF forwards the caller credentials"))
+			.effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", nodesContract).listMyAdmissionRequests(input);
+		});
+	}
 
-    @Implement(nodesContract.resolveAdmissionRequest)
-    resolveAdmissionRequest() {
-        return procedure(nodesContract.resolveAdmissionRequest)
-            .use(
-                accessDelegated(
-                    'fleet decides this procedure; the BFF forwards the caller credentials'
-                )
-            )
-            .effect(function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('fleet', nodesContract)
-                    .resolveAdmissionRequest(input)
-            })
-    }
+	@Implement(nodesContract.listAdmissionRequests)
+	listAdmissionRequests() {
+		return procedure(nodesContract.listAdmissionRequests)
+			.use(accessDelegated("fleet decides this procedure; the BFF forwards the caller credentials"))
+			.effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", nodesContract).listAdmissionRequests(input);
+		});
+	}
+
+	@Implement(nodesContract.resolveAdmissionRequest)
+	resolveAdmissionRequest() {
+		return procedure(nodesContract.resolveAdmissionRequest)
+			.use(accessDelegated("fleet decides this procedure; the BFF forwards the caller credentials"))
+			.effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", nodesContract).resolveAdmissionRequest(input);
+		});
+	}
 }

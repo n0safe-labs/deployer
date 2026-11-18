@@ -5,6 +5,8 @@ import {
     maskEnvValues,
     mergeEnvironmentUpdate,
     normalizeSecretKeys,
+    normalizeVariableScopes,
+    recordSecretChanges,
     stripMaskedEnvValues,
 } from './env-secrets'
 
@@ -81,6 +83,15 @@ describe('normalizeSecretKeys', () => {
         expect(normalizeSecretKeys(['GONE'], {})).toBeNull()
         expect(normalizeSecretKeys(null, STORED)).toBeNull()
     })
+
+    it('does not mark an empty value secret: masking it would hide the blank', () => {
+        expect(
+            normalizeSecretKeys(['NEW_TOKEN', 'LOG_LEVEL'], {
+                NEW_TOKEN: '',
+                LOG_LEVEL: 'debug',
+            })
+        ).toEqual(['LOG_LEVEL'])
+    })
 })
 
 describe('mergeEnvironmentUpdate', () => {
@@ -128,6 +139,53 @@ describe('mergeEnvironmentUpdate', () => {
         expect(merged.environmentVariables).toEqual({ LOG_LEVEL: 'info' })
     })
 
+    it('keeps the stored secret when the client sends an empty value', () => {
+        // A `.env` export writes a secret as an omitted value (`KEY=`); pasting
+        // that file back must not wipe the value the export could not carry.
+        expect(
+            mergeEnvironmentUpdate({
+                environmentVariables: {
+                    API_TOKEN: '',
+                    LOG_LEVEL: 'info',
+                },
+                current: STORED,
+                currentSecretKeys: SECRETS,
+            })
+        ).toEqual({
+            environmentVariables: {
+                API_TOKEN: 'tok_live_abc123',
+                LOG_LEVEL: 'info',
+            },
+            secretEnvironmentVariables: SECRETS,
+        })
+    })
+
+    it('stores an empty value that is not a stored secret', () => {
+        const merged = mergeEnvironmentUpdate({
+            environmentVariables: { LOG_LEVEL: '' },
+            current: STORED,
+            currentSecretKeys: SECRETS,
+        })
+
+        expect(merged.environmentVariables).toEqual({ LOG_LEVEL: '' })
+    })
+
+    it('stores an empty value the caller marks secret as a readable blank', () => {
+        const merged = mergeEnvironmentUpdate({
+            environmentVariables: { NEW_TOKEN: '', LOG_LEVEL: 'info' },
+            secretEnvironmentVariables: ['NEW_TOKEN'],
+            current: STORED,
+            currentSecretKeys: SECRETS,
+        })
+
+        expect(merged.environmentVariables).toEqual({
+            LOG_LEVEL: 'info',
+            NEW_TOKEN: '',
+        })
+        // An empty value is not a secret; masking it as `***` would hide the blank.
+        expect(merged.secretEnvironmentVariables).toBeNull()
+    })
+
     it('updates the secret list without touching the values', () => {
         expect(
             mergeEnvironmentUpdate({
@@ -167,6 +225,63 @@ describe('mergeEnvironmentUpdate', () => {
         ).toEqual({
             environmentVariables: null,
             secretEnvironmentVariables: null,
+        })
+    })
+})
+
+describe('variable scopes (PROJ-025)', () => {
+    it('drops `runtime` (the default) and keys with no value', () => {
+        expect(
+            normalizeVariableScopes(
+                {
+                    VITE_API_URL: 'build',
+                    PORT: 'runtime',
+                    GONE: 'build',
+                    NODE_ENV: 'both',
+                },
+                { VITE_API_URL: 'x', PORT: '3000', NODE_ENV: 'production' }
+            )
+        ).toEqual({ NODE_ENV: 'both', VITE_API_URL: 'build' })
+    })
+
+    it('returns null for an empty selection and an explicit null', () => {
+        expect(normalizeVariableScopes({ PORT: 'runtime' }, STORED)).toBeNull()
+        expect(normalizeVariableScopes(null, STORED)).toBeNull()
+    })
+
+    it('prunes the scope of a variable removed by the same update', () => {
+        const merged = mergeEnvironmentUpdate({
+            environmentVariables: { LOG_LEVEL: 'debug' },
+            environmentVariableScopes: { API_TOKEN: 'build' },
+            current: STORED,
+            currentSecretKeys: SECRETS,
+            currentScopes: { API_TOKEN: 'build' },
+        })
+
+        expect(merged.environmentVariableScopes).toBeNull()
+    })
+
+    it('keeps the stored scopes when only the values were addressed', () => {
+        const merged = mergeEnvironmentUpdate({
+            environmentVariables: { API_TOKEN: MASKED_ENV_VALUE },
+            current: STORED,
+            currentSecretKeys: SECRETS,
+            currentScopes: { API_TOKEN: 'both' },
+        })
+
+        expect(merged.environmentVariableScopes).toEqual({ API_TOKEN: 'both' })
+    })
+
+    it('writes a new scope map without touching the values', () => {
+        expect(
+            mergeEnvironmentUpdate({
+                environmentVariableScopes: { API_TOKEN: 'build' },
+                current: STORED,
+                currentSecretKeys: SECRETS,
+            })
+        ).toEqual({
+            secretEnvironmentVariables: SECRETS,
+            environmentVariableScopes: { API_TOKEN: 'build' },
         })
     })
 })

@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs'
 import path from 'node:path'
 
-import type { DeploymentBuilderKind } from '@deployer/shared/core/modules/deployment/services/deployment-provider-builder-runner-state-machine.service'
+import type { DeploymentBuilderKind } from '@deployer/contracts-entities'
 
 /**
  * DEPLOY-010 — what the checkout is, and which builder that implies.

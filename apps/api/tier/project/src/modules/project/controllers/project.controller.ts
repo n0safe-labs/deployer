@@ -29,6 +29,7 @@ import { EnvironmentStatusService } from '../services/environment-status.service
 import { EnvironmentVariableService } from '../services/environment-variable.service'
 import { ProjectNetworkService } from '../services/project-network.service'
 import { ProjectService } from '../services/project.service'
+import { VariableGroupService } from '../services/variable-group.service'
 
 /**
  * The project domain's oRPC surface.
@@ -623,6 +624,127 @@ export class ProjectController {
                     success: true,
                     message: 'Template deleted successfully',
                 }
+            })
+    }
+
+    // ========================================
+    // SHARED VARIABLE GROUPS (PROJ-026)
+    // ========================================
+
+    @Implement(projectContract.listVariableGroups)
+    listVariableGroups() {
+        return procedure(projectContract.listVariableGroups)
+            .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    EnvVar.can('read').on(input.params.id)
+                )
+            )
+            .effect(function* ({ input, context }) {
+                const groups = yield* VariableGroupService
+                return yield* groups.list(
+                    input.params.id,
+                    actorFromContext(context).userId
+                )
+            })
+    }
+
+    @Implement(projectContract.createVariableGroup)
+    createVariableGroup() {
+        return procedure(projectContract.createVariableGroup)
+            .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    EnvVar.can('write').on(input.params.id)
+                )
+            )
+            .effect(function* ({ input, context }) {
+                const groups = yield* VariableGroupService
+                return yield* groups.create(
+                    input.params.id,
+                    actorFromContext(context).userId,
+                    input.body
+                )
+            })
+    }
+
+    @Implement(projectContract.updateVariableGroup)
+    updateVariableGroup() {
+        return procedure(projectContract.updateVariableGroup)
+            .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    EnvVar.can('write').on(input.params.id)
+                )
+            )
+            .effect(function* ({ input, context }) {
+                const groups = yield* VariableGroupService
+                return yield* groups.update(
+                    input.params.id,
+                    actorFromContext(context).userId,
+                    input.params.groupId,
+                    input.body ?? {}
+                )
+            })
+    }
+
+    @Implement(projectContract.deleteVariableGroup)
+    deleteVariableGroup() {
+        return procedure(projectContract.deleteVariableGroup)
+            .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    EnvVar.can('write').on(input.params.id)
+                )
+            )
+            .effect(function* ({ input, context }) {
+                const groups = yield* VariableGroupService
+                return yield* groups.delete(
+                    input.params.id,
+                    actorFromContext(context).userId,
+                    input.params.groupId,
+                    input.query ?? {}
+                )
+            })
+    }
+
+    @Implement(projectContract.attachVariableGroup)
+    attachVariableGroup() {
+        return procedure(projectContract.attachVariableGroup)
+            .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    EnvVar.can('write').on(input.params.id)
+                )
+            )
+            .effect(function* ({ input, context }) {
+                const groups = yield* VariableGroupService
+                return yield* groups.attach(
+                    input.params.id,
+                    actorFromContext(context).userId,
+                    input.params.groupId,
+                    input.body
+                )
+            })
+    }
+
+    @Implement(projectContract.detachVariableGroup)
+    detachVariableGroup() {
+        return procedure(projectContract.detachVariableGroup)
+            .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    EnvVar.can('write').on(input.params.id)
+                )
+            )
+            .effect(function* ({ input, context }) {
+                const groups = yield* VariableGroupService
+                return yield* groups.detach(
+                    input.params.id,
+                    actorFromContext(context).userId,
+                    input.params.groupId,
+                    input.params.attachmentId
+                )
             })
     }
 

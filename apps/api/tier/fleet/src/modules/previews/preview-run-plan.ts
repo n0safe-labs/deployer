@@ -41,6 +41,10 @@ const cannotBuild = (reason: string): PreviewRunPlanOutcome => ({
     reason,
 })
 
+/** Modes whose resource the run CREATES; every other mode only links what exists. */
+const ownsMode = (mode: PreviewDependencyMode): boolean =>
+    mode === 'isolated' || mode === 'ephemeral'
+
 /**
  * The plan for a preview of `rootServiceId`, or the reason it has none.
  *
@@ -113,7 +117,11 @@ export function buildPreviewRunPlan(input: {
                     seed: config.seed,
                     dependsOn: [],
                 })
-                pending.push(target)
+                // A REUSED hop is terminal, exactly as the topology resolver's
+                // `shared`/`staging` branches are: this run does not deploy it, so
+                // nothing under it belongs to the run either. Expanding it would
+                // create resources for a service the preview never talks to.
+                if (ownsMode(config.mode)) pending.push(target)
             }
             if (!node.dependsOn.includes(target)) node.dependsOn.push(target)
 

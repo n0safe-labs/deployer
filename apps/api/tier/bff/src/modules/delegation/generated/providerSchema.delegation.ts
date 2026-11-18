@@ -36,141 +36,94 @@
  * Regenerate with `scripts/gen-bff-delegation.py`; do not hand-edit.
  */
 
-import { Controller } from '@nestjs/common'
-import { Implement } from '@orpc/nest'
+import { Controller } from "@nestjs/common";
+import { Implement } from "@orpc/nest";
 
-import { providerSchemaContract } from '@deployer/fleet-contracts'
-import { accessDelegated, procedure } from '@deployer/nest-effect'
+import { providerSchemaContract } from "@deployer/fleet-contracts";
+import { accessDelegated, procedure } from "@deployer/nest-effect";
 
-import { ServiceClients } from '../../../clients/service-clients'
+import { ServiceClients } from "../../../clients/service-clients";
 
 @Controller()
 export class ProviderSchemaDelegationController {
-    @Implement(providerSchemaContract.getAllProviders)
-    getAllProviders() {
-        return procedure(providerSchemaContract.getAllProviders)
-            .use(
-                accessDelegated(
-                    'fleet decides this procedure; the BFF forwards the caller credentials'
-                )
-            )
-            .effect(function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('fleet', providerSchemaContract)
-                    .getAllProviders(input)
-            })
-    }
 
-    @Implement(providerSchemaContract.getProviderSchema)
-    getProviderSchema() {
-        return procedure(providerSchemaContract.getProviderSchema)
-            .use(
-                accessDelegated(
-                    'fleet decides this procedure; the BFF forwards the caller credentials'
-                )
-            )
-            .effect(function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('fleet', providerSchemaContract)
-                    .getProviderSchema(input)
-            })
-    }
+	@Implement(providerSchemaContract.getAllProviders)
+	getAllProviders() {
+		return procedure(providerSchemaContract.getAllProviders)
+			.use(accessDelegated("fleet decides this procedure; the BFF forwards the caller credentials"))
+			.effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", providerSchemaContract).getAllProviders(input);
+		});
+	}
 
-    @Implement(providerSchemaContract.getCompatibleBuilders)
-    getCompatibleBuilders() {
-        return procedure(providerSchemaContract.getCompatibleBuilders)
-            .use(
-                accessDelegated(
-                    'fleet decides this procedure; the BFF forwards the caller credentials'
-                )
-            )
-            .effect(function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('fleet', providerSchemaContract)
-                    .getCompatibleBuilders(input)
-            })
-    }
+	@Implement(providerSchemaContract.getProviderSchema)
+	getProviderSchema() {
+		return procedure(providerSchemaContract.getProviderSchema)
+			.use(accessDelegated("fleet decides this procedure; the BFF forwards the caller credentials"))
+			.effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", providerSchemaContract).getProviderSchema(input);
+		});
+	}
 
-    @Implement(providerSchemaContract.getAllBuilders)
-    getAllBuilders() {
-        return procedure(providerSchemaContract.getAllBuilders)
-            .use(
-                accessDelegated(
-                    'fleet decides this procedure; the BFF forwards the caller credentials'
-                )
-            )
-            .effect(function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('fleet', providerSchemaContract)
-                    .getAllBuilders(input)
-            })
-    }
+	@Implement(providerSchemaContract.getCompatibleBuilders)
+	getCompatibleBuilders() {
+		return procedure(providerSchemaContract.getCompatibleBuilders)
+			.use(accessDelegated("fleet decides this procedure; the BFF forwards the caller credentials"))
+			.effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", providerSchemaContract).getCompatibleBuilders(input);
+		});
+	}
 
-    @Implement(providerSchemaContract.getBuilderSchema)
-    getBuilderSchema() {
-        return procedure(providerSchemaContract.getBuilderSchema)
-            .use(
-                accessDelegated(
-                    'fleet decides this procedure; the BFF forwards the caller credentials'
-                )
-            )
-            .effect(function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('fleet', providerSchemaContract)
-                    .getBuilderSchema(input)
-            })
-    }
+	@Implement(providerSchemaContract.getAllBuilders)
+	getAllBuilders() {
+		return procedure(providerSchemaContract.getAllBuilders)
+			.use(accessDelegated("fleet decides this procedure; the BFF forwards the caller credentials"))
+			.effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", providerSchemaContract).getAllBuilders(input);
+		});
+	}
 
-    @Implement(providerSchemaContract.getCompatibleProviders)
-    getCompatibleProviders() {
-        return procedure(providerSchemaContract.getCompatibleProviders)
-            .use(
-                accessDelegated(
-                    'fleet decides this procedure; the BFF forwards the caller credentials'
-                )
-            )
-            .effect(function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('fleet', providerSchemaContract)
-                    .getCompatibleProviders(input)
-            })
-    }
+	@Implement(providerSchemaContract.getBuilderSchema)
+	getBuilderSchema() {
+		return procedure(providerSchemaContract.getBuilderSchema)
+			.use(accessDelegated("fleet decides this procedure; the BFF forwards the caller credentials"))
+			.effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", providerSchemaContract).getBuilderSchema(input);
+		});
+	}
 
-    @Implement(providerSchemaContract.validateProviderConfig)
-    validateProviderConfig() {
-        return procedure(providerSchemaContract.validateProviderConfig)
-            .use(
-                accessDelegated(
-                    'fleet decides this procedure; the BFF forwards the caller credentials'
-                )
-            )
-            .effect(function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('fleet', providerSchemaContract)
-                    .validateProviderConfig(input)
-            })
-    }
+	@Implement(providerSchemaContract.getCompatibleProviders)
+	getCompatibleProviders() {
+		return procedure(providerSchemaContract.getCompatibleProviders)
+			.use(accessDelegated("fleet decides this procedure; the BFF forwards the caller credentials"))
+			.effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", providerSchemaContract).getCompatibleProviders(input);
+		});
+	}
 
-    @Implement(providerSchemaContract.validateBuilderConfig)
-    validateBuilderConfig() {
-        return procedure(providerSchemaContract.validateBuilderConfig)
-            .use(
-                accessDelegated(
-                    'fleet decides this procedure; the BFF forwards the caller credentials'
-                )
-            )
-            .effect(function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('fleet', providerSchemaContract)
-                    .validateBuilderConfig(input)
-            })
-    }
+	@Implement(providerSchemaContract.validateProviderConfig)
+	validateProviderConfig() {
+		return procedure(providerSchemaContract.validateProviderConfig)
+			.use(accessDelegated("fleet decides this procedure; the BFF forwards the caller credentials"))
+			.effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", providerSchemaContract).validateProviderConfig(input);
+		});
+	}
+
+	@Implement(providerSchemaContract.validateBuilderConfig)
+	validateBuilderConfig() {
+		return procedure(providerSchemaContract.validateBuilderConfig)
+			.use(accessDelegated("fleet decides this procedure; the BFF forwards the caller credentials"))
+			.effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", providerSchemaContract).validateBuilderConfig(input);
+		});
+	}
 }

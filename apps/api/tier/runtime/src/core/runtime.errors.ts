@@ -51,6 +51,7 @@ export type DeploymentRefusalCode =
     | 'webhook_disabled'
     | 'auto_sync_disabled'
     | 'branch_not_tracked'
+    | 'watch_paths_unmatched'
 
 export class DeploymentRefused extends domainError(
     'DeploymentRefused',

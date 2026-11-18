@@ -1,11 +1,8 @@
 import { describe, expect, it } from 'vitest'
 
-import {
-    changedFilesFromPush,
-    shortRef,
-    SKIP_MARKERS,
-    skipMarker,
-} from './deployment-gate'
+import { changedFilesFromPush } from '@deployer/contracts-entities'
+
+import { shortRef, SKIP_MARKERS, skipMarker } from './deployment-gate'
 
 describe('skipMarker', () => {
     it('finds every known marker, case-insensitively', () => {

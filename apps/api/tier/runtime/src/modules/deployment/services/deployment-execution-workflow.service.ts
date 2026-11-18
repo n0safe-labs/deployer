@@ -82,6 +82,9 @@ const DEFAULT_HEALTH_CHECK_PATH = '/health'
 const DEFAULT_HEALTH_CHECK_INTERVAL_SECONDS = 30
 const DEFAULT_HEALTH_CHECK_TIMEOUT_SECONDS = 10
 const DEFAULT_HEALTH_CHECK_RETRIES = 3
+/** PROJ-047: probe host/scheme/method/start period when the service set none. */
+const DEFAULT_HEALTH_CHECK_HOST = '127.0.0.1'
+const DEFAULT_HEALTH_CHECK_START_PERIOD_SECONDS = 0
 
 /**
  * How the container lifecycle records what it starts. `deploy` is a normal attempt: the row becomes
@@ -1429,6 +1432,17 @@ export function makeDeploymentExecutionWorkflow(
                         runtimeRunnerOptions?.memoryLimitBytes ??
                         getResultNumber(result, 'memoryLimitBytes') ??
                         undefined,
+                    // PROJ-042: reservations and the restart policy come from the saved
+                    // service only — a provider result has no opinion on them.
+                    cpuReservationShares:
+                        runtimeRunnerOptions?.cpuReservationShares,
+                    memoryReservationBytes:
+                        runtimeRunnerOptions?.memoryReservationBytes,
+                    restartPolicy: runtimeRunnerOptions?.restartPolicy,
+                    restartMaxAttempts: runtimeRunnerOptions?.restartMaxAttempts,
+                    restartDelaySeconds:
+                        runtimeRunnerOptions?.restartDelaySeconds,
+                    stopGraceSeconds: runtimeRunnerOptions?.stopGraceSeconds,
                 },
                 artifact,
                 healthCheck,
@@ -1987,17 +2001,20 @@ export function makeDeploymentExecutionWorkflow(
             maxRetries > 0
                 ? maxRetries
                 : 10
-        // DEPLOY-069/070: the service's own healthcheck needs `interval × (retries + 1)`
-        // plus its timeout before it can call a workload unhealthy. Waiting less made
-        // the gate pass on a workload whose probe had not even answered once. No port
-        // means no healthcheck is installed, so there is nothing extra to wait for.
+        // DEPLOY-069/070: the service's own healthcheck needs `start period + interval ×
+        // (retries + 1)` plus its timeout before it can call a workload unhealthy. Waiting
+        // less made the gate pass on a workload whose probe had not even answered once. No
+        // port and no command means no healthcheck is installed, so there is nothing extra
+        // to wait for.
         const healthcheckAttempts =
             healthCheck !== undefined &&
             healthCheck !== null &&
-            healthCheck.port !== null
+            (healthCheck.port !== null ||
+                (healthCheck.command?.trim().length ?? 0) > 0)
                 ? Math.ceil(
-                      ((healthCheck.intervalSeconds *
-                          (healthCheck.retries + 1) +
+                      ((healthCheck.startPeriodSeconds +
+                          healthCheck.intervalSeconds *
+                              (healthCheck.retries + 1) +
                           healthCheck.timeoutSeconds) *
                           1000) /
                           resolvedRetryIntervalMs
@@ -2011,11 +2028,12 @@ export function makeDeploymentExecutionWorkflow(
     }
 
     /**
-     * DEPLOY-069: the health check this deploy is held to. Read from the sealed
-     * release manifest's effective config (`services.health_check_*` resolved at
-     * plan time); the defaults are the DB defaults, so an attempt sealed before
-     * this field existed still behaves like `/health` every 30s, 10s timeout, 3
-     * retries.
+     * DEPLOY-069/PROJ-047: the health check this deploy is held to. Read from the
+     * sealed release manifest's effective config (`services.health_check_*`
+     * resolved at plan time); the defaults are the DB defaults, so an attempt
+     * sealed before a field existed still behaves like the pre-existing probe:
+     * HTTP GET `/health` on 127.0.0.1, every 30s with a 10s timeout, 3 retries
+     * and no start period.
      */
     function resolveServiceHealthCheck(deployment: {
         releaseManifest?: unknown
@@ -2037,13 +2055,23 @@ export function makeDeploymentExecutionWorkflow(
                   ? declaredPath
                   : `/${declaredPath}`
         const declaredPort = getResultNumber(effectiveConfig, 'port')
-        const port =
-            declaredPort !== null &&
-            Number.isInteger(declaredPort) &&
-            declaredPort > 0 &&
-            declaredPort <= 65_535
-                ? declaredPort
-                : null
+        const declaredProbePort = getResultNumber(saved, 'port')
+        const port = validPort(declaredProbePort) ?? validPort(declaredPort)
+        const declaredMethod = getResultString(saved, 'method')
+        const method =
+            declaredMethod === 'HEAD' || declaredMethod === 'POST'
+                ? declaredMethod
+                : 'GET'
+        const scheme =
+            getResultString(saved, 'scheme') === 'https' ? 'https' : 'http'
+        const declaredHost = getResultString(saved, 'host')
+        const startPeriodSeconds = nonNegativeIntegerOrDefault(
+            getResultNumber(saved, 'startPeriodSeconds'),
+            DEFAULT_HEALTH_CHECK_START_PERIOD_SECONDS
+        )
+        const expectedStatus = getResultNumber(saved, 'expectedStatus')
+        const expectedText = getResultString(saved, 'expectedText')
+        const command = getResultString(saved, 'command')
 
         return {
             path,
@@ -2060,7 +2088,29 @@ export function makeDeploymentExecutionWorkflow(
                 getResultNumber(saved, 'retries'),
                 DEFAULT_HEALTH_CHECK_RETRIES
             ),
+            method,
+            scheme,
+            host: declaredHost?.trim() ?? DEFAULT_HEALTH_CHECK_HOST,
+            startPeriodSeconds,
+            expectedStatus:
+                expectedStatus !== null &&
+                Number.isInteger(expectedStatus) &&
+                expectedStatus >= 100 &&
+                expectedStatus <= 599
+                    ? expectedStatus
+                    : null,
+            expectedText,
+            command,
         }
+    }
+
+    function validPort(value: number | null): number | null {
+        return value !== null &&
+            Number.isInteger(value) &&
+            value > 0 &&
+            value <= 65_535
+            ? value
+            : null
     }
 
     function positiveIntegerOrDefault(
@@ -2068,6 +2118,18 @@ export function makeDeploymentExecutionWorkflow(
         fallback: number
     ): number {
         return typeof value === 'number' && Number.isInteger(value) && value > 0
+            ? value
+            : fallback
+    }
+
+    /** `0` is a real value (no start period), so only negative/non-integers fall back. */
+    function nonNegativeIntegerOrDefault(
+        value: number | null,
+        fallback: number
+    ): number {
+        return typeof value === 'number' &&
+            Number.isInteger(value) &&
+            value >= 0
             ? value
             : fallback
     }

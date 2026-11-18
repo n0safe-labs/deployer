@@ -5,6 +5,10 @@ import type {
     UpdateEnvironmentVariablesInput,
 } from '@deployer/project-contracts/modules/project/environment-variables/shared'
 import type { ResolvedPreviewNode } from '@deployer/project-contracts/modules/service/preview-topology/resolve'
+import {
+    selectPreviewEnvironmentVariables,
+    type SelectedPreviewVariable,
+} from '@deployer/shared/core/modules/deployment/preview/preview-env-scope'
 
 import {
     ProjectForbidden,
@@ -18,6 +22,10 @@ import {
     type EnvServiceRecord,
 } from '../repositories/environment-variable.repository'
 import { ProjectStore } from '../repositories/project.repository'
+import {
+    VariableGroupStore,
+    type AttachedVariableGroup,
+} from '../repositories/variable-group.repository'
 
 import { DatabasePort } from '@project/core/database/database.port'
 import { ProjectDb } from '@project/core/database/project-db'
@@ -39,6 +47,8 @@ function failureMessage(failure: EnvResolveFailure): string {
             return `Missing dependency '${failure.service}' for '${failure.key || 'the graph'}': ${failure.detail}`
         case 'unknown_field':
             return `Unresolved reference in '${failure.key}': ${failure.detail}`
+        case 'missing_project_variable':
+            return `Unresolved project reference in '${failure.key}': ${failure.detail}`
         case 'dependency_cycle':
             return `Dependency cycle: ${failure.path.join(' → ')}`
         case 'unresolved_reference':
@@ -56,11 +66,17 @@ function toEntry(row: EnvironmentVariableRecord): EnvironmentVariableEntry {
         ref: `env:${row.id}`,
         masked: row.isSecret ? '••••••' : row.value,
         description: row.description,
+        // PROJ-034: the preview override. Write-only for a secret, exactly like
+        // `value`, so a fork/untrusted reader cannot obtain it from a list.
+        previewValue: row.isSecret ? null : row.previewValue,
+        hasPreviewValue: row.previewValue !== null,
+        isPreview: row.isPreview,
     }
 }
 
 function serviceLayer(service: EnvServiceRecord): readonly EnvLayerEntry[] {
     const secrets = new Set(service.secretEnvironmentVariables ?? [])
+    const scopes = service.environmentVariableScopes ?? {}
     return Object.entries(service.environmentVariables ?? {}).map(
         ([key, value]) => ({
             key,
@@ -68,6 +84,10 @@ function serviceLayer(service: EnvServiceRecord): readonly EnvLayerEntry[] {
             // PROJ-021: the service map's secret keys are masked by the same
             // rule as the per-environment rows, so this layer cannot leak.
             isSecret: secrets.has(key),
+            // PROJ-025: the service layer is the only one that can be
+            // build-scoped; the resolver drops a `build` entry from the runtime
+            // projection.
+            ...(scopes[key] ? { scope: scopes[key] } : {}),
         })
     )
 }
@@ -145,19 +165,21 @@ export class EnvironmentVariableServiceImpl {
                 existingRows.map((row) => [row.key, row])
             )
             const writes = input.variables.map((variable) => {
-                if (variable.value !== null) {
-                    return {
-                        key: variable.key,
-                        value: variable.value,
-                        isSecret: variable.isSecret,
-                        description: variable.description ?? null,
-                    }
-                }
                 const existing = existingByKey.get(variable.key)
                 return {
                     key: variable.key,
-                    value: existing?.value ?? '',
+                    value: variable.value ?? existing?.value ?? '',
                     isSecret: variable.isSecret,
+                    // PROJ-034: `''` removes the preview override; `null` or an
+                    // absent field keeps the stored one — the only way to keep a
+                    // secret's, whose value is never returned to the client.
+                    previewValue:
+                        variable.previewValue === ''
+                            ? null
+                            : (variable.previewValue ??
+                              existing?.previewValue ??
+                              null),
+                    isPreview: variable.isPreview,
                     description: variable.description ?? null,
                 }
             })
@@ -206,6 +228,7 @@ export class EnvironmentVariableServiceImpl {
             yield* assertProjectAccess(projectId, requesterId, 'read')
             const projectStore = yield* ProjectStore
             const variableStore = yield* EnvironmentVariableStore
+            const groupStore = yield* VariableGroupStore
 
             const project = yield* projectStore.findById(projectId)
             if (!project) {
@@ -243,6 +266,7 @@ export class EnvironmentVariableServiceImpl {
             const serviceCache = new Map<string, EnvServiceRecord | null>()
             const edgeCache = new Map<string, EnvironmentDependencyEdge[]>()
             const variableCache = new Map<string, EnvironmentVariableRecord[]>()
+            const groupCache = new Map<string, AttachedVariableGroup[]>()
 
             const loadService = (id: string) => {
                 const cached = serviceCache.get(id)
@@ -279,6 +303,29 @@ export class EnvironmentVariableServiceImpl {
                 )
             }
 
+            /**
+             * PROJ-026: groups attached to this service or to the target
+             * environment, already ordered by priority then name, so a later
+             * group wins a shared key inside the `group` layer.
+             */
+            const loadGroups = (serviceId: string, environmentId: string) => {
+                const cacheKey = `${serviceId}:${environmentId}`
+                const cached = groupCache.get(cacheKey)
+                if (cached !== undefined) return Effect.succeed(cached)
+                return refuse(
+                    groupStore.findAttachedForTarget({
+                        projectId,
+                        serviceId,
+                        environmentId,
+                    })
+                ).pipe(
+                    Effect.map((groups) => {
+                        groupCache.set(cacheKey, groups)
+                        return groups
+                    })
+                )
+            }
+
             const environmentByName = new Map(
                 environments.map((environment) => [
                     environment.name,
@@ -300,16 +347,50 @@ export class EnvironmentVariableServiceImpl {
                         previewNode: previewNodes?.get(edge.dependsOnServiceId),
                     }))
                     const rows = yield* loadVariables(environmentId)
+                    // PROJ-034: preview values and preview-only rows apply ONLY
+                    // inside a preview environment. The primitive is the `kind`;
+                    // a legacy environment created before the kind column still
+                    // carries the name deploy resolves by.
+                    const environment = environmentById.get(environmentId)
+                    const previewScope =
+                        environment?.kind === 'preview' ||
+                        environment?.name === 'preview'
+                    const selected = selectPreviewEnvironmentVariables(rows, {
+                        preview: previewScope,
+                    })
+                    const groups = yield* loadGroups(record.id, environmentId)
+                    const groupLayer: EnvLayerEntry[] = groups.flatMap(
+                        (group) =>
+                            group.variables.map((variable) => ({
+                                key: variable.key,
+                                value: variable.value,
+                                isSecret: variable.isSecret,
+                                ref: `groupvar:${variable.id}`,
+                                description: variable.description,
+                            }))
+                    )
+                    const toLayerEntry = (
+                        entry: SelectedPreviewVariable<EnvironmentVariableRecord>
+                    ): EnvLayerEntry => ({
+                        key: entry.row.key,
+                        value: entry.value,
+                        isSecret: entry.row.isSecret,
+                        ref: `env:${entry.row.id}`,
+                        description: entry.row.description,
+                    })
                     const layers: EnvLayers = {
                         project: projectLayer,
-                        environment: rows.map((row) => ({
-                            key: row.key,
-                            value: row.value,
-                            isSecret: row.isSecret,
-                            ref: `env:${row.id}`,
-                            description: row.description,
-                        })),
+                        environment: selected
+                            .filter((entry) => !entry.preview)
+                            .map(toLayerEntry),
+                        group: groupLayer,
                         service: serviceLayer(record),
+                        // The highest layer: an override (or a preview-only row)
+                        // beats every base value, and a stable environment never
+                        // produces one.
+                        preview: selected
+                            .filter((entry) => entry.preview)
+                            .map(toLayerEntry),
                     }
                     const node: EnvGraphNode = {
                         serviceId: record.id,
@@ -348,6 +429,7 @@ export class EnvironmentVariableServiceImpl {
                         | ProjectDb
                         | ProjectStore
                         | EnvironmentVariableStore
+                        | VariableGroupStore
                     > =>
                         Effect.gen(function* () {
                             if (nodes.has(record.id)) return
@@ -426,6 +508,7 @@ export class EnvironmentVariableServiceImpl {
                                 key: entry.key,
                                 source: entry.source,
                                 isSecret: entry.isSecret,
+                                scope: entry.scope,
                                 value: entry.value,
                                 ref: entry.ref,
                                 masked: entry.masked,

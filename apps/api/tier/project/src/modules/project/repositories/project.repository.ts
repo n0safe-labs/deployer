@@ -8,6 +8,7 @@ import {
     eq,
     inArray,
     isNull,
+    ne,
     or,
     sql,
 } from 'drizzle-orm'
@@ -29,6 +30,7 @@ import {
 import { deployments } from '@deployer/nest-schema/global/runtime/deployment'
 import { localEventOutbox } from '@deployer/nest-schema/global/runtime/runtime'
 import type { ProjectListInput } from '@deployer/project-contracts/modules/project/list'
+import { sealProjectSettingsSecrets } from '@deployer/shared/core/modules/secrets/project-settings-secrets'
 import {
     listBuilder,
     existsIn,
@@ -38,7 +40,7 @@ import { DatabasePort } from '@project/core/database/database.port'
 import { ProjectDb } from '@project/core/database/project-db'
 
 import { ProjectConflict } from '../domain/project.errors'
-import { attempt } from '../project-effects'
+import { attempt, translateUniqueViolation } from '../project-effects'
 
 import {
     transformCollaborator,
@@ -67,6 +69,15 @@ const DEFAULT_ENVIRONMENT_SEEDS = [
 ] as const
 
 const defaultEnvironmentRules = environmentRulesSchema.parse({})
+
+/**
+ * URL-safe identifier derived from an environment name (PROJ-050). One
+ * definition, used by the create/update write and by the uniqueness check, so
+ * the value that is stored is the value that was checked.
+ */
+export function environmentSlug(name: string): string {
+    return name.toLowerCase().replace(/[^a-z0-9]/g, '-')
+}
 
 function buildDomainEventEnvelope(input: {
     aggregateType: string
@@ -227,7 +238,11 @@ export class ProjectStoreImpl {
                                 baseDomain: data.baseDomain ?? null,
                                 network: data.network ?? null,
                                 ownerId: data.ownerId,
-                                settings: data.settings ?? null,
+                                // PROJ-022: the two secrets in settings are sealed at this seam.
+                                settings:
+                                    sealProjectSettingsSecrets(
+                                        data.settings ?? null
+                                    ) ?? null,
                                 createdAt: new Date(),
                                 updatedAt: new Date(),
                             })
@@ -290,7 +305,8 @@ export class ProjectStoreImpl {
             if (data.baseDomain !== undefined)
                 updates.baseDomain = data.baseDomain
             if (data.network !== undefined) updates.network = data.network
-            if (data.settings !== undefined) updates.settings = data.settings
+            if (data.settings !== undefined)
+                updates.settings = sealProjectSettingsSecrets(data.settings)
             // The `deployer.yaml` lock lives here (JSONB, no migration). The
             // generic project update never sets it from a request body; only
             // `ProjectService.setManifestLock` does.
@@ -354,7 +370,9 @@ export class ProjectStoreImpl {
                         ...(columns.baseDomain === undefined
                             ? {}
                             : { baseDomain: columns.baseDomain }),
-                        settings: sql`coalesce(${projects.settings}, '{}'::jsonb) || ${JSON.stringify(settings)}::jsonb`,
+                        settings: sql`coalesce(${projects.settings}, '{}'::jsonb) || ${JSON.stringify(
+                            sealProjectSettingsSecrets(settings)
+                        )}::jsonb`,
                         updatedAt: new Date(),
                     })
                     .where(eq(projects.id, id))
@@ -440,6 +458,7 @@ export class ProjectStoreImpl {
                 let deploymentCount = 0
                 type DeploymentStatus =
                     | 'pending'
+                    | 'awaiting_approval'
                     | 'queued'
                     | 'building'
                     | 'deploying'
@@ -709,6 +728,45 @@ export class ProjectStoreImpl {
         })
     }
 
+    /**
+     * The environment in this project that already owns `name` or `slug`, if
+     * any (PROJ-050). Both columns are addressed by deploy references, so a
+     * collision in either is a conflict. `excludeId` lets a rename keep its own
+     * name/slug.
+     */
+    findEnvironmentNameOrSlugInProject(
+        projectId: string,
+        name: string,
+        slug: string,
+        excludeId?: string
+    ) {
+        return Effect.gen(function* () {
+            const { db } = yield* DatabasePort
+            return yield* attempt(async () => {
+                const [row] = await db
+                    .select({
+                        name: environments.name,
+                        slug: environments.slug,
+                    })
+                    .from(environments)
+                    .where(
+                        and(
+                            eq(environments.projectId, projectId),
+                            or(
+                                eq(environments.name, name),
+                                eq(environments.slug, slug)
+                            ),
+                            excludeId
+                                ? ne(environments.id, excludeId)
+                                : undefined
+                        )
+                    )
+                    .limit(1)
+                return row ?? null
+            })
+        })
+    }
+
     countEnabledServicesForEnvironment(environmentId: string) {
         return Effect.gen(function* () {
             const { db } = yield* DatabasePort
@@ -814,32 +872,34 @@ export class ProjectStoreImpl {
     createEnvironment(data: EnvironmentCreateInput) {
         return Effect.gen(function* () {
             const database = yield* ProjectDb
-            const slug = data.name.toLowerCase().replace(/[^a-z0-9]/g, '-')
-            const [row] = yield* database.use(async (db) => {
-                const inserted = await db
-                    .insert(environments)
-                    .values({
-                        id: randomUUID(),
-                        projectId: data.projectId,
-                        name: data.name,
-                        slug,
-                        description: data.description ?? null,
-                        kind: data.kind,
-                        type: data.type ?? 'development',
-                        rules: data.rules ?? null,
-                        trigger: data.trigger ?? null,
-                        status: 'pending',
-                        isActive: true,
-                        domainConfig: data.domainConfig ?? null,
-                        deploymentConfig: data.deploymentConfig ?? null,
-                        metadata: data.metadata ?? null,
-                        createdBy: data.createdBy,
-                        createdAt: new Date(),
-                        updatedAt: new Date(),
-                    })
-                    .returning()
-                return inserted
-            })
+            const slug = environmentSlug(data.name)
+            const inserted = yield* translateUniqueViolation(
+                database.use((db) =>
+                    db
+                        .insert(environments)
+                        .values({
+                            id: randomUUID(),
+                            projectId: data.projectId,
+                            name: data.name,
+                            slug,
+                            description: data.description ?? null,
+                            kind: data.kind,
+                            type: data.type,
+                            rules: data.rules ?? null,
+                            trigger: data.trigger ?? null,
+                            status: 'pending',
+                            isActive: true,
+                            domainConfig: data.domainConfig ?? null,
+                            deploymentConfig: data.deploymentConfig ?? null,
+                            metadata: data.metadata ?? null,
+                            createdBy: data.createdBy,
+                            createdAt: new Date(),
+                            updatedAt: new Date(),
+                        })
+                        .returning()
+                )
+            )
+            const [row] = inserted
             if (!row)
                 return yield* Effect.fail(
                     new ProjectConflict({
@@ -859,9 +919,7 @@ export class ProjectStoreImpl {
                 }
                 if (data.name !== undefined) {
                     updates.name = data.name
-                    updates.slug = data.name
-                        .toLowerCase()
-                        .replace(/[^a-z0-9]/g, '-')
+                    updates.slug = environmentSlug(data.name)
                 }
                 if (data.kind !== undefined) updates.kind = data.kind
                 if (data.rules !== undefined) updates.rules = data.rules

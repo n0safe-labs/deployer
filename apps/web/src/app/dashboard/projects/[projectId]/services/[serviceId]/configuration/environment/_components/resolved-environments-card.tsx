@@ -30,6 +30,7 @@ import type { ResolvedEnvVariable } from '@deployer/project-contracts'
 const SOURCE_LABEL: Record<ResolvedEnvVariable['source'], string> = {
     project: 'project',
     dependency: 'link',
+    group: 'group',
     environment: 'env',
     service: 'service',
     preview: 'preview',

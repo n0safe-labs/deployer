@@ -3,6 +3,11 @@ import { Effect } from 'effect'
 import type { DeploymentTriggerInput } from '@deployer/runtime-contracts/modules/deployment/crud'
 
 import { attempt } from '../../../core/effects'
+import {
+    resolveTriggeredEnvironment,
+    type TriggerSelector,
+    type TriggeredEnvironment,
+} from '../services/environment-trigger.resolution'
 
 import { TriggerServiceLinkPort } from './deployment-trigger.ports'
 
@@ -69,6 +74,7 @@ export class GithubPullRequestTriggerSource implements DeploymentTriggerSource<T
         const isFork = payload.pull_request?.head?.repo?.fork !== false
 
         const findLinkedServices = this.findLinkedServices
+        const triggeredEnvironmentFor = this.triggeredEnvironmentFor
         return Effect.gen(function* () {
             const linked = yield* findLinkedServices(repositoryUrl)
             if (linked.length === 0) {
@@ -78,28 +84,54 @@ export class GithubPullRequestTriggerSource implements DeploymentTriggerSource<T
                 return null
             }
 
-            return linked.map(
-                (service) =>
-                    ({
-                        serviceId: service.serviceId,
-                        // A preview always deploys into the preview environment, whatever the
-                        // service's own pinned environment says: the PR row it belongs to lives there.
-                        environment: 'preview',
-                        source: {
-                            sourceType: 'github',
-                            repositoryUrl,
-                            // The PR ref, not `head.ref`: it is what the base repository exposes for
-                            // the PR's code (a fork's branch is not on the base remote) and it
-                            // overrides the service's saved branch, so the preview builds the PR's commit.
-                            branch: `refs/pull/${String(prNumber)}/head`,
-                            commitSha,
-                            pullRequestNumber: prNumber,
-                            ...(isFork ? { isFork: true } : {}),
-                        },
-                    }) as DeploymentTriggerInput
-            )
+            const inputs: DeploymentTriggerInput[] = []
+            for (const service of linked) {
+                // PROJ-072: a project may name its own PR-trigger environment;
+                // otherwise the seeded `preview` environment is the target.
+                const environment =
+                    (yield* triggeredEnvironmentFor(service.serviceId, {
+                        source: 'pull-request',
+                    })) ?? 'preview'
+                inputs.push({
+                    serviceId: service.serviceId,
+                    environment,
+                    source: {
+                        sourceType: 'github',
+                        repositoryUrl,
+                        // The PR ref, not `head.ref`: it is what the base repository exposes for
+                        // the PR's code (a fork's branch is not on the base remote) and it
+                        // overrides the service's saved branch, so the preview builds the PR's commit.
+                        branch: `refs/pull/${String(prNumber)}/head`,
+                        commitSha,
+                        pullRequestNumber: prNumber,
+                        ...(isFork ? { isFork: true } : {}),
+                    },
+                } as DeploymentTriggerInput)
+            }
+            return inputs
         })
     }
+
+    /**
+     * PROJ-072: the environment the project's `pull-request` trigger names, or
+     * null to keep the seeded `preview` environment. A read failure is a no-match,
+     * never a dropped PR event.
+     */
+    private readonly triggeredEnvironmentFor = (
+        serviceId: string,
+        selector: TriggerSelector
+    ) =>
+        Effect.gen(function* () {
+            const links = yield* TriggerServiceLinkPort
+            const environments = yield* attempt(() =>
+                links.findEnvironmentTriggers(serviceId)
+            ).pipe(
+                Effect.catch(() =>
+                    Effect.succeed([] as TriggeredEnvironment[])
+                )
+            )
+            return resolveTriggeredEnvironment(environments, selector)
+        })
 
     /** The bridge to repo→service mapping, kept in one place so the shape is type-checked. */
     private readonly findLinkedServices = (repositoryUrl: string) => {

@@ -9,6 +9,30 @@ export type {
 } from './service-config.schema'
 
 export {
+    serviceVolumeTypeSchema,
+    serviceVolumeSchema,
+    stableVolumeName,
+    previewVolumeName,
+    parseVolumeMount,
+    resolveServiceVolume,
+    resolveServiceVolumes,
+    resolveSavedServiceVolumes,
+    planVolumeLifecycle,
+    resolvePreviewServiceVolumes,
+} from './service-volume.schema'
+
+export type {
+    ServiceVolumeType,
+    ServiceVolume,
+    ServiceVolumeInput,
+    ResolvedServiceVolume,
+    VolumeLifecyclePhase,
+    VolumeLifecycleAction,
+    VolumeLifecycleStep,
+    RejectedPreviewVolume,
+} from './service-volume.schema'
+
+export {
     serviceDependencyLinkPolicySchema,
     serviceDependencyTargetFilterSchema,
 } from './dependency-targeting.schema'

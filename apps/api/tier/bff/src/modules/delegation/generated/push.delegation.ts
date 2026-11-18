@@ -36,189 +36,124 @@
  * Regenerate with `scripts/gen-bff-delegation.py`; do not hand-edit.
  */
 
-import { Controller } from '@nestjs/common'
-import { Implement } from '@orpc/nest'
+import { Controller } from "@nestjs/common";
+import { Implement } from "@orpc/nest";
 
-import { pushContract } from '@deployer/identity-contracts'
-import { accessDelegated, procedure } from '@deployer/nest-effect'
+import { pushContract } from "@deployer/identity-contracts";
+import { accessDelegated, procedure } from "@deployer/nest-effect";
 
-import { ServiceClients } from '../../../clients/service-clients'
+import { ServiceClients } from "../../../clients/service-clients";
 
 @Controller()
 export class PushDelegationController {
-    @Implement(pushContract.subscribe)
-    subscribe() {
-        return procedure(pushContract.subscribe)
-            .use(
-                accessDelegated(
-                    'identity decides this procedure; the BFF forwards the caller credentials'
-                )
-            )
-            .effect(function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('identity', pushContract)
-                    .subscribe(input)
-            })
-    }
 
-    @Implement(pushContract.unsubscribe)
-    unsubscribe() {
-        return procedure(pushContract.unsubscribe)
-            .use(
-                accessDelegated(
-                    'identity decides this procedure; the BFF forwards the caller credentials'
-                )
-            )
-            .effect(function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('identity', pushContract)
-                    .unsubscribe(input)
-            })
-    }
+	@Implement(pushContract.subscribe)
+	subscribe() {
+		return procedure(pushContract.subscribe)
+			.use(accessDelegated("identity decides this procedure; the BFF forwards the caller credentials"))
+			.effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("identity", pushContract).subscribe(input);
+		});
+	}
 
-    @Implement(pushContract.getPublicKey)
-    getPublicKey() {
-        return procedure(pushContract.getPublicKey)
-            .use(
-                accessDelegated(
-                    'identity decides this procedure; the BFF forwards the caller credentials'
-                )
-            )
-            .effect(function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('identity', pushContract)
-                    .getPublicKey(input)
-            })
-    }
+	@Implement(pushContract.unsubscribe)
+	unsubscribe() {
+		return procedure(pushContract.unsubscribe)
+			.use(accessDelegated("identity decides this procedure; the BFF forwards the caller credentials"))
+			.effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("identity", pushContract).unsubscribe(input);
+		});
+	}
 
-    @Implement(pushContract.getSubscriptions)
-    getSubscriptions() {
-        return procedure(pushContract.getSubscriptions)
-            .use(
-                accessDelegated(
-                    'identity decides this procedure; the BFF forwards the caller credentials'
-                )
-            )
-            .effect(function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('identity', pushContract)
-                    .getSubscriptions(input)
-            })
-    }
+	@Implement(pushContract.getPublicKey)
+	getPublicKey() {
+		return procedure(pushContract.getPublicKey)
+			.use(accessDelegated("identity decides this procedure; the BFF forwards the caller credentials"))
+			.effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("identity", pushContract).getPublicKey(input);
+		});
+	}
 
-    @Implement(pushContract.sendTestNotification)
-    sendTestNotification() {
-        return procedure(pushContract.sendTestNotification)
-            .use(
-                accessDelegated(
-                    'identity decides this procedure; the BFF forwards the caller credentials'
-                )
-            )
-            .effect(function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('identity', pushContract)
-                    .sendTestNotification(input)
-            })
-    }
+	@Implement(pushContract.getSubscriptions)
+	getSubscriptions() {
+		return procedure(pushContract.getSubscriptions)
+			.use(accessDelegated("identity decides this procedure; the BFF forwards the caller credentials"))
+			.effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("identity", pushContract).getSubscriptions(input);
+		});
+	}
 
-    @Implement(pushContract.getStats)
-    getStats() {
-        return procedure(pushContract.getStats)
-            .use(
-                accessDelegated(
-                    'identity decides this procedure; the BFF forwards the caller credentials'
-                )
-            )
-            .effect(function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('identity', pushContract)
-                    .getStats(input)
-            })
-    }
+	@Implement(pushContract.sendTestNotification)
+	sendTestNotification() {
+		return procedure(pushContract.sendTestNotification)
+			.use(accessDelegated("identity decides this procedure; the BFF forwards the caller credentials"))
+			.effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("identity", pushContract).sendTestNotification(input);
+		});
+	}
 
-    @Implement(pushContract.channels.list)
-    channels_list() {
-        return procedure(pushContract.channels.list)
-            .use(
-                accessDelegated(
-                    'identity decides this procedure; the BFF forwards the caller credentials'
-                )
-            )
-            .effect(function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('identity', pushContract)
-                    .channels.list(input)
-            })
-    }
+	@Implement(pushContract.getStats)
+	getStats() {
+		return procedure(pushContract.getStats)
+			.use(accessDelegated("identity decides this procedure; the BFF forwards the caller credentials"))
+			.effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("identity", pushContract).getStats(input);
+		});
+	}
 
-    @Implement(pushContract.channels.create)
-    channels_create() {
-        return procedure(pushContract.channels.create)
-            .use(
-                accessDelegated(
-                    'identity decides this procedure; the BFF forwards the caller credentials'
-                )
-            )
-            .effect(function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('identity', pushContract)
-                    .channels.create(input)
-            })
-    }
+	@Implement(pushContract.channels.list)
+	channels_list() {
+		return procedure(pushContract.channels.list)
+			.use(accessDelegated("identity decides this procedure; the BFF forwards the caller credentials"))
+			.effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("identity", pushContract).channels.list(input);
+		});
+	}
 
-    @Implement(pushContract.channels.update)
-    channels_update() {
-        return procedure(pushContract.channels.update)
-            .use(
-                accessDelegated(
-                    'identity decides this procedure; the BFF forwards the caller credentials'
-                )
-            )
-            .effect(function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('identity', pushContract)
-                    .channels.update(input)
-            })
-    }
+	@Implement(pushContract.channels.create)
+	channels_create() {
+		return procedure(pushContract.channels.create)
+			.use(accessDelegated("identity decides this procedure; the BFF forwards the caller credentials"))
+			.effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("identity", pushContract).channels.create(input);
+		});
+	}
 
-    @Implement(pushContract.channels.delete)
-    channels_delete() {
-        return procedure(pushContract.channels.delete)
-            .use(
-                accessDelegated(
-                    'identity decides this procedure; the BFF forwards the caller credentials'
-                )
-            )
-            .effect(function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('identity', pushContract)
-                    .channels.delete(input)
-            })
-    }
+	@Implement(pushContract.channels.update)
+	channels_update() {
+		return procedure(pushContract.channels.update)
+			.use(accessDelegated("identity decides this procedure; the BFF forwards the caller credentials"))
+			.effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("identity", pushContract).channels.update(input);
+		});
+	}
 
-    @Implement(pushContract.channels.test)
-    channels_test() {
-        return procedure(pushContract.channels.test)
-            .use(
-                accessDelegated(
-                    'identity decides this procedure; the BFF forwards the caller credentials'
-                )
-            )
-            .effect(function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('identity', pushContract)
-                    .channels.test(input)
-            })
-    }
+	@Implement(pushContract.channels.delete)
+	channels_delete() {
+		return procedure(pushContract.channels.delete)
+			.use(accessDelegated("identity decides this procedure; the BFF forwards the caller credentials"))
+			.effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("identity", pushContract).channels.delete(input);
+		});
+	}
+
+	@Implement(pushContract.channels.test)
+	channels_test() {
+		return procedure(pushContract.channels.test)
+			.use(accessDelegated("identity decides this procedure; the BFF forwards the caller credentials"))
+			.effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("identity", pushContract).channels.test(input);
+		});
+	}
 }

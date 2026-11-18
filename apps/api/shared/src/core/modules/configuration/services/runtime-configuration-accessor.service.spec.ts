@@ -37,10 +37,8 @@ describe('RuntimeConfigurationAccessorService.resolveForDeployment (DEPLOY-060/0
             environment: 'production',
             sourceType: 'github',
             projectSettings: {
-                resources: {
-                    defaultCpuLimit: '0.5',
-                    defaultMemoryLimit: '512Mi',
-                },
+                defaultCpuLimit: '0.5',
+                defaultMemoryLimit: '512Mi',
             },
         })
 
@@ -68,6 +66,48 @@ describe('RuntimeConfigurationAccessorService.resolveForDeployment (DEPLOY-060/0
             min: 1,
             desired: 2,
             max: 4,
+        })
+    })
+
+    it('prefers the persisted replica field over the runner-config copy', () => {
+        const resolved = resolveInput({
+            serviceId: 'service-1',
+            projectId: 'project-1',
+            environment: 'production',
+            sourceType: 'github',
+            projectSettings: {
+                environments: {
+                    production: { replicas: { min: 1, max: 4 } },
+                },
+            },
+            serviceRecord: { replicas: 3, builderConfig: { replicas: 2 } },
+        })
+
+        expect(resolved.service.replicas).toEqual({
+            min: 1,
+            desired: 3,
+            max: 4,
+        })
+    })
+
+    it('clamps a persisted replica field into the environment bounds', () => {
+        const resolved = resolveInput({
+            serviceId: 'service-1',
+            projectId: 'project-1',
+            environment: 'production',
+            sourceType: 'github',
+            projectSettings: {
+                environments: {
+                    production: { replicas: { min: 1, max: 2 } },
+                },
+            },
+            serviceRecord: { replicas: 5 },
+        })
+
+        expect(resolved.service.replicas).toEqual({
+            min: 1,
+            desired: 2,
+            max: 2,
         })
     })
 

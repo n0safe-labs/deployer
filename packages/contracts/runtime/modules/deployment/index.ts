@@ -2,6 +2,12 @@ import { oc } from '@orpc/contract'
 import { openapi } from '@orpc/openapi'
 
 import {
+    deploymentApproveContract,
+    deploymentGetApprovalContract,
+    deploymentListPendingApprovalsContract,
+    deploymentRejectContract,
+} from './approval'
+import {
     deploymentCompilePlanContract,
     deploymentCompilePlanPreviewContract,
     deploymentCompileRollbackEdgesContract,
@@ -34,6 +40,7 @@ import {
     deploymentNodeLifecycleEventsStreamContract,
 } from './lifecycle-events'
 import { deploymentListContract } from './list'
+import { deploymentRedeployStatusContract } from './redeploy'
 import {
     deploymentCreateCompiledPlanSnapshotContract,
     deploymentGetCompiledPlanSnapshotByRunContract,
@@ -85,6 +92,7 @@ export const deploymentContract = oc
     .meta(openapi({ tags: ['Deployment'], prefix: '/deployments' }))
     .router({
         list: deploymentListContract,
+        redeployStatus: deploymentRedeployStatusContract,
         findById: deploymentFindByIdContract,
         listServicePreviews: listServicePreviewsContract,
         promoteServicePreview: promoteServicePreviewContract,
@@ -110,6 +118,10 @@ export const deploymentContract = oc
         streamsList: deploymentStreamsListContract,
         streamFindById: deploymentStreamFindByIdContract,
         retry: deploymentRetryContract,
+        getApproval: deploymentGetApprovalContract,
+        listPendingApprovals: deploymentListPendingApprovalsContract,
+        approve: deploymentApproveContract,
+        reject: deploymentRejectContract,
         getRollbackHistory: deploymentGetRollbackHistoryContract,
         getTemplateProvenance: deploymentGetTemplateProvenanceContract,
         upsertTemplateProvenance: deploymentUpsertTemplateProvenanceContract,
@@ -153,6 +165,8 @@ export const deploymentContract = oc
 export type DeploymentContract = typeof deploymentContract
 
 export * from './list'
+export * from './redeploy'
+export * from './approval'
 export * from './crud'
 export * from './previews'
 export * from './stream'

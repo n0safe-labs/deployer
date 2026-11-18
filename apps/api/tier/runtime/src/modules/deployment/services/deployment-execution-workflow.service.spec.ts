@@ -363,6 +363,13 @@ describe('DeploymentExecutionWorkflow', () => {
                     intervalSeconds: 5,
                     timeoutSeconds: 4,
                     retries: 6,
+                    method: 'GET',
+                    scheme: 'http',
+                    host: '127.0.0.1',
+                    startPeriodSeconds: 0,
+                    expectedStatus: null,
+                    expectedText: null,
+                    command: null,
                 },
             })
         )

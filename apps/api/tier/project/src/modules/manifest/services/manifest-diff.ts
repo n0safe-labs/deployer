@@ -271,13 +271,15 @@ function buildPreviewView(
     const deps = new Map(
         manifest.services.map((service) => [
             service.name,
-            effectiveDependencies(service)
-                .filter((dependency) => dependency.mode !== 'external')
-                .map((dependency) => ({
-                    serviceId: service.name,
-                    dependsOnServiceId: dependency.service,
-                    isRequired: true,
-                })),
+            effectiveDependencies(service).map((dependency) => ({
+                serviceId: service.name,
+                dependsOnServiceId: dependency.service,
+                isRequired: true,
+                // PROJ-070: each edge speaks for itself. Without its stored policy
+                // the resolver would read the consumer's template for every hop and
+                // the dry run would show `isolated` for a hop the manifest reuses.
+                targetConfig: toTargetConfig(dependency),
+            })),
         ])
     )
 

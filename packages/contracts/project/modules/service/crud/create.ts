@@ -15,7 +15,14 @@ import { serviceOps, serviceObjectSchema } from './shared'
  * `get` accessor (no `z.lazy()`).
  */
 const serviceCreateInputBaseSchema = serviceObjectSchema
-    .omit({ id: true, isActive: true, createdAt: true, updatedAt: true })
+    .omit({
+        id: true,
+        isActive: true,
+        createdAt: true,
+        updatedAt: true,
+        // Server-written audit (PROJ-021) — never accepted from a client.
+        environmentVariablesAudit: true,
+    })
     .partial({
         description: true,
         providerConfig: true,

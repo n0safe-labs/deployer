@@ -44,6 +44,25 @@ export function isOwnedPreviewMode(mode: PreviewDependencyMode): boolean {
 }
 
 /**
+ * A link value that is a whole-value reference (`${{api.url}}`, the form
+ * `serviceDependencies.target_config.link` stores), or null when the value is
+ * already concrete.
+ *
+ * The reference names the dependency and one field. Only `url` is resolvable at
+ * execution — from the target service's own domain mapping; anything else names
+ * an environment VALUE the run was never given.
+ */
+export function parsePreviewLinkReference(
+    value: string
+): { readonly service: string; readonly field: string } | null {
+    const match = /^\$\{\{\s*(?:dep\.)?([A-Za-z0-9_-]+)\.([A-Za-z0-9_]+)\s*\}\}$/.exec(
+        value
+    )
+    if (!match) return null
+    return { service: match[1] ?? '', field: match[2] ?? '' }
+}
+
+/**
  * The rules a resolved plan must satisfy before anything is created.
  *
  * The one that matters most: a SHARED or STAGING database is never seeded or cloned — a preview

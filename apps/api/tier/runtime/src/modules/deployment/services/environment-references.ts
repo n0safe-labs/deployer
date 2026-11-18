@@ -20,6 +20,11 @@ import type {
  *
  * Both are deliberately explicit about intent: an environment map is recognised by its key
  * (`environment`, `environmentDomains.<domain>`, `runtimeEnvironmentVariables`), values are strings.
+ *
+ * The ONE exception is a build secret (PROJ-025): the builder needs the value at build time and the
+ * payload is what the worker reads, so `buildSecrets` keeps its values in the stored row. It is
+ * masked on read and its values are handed to the build-log redactor, so the API and the logs never
+ * show them; moving the row to a reference is DEPLOY-063's by-reference delivery.
  */
 
 export const ENVIRONMENT_REF_PREFIX = 'env:'
@@ -29,6 +34,13 @@ export const ENVIRONMENT_VALUE_MASK = '***'
 /** A recorded snapshot, not a live map: a reference would be injected as a literal, so it is dropped. */
 const RECORDED_SNAPSHOT_KEY = 'runtimeEnvironmentVariables'
 const ENVIRONMENT_MAP_KEYS = new Set(['environment', RECORDED_SNAPSHOT_KEY])
+
+/**
+ * PROJ-025: BuildKit secrets live in the job's execution plan under their own key — they are not
+ * the runtime env, so they are never rewritten to references (the builder needs the values), but
+ * they are masked on read and redacted from the build log like every other secret.
+ */
+const BUILD_SECRET_MAP_KEY = 'buildSecrets'
 
 export function environmentReference(key: string): string {
     return `${ENVIRONMENT_REF_PREFIX}${key}`
@@ -72,6 +84,10 @@ function rewriteEnvironmentMaps<T>(value: T, mode: 'reference' | 'mask'): T {
                           ? current
                           : ENVIRONMENT_VALUE_MASK
                 )
+                continue
+            }
+            if (mode === 'mask' && key === BUILD_SECRET_MAP_KEY) {
+                rewritten[key] = rewriteMap(entry, () => ENVIRONMENT_VALUE_MASK)
                 continue
             }
             if (key === 'environmentDomains' && isRecord(entry)) {
@@ -136,7 +152,10 @@ export function legacyEnvironmentValues(payload: unknown): string[] {
         }
         if (!isRecord(node)) return
         for (const [key, entry] of Object.entries(node)) {
-            if (ENVIRONMENT_MAP_KEYS.has(key) && isRecord(entry)) {
+            if (
+                (ENVIRONMENT_MAP_KEYS.has(key) || key === BUILD_SECRET_MAP_KEY) &&
+                isRecord(entry)
+            ) {
                 for (const value of Object.values(entry)) {
                     if (
                         typeof value === 'string' &&

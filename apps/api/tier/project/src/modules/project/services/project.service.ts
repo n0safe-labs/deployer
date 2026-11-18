@@ -1,14 +1,23 @@
 import { Context, Effect, Stream } from 'effect'
 
-import { environmentTriggerSchema } from '@deployer/contracts-common'
+import {
+    ENV_NAME_VALUES,
+    environmentTriggerSchema,
+    type EnvName,
+} from '@deployer/contracts-common'
 import { mergeFilters } from '@deployer/orpc-utils'
 import {
     environmentRulesSchema,
+    serviceEnvironmentExecutionOverrideSchema,
     type ProjectNetworkConfig,
 } from '@deployer/contracts-entities'
 import type { ProjectListInput } from '@deployer/project-contracts/modules/project/list'
 import type { ProjectStreamQueryInput } from '@deployer/project-contracts/modules/project/stream'
 import { ApprovalGuard } from '@deployer/shared/core/modules/approval/approval.guard'
+import { resolvePreviewPolicy } from '@deployer/shared/core/modules/deployment/preview-policy'
+import { maskTarget } from '@deployer/shared/core/modules/notifications/channels-service'
+
+import { recordConfigRevision } from '@/modules/config-history/record'
 
 import type { DatabasePort } from '@project/core/database/database.port'
 import type { CoreEventSync } from '@project/core/ports/core-event-sync.port'
@@ -24,12 +33,20 @@ import {
     ProjectInvalid,
 } from '../domain/project.errors'
 import { configurationRule, rule } from '../project-effects'
-import { ProjectStore } from '../repositories/project.repository'
+import {
+    environmentSlug,
+    ProjectStore,
+} from '../repositories/project.repository'
 
 import {
     assertProjectAccess,
     assertProjectAccessWithRole,
 } from './project-access'
+import {
+    describeEnvironmentConfigIssues,
+    environmentRulesIssues,
+    serviceEnvironmentLinkIssues,
+} from './environment-config-validation'
 import {
     streamProjectEvents,
     type SequencedProjectEvent,
@@ -37,6 +54,7 @@ import {
 
 import type {
     EnvironmentCreateInput,
+    EnvironmentUpdateInput,
     ProjectUpdateInput,
     TemplateCreateInput,
     TemplateUpdateInput,
@@ -79,8 +97,52 @@ function readProjectManifestLock(
     return readManifestLockFromMetadata(metadata) as ProjectManifestLock | null
 }
 
+/**
+ * The notification config as the API shows it.
+ *
+ * `slackWebhookUrl` is a write-only secret: it grants posting to the channel, so the
+ * read returns the same masked form a channel returns (`maskTarget`), never the URL
+ * that a viewer could POST with. `slackWebhookConfigured` is the durable fact a form
+ * needs when the value itself is hidden.
+ */
+function notificationConfigView(settings: ProjectSettings) {
+    const slackWebhookUrl = settings.slackWebhookUrl?.trim() ?? ''
+    return {
+        enableEmailNotifications: settings.enableEmailNotifications ?? true,
+        enableSlackNotifications: settings.enableSlackNotifications ?? false,
+        ...(slackWebhookUrl === ''
+            ? {}
+            : { slackWebhookUrl: maskTarget(slackWebhookUrl) ?? undefined }),
+        slackWebhookConfigured: slackWebhookUrl !== '',
+        emailRecipients: settings.emailRecipients,
+        notifyOnDeploymentSuccess: settings.notifyOnDeploymentSuccess ?? false,
+        notifyOnDeploymentFailure: settings.notifyOnDeploymentFailure ?? true,
+        notifyOnServiceDown: settings.notifyOnServiceDown ?? true,
+    }
+}
+
 /** Dashboard writes are refused on a file-managed project; apply passes `manifest`. */
 type ManifestWriteOrigin = 'ui' | 'manifest'
+
+/**
+ * The legacy `environments.type` column is NOT NULL, but an environment is now
+ * a free-form `name` + a `kind`. Choose its value explicitly here instead of
+ * defaulting to `development` at the DB write: a legacy name maps to itself, a
+ * preview env is `preview`, and any other custom env is `development`.
+ *
+ * ponytail: `type` only matters while deployments still speak the 4-name enum
+ * (PROJ-066). Once they key on the environment id, drop this helper and let the
+ * column be nullable.
+ */
+function legacyEnvironmentType(
+    name: string,
+    kind: 'stable' | 'preview' | 'ephemeral'
+): EnvName {
+    const normalized = name.trim().toLowerCase()
+    const legacy = ENV_NAME_VALUES.find((candidate) => candidate === normalized)
+    if (legacy) return legacy
+    return kind === 'preview' ? 'preview' : 'development'
+}
 
 /** What the template ownership checks need — the row's owner, nothing else. */
 type TemplateOwnership = { projectId?: string | null; isSystem: boolean }
@@ -101,9 +163,10 @@ function isTemplateOwnedBy(
     return template.projectId === projectId
 }
 
-/** The project use cases, composed as Effects over the store. */
-export class ProjectServiceImpl {
-    // ========================================
+/**
+ * The project use cases, composed as Effects over the store.
+ */
+export class ProjectServiceImpl {    // ========================================
     // PROJECT CRUD
     // ========================================
 
@@ -170,6 +233,8 @@ export class ProjectServiceImpl {
                     timestamp: new Date().toISOString(),
                 }
             )
+
+            yield* recordConfigRevision('project', created.id, data.ownerId)
 
             return created
         })
@@ -240,6 +305,8 @@ export class ProjectServiceImpl {
                     timestamp: new Date().toISOString(),
                 }
             )
+
+            yield* recordConfigRevision('project', id, requesterId)
 
             return updated
         })
@@ -642,10 +709,57 @@ export class ProjectServiceImpl {
                 )
             }
 
+            // PROJ-061: rules are read by the deploy path, so an incoherent set
+            // is refused with a named field before it is stored.
+            const issues = environmentRulesIssues(data.rules)
+            if (issues.length > 0) {
+                return yield* Effect.fail(
+                    new ProjectInvalid({
+                        reason: describeEnvironmentConfigIssues(issues),
+                    })
+                )
+            }
+
+            // A stable environment always exists; only preview/ephemeral envs are
+            // brought to life by a trigger (the schema states the same rule).
+            const trigger = data.trigger
+                ? yield* rule(() =>
+                      environmentTriggerSchema.parse(data.trigger)
+                  )
+                : null
+            if (data.kind === 'stable' && trigger !== null) {
+                return yield* Effect.fail(
+                    new ProjectInvalid({
+                        reason: 'A stable environment cannot have a trigger; only preview/ephemeral environments are triggered.',
+                    })
+                )
+            }
+
+            // PROJ-050: name and slug address the environment, so both are
+            // unique per project; the DB index is the race-proof half.
+            const slug = environmentSlug(data.name)
+            const duplicate = yield* projects.findEnvironmentNameOrSlugInProject(
+                projectId,
+                data.name,
+                slug
+            )
+            if (duplicate) {
+                return yield* Effect.fail(
+                    new ProjectConflict({
+                        reason:
+                            duplicate.slug === slug
+                                ? `An environment with the slug "${slug}" already exists in this project`
+                                : `An environment named "${data.name}" already exists in this project`,
+                    })
+                )
+            }
+
             const created = yield* projects.createEnvironment({
                 projectId,
                 name: data.name,
                 kind: data.kind,
+                // Explicit, derived legacy name; never a silent DB-write default.
+                type: legacyEnvironmentType(data.name, data.kind),
                 // Parse loose input rules through the SSOT schema so the DB always
                 // stores the full canonical EnvironmentRules (defaults filled).
                 rules: data.rules
@@ -654,11 +768,7 @@ export class ProjectServiceImpl {
                       )
                     : null,
                 // Parse trigger the same way (source required by the schema).
-                trigger: data.trigger
-                    ? yield* rule(() =>
-                          environmentTriggerSchema.parse(data.trigger)
-                      )
-                    : null,
+                trigger,
                 description: data.description ?? null,
                 domainConfig:
                     data.domainConfig as EnvironmentCreateInput['domainConfig'],
@@ -679,6 +789,8 @@ export class ProjectServiceImpl {
                 }
             )
 
+            yield* recordConfigRevision('environment', created.id, requesterId)
+
             return created
         })
     }
@@ -687,7 +799,7 @@ export class ProjectServiceImpl {
         projectId: string,
         requesterId: string,
         environmentId: string,
-        data: Record<string, unknown>,
+        data: EnvironmentUpdateInput,
         origin: ManifestWriteOrigin = 'ui'
     ) {
         return Effect.gen(function* () {
@@ -715,9 +827,75 @@ export class ProjectServiceImpl {
                     })
                 )
             }
+            // PROJ-050: a rename inherits the same uniqueness rule as a create;
+            // `excludeId` keeps the row's own name/slug from colliding with it.
+            if (data.name !== undefined) {
+                const slug = environmentSlug(data.name)
+                const duplicate =
+                    yield* projects.findEnvironmentNameOrSlugInProject(
+                        projectId,
+                        data.name,
+                        slug,
+                        environmentId
+                    )
+                if (duplicate) {
+                    return yield* Effect.fail(
+                        new ProjectConflict({
+                            reason:
+                                duplicate.slug === slug
+                                    ? `An environment with the slug "${slug}" already exists in this project`
+                                    : `An environment named "${data.name}" already exists in this project`,
+                        })
+                    )
+                }
+            }
+            // PROJ-061: an incoherent rule set is unreachable config, so it is
+            // refused with a named field instead of stored for deploy to miss.
+            // Only when this patch carries rules: a legacy inconsistent row must
+            // still allow an unrelated rename.
+            if (data.rules !== undefined) {
+                const ruleIssues = environmentRulesIssues(data.rules)
+                if (ruleIssues.length > 0) {
+                    return yield* Effect.fail(
+                        new ProjectInvalid({
+                            reason: describeEnvironmentConfigIssues(ruleIssues),
+                        })
+                    )
+                }
+            }
+            // A patch carries only the keys the caller set: absent fields are
+            // left untouched. `rules`/`trigger` are re-parsed through the entity
+            // schemas so a non-HTTP writer (manifest apply) gets the same
+            // rejection an HTTP body would.
+            const patch: EnvironmentUpdateInput = { ...data }
+            if (data.rules !== undefined) {
+                patch.rules = yield* rule(() =>
+                    environmentRulesSchema.parse(data.rules)
+                )
+            }
+            if (data.trigger !== undefined && data.trigger !== null) {
+                patch.trigger = yield* rule(() =>
+                    environmentTriggerSchema.parse(data.trigger)
+                )
+            }
+            // Keep the entity invariant on edits too: a stable environment has no
+            // trigger. Only check it when this patch touches kind or trigger, so a
+            // legacy row does not fail an unrelated rename.
+            if (data.kind !== undefined || data.trigger !== undefined) {
+                const effectiveKind = data.kind ?? env?.kind ?? 'stable'
+                const effectiveTrigger =
+                    data.trigger !== undefined ? patch.trigger : env?.trigger
+                if (effectiveKind === 'stable' && effectiveTrigger != null) {
+                    return yield* Effect.fail(
+                        new ProjectInvalid({
+                            reason: 'A stable environment cannot have a trigger; only preview/ephemeral environments are triggered.',
+                        })
+                    )
+                }
+            }
             const updated = yield* projects.updateEnvironment(
                 environmentId,
-                data
+                patch
             )
             if (!updated) {
                 return yield* Effect.fail(
@@ -727,6 +905,7 @@ export class ProjectServiceImpl {
                     })
                 )
             }
+            yield* recordConfigRevision('environment', environmentId, requesterId)
             return updated
         })
     }
@@ -809,10 +988,31 @@ export class ProjectServiceImpl {
                 )
             }
 
+            // PROJ-061: a clone copies the source rule set verbatim, so the copy
+            // must be as consistent as a direct write — including a kind change
+            // that would leave a stable environment carrying a preview trigger.
+            const kind = data.kind ?? source.kind
+            const issues = environmentRulesIssues(source.rules)
+            if (kind === 'stable' && source.trigger != null) {
+                issues.push({
+                    field: 'trigger',
+                    issues: [
+                        'a cloned stable environment cannot keep the source trigger; clone it as preview/ephemeral instead',
+                    ],
+                })
+            }
+            if (issues.length > 0) {
+                return yield* Effect.fail(
+                    new ProjectInvalid({
+                        reason: describeEnvironmentConfigIssues(issues),
+                    })
+                )
+            }
+
             return yield* projects.createEnvironment({
                 projectId,
                 name: data.name,
-                kind: data.kind ?? source.kind,
+                kind,
                 type: source.type,
                 rules: source.rules,
                 trigger: source.trigger,
@@ -852,6 +1052,31 @@ export class ProjectServiceImpl {
         return Effect.gen(function* () {
             yield* assertProjectAccess(projectId, requesterId, 'admin')
 
+            // PROJ-061: overrides are applied at deploy (DEPLOY-008), so a link
+            // whose two "off" switches disagree, or whose override tree does not
+            // match the schema, is refused instead of stored.
+            const issues = serviceEnvironmentLinkIssues({
+                isEnabled: data.isEnabled,
+                overrides: data.overrides,
+            })
+            if (issues.length > 0) {
+                return yield* Effect.fail(
+                    new ProjectInvalid({
+                        reason: describeEnvironmentConfigIssues(issues),
+                    })
+                )
+            }
+            // Store the canonical override tree (unknown keys dropped) rather
+            // than the loose patch the caller sent.
+            const overrides =
+                data.overrides === undefined || data.overrides === null
+                    ? data.overrides
+                    : yield* rule(() =>
+                          serviceEnvironmentExecutionOverrideSchema.parse(
+                              data.overrides
+                          )
+                      )
+
             const projects = yield* ProjectStore
             const serviceProject = yield* projects.findServiceProjectId(
                 data.serviceId
@@ -873,7 +1098,10 @@ export class ProjectServiceImpl {
                     })
                 )
             }
-            return yield* projects.upsertServiceEnvironmentLink(data)
+            return yield* projects.upsertServiceEnvironmentLink({
+                ...data,
+                overrides,
+            })
         })
     }
 
@@ -1104,6 +1332,7 @@ export class ProjectServiceImpl {
                     new ResourceNotFound({ entity: 'Project', id: projectId })
                 )
             }
+            yield* recordConfigRevision('project', projectId, requesterId)
             const s = (updated.settings ?? {}) as ProjectSettings
             return {
                 name: updated.name,
@@ -1156,6 +1385,7 @@ export class ProjectServiceImpl {
                     new ResourceNotFound({ entity: 'Project', id: projectId })
                 )
             }
+            yield* recordConfigRevision('project', projectId, requesterId)
             const s = (updated.settings ?? {}) as ProjectSettings
             return {
                 defaultEnvironmentVariables: s.defaultEnvironmentVariables,
@@ -1190,10 +1420,13 @@ export class ProjectServiceImpl {
                     project: projectConfig,
                 })
             )
+            // PROJ-071: the policy shown here is the one `resolvePreviewPolicy`
+            // enforces in the fleet, including its defaults and clamping.
+            const preview = resolvePreviewPolicy(project.settings ?? null)
 
             return {
-                autoCleanupDays: s.autoCleanupDays ?? 30,
-                maxPreviewEnvironments: s.maxPreviewEnvironments ?? 10,
+                autoCleanupDays: preview.autoCleanupDays,
+                maxPreviewEnvironments: preview.maxPreviews,
                 deploymentStrategy: resolved.effective.deployment.strategy,
                 healthCheckTimeout: s.healthCheckTimeout ?? 60,
                 deploymentTimeout: s.deploymentTimeout ?? 600,
@@ -1233,10 +1466,12 @@ export class ProjectServiceImpl {
                     new ResourceNotFound({ entity: 'Project', id: projectId })
                 )
             }
+            yield* recordConfigRevision('project', projectId, requesterId)
             const s = (updated.settings ?? {}) as ProjectSettings
+            const preview = resolvePreviewPolicy(updated.settings ?? null)
             return {
-                autoCleanupDays: s.autoCleanupDays ?? 30,
-                maxPreviewEnvironments: s.maxPreviewEnvironments ?? 10,
+                autoCleanupDays: preview.autoCleanupDays,
+                maxPreviewEnvironments: preview.maxPreviews,
                 deploymentStrategy: s.deploymentStrategy ?? 'rolling',
                 healthCheckTimeout: s.healthCheckTimeout ?? 60,
                 deploymentTimeout: s.deploymentTimeout ?? 600,
@@ -1312,6 +1547,7 @@ export class ProjectServiceImpl {
                     new ResourceNotFound({ entity: 'Project', id: projectId })
                 )
             }
+            yield* recordConfigRevision('project', projectId, requesterId)
             const s = (updated.settings ?? {}) as ProjectSettings
             return {
                 webhookSecret: null,
@@ -1368,6 +1604,7 @@ export class ProjectServiceImpl {
                     new ResourceNotFound({ entity: 'Project', id: projectId })
                 )
             }
+            yield* recordConfigRevision('project', projectId, requesterId)
             const s = (updated.settings ?? {}) as ProjectSettings
             return {
                 defaultCpuLimit: s.defaultCpuLimit ?? '0.5',
@@ -1386,15 +1623,7 @@ export class ProjectServiceImpl {
                 'read'
             )
             const s = (project.settings ?? {}) as ProjectSettings
-            return {
-                enableEmailNotifications: s.enableEmailNotifications ?? true,
-                enableSlackNotifications: s.enableSlackNotifications ?? false,
-                slackWebhookUrl: s.slackWebhookUrl,
-                emailRecipients: s.emailRecipients,
-                notifyOnDeploymentSuccess: s.notifyOnDeploymentSuccess ?? false,
-                notifyOnDeploymentFailure: s.notifyOnDeploymentFailure ?? true,
-                notifyOnServiceDown: s.notifyOnServiceDown ?? true,
-            }
+            return notificationConfigView(s)
         })
     }
 
@@ -1415,26 +1644,37 @@ export class ProjectServiceImpl {
         >
     ) {
         return Effect.gen(function* () {
-            yield* assertProjectAccess(projectId, requesterId, 'admin')
+            const project = yield* assertProjectAccess(
+                projectId,
+                requesterId,
+                'admin'
+            )
             const projects = yield* ProjectStore
 
+            // A form that loaded the masked value sends it back unchanged; storing the
+            // mask would replace the webhook with a URL nobody can post to. Only a value
+            // that differs from the mask is a new secret (an empty string clears it).
+            const next = { ...patch }
+            const current = (project.settings ?? {}) as ProjectSettings
+            const currentUrl = current.slackWebhookUrl?.trim() ?? ''
+            if (
+                next.slackWebhookUrl !== undefined &&
+                currentUrl !== '' &&
+                next.slackWebhookUrl === maskTarget(currentUrl)
+            ) {
+                delete next.slackWebhookUrl
+            }
+
             // JSONB merge on the stored row: a concurrent edit of a DIFFERENT key survives.
-            const updated = yield* projects.patchSettings(projectId, patch)
+            const updated = yield* projects.patchSettings(projectId, next)
             if (!updated) {
                 return yield* Effect.fail(
                     new ResourceNotFound({ entity: 'Project', id: projectId })
                 )
             }
+            yield* recordConfigRevision('project', projectId, requesterId)
             const s = (updated.settings ?? {}) as ProjectSettings
-            return {
-                enableEmailNotifications: s.enableEmailNotifications ?? true,
-                enableSlackNotifications: s.enableSlackNotifications ?? false,
-                slackWebhookUrl: s.slackWebhookUrl,
-                emailRecipients: s.emailRecipients,
-                notifyOnDeploymentSuccess: s.notifyOnDeploymentSuccess ?? false,
-                notifyOnDeploymentFailure: s.notifyOnDeploymentFailure ?? true,
-                notifyOnServiceDown: s.notifyOnServiceDown ?? true,
-            }
+            return notificationConfigView(s)
         })
     }
 
@@ -1470,6 +1710,7 @@ export class ProjectServiceImpl {
                     new ResourceNotFound({ entity: 'Project', id: projectId })
                 )
             }
+            yield* recordConfigRevision('project', projectId, requesterId)
             return updated.settings ?? patch
         })
     }

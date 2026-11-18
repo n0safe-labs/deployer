@@ -36,77 +36,54 @@
  * Regenerate with `scripts/gen-bff-delegation.py`; do not hand-edit.
  */
 
-import { Controller } from '@nestjs/common'
-import { Implement } from '@orpc/nest'
+import { Controller } from "@nestjs/common";
+import { Implement } from "@orpc/nest";
 
-import { roleContract } from '@deployer/identity-contracts'
-import { accessDelegated, procedure } from '@deployer/nest-effect'
+import { roleContract } from "@deployer/identity-contracts";
+import { accessDelegated, procedure } from "@deployer/nest-effect";
 
-import { ServiceClients } from '../../../clients/service-clients'
+import { ServiceClients } from "../../../clients/service-clients";
 
 @Controller()
 export class RoleDelegationController {
-    @Implement(roleContract.list)
-    list() {
-        return procedure(roleContract.list)
-            .use(
-                accessDelegated(
-                    'identity decides this procedure; the BFF forwards the caller credentials'
-                )
-            )
-            .effect(function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('identity', roleContract)
-                    .list(input)
-            })
-    }
 
-    @Implement(roleContract.create)
-    create() {
-        return procedure(roleContract.create)
-            .use(
-                accessDelegated(
-                    'identity decides this procedure; the BFF forwards the caller credentials'
-                )
-            )
-            .effect(function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('identity', roleContract)
-                    .create(input)
-            })
-    }
+	@Implement(roleContract.list)
+	list() {
+		return procedure(roleContract.list)
+			.use(accessDelegated("identity decides this procedure; the BFF forwards the caller credentials"))
+			.effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("identity", roleContract).list(input);
+		});
+	}
 
-    @Implement(roleContract.update)
-    update() {
-        return procedure(roleContract.update)
-            .use(
-                accessDelegated(
-                    'identity decides this procedure; the BFF forwards the caller credentials'
-                )
-            )
-            .effect(function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('identity', roleContract)
-                    .update(input)
-            })
-    }
+	@Implement(roleContract.create)
+	create() {
+		return procedure(roleContract.create)
+			.use(accessDelegated("identity decides this procedure; the BFF forwards the caller credentials"))
+			.effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("identity", roleContract).create(input);
+		});
+	}
 
-    @Implement(roleContract.delete)
-    delete() {
-        return procedure(roleContract.delete)
-            .use(
-                accessDelegated(
-                    'identity decides this procedure; the BFF forwards the caller credentials'
-                )
-            )
-            .effect(function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('identity', roleContract)
-                    .delete(input)
-            })
-    }
+	@Implement(roleContract.update)
+	update() {
+		return procedure(roleContract.update)
+			.use(accessDelegated("identity decides this procedure; the BFF forwards the caller credentials"))
+			.effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("identity", roleContract).update(input);
+		});
+	}
+
+	@Implement(roleContract.delete)
+	delete() {
+		return procedure(roleContract.delete)
+			.use(accessDelegated("identity decides this procedure; the BFF forwards the caller credentials"))
+			.effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("identity", roleContract).delete(input);
+		});
+	}
 }

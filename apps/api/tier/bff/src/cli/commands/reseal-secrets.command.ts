@@ -12,6 +12,7 @@ import {
 } from '@deployer/nest-schema/codecs/reseal'
 import * as globalSchema from '@deployer/nest-schema/global'
 import { GLOBAL_DATABASE_POOL } from '@deployer/shared/core/modules/database/database-connection'
+import { sealStoredProjectSettingsSecrets } from '@deployer/shared/core/modules/secrets/project-settings-secrets'
 
 import { registerSchemaCodecs } from '@/config/drizzle/schema-codecs'
 
@@ -111,6 +112,13 @@ export class ResealSecretsCommand extends CommandRunner {
                 `${dryRun ? 'DRY RUN' : 'APPLY'}: ${String(targets.length)} encrypted column(s) found`
             )
 
+            // PROJ-022: the two secrets inside `projects.settings` are sealed per
+            // value (the settings blob itself cannot be sealed — config updaters
+            // merge keys in SQL), so the column probe above cannot see them. Run
+            // their sweep in every mode, including `--to-current`: it always ends
+            // under the current key generation.
+            await this.sealProjectSettingsSecrets(dryRun)
+
             if (options?.toCurrent === true) {
                 await this.rewriteToCurrent(targets, dryRun, options.batchSize)
                 return
@@ -148,6 +156,28 @@ export class ResealSecretsCommand extends CommandRunner {
             )
             process.exitCode = 1
         }
+    }
+
+    /**
+     * The `projects.settings` half of the sweep (PROJ-022): the settings blob is merged
+     * key-by-key in SQL, so its two secrets are sealed per value and no column probe can
+     * reach them. Only row ids and counts are logged, never a value.
+     */
+    private async sealProjectSettingsSecrets(dryRun: boolean): Promise<void> {
+        const report = await sealStoredProjectSettingsSecrets(this.pool, {
+            dryRun,
+        })
+        this.logger.log(
+            `projects.settings(webhookSecret,basicAuthPassword): scanned=${String(report.scanned)} ` +
+                `${dryRun ? 'would-reseal' : 'resealed'}=${String(report.rewritten)}` +
+                (report.conflicts > 0
+                    ? ` conflicts=${String(report.conflicts)} (re-run to pick them up)`
+                    : '') +
+                (report.failed.length > 0
+                    ? ` UNDECRYPTABLE ids=[${report.failed.slice(0, 10).join(',')}${report.failed.length > 10 ? ',…' : ''}]`
+                    : '')
+        )
+        if (report.failed.length > 0) process.exitCode = 1
     }
 
     /** Moves every value to the key generation the codec seals with now, and says what is left under each key. */

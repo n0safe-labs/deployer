@@ -13,7 +13,9 @@ export class TriggerServiceLinkPort extends Context.Service<
     TriggerServiceLinkPort,
     Pick<
         DeploymentRepository,
-        'findServicesBySourceUrl' | 'getDeploymentEnforcementSeed'
+        | 'findServicesBySourceUrl'
+        | 'findEnvironmentTriggers'
+        | 'getDeploymentEnforcementSeed'
     >
 >()('runtime/TriggerServiceLinkPort') {}
 export class SystemDeploymentsPort extends Context.Service<

@@ -1,5 +1,6 @@
 import * as z from 'zod'
 
+import { serviceVolumeTypeSchema } from '@deployer/contracts-entities'
 import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 
 /**
@@ -15,10 +16,21 @@ const serviceDeletionVolumeSchema = z.object({
     /** Stable identity: survives redeploys and service renames. */
     name: z.string(),
     mountPath: z.string(),
-    /** Bind source path, or null for a Docker volume. */
+    /** Bind source path, NFS export or S3 URI, or null for a Docker volume. */
     source: z.string().nullable(),
-    type: z.enum(['bind', 'volume']),
+    /**
+     * `volume` is the only type teardown may delete; host- and provider-owned
+     * storage (`bind`/`nfs`/`s3`) is always kept.
+     */
+    type: serviceVolumeTypeSchema,
     readOnly: z.boolean(),
+    /** DEPLOY-125: previews mount this volume instead of a per-preview copy. */
+    shareWithPreviews: z.boolean(),
+    /**
+     * What an explicit teardown (`volumes: 'delete'`) removes: Docker volumes
+     * only. Host- and provider-owned storage is always kept.
+     */
+    deletable: z.boolean(),
 })
 
 const serviceDeletionImpactOutputSchema = z.object({

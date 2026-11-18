@@ -3,6 +3,10 @@
  *
  * Pure functions only — the controller applies them before it hands the event to the
  * dispatch/relay path, so a skipped event never reaches a deployment decision.
+ *
+ * `changedFilesFromPush` lives in `@deployer/contracts-entities` alongside the watch
+ * paths that evaluate it (PROJ-046): the fleet gate and the runtime push trigger must
+ * read the same file list.
  */
 
 /** Markers that ask for no deployment, in a PR title or a commit message. */
@@ -29,26 +33,4 @@ export function skipMarker(
 /** `refs/heads/main` → `main`; `refs/tags/v1` → `v1`. */
 export function shortRef(ref: string): string {
     return ref.replace(/^refs\/(heads|tags)\//, '')
-}
-
-type PushPayloadLike = {
-    commits?: readonly {
-        added?: readonly string[]
-        modified?: readonly string[]
-        removed?: readonly string[]
-    }[]
-}
-
-/**
- * Every file a push touched. GitHub sends the per-commit diff lists on the event,
- * so watch paths are evaluated without a second API call.
- */
-export function changedFilesFromPush(payload: PushPayloadLike): string[] {
-    const files = new Set<string>()
-    for (const commit of payload.commits ?? []) {
-        for (const file of commit.added ?? []) files.add(file)
-        for (const file of commit.modified ?? []) files.add(file)
-        for (const file of commit.removed ?? []) files.add(file)
-    }
-    return [...files]
 }

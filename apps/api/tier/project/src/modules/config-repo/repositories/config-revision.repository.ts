@@ -261,15 +261,41 @@ class ConfigRepoStoreImpl {
         })
     }
 
+    /**
+     * The git history: applied commits only. Dashboard revisions (PROJ-029) have
+     * their own slot (`ConfigRevisionStore.listFor`), because a commit-shaped
+     * reader must not be handed a row with no commit.
+     */
     history(limit: number) {
         return Effect.gen(function* () {
             const { db } = yield* DatabasePort
-            return yield* Effect.promise(() =>
+            const rows = yield* Effect.promise(() =>
                 db
                     .select()
                     .from(configRevisions)
+                    .where(eq(configRevisions.source, 'git'))
                     .orderBy(desc(configRevisions.appliedAt))
                     .limit(limit)
+            )
+            // Every git row has these by construction (the writer sets them); the
+            // columns are nullable only because dashboard rows leave them empty.
+            return rows.flatMap((row) =>
+                row.commitSha === null ||
+                row.authorName === null ||
+                row.authorEmail === null ||
+                row.expectedPlanHash === null ||
+                row.actualPlanHash === null
+                    ? []
+                    : [
+                          {
+                              ...row,
+                              commitSha: row.commitSha,
+                              authorName: row.authorName,
+                              authorEmail: row.authorEmail,
+                              expectedPlanHash: row.expectedPlanHash,
+                              actualPlanHash: row.actualPlanHash,
+                          },
+                      ]
             )
         })
     }

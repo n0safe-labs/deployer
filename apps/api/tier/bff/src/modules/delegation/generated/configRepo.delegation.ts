@@ -36,141 +36,124 @@
  * Regenerate with `scripts/gen-bff-delegation.py`; do not hand-edit.
  */
 
-import { Controller } from '@nestjs/common'
-import { Implement } from '@orpc/nest'
+import { Controller } from "@nestjs/common";
+import { Implement } from "@orpc/nest";
 
-import { accessDelegated, procedure } from '@deployer/nest-effect'
-import { configRepoContract } from '@deployer/project-contracts'
+import { accessDelegated, procedure } from "@deployer/nest-effect";
+import { configRepoContract } from "@deployer/project-contracts";
 
-import { ServiceClients } from '../../../clients/service-clients'
+import { ServiceClients } from "../../../clients/service-clients";
 
 @Controller()
 export class ConfigRepoDelegationController {
-    @Implement(configRepoContract.status)
-    status() {
-        return procedure(configRepoContract.status)
-            .use(
-                accessDelegated(
-                    'project decides this procedure; the BFF forwards the caller credentials'
-                )
-            )
-            .effect(function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('project', configRepoContract)
-                    .status(input)
-            })
-    }
 
-    @Implement(configRepoContract.plan)
-    plan() {
-        return procedure(configRepoContract.plan)
-            .use(
-                accessDelegated(
-                    'project decides this procedure; the BFF forwards the caller credentials'
-                )
-            )
-            .effect(function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('project', configRepoContract)
-                    .plan(input)
-            })
-    }
+	@Implement(configRepoContract.status)
+	status() {
+		return procedure(configRepoContract.status)
+			.use(accessDelegated("project decides this procedure; the BFF forwards the caller credentials"))
+			.effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("project", configRepoContract).status(input);
+		});
+	}
 
-    @Implement(configRepoContract.apply)
-    apply() {
-        return procedure(configRepoContract.apply)
-            .use(
-                accessDelegated(
-                    'project decides this procedure; the BFF forwards the caller credentials'
-                )
-            )
-            .effect(function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('project', configRepoContract)
-                    .apply(input)
-            })
-    }
+	@Implement(configRepoContract.plan)
+	plan() {
+		return procedure(configRepoContract.plan)
+			.use(accessDelegated("project decides this procedure; the BFF forwards the caller credentials"))
+			.effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("project", configRepoContract).plan(input);
+		});
+	}
 
-    @Implement(configRepoContract.rollback)
-    rollback() {
-        return procedure(configRepoContract.rollback)
-            .use(
-                accessDelegated(
-                    'project decides this procedure; the BFF forwards the caller credentials'
-                )
-            )
-            .effect(function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('project', configRepoContract)
-                    .rollback(input)
-            })
-    }
+	@Implement(configRepoContract.apply)
+	apply() {
+		return procedure(configRepoContract.apply)
+			.use(accessDelegated("project decides this procedure; the BFF forwards the caller credentials"))
+			.effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("project", configRepoContract).apply(input);
+		});
+	}
 
-    @Implement(configRepoContract.drift)
-    drift() {
-        return procedure(configRepoContract.drift)
-            .use(
-                accessDelegated(
-                    'project decides this procedure; the BFF forwards the caller credentials'
-                )
-            )
-            .effect(function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('project', configRepoContract)
-                    .drift(input)
-            })
-    }
+	@Implement(configRepoContract.rollback)
+	rollback() {
+		return procedure(configRepoContract.rollback)
+			.use(accessDelegated("project decides this procedure; the BFF forwards the caller credentials"))
+			.effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("project", configRepoContract).rollback(input);
+		});
+	}
 
-    @Implement(configRepoContract.history)
-    history() {
-        return procedure(configRepoContract.history)
-            .use(
-                accessDelegated(
-                    'project decides this procedure; the BFF forwards the caller credentials'
-                )
-            )
-            .effect(function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('project', configRepoContract)
-                    .history(input)
-            })
-    }
+	@Implement(configRepoContract.drift)
+	drift() {
+		return procedure(configRepoContract.drift)
+			.use(accessDelegated("project decides this procedure; the BFF forwards the caller credentials"))
+			.effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("project", configRepoContract).drift(input);
+		});
+	}
 
-    @Implement(configRepoContract.managed)
-    managed() {
-        return procedure(configRepoContract.managed)
-            .use(
-                accessDelegated(
-                    'project decides this procedure; the BFF forwards the caller credentials'
-                )
-            )
-            .effect(function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('project', configRepoContract)
-                    .managed(input)
-            })
-    }
+	@Implement(configRepoContract.history)
+	history() {
+		return procedure(configRepoContract.history)
+			.use(accessDelegated("project decides this procedure; the BFF forwards the caller credentials"))
+			.effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("project", configRepoContract).history(input);
+		});
+	}
 
-    @Implement(configRepoContract.sync)
-    sync() {
-        return procedure(configRepoContract.sync)
-            .use(
-                accessDelegated(
-                    'project decides this procedure; the BFF forwards the caller credentials'
-                )
-            )
-            .effect(function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('project', configRepoContract)
-                    .sync(input)
-            })
-    }
+	@Implement(configRepoContract.revisions)
+	revisions() {
+		return procedure(configRepoContract.revisions)
+			.use(accessDelegated("project decides this procedure; the BFF forwards the caller credentials"))
+			.effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("project", configRepoContract).revisions(input);
+		});
+	}
+
+	@Implement(configRepoContract.diff)
+	diff() {
+		return procedure(configRepoContract.diff)
+			.use(accessDelegated("project decides this procedure; the BFF forwards the caller credentials"))
+			.effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("project", configRepoContract).diff(input);
+		});
+	}
+
+	@Implement(configRepoContract.restore)
+	restore() {
+		return procedure(configRepoContract.restore)
+			.use(accessDelegated("project decides this procedure; the BFF forwards the caller credentials"))
+			.effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("project", configRepoContract).restore(input);
+		});
+	}
+
+	@Implement(configRepoContract.managed)
+	managed() {
+		return procedure(configRepoContract.managed)
+			.use(accessDelegated("project decides this procedure; the BFF forwards the caller credentials"))
+			.effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("project", configRepoContract).managed(input);
+		});
+	}
+
+	@Implement(configRepoContract.sync)
+	sync() {
+		return procedure(configRepoContract.sync)
+			.use(accessDelegated("project decides this procedure; the BFF forwards the caller credentials"))
+			.effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("project", configRepoContract).sync(input);
+		});
+	}
 }

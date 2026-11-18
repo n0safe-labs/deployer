@@ -1,6 +1,6 @@
 import * as crypto from 'node:crypto'
 
-import { and, eq, ilike, asc, inArray } from 'drizzle-orm'
+import { and, eq, ilike, asc, count, inArray } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import { isRecord } from '@n0safe-labs/type-guards'
@@ -11,6 +11,8 @@ import {
     serviceRunnerConfigUnionSchema,
     implementedContractSchema,
     previewSourceTemplateSchema,
+    servicePortMappingsSchema,
+    serviceProcessesSchema,
 } from '@deployer/contracts-entities'
 import { resolveNodeId } from '@deployer/env'
 import { readTraefikConfig } from '@deployer/nest-schema/codecs/codec-registry'
@@ -33,7 +35,7 @@ import { TraefikConfigBuilder } from '@deployer/shared/core/modules/traefik/conf
 import { listBuilder } from '@deployer/shared/core/utils/drizzle-filter.utils'
 
 import { ProjectConflict } from '@/modules/project/domain/project.errors'
-import { attempt } from '@/modules/project/project-effects'
+import { attempt, translateUniqueViolation } from '@/modules/project/project-effects'
 
 import { DatabasePort } from '@project/core/database/database.port'
 import { ProjectDb } from '@project/core/database/project-db'
@@ -41,6 +43,8 @@ import {
     maskEnvValues,
     mergeEnvironmentUpdate,
     normalizeSecretKeys,
+    normalizeVariableScopes,
+    recordSecretChanges,
     stripMaskedEnvValues,
 } from '@project/modules/service/services/env-secrets'
 
@@ -49,7 +53,12 @@ type ServiceRow = typeof services.$inferSelect
 /** The query builder bound to the transaction's connection (see `ProjectDb`). */
 type DbTransaction = GlobalDatabase
 
-function toDto(row: ServiceRow) {
+/**
+ * The row → DTO map. Exported because it IS the read guarantee (PROJ-021): the
+ * spec asserts a secret row leaves masked, and every read method goes through
+ * here.
+ */
+export function toDto(row: ServiceRow) {
     // The schema package's column is typed `unknown` (it cannot name this app's
     // builder), so the type is re-applied here through the package's generic
     // reader — no cast at the call site, and the app's builder type is enforced.
@@ -79,8 +88,26 @@ function toDto(row: ServiceRow) {
     const network = row.network
         ? (serviceNetworkConfigSchema.safeParse(row.network).data ?? null)
         : null
+    // PROJ-048: legacy garbage must not reach the read model as a typed list.
+    const processes = row.processes
+        ? (serviceProcessesSchema.safeParse(row.processes).data ?? null)
+        : null
+    const portMappings = row.portMappings
+        ? (servicePortMappingsSchema.safeParse(row.portMappings).data ?? null)
+        : null
     return {
         ...row,
+        // PROJ-047: DB columns are free-form text; the contract narrows them.
+        healthCheckMethod:
+            row.healthCheckMethod === 'HEAD'
+                ? ('HEAD' as const)
+                : row.healthCheckMethod === 'POST'
+                  ? ('POST' as const)
+                  : ('GET' as const),
+        healthCheckScheme:
+            row.healthCheckScheme === 'https'
+                ? ('https' as const)
+                : ('http' as const),
         // DEPLOY-081: the deploy-hook HASH never enters the read model — it is always
         // null here, whatever the row holds. The contract wouldn't return it either
         // (its schema has no field for it), but a service row is copied into events,
@@ -95,6 +122,9 @@ function toDto(row: ServiceRow) {
             row.secretEnvironmentVariables
         ),
         secretEnvironmentVariables: row.secretEnvironmentVariables ?? null,
+        // PROJ-021: timestamps and user ids only — the audit carries no value,
+        // so it may leave the server as-is beside the masked map.
+        environmentVariablesAudit: row.environmentVariablesAudit ?? null,
         providerConfig,
         builderConfig,
         traefikConfig:
@@ -102,6 +132,8 @@ function toDto(row: ServiceRow) {
         implementsContract,
         preview,
         network,
+        processes,
+        portMappings,
         createdAt: row.createdAt.toISOString(),
         updatedAt: row.updatedAt.toISOString(),
     }
@@ -296,16 +328,30 @@ async function autoLinkSubServiceDependencies(
 async function insertChildrenRecursive(
     tx: DbTransaction,
     parent: ServiceRow,
-    children: ServiceCreateInput[]
+    children: ServiceCreateInput[],
+    actorId: string
 ): Promise<ServiceRow[]> {
     const inserted: ServiceRow[] = []
     const childDepth = parent.depth + 1
     const childPath = buildChildPath(parent.parentPath, parent.id)
+    const now = new Date().toISOString()
 
     // ── Pass 1: insert all sibling rows (so name-based dependsOn can
     //    resolve against any sibling, regardless of manifest order). ──
     const insertedLevel: { input: ServiceCreateInput; row: ServiceRow }[] = []
     for (const child of children) {
+        // A mask echoed from a clone/import has no stored value to keep.
+        const environmentValues = stripMaskedEnvValues(
+            child.environmentVariables ?? null
+        )
+        const secretKeys = normalizeSecretKeys(
+            child.secretEnvironmentVariables,
+            environmentValues
+        )
+        const scopes = normalizeVariableScopes(
+            child.environmentVariableScopes,
+            environmentValues
+        )
         const [row] = await tx
             .insert(services)
             .values({
@@ -320,19 +366,39 @@ async function insertChildrenRecursive(
                 providerConfig: child.providerConfig ?? null,
                 builderConfig: child.builderConfig ?? null,
                 port: child.port ?? null,
-                // A mask echoed from a clone/import has no stored value to keep.
-                environmentVariables: stripMaskedEnvValues(
-                    child.environmentVariables ?? null
-                ),
-                secretEnvironmentVariables: normalizeSecretKeys(
-                    child.secretEnvironmentVariables,
-                    stripMaskedEnvValues(child.environmentVariables ?? null)
-                ),
+                processes: child.processes ?? null,
+                portMappings: child.portMappings ?? null,
+                environmentVariables: environmentValues,
+                secretEnvironmentVariables: secretKeys,
+                environmentVariableScopes: scopes,
+                environmentVariablesAudit: recordSecretChanges({
+                    previous: null,
+                    next: environmentValues,
+                    secretKeys,
+                    by: actorId,
+                    at: now,
+                }),
                 resourceLimits: child.resourceLimits ?? null,
+                replicas: child.replicas ?? 1,
+                restartPolicy: child.restartPolicy ?? null,
                 healthCheckPath: child.healthCheckPath ?? '/health',
                 healthCheckInterval: child.healthCheckInterval ?? 30,
                 healthCheckTimeout: child.healthCheckTimeout ?? 10,
                 healthCheckRetries: child.healthCheckRetries ?? 3,
+                healthCheckMethod:
+                    child.healthCheckMethod === 'HEAD' ||
+                    child.healthCheckMethod === 'POST'
+                        ? child.healthCheckMethod
+                        : 'GET',
+                healthCheckScheme:
+                    child.healthCheckScheme === 'https' ? 'https' : 'http',
+                healthCheckHost: child.healthCheckHost ?? '127.0.0.1',
+                healthCheckPort: child.healthCheckPort ?? null,
+                healthCheckStartPeriod: child.healthCheckStartPeriod ?? 0,
+                healthCheckExpectedStatus:
+                    child.healthCheckExpectedStatus ?? null,
+                healthCheckExpectedText: child.healthCheckExpectedText ?? null,
+                healthCheckCommand: child.healthCheckCommand ?? null,
                 deploymentRetention: child.deploymentRetention ?? undefined,
                 traefikConfig: child.traefikConfig
                     ? TraefikConfigBuilder.load(
@@ -360,7 +426,12 @@ async function insertChildrenRecursive(
     // ── Pass 2: recurse into grandchildren (each child is a namespace). ──
     for (const { input: child, row } of insertedLevel) {
         if (child.children && child.children.length > 0) {
-            const grand = await insertChildrenRecursive(tx, row, child.children)
+            const grand = await insertChildrenRecursive(
+                tx,
+                row,
+                child.children,
+                actorId
+            )
             inserted.push(...grand)
         }
     }
@@ -478,6 +549,31 @@ export class ServiceStoreImpl {
     }
 
     /**
+     * The id of the service in this project that already owns `name`, if any
+     * (PROJ-049). `services_project_name_uniq` enforces the same thing; this
+     * read is what turns the ordinary case into a readable 409 before the
+     * insert.
+     */
+    findByNameInProject(projectId: string, name: string) {
+        return Effect.gen(function* () {
+            const { db } = yield* DatabasePort
+            return yield* attempt(async () => {
+                const [row] = await db
+                    .select({ id: services.id })
+                    .from(services)
+                    .where(
+                        and(
+                            eq(services.projectId, projectId),
+                            eq(services.name, name)
+                        )
+                    )
+                    .limit(1)
+                return row?.id ?? null
+            })
+        })
+    }
+
+    /**
      * Read a project's raw settings JSONB (for the contract registry used by
      * the preview-topology dry-run resolver).
      */
@@ -491,6 +587,23 @@ export class ServiceStoreImpl {
                     .where(eq(projects.id, projectId))
                     .limit(1)
                 return row?.settings ?? null
+            })
+        })
+    }
+
+    /**
+     * How many service rows the project owns, sub-services included (PROJ-082:
+     * the `maxServicesPerProject` quota counts every row, not only the roots).
+     */
+    countByProject(projectId: string) {
+        return Effect.gen(function* () {
+            const { db } = yield* DatabasePort
+            return yield* attempt(async () => {
+                const [row] = await db
+                    .select({ value: count() })
+                    .from(services)
+                    .where(eq(services.projectId, projectId))
+                return row?.value ?? 0
             })
         })
     }
@@ -543,103 +656,141 @@ export class ServiceStoreImpl {
         input: ServiceCreateInput & {
             parentId?: string | null
             children?: ServiceCreateInput[]
-        }
+        },
+        actorId: string
     ) {
         return Effect.gen(function* () {
             const database = yield* ProjectDb
-            const rows = yield* database.transaction(
-                database.use(async (db) => {
-                    return (async (tx: typeof db) => {
-                        // 1) Resolve the parent row (if any) to compute path/depth.
-                        let parentRow: ServiceRow | undefined
-                        if (input.parentId) {
-                            const [parent] = await tx
-                                .select()
-                                .from(services)
-                                .where(eq(services.id, input.parentId))
-                                .limit(1)
-                            parentRow = parent
-                            if (!parent) {
+            const rows = yield* translateUniqueViolation(
+                database.transaction(
+                    database.use(async (db) => {
+                        return (async (tx: typeof db) => {
+                            const now = new Date().toISOString()
+                            // 1) Resolve the parent row (if any) to compute path/depth.
+                            let parentRow: ServiceRow | undefined
+                            if (input.parentId) {
+                                const [parent] = await tx
+                                    .select()
+                                    .from(services)
+                                    .where(eq(services.id, input.parentId))
+                                    .limit(1)
+                                parentRow = parent
+                                if (!parent) {
+                                    return []
+                                }
+                            }
+                            const depth = parentRow ? parentRow.depth + 1 : 0
+                            const parentPath = parentRow
+                                ? buildChildPath(parentRow.parentPath, parentRow.id)
+                                : null
+
+                            // A mask echoed from a clone/import has no stored value
+                            // to keep; the secret list follows the stripped map.
+                            const environmentValues = stripMaskedEnvValues(
+                                input.environmentVariables ?? null
+                            )
+                            const secretKeys = normalizeSecretKeys(
+                                input.secretEnvironmentVariables,
+                                environmentValues
+                            )
+                            const scopes = normalizeVariableScopes(
+                                input.environmentVariableScopes,
+                                environmentValues
+                            )
+
+                            // 2) Insert the root row.
+                            const [created] = await tx
+                                .insert(services)
+                                .values({
+                                    projectId: input.projectId,
+                                    name: input.name,
+                                    type: input.type,
+                                    providerId: input.providerId,
+                                    builderId: input.builderId,
+                                    description: input.description ?? null,
+                                    providerConfig: input.providerConfig ?? null,
+                                    builderConfig: input.builderConfig ?? null,
+                                    port: input.port ?? null,
+                                    processes: input.processes ?? null,
+                                    portMappings: input.portMappings ?? null,
+                                    environmentVariables: environmentValues,
+                                    secretEnvironmentVariables: secretKeys,
+                                    environmentVariableScopes: scopes,
+                                    environmentVariablesAudit: recordSecretChanges({
+                                        previous: null,
+                                        next: environmentValues,
+                                        secretKeys,
+                                        by: actorId,
+                                        at: now,
+                                    }),
+                                    resourceLimits: input.resourceLimits ?? null,
+                                    replicas: input.replicas ?? 1,
+                                    restartPolicy: input.restartPolicy ?? null,
+                                    healthCheckPath:
+                                        input.healthCheckPath ?? '/health',
+                                    healthCheckInterval:
+                                        input.healthCheckInterval ?? 30,
+                                    healthCheckTimeout:
+                                        input.healthCheckTimeout ?? 10,
+                                    healthCheckRetries:
+                                        input.healthCheckRetries ?? 3,
+                                    healthCheckMethod:
+                                        input.healthCheckMethod ?? 'GET',
+                                    healthCheckScheme:
+                                        input.healthCheckScheme ?? 'http',
+                                    healthCheckHost:
+                                        input.healthCheckHost ?? '127.0.0.1',
+                                    healthCheckPort: input.healthCheckPort ?? null,
+                                    healthCheckStartPeriod:
+                                        input.healthCheckStartPeriod ?? 0,
+                                    healthCheckExpectedStatus:
+                                        input.healthCheckExpectedStatus ?? null,
+                                    healthCheckExpectedText:
+                                        input.healthCheckExpectedText ?? null,
+                                    healthCheckCommand:
+                                        input.healthCheckCommand ?? null,
+                                    deploymentRetention:
+                                        input.deploymentRetention ?? undefined,
+                                    traefikConfig: input.traefikConfig
+                                        ? TraefikConfigBuilder.load(
+                                              JSON.stringify(input.traefikConfig)
+                                          )
+                                        : undefined,
+                                    customDomains: input.customDomains ?? null,
+                                    network: input.network ?? null,
+                                    implementsContract:
+                                        input.implementsContract ?? null,
+                                    preview: input.preview ?? null,
+                                    parentId: input.parentId ?? null,
+                                    parentPath,
+                                    depth,
+                                    metadata: input.metadata ?? null,
+                                })
+                                .returning()
+
+                            if (!created) {
                                 return []
                             }
-                        }
-                        const depth = parentRow ? parentRow.depth + 1 : 0
-                        const parentPath = parentRow
-                            ? buildChildPath(parentRow.parentPath, parentRow.id)
-                            : null
 
-                        // 2) Insert the root row.
-                        const [created] = await tx
-                            .insert(services)
-                            .values({
-                                projectId: input.projectId,
-                                name: input.name,
-                                type: input.type,
-                                providerId: input.providerId,
-                                builderId: input.builderId,
-                                description: input.description ?? null,
-                                providerConfig: input.providerConfig ?? null,
-                                builderConfig: input.builderConfig ?? null,
-                                port: input.port ?? null,
-                                environmentVariables: stripMaskedEnvValues(
-                                    input.environmentVariables ?? null
-                                ),
-                                secretEnvironmentVariables: normalizeSecretKeys(
-                                    input.secretEnvironmentVariables,
-                                    stripMaskedEnvValues(
-                                        input.environmentVariables ?? null
-                                    )
-                                ),
-                                resourceLimits: input.resourceLimits ?? null,
-                                healthCheckPath:
-                                    input.healthCheckPath ?? '/health',
-                                healthCheckInterval:
-                                    input.healthCheckInterval ?? 30,
-                                healthCheckTimeout:
-                                    input.healthCheckTimeout ?? 10,
-                                healthCheckRetries:
-                                    input.healthCheckRetries ?? 3,
-                                deploymentRetention:
-                                    input.deploymentRetention ?? undefined,
-                                traefikConfig: input.traefikConfig
-                                    ? TraefikConfigBuilder.load(
-                                          JSON.stringify(input.traefikConfig)
-                                      )
-                                    : undefined,
-                                customDomains: input.customDomains ?? null,
-                                network: input.network ?? null,
-                                implementsContract:
-                                    input.implementsContract ?? null,
-                                preview: input.preview ?? null,
-                                parentId: input.parentId ?? null,
-                                parentPath,
-                                depth,
-                                metadata: input.metadata ?? null,
-                            })
-                            .returning()
+                            await insertCreatedEvent(tx, created)
 
-                        if (!created) {
-                            return []
-                        }
+                            // 3) Recursively insert children in the same transaction.
+                            const allRows: ServiceRow[] = [created]
+                            if (input.children && input.children.length > 0) {
+                                const childRows = await insertChildrenRecursive(
+                                    tx,
+                                    created,
+                                    input.children,
+                                    actorId
+                                )
+                                allRows.push(...childRows)
+                            }
 
-                        await insertCreatedEvent(tx, created)
-
-                        // 3) Recursively insert children in the same transaction.
-                        const allRows: ServiceRow[] = [created]
-                        if (input.children && input.children.length > 0) {
-                            const childRows = await insertChildrenRecursive(
-                                tx,
-                                created,
-                                input.children
-                            )
-                            allRows.push(...childRows)
-                        }
-
-                        return allRows
-                    })(db)
-                })
+                            return allRows
+                        })(db)
+                    })
+                )
             )
-
             const firstRow = rows[0]
             if (!firstRow) {
                 return yield* Effect.fail(
@@ -723,140 +874,179 @@ export class ServiceStoreImpl {
 
     update(
         id: string,
-        input: Omit<ServiceUpdateInput, 'id'> & { parentId?: string | null }
+        input: Omit<ServiceUpdateInput, 'id'> & { parentId?: string | null },
+        /** The caller, for the secret audit. Absent for internal writes. */
+        actorId?: string
     ) {
         return Effect.gen(function* () {
             const database = yield* ProjectDb
-            return yield* database.transaction(
-                database.use(async (db) => {
-                    const {
-                        traefikConfig: rawTraefikConfig,
-                        metadata,
-                        environmentVariables: incomingEnv,
-                        secretEnvironmentVariables: incomingSecretKeys,
-                        ...restInput
-                    } = input
-                    const rows = await (async (tx: typeof db) => {
-                        const [current] = await tx
-                            .select()
-                            .from(services)
-                            .where(eq(services.id, id))
-                            .limit(1)
-                        if (!current) {
-                            return []
-                        }
-
-                        // PROJ-021: a secret the caller echoed back masked keeps
-                        // the stored value; a new value (or a new key) is written.
-                        const environment = mergeEnvironmentUpdate({
+            return yield* translateUniqueViolation(
+                database.transaction(
+                    database.use(async (db) => {
+                        const {
+                            traefikConfig: rawTraefikConfig,
+                            metadata,
                             environmentVariables: incomingEnv,
                             secretEnvironmentVariables: incomingSecretKeys,
-                            current: current.environmentVariables,
-                            currentSecretKeys:
-                                current.secretEnvironmentVariables,
-                        })
-
-                        // Reparenting: compute the new depth/path and re-stamp the whole subtree.
-                        let newDepth = current.depth
-                        let newParentPath = current.parentPath
-                        let needsSubtreeRebuild = false
-                        if (
-                            input.parentId !== undefined &&
-                            input.parentId !== current.parentId
-                        ) {
-                            needsSubtreeRebuild = true
-                            if (input.parentId) {
-                                if (input.parentId === id) {
-                                    // A service cannot be its own parent.
-                                    return []
-                                }
-                                const [parent] = await tx
-                                    .select()
-                                    .from(services)
-                                    .where(eq(services.id, input.parentId))
-                                    .limit(1)
-                                if (!parent) {
-                                    return []
-                                }
-                                newDepth = parent.depth + 1
-                                newParentPath = buildChildPath(
-                                    parent.parentPath,
-                                    parent.id
-                                )
-                            } else {
-                                newDepth = 0
-                                newParentPath = null
+                            environmentVariableScopes: incomingScopes,
+                            ...restInput
+                        } = input
+                        const rows = await (async (tx: typeof db) => {
+                            const [current] = await tx
+                                .select()
+                                .from(services)
+                                .where(eq(services.id, id))
+                                .limit(1)
+                            if (!current) {
+                                return []
                             }
-                        }
 
-                        const [updated] = await tx
-                            .update(services)
-                            .set({
-                                ...restInput,
-                                ...environment,
-                                ...(input.parentId !== undefined
-                                    ? { parentId: input.parentId ?? null }
-                                    : {}),
-                                ...(needsSubtreeRebuild
-                                    ? {
-                                          depth: newDepth,
-                                          parentPath: newParentPath,
-                                      }
-                                    : {}),
-                                ...(rawTraefikConfig !== undefined
-                                    ? {
-                                          traefikConfig: rawTraefikConfig
-                                              ? TraefikConfigBuilder.load(
-                                                    JSON.stringify(
-                                                        rawTraefikConfig
+                            // PROJ-021: a secret the caller echoed back masked keeps
+                            // the stored value; a new value (or a new key) is written.
+                            const environment = mergeEnvironmentUpdate({
+                                environmentVariables: incomingEnv,
+                                secretEnvironmentVariables: incomingSecretKeys,
+                                environmentVariableScopes: incomingScopes,
+                                current: current.environmentVariables,
+                                currentSecretKeys:
+                                    current.secretEnvironmentVariables,
+                                currentScopes: current.environmentVariableScopes,
+                            })
+                            // PROJ-021: "last changed by/at", per secret key. Only
+                            // rewritten when the variable layer was addressed, so an
+                            // unrelated save cannot forge an author — and only when a
+                            // caller is known: an internal write (network sync, DNS
+                            // cleanup) must not invent one.
+                            let environmentAudit: {
+                                environmentVariablesAudit?: ServiceRow['environmentVariablesAudit']
+                            } = {}
+                            if (
+                                actorId !== undefined &&
+                                (environment.environmentVariables !== undefined ||
+                                    environment.secretEnvironmentVariables !==
+                                        undefined)
+                            ) {
+                                environmentAudit = {
+                                    environmentVariablesAudit: recordSecretChanges({
+                                        previous: current.environmentVariables,
+                                        next:
+                                            environment.environmentVariables ===
+                                            undefined
+                                                ? current.environmentVariables
+                                                : environment.environmentVariables,
+                                        secretKeys:
+                                            environment.secretEnvironmentVariables,
+                                        previousAudit:
+                                            current.environmentVariablesAudit,
+                                        by: actorId,
+                                        at: new Date().toISOString(),
+                                    }),
+                                }
+                            }
+
+                            // Reparenting: compute the new depth/path and re-stamp the whole subtree.
+                            let newDepth = current.depth
+                            let newParentPath = current.parentPath
+                            let needsSubtreeRebuild = false
+                            if (
+                                input.parentId !== undefined &&
+                                input.parentId !== current.parentId
+                            ) {
+                                needsSubtreeRebuild = true
+                                if (input.parentId) {
+                                    if (input.parentId === id) {
+                                        // A service cannot be its own parent.
+                                        return []
+                                    }
+                                    const [parent] = await tx
+                                        .select()
+                                        .from(services)
+                                        .where(eq(services.id, input.parentId))
+                                        .limit(1)
+                                    if (!parent) {
+                                        return []
+                                    }
+                                    newDepth = parent.depth + 1
+                                    newParentPath = buildChildPath(
+                                        parent.parentPath,
+                                        parent.id
+                                    )
+                                } else {
+                                    newDepth = 0
+                                    newParentPath = null
+                                }
+                            }
+
+                            const [updated] = await tx
+                                .update(services)
+                                .set({
+                                    ...restInput,
+                                    ...environment,
+                                    ...environmentAudit,
+                                    ...(input.parentId !== undefined
+                                        ? { parentId: input.parentId ?? null }
+                                        : {}),
+                                    ...(needsSubtreeRebuild
+                                        ? {
+                                              depth: newDepth,
+                                              parentPath: newParentPath,
+                                          }
+                                        : {}),
+                                    ...(rawTraefikConfig !== undefined
+                                        ? {
+                                              traefikConfig: rawTraefikConfig
+                                                  ? TraefikConfigBuilder.load(
+                                                        JSON.stringify(
+                                                            rawTraefikConfig
+                                                        )
                                                     )
-                                                )
-                                              : null,
-                                      }
-                                    : {}),
-                                ...(metadata !== undefined
-                                    ? {
-                                          metadata: metadata,
-                                      }
-                                    : {}),
+                                                  : null,
+                                          }
+                                        : {}),
+                                    ...(metadata !== undefined
+                                        ? {
+                                              metadata: metadata,
+                                          }
+                                        : {}),
+                                    updatedAt: new Date(),
+                                })
+                                .where(eq(services.id, id))
+                                .returning()
+
+                            if (!updated) {
+                                return []
+                            }
+
+                            // Re-stamp descendants so materialized paths stay consistent.
+                            if (needsSubtreeRebuild) {
+                                await rebuildSubtreePaths(tx, updated)
+                            }
+
+                            await tx.insert(localEventOutbox).values({
+                                id: crypto.randomUUID(),
+                                nodeId: resolveNodeId(),
+                                topic: 'service.updated',
+                                payload: buildDomainEventEnvelope({
+                                    aggregateType: 'service',
+                                    aggregateId: updated.id,
+                                    eventType: 'service.updated',
+                                    payload: {
+                                        serviceId: updated.id,
+                                        projectId: updated.projectId,
+                                    },
+                                }),
+                                state: 'pending',
+                                retryCount: 0,
+                                nextRetryAt: new Date(),
+                                createdAt: new Date(),
                                 updatedAt: new Date(),
                             })
-                            .where(eq(services.id, id))
-                            .returning()
 
-                        if (!updated) {
-                            return []
-                        }
-
-                        // Re-stamp descendants so materialized paths stay consistent.
-                        if (needsSubtreeRebuild) {
-                            await rebuildSubtreePaths(tx, updated)
-                        }
-
-                        await tx.insert(localEventOutbox).values({
-                            id: crypto.randomUUID(),
-                            nodeId: resolveNodeId(),
-                            topic: 'service.updated',
-                            payload: buildDomainEventEnvelope({
-                                aggregateType: 'service',
-                                aggregateId: updated.id,
-                                eventType: 'service.updated',
-                                payload: {
-                                    serviceId: updated.id,
-                                    projectId: updated.projectId,
-                                },
-                            }),
-                            state: 'pending',
-                            retryCount: 0,
-                            nextRetryAt: new Date(),
-                            createdAt: new Date(),
-                            updatedAt: new Date(),
-                        })
-
-                        return [updated]
-                    })(db)
-                    return rows[0] ? toDto(rows[0]) : null
-                })
+                            return [updated]
+                        })(db)
+                        return rows[0] ? toDto(rows[0]) : null
+                    })
+                )
             )
         })
     }

@@ -27,6 +27,10 @@ export const DEFAULT_HEALTH_CHECK = {
     interval: 30,
     timeout: 10,
     retries: 3,
+    method: 'GET',
+    scheme: 'http',
+    host: '127.0.0.1',
+    startPeriod: 0,
 } as const
 
 /** Empty effective-config base — nothing inherited yet. */
@@ -40,6 +44,14 @@ export function emptyEffectiveConfig(): ServiceEffectiveConfig {
             interval: null,
             timeout: null,
             retries: null,
+            method: null,
+            scheme: null,
+            host: null,
+            port: null,
+            startPeriod: null,
+            expectedStatus: null,
+            expectedText: null,
+            command: null,
         },
         deploymentRetention: {},
         providerConfig: null,
@@ -71,6 +83,14 @@ export function mergeServiceConfig(
         | 'healthCheckInterval'
         | 'healthCheckTimeout'
         | 'healthCheckRetries'
+        | 'healthCheckMethod'
+        | 'healthCheckScheme'
+        | 'healthCheckHost'
+        | 'healthCheckPort'
+        | 'healthCheckStartPeriod'
+        | 'healthCheckExpectedStatus'
+        | 'healthCheckExpectedText'
+        | 'healthCheckCommand'
         | 'deploymentRetention'
         | 'providerConfig'
         | 'customDomains'
@@ -86,6 +106,9 @@ export function mergeServiceConfig(
             cpu: own.resourceLimits?.cpu ?? base.resourceLimits?.cpu,
             storage:
                 own.resourceLimits?.storage ?? base.resourceLimits?.storage,
+            reservations:
+                own.resourceLimits?.reservations ??
+                base.resourceLimits?.reservations,
         },
 
         environmentVariables: {
@@ -113,6 +136,43 @@ export function mergeServiceConfig(
                 'retries',
                 own.healthCheckRetries,
                 base.healthCheck?.retries ?? null
+            ),
+            method: pickHealth(
+                'method',
+                own.healthCheckMethod ?? null,
+                base.healthCheck?.method ?? null
+            ),
+            scheme: pickHealth(
+                'scheme',
+                own.healthCheckScheme ?? null,
+                base.healthCheck?.scheme ?? null
+            ),
+            host: pickHealth(
+                'host',
+                own.healthCheckHost ?? null,
+                base.healthCheck?.host ?? null
+            ),
+            startPeriod: pickHealth(
+                'startPeriod',
+                own.healthCheckStartPeriod ?? null,
+                base.healthCheck?.startPeriod ?? null
+            ),
+            // No baked-in default: null/absent means "inherit", a value wins.
+            port: pickHealthOverride(
+                own.healthCheckPort,
+                base.healthCheck?.port
+            ),
+            expectedStatus: pickHealthOverride(
+                own.healthCheckExpectedStatus,
+                base.healthCheck?.expectedStatus
+            ),
+            expectedText: pickHealthOverride(
+                own.healthCheckExpectedText,
+                base.healthCheck?.expectedText
+            ),
+            command: pickHealthOverride(
+                own.healthCheckCommand,
+                base.healthCheck?.command
             ),
         },
 
@@ -160,6 +220,16 @@ function pickHealth<T extends number | string | null>(
         return inherited ?? ownValue
     }
     return ownValue
+}
+
+/** Like {@link pickHealth} for probe fields with no baked-in creation default. */
+function pickHealthOverride<T extends number | string | null>(
+    ownValue: T | null | undefined,
+    inherited: T | null | undefined
+): T | null {
+    return ownValue === null || ownValue === undefined
+        ? (inherited ?? null)
+        : ownValue
 }
 
 /**

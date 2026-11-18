@@ -7,6 +7,7 @@ import {
     jsonb,
     pgEnum,
     integer,
+    uniqueIndex,
 } from 'drizzle-orm/pg-core'
 
 import {
@@ -119,111 +120,140 @@ export const environmentTemplates = pgTable('environment_templates', {
 })
 
 // Environments - actual environment instances
-export const environments = pgTable('environments', {
-    id: uuid('id').primaryKey().defaultRandom(),
-    name: text('name').notNull(),
-    slug: text('slug').notNull(), // URL-safe identifier
-    description: text('description'),
-    type: environmentTypeEnum('type').notNull(),
-    /** The primitive KIND: stable | preview | ephemeral (decoupled from name). */
-    kind: environmentKindEnum('kind').default('stable').notNull(),
-    /** Per-env rules (profiles, autoDeploy, strategy, health gate, replicas…). Null when unset. */
-    rules: jsonb('rules').$type<EnvironmentRules | null>(),
-    /** How a preview/ephemeral env is triggered (PR, branch, webhook, schedule). */
-    trigger: jsonb('trigger').$type<EnvironmentTrigger | null>(),
-    status: environmentStatusEnum('status').default('pending').notNull(),
-    // Optional template association
-    templateId: uuid('template_id').references(() => environmentTemplates.id, {
-        onDelete: 'set null',
-    }),
-    // Project association - environments can be project-specific or global
-    projectId: uuid('project_id')
-        .notNull()
-        .references(() => projects.id, { onDelete: 'cascade' }),
-    // Environment configuration
-    domainConfig: jsonb('domain_config').$type<{
-        baseDomain?: string
-        subdomain?: string
-        customDomain?: string
-        sslEnabled?: boolean
-        sslCertPath?: string
-    }>(),
-    networkConfig: jsonb('network_config').$type<{
-        allowedIPs?: string[]
-        corsOrigins?: string[]
-        rateLimit?: number
-        proxyTimeout?: number
-    }>(),
-    deploymentConfig: jsonb('deployment_config').$type<{
-        autoDeployEnabled?: boolean
-        deploymentStrategy?: 'rolling' | 'blue-green' | 'canary' | 'recreate'
-        healthCheckEnabled?: boolean
-        rollbackEnabled?: boolean
-        maxInstances?: number
-        deployTimeoutMinutes?: number
-    }>(),
-    resourceLimits: jsonb('resource_limits').$type<{
-        memory?: string
-        cpu?: string
-        storage?: string
-        maxServices?: number
-    }>(),
-    // Preview-specific settings
-    previewSettings: jsonb('preview_settings').$type<{
-        autoCleanupEnabled?: boolean
-        cleanupAfterDays?: number
-        sourceType?: 'branch' | 'pr' | 'commit'
-        sourceBranch?: string
-        sourcePR?: number
-        sourceCommit?: string
-        expiresAt?: string
-    }>(),
-    // Metadata
-    metadata: jsonb('metadata').$type<{
-        lastHealthCheck?: string
-        serviceCount?: number
-        deploymentCount?: number
-        lastDeployment?: string
-        accessCount?: number
-        tags?: string[]
-    }>(),
-    isActive: boolean('is_active').default(true).notNull(),
-    createdBy: text('created_by')
-        .notNull()
-        .references(() => user.id, { onDelete: 'cascade' }),
-    createdAt: timestamp('created_at')
-        .$defaultFn(() => new Date())
-        .notNull(),
-    updatedAt: timestamp('updated_at')
-        .$defaultFn(() => new Date())
-        .notNull(),
-})
+export const environments = pgTable(
+    'environments',
+    {
+        id: uuid('id').primaryKey().defaultRandom(),
+        name: text('name').notNull(),
+        slug: text('slug').notNull(), // URL-safe identifier
+        description: text('description'),
+        type: environmentTypeEnum('type').notNull(),
+        /** The primitive KIND: stable | preview | ephemeral (decoupled from name). */
+        kind: environmentKindEnum('kind').default('stable').notNull(),
+        /** Per-env rules (profiles, autoDeploy, strategy, health gate, replicas…). Null when unset. */
+        rules: jsonb('rules').$type<EnvironmentRules | null>(),
+        /** How a preview/ephemeral env is triggered (PR, branch, webhook, schedule). */
+        trigger: jsonb('trigger').$type<EnvironmentTrigger | null>(),
+        status: environmentStatusEnum('status').default('pending').notNull(),
+        // Optional template association
+        templateId: uuid('template_id').references(() => environmentTemplates.id, {
+            onDelete: 'set null',
+        }),
+        // Project association - environments can be project-specific or global
+        projectId: uuid('project_id')
+            .notNull()
+            .references(() => projects.id, { onDelete: 'cascade' }),
+        // Environment configuration
+        domainConfig: jsonb('domain_config').$type<{
+            baseDomain?: string
+            subdomain?: string
+            customDomain?: string
+            sslEnabled?: boolean
+            sslCertPath?: string
+        }>(),
+        networkConfig: jsonb('network_config').$type<{
+            allowedIPs?: string[]
+            corsOrigins?: string[]
+            rateLimit?: number
+            proxyTimeout?: number
+        }>(),
+        deploymentConfig: jsonb('deployment_config').$type<{
+            autoDeployEnabled?: boolean
+            deploymentStrategy?: 'rolling' | 'blue-green' | 'canary' | 'recreate'
+            healthCheckEnabled?: boolean
+            rollbackEnabled?: boolean
+            maxInstances?: number
+            deployTimeoutMinutes?: number
+        }>(),
+        resourceLimits: jsonb('resource_limits').$type<{
+            memory?: string
+            cpu?: string
+            storage?: string
+            maxServices?: number
+        }>(),
+        // Preview-specific settings
+        previewSettings: jsonb('preview_settings').$type<{
+            autoCleanupEnabled?: boolean
+            cleanupAfterDays?: number
+            sourceType?: 'branch' | 'pr' | 'commit'
+            sourceBranch?: string
+            sourcePR?: number
+            sourceCommit?: string
+            expiresAt?: string
+        }>(),
+        // Metadata
+        metadata: jsonb('metadata').$type<{
+            lastHealthCheck?: string
+            serviceCount?: number
+            deploymentCount?: number
+            lastDeployment?: string
+            accessCount?: number
+            tags?: string[]
+        }>(),
+        isActive: boolean('is_active').default(true).notNull(),
+        createdBy: text('created_by')
+            .notNull()
+            .references(() => user.id, { onDelete: 'cascade' }),
+        createdAt: timestamp('created_at')
+            .$defaultFn(() => new Date())
+            .notNull(),
+        updatedAt: timestamp('updated_at')
+            .$defaultFn(() => new Date())
+            .notNull(),
+    },
+    (table) => [
+        // PROJ-050: an environment is addressed by NAME or SLUG (deploy
+        // references accept either), so both must be unique per project —
+        // otherwise the lookup that picks the first row decides the target.
+        uniqueIndex('environments_project_name_uniq').on(
+            table.projectId,
+            table.name
+        ),
+        uniqueIndex('environments_project_slug_uniq').on(
+            table.projectId,
+            table.slug
+        ),
+    ]
+)
 
 // Service × environment link — a service participates in an env with overrides.
-export const serviceEnvironments = pgTable('service_environments', {
-    id: uuid('id').primaryKey().defaultRandom(),
-    serviceId: uuid('service_id')
-        .notNull()
-        .references(() => services.id, { onDelete: 'cascade' }),
-    environmentId: uuid('environment_id')
-        .notNull()
-        .references(() => environments.id, { onDelete: 'cascade' }),
-    isEnabled: boolean('is_enabled').default(true).notNull(),
-    overrides: jsonb('overrides').$type<{
-        disabled?: boolean
-        replicas?: { min?: number; max?: number }
-        strategy?: string
-        providerRefOverride?: string
-        runnerRefOverride?: string
-        dependencyLinkPolicy?: unknown
-    }>(),
-    createdAt: timestamp('created_at')
-        .$defaultFn(() => new Date())
-        .notNull(),
-    updatedAt: timestamp('updated_at')
-        .$defaultFn(() => new Date())
-        .notNull(),
-})
+export const serviceEnvironments = pgTable(
+    'service_environments',
+    {
+        id: uuid('id').primaryKey().defaultRandom(),
+        serviceId: uuid('service_id')
+            .notNull()
+            .references(() => services.id, { onDelete: 'cascade' }),
+        environmentId: uuid('environment_id')
+            .notNull()
+            .references(() => environments.id, { onDelete: 'cascade' }),
+        isEnabled: boolean('is_enabled').default(true).notNull(),
+        overrides: jsonb('overrides').$type<{
+            disabled?: boolean
+            replicas?: { min?: number; max?: number }
+            strategy?: string
+            providerRefOverride?: string
+            runnerRefOverride?: string
+            dependencyLinkPolicy?: unknown
+        }>(),
+        createdAt: timestamp('created_at')
+            .$defaultFn(() => new Date())
+            .notNull(),
+        updatedAt: timestamp('updated_at')
+            .$defaultFn(() => new Date())
+            .notNull(),
+    },
+    (table) => [
+        // The constraint exists in migration 0020 as raw SQL; declaring it here
+        // is what keeps the Drizzle schema and the database from drifting
+        // (PROJ-050). Two rows for one (service, environment) would double the
+        // per-env override the resolver applies.
+        uniqueIndex('service_environments_unique').on(
+            table.serviceId,
+            table.environmentId
+        ),
+    ]
+)
 
 // Environment variables - both static and dynamic
 export const environmentVariables = pgTable('environment_variables', {
@@ -240,6 +270,13 @@ export const environmentVariables = pgTable('environment_variables', {
     // the guarantee does not depend on a form setting the flag correctly.
     value: encryptedText('value').notNull(),
     isSecret: boolean('is_secret').default(false).notNull(),
+    // PROJ-034: the value a PREVIEW deployment gets instead of `value`. Sealed
+    // like `value` — a preview override is usually the less-privileged
+    // credential, but it is still a credential.
+    previewValue: encryptedText('preview_value'),
+    // PROJ-034: the row exists only for previews; a stable environment never
+    // receives it (`is_preview` in the roadmap item).
+    isPreview: boolean('is_preview').default(false).notNull(),
     description: text('description'),
     category: text('category'), // for grouping in UI
     // Dynamic variable support

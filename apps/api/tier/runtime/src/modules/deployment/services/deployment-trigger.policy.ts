@@ -1,3 +1,4 @@
+import { watchPathsMatch } from '@deployer/contracts-entities'
 import { isRecord } from '@n0safe-labs/type-guards'
 
 import type { DeploymentRefusalCode } from '../../../core/runtime.errors'
@@ -41,6 +42,12 @@ export type DeploymentTriggerPolicyInput = {
     readonly providerConfig: Record<string, unknown> | null
     /** The ref this deployment would build; null when the trigger names none. */
     readonly branch: string | null
+    /**
+     * PROJ-046 / DEPLOY-041: the files a push touched, when the trigger knows them.
+     * `null`/absent means "not a push" (a manual or API deploy), so watch paths
+     * cannot refuse it.
+     */
+    readonly changedFiles?: readonly string[] | null
 }
 
 export type DeploymentTriggerRefusal = {
@@ -73,6 +80,16 @@ function stringField(
     return typeof value === 'string' && value.trim().length > 0
         ? value.trim()
         : null
+}
+
+/** The saved watch list; anything that is not a string is not a pattern. */
+function watchPathsField(
+    record: Record<string, unknown> | null | undefined
+): string[] {
+    const value = record?.watchPaths
+    return Array.isArray(value)
+        ? value.filter((entry): entry is string => typeof entry === 'string')
+        : []
 }
 
 function refuse(
@@ -182,6 +199,25 @@ export function evaluateDeploymentTriggerPolicy(
                 return refuse(
                     'branch_not_tracked',
                     `Branch '${input.branch}' is not the tracked branch '${trackedBranch}'; a push deploys only the tracked branch`
+                )
+            }
+        }
+
+        // PROJ-046 / DEPLOY-041: watch paths are the monorepo filter — a push that
+        // touched none of the service's paths is not that service's release. Only a
+        // trigger that knows the changed files can decide, so a payload without them
+        // (force push, truncated event) still deploys rather than silently dropping.
+        if (input.changedFiles) {
+            const watchPaths = watchPathsField(input.providerConfig)
+            if (!watchPathsMatch(watchPaths, input.changedFiles)) {
+                const named = watchPaths.slice(0, 3).join(', ')
+                const more =
+                    watchPaths.length > 3
+                        ? ` and ${String(watchPaths.length - 3)} more`
+                        : ''
+                return refuse(
+                    'watch_paths_unmatched',
+                    `No changed file matches the service's watch paths (${named}${more}); this push does not deploy it`
                 )
             }
         }

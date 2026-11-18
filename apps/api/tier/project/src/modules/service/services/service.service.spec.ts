@@ -9,6 +9,8 @@ import { ProjectAccessRepository } from '@deployer/shared/core/modules/project/r
 import type { ProjectAccessShape } from '@deployer/shared/core/modules/project/services/project-access.service'
 import { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
 
+import { ConfigRevisionStore } from '@/modules/config-history/repositories/config-history.repository'
+import { ConfigHistoryService } from '@/modules/config-history/services/config-history.service'
 import {
     ProjectConflict,
     ProjectForbidden,
@@ -98,6 +100,8 @@ describe('ServiceService', () => {
         | ProjectStore
         | ServiceStore
         | ServiceEventService
+        | ConfigHistoryService
+        | ConfigRevisionStore
         | DnsProvider
         | ProjectAccessService
         | ProjectAccessRepository
@@ -119,6 +123,12 @@ describe('ServiceService', () => {
                     ServiceEventService,
                     events as unknown as ServiceEventServiceShape
                 ),
+                // PROJ-029: config writes append a revision; that ledger has its
+                // own spec, so recording is a no-op here.
+                Effect.provideService(ConfigHistoryService, {
+                    record: () => Effect.succeed(null),
+                } as unknown as ConfigHistoryService['Service']),
+                Effect.provideService(ConfigRevisionStore, {} as never),
                 Effect.provideService(DnsProvider, {} as never),
                 // The forwarded-auth port reads the request per call; no fake needs it here.
                 Effect.provideService(HttpRequest, {} as never),
@@ -150,6 +160,8 @@ describe('ServiceService', () => {
             list: vi.fn(() => Effect.succeed({ data: [], meta: {} })),
             findById: vi.fn(() => Effect.succeed(null)),
             getProjectSettings: vi.fn(() => Effect.succeed(null)),
+            countByProject: vi.fn(() => Effect.succeed(0)),
+            findByNameInProject: vi.fn(() => Effect.succeed(null)),
             findAncestors: vi.fn(() => Effect.succeed([])),
             create: vi.fn(() => Effect.succeed(mockService())),
             listChildren: vi.fn(() => Effect.succeed([])),
@@ -205,7 +217,7 @@ describe('ServiceService', () => {
                     },
                 })
             ),
-            projectConfigFromSettings: vi.fn(),
+            projectConfigFromSettings: vi.fn(() => ({})),
             serviceConfigFromRecord: vi.fn(() => ({}) as never),
         }
 
@@ -514,6 +526,211 @@ describe('ServiceService', () => {
                 })
             )
         })
+
+        /** PROJ-082: `maxServicesPerProject` is a write-time quota, not a hint. */
+        it('refuses a create above the project service quota', async () => {
+            store.getProjectSettings = vi.fn(() =>
+                Effect.succeed({ maxServicesPerProject: 2 })
+            )
+            store.countByProject = vi.fn(() => Effect.succeed(2))
+
+            await expect(
+                run(
+                    service.createService(
+                        {
+                            projectId: 'proj-1',
+                            name: 'api',
+                            type: 'application',
+                            providerId: 'manual',
+                            builderId: 'manual',
+                        } as never,
+                        'user-1'
+                    )
+                )
+            ).rejects.toThrow(/quota reached: 2 of 2 services/)
+
+            expect(store.countByProject).toHaveBeenCalledWith('proj-1')
+            expect(store.create).not.toHaveBeenCalled()
+        })
+
+        /** PROJ-082: the whole requested tree counts, not just the root row. */
+        it('counts the requested children against the quota', async () => {
+            store.getProjectSettings = vi.fn(() =>
+                Effect.succeed({ maxServicesPerProject: 2 })
+            )
+            store.countByProject = vi.fn(() => Effect.succeed(1))
+
+            await expect(
+                run(
+                    service.createService(
+                        {
+                            projectId: 'proj-1',
+                            name: 'stack',
+                            type: 'application',
+                            providerId: 'manual',
+                            builderId: 'manual',
+                            children: [
+                                {
+                                    projectId: 'proj-1',
+                                    name: 'worker',
+                                    type: 'worker',
+                                    providerId: 'manual',
+                                    builderId: 'manual',
+                                },
+                            ],
+                        } as never,
+                        'user-1'
+                    )
+                )
+            ).rejects.toBeInstanceOf(ProjectInvalid)
+
+            expect(store.create).not.toHaveBeenCalled()
+        })
+
+        /** PROJ-049: a name addresses the service, so a duplicate in the project is a 409. */
+        it('refuses a service whose name already exists in the project', async () => {
+            store.findByNameInProject = vi.fn(() =>
+                Effect.succeed('svc-existing')
+            )
+
+            await expect(
+                run(
+                    service.createService(
+                        {
+                            projectId: 'proj-1',
+                            name: 'api',
+                            type: 'application',
+                            providerId: 'manual',
+                            builderId: 'manual',
+                        } as never,
+                        'user-1'
+                    )
+                )
+            ).rejects.toBeInstanceOf(ProjectConflict)
+
+            expect(store.findByNameInProject).toHaveBeenCalledWith(
+                'proj-1',
+                'api'
+            )
+            expect(store.create).not.toHaveBeenCalled()
+        })
+
+        it('creates a service whose name is free in the project', async () => {
+            await run(
+                service.createService(
+                    {
+                        projectId: 'proj-1',
+                        name: 'api',
+                        type: 'application',
+                        providerId: 'manual',
+                        builderId: 'manual',
+                    } as never,
+                    'user-1'
+                )
+            )
+
+            expect(store.create).toHaveBeenCalled()
+        })
+
+        /** PROJ-082: a new service starts with the project's default limits. */        it('applies the project resource defaults to a service that sets none', async () => {
+            store.getProjectSettings = vi.fn(() =>
+                Effect.succeed({
+                    defaultCpuLimit: '0.25',
+                    defaultMemoryLimit: '256Mi',
+                    defaultStorageLimit: '1GB',
+                })
+            )
+
+            await run(
+                service.createService(
+                    {
+                        projectId: 'proj-1',
+                        name: 'api',
+                        type: 'application',
+                        providerId: 'manual',
+                        builderId: 'manual',
+                    } as never,
+                    'user-1'
+                )
+            )
+
+            expect(store.create).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    // PROJ-040: no storage quota consumer, so no storage value.
+                    resourceLimits: { cpu: '0.25', memory: '256Mi' },
+                }),
+                'user-1'
+            )
+        })
+
+        it('keeps an explicit limit and fills only the missing ones', async () => {
+            store.getProjectSettings = vi.fn(() =>
+                Effect.succeed({
+                    defaultCpuLimit: '0.25',
+                    defaultMemoryLimit: '256Mi',
+                })
+            )
+
+            await run(
+                service.createService(
+                    {
+                        projectId: 'proj-1',
+                        name: 'api',
+                        type: 'application',
+                        providerId: 'manual',
+                        builderId: 'manual',
+                        resourceLimits: { cpu: '2' },
+                    } as never,
+                    'user-1'
+                )
+            )
+
+            expect(store.create).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    resourceLimits: { cpu: '2', memory: '256Mi' },
+                }),
+                'user-1'
+            )
+        })
+
+        /** PROJ-082: the resolver's constraint becomes an actionable refusal. */
+        it('refuses a resource request above the project limits', async () => {
+            store.getProjectSettings = vi.fn(() =>
+                Effect.succeed({
+                    defaultCpuLimit: '0.5',
+                    defaultMemoryLimit: '512Mi',
+                })
+            )
+            configuration.resolveStrict = vi.fn(() =>
+                Effect.succeed({
+                    effective: {
+                        constraints: {
+                            providerAllowed: true,
+                            runnerAllowed: true,
+                            resourcesWithinProjectLimits: false,
+                        },
+                    },
+                })
+            )
+
+            await expect(
+                run(
+                    service.createService(
+                        {
+                            projectId: 'proj-1',
+                            name: 'api',
+                            type: 'application',
+                            providerId: 'manual',
+                            builderId: 'manual',
+                            resourceLimits: { cpu: '4', memory: '4Gi' },
+                        } as never,
+                        'user-1'
+                    )
+                )
+            ).rejects.toThrow(/exceeds the project resource limits/)
+
+            expect(store.create).not.toHaveBeenCalled()
+        })
     })
 
     // ========================================
@@ -571,6 +788,43 @@ describe('ServiceService', () => {
                     )
                 )
             ).rejects.toBeInstanceOf(ResourceNotFound)
+        })
+
+        /** PROJ-049: a rename may not take another service's name. */
+        it('refuses a rename to a name another service owns', async () => {
+            store.findByNameInProject = vi.fn(() =>
+                Effect.succeed('svc-other')
+            )
+
+            await expect(
+                run(
+                    service.updateService(
+                        'svc-1',
+                        { name: 'taken' },
+                        'user-1'
+                    )
+                )
+            ).rejects.toBeInstanceOf(ProjectConflict)
+
+            expect(store.findByNameInProject).toHaveBeenCalledWith(
+                'proj-1',
+                'taken'
+            )
+            expect(store.update).not.toHaveBeenCalled()
+        })
+
+        it('allows a rename when the only match is the service itself', async () => {
+            store.findByNameInProject = vi.fn(() => Effect.succeed('svc-1'))
+
+            await run(
+                service.updateService(
+                    'svc-1',
+                    { name: 'api-renamed' },
+                    'user-1'
+                )
+            )
+
+            expect(store.update).toHaveBeenCalled()
         })
     })
 
@@ -969,6 +1223,54 @@ describe('ServiceService', () => {
                     source: null,
                     type: 'volume',
                     readOnly: false,
+                    shareWithPreviews: false,
+                    deletable: true,
+                },
+            ])
+        })
+
+        it('reports typed storage (nfs) from the config, which teardown keeps', async () => {
+            store.findById = vi.fn(() =>
+                Effect.succeed(
+                    mockService({
+                        builderConfig: {
+                            strategy: 'rolling',
+                            startCommand: '',
+                            args: [],
+                            ports: [],
+                            volumeMounts: [],
+                            volumes: [
+                                {
+                                    mountPath: '/data',
+                                    type: 'nfs',
+                                    source: 'nas.local:/export',
+                                },
+                            ],
+                            secretRefs: [],
+                            networkMode: 'bridge',
+                            gracefulShutdownSeconds: 30,
+                        },
+                    })
+                )
+            )
+            store.listDependencyEdges = vi.fn(() => Effect.succeed([]))
+            store.findWithSubtree = vi.fn(() =>
+                Effect.succeed({ ...mockService(), children: [] })
+            )
+
+            const impact = await run(
+                service.getDeletionImpact('svc-1', 'user-1')
+            )
+
+            expect(impact.volumes).toEqual([
+                {
+                    name: 'nas.local:/export',
+                    mountPath: '/data',
+                    source: 'nas.local:/export',
+                    type: 'nfs',
+                    readOnly: false,
+                    shareWithPreviews: false,
+                    deletable: false,
                 },
             ])
         })
@@ -1045,6 +1347,120 @@ describe('ServiceService', () => {
                 )
             ).rejects.toBeInstanceOf(ProjectInvalid)
             expect(store.update).not.toHaveBeenCalled()
+        })
+
+        it('rejects duplicate process names on create (PROJ-048)', async () => {
+            store.create = vi.fn(() => Effect.succeed(mockService()))
+
+            await expect(
+                run(
+                    service.createService(
+                        {
+                            projectId: 'proj-1',
+                            name: 'api',
+                            type: 'application',
+                            providerId: 'github',
+                            builderId: 'manual',
+                            processes: [
+                                { name: 'web', role: 'web', replicas: 1 },
+                                { name: 'web', role: 'worker', replicas: 1 },
+                            ],
+                        } as never,
+                        'user-1'
+                    )
+                )
+            ).rejects.toBeInstanceOf(ProjectInvalid)
+            expect(store.create).not.toHaveBeenCalled()
+        })
+
+        it('rejects an update that leaves two primary processes (PROJ-048)', async () => {
+            store.findById = vi.fn(() => Effect.succeed(mockService()))
+
+            await expect(
+                run(
+                    service.updateService(
+                        'svc-1',
+                        {
+                            processes: [
+                                { name: 'web', role: 'web', replicas: 1 },
+                                { name: 'api', role: 'web', replicas: 1 },
+                            ],
+                        } as never,
+                        'user-1'
+                    )
+                )
+            ).rejects.toBeInstanceOf(ProjectInvalid)
+            expect(store.update).not.toHaveBeenCalled()
+        })
+    })
+
+    describe('replicas and restart policy (PROJ-042/043)', () => {
+        it('persists the replica count and restart policy the operator set', async () => {
+            await run(
+                service.createService(
+                    {
+                        projectId: 'proj-1',
+                        name: 'api',
+                        type: 'application',
+                        providerId: 'manual',
+                        builderId: 'manual',
+                        replicas: 3,
+                        restartPolicy: {
+                            condition: 'on-failure',
+                            maxAttempts: 5,
+                        },
+                    } as never,
+                    'user-1'
+                )
+            )
+
+            expect(store.create).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    replicas: 3,
+                    restartPolicy: {
+                        condition: 'on-failure',
+                        maxAttempts: 5,
+                    },
+                }),
+                'user-1'
+            )
+        })
+
+        it('invents no replica count or restart policy when the request sets neither', async () => {
+            await run(
+                service.createService(
+                    {
+                        projectId: 'proj-1',
+                        name: 'api',
+                        type: 'application',
+                        providerId: 'manual',
+                        builderId: 'manual',
+                    } as never,
+                    'user-1'
+                )
+            )
+
+            const payload = store.create.mock.calls[0]?.[0] as Record<
+                string,
+                unknown
+            >
+            expect(payload.replicas).toBeUndefined()
+            expect(payload.restartPolicy).toBeUndefined()
+        })
+
+        it('forwards a new replica count on update', async () => {
+            store.findById = vi.fn(() => Effect.succeed(mockService()))
+            store.update = vi.fn(() =>
+                Effect.succeed(mockService({ replicas: 2 }))
+            )
+
+            await run(service.updateService('svc-1', { replicas: 2 }, 'user-1'))
+
+            expect(store.update).toHaveBeenCalledWith(
+                'svc-1',
+                expect.objectContaining({ replicas: 2 }),
+                'user-1'
+            )
         })
     })
 })

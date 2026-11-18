@@ -27,6 +27,34 @@ export {
     implementedContractSchema,
 } from './mock-config.schema'
 
+export {
+    SERVICE_RUNNER_BUILD_FIELDS,
+    buildConfigFields,
+    buildConfigDraft,
+} from './runner-config-fields'
+
+export type {
+    BuildConfigField,
+    BuildConfigFieldKind,
+} from './runner-config-fields'
+
+export {
+    SERVICE_PROCESS_ROLES,
+    serviceProcessRoleSchema,
+    serviceProcessSchema,
+    serviceProcessesSchema,
+    servicePortMappingSchema,
+    servicePortMappingsSchema,
+    serviceTopologyIssues,
+} from './process.schema'
+
+export type {
+    ServiceProcess,
+    ServiceProcessRole,
+    ServicePortMapping,
+    ServiceTopologyIssue,
+} from './process.schema'
+
 // Provider-backed network config (shared with project/network.schema.ts)
 export {
     serviceNetworkConfigSchema,
@@ -42,6 +70,7 @@ export type {
 } from '../project/network.schema'
 
 export {
+    envVariableScopeSchema,
     serviceSchema,
     serviceObjectShape,
     serviceEffectiveConfigSchema,
@@ -49,6 +78,7 @@ export {
 } from './service.schema'
 
 export type {
+    EnvVariableScope,
     Service,
     ServiceEffectiveConfig,
     ServiceWithEffectiveConfig,

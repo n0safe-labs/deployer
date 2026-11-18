@@ -124,6 +124,8 @@ export const deploymentStreamEventTypeSchema = z.enum([
     'connectivityChanged',
     'progressSnapshot',
     'nodeLifecycle',
+    /** PROJ-089: a parked production deployment was approved, rejected or expired. */
+    'approvalUpdated',
 ])
 export type DeploymentStreamEventType = z.infer<
     typeof deploymentStreamEventTypeSchema

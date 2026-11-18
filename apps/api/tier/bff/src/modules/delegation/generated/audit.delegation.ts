@@ -36,45 +36,34 @@
  * Regenerate with `scripts/gen-bff-delegation.py`; do not hand-edit.
  */
 
-import { Controller } from '@nestjs/common'
-import { Implement } from '@orpc/nest'
+import { Controller } from "@nestjs/common";
+import { Implement } from "@orpc/nest";
 
-import { auditContract } from '@deployer/identity-contracts'
-import { accessDelegated, procedure } from '@deployer/nest-effect'
+import { auditContract } from "@deployer/identity-contracts";
+import { accessDelegated, procedure } from "@deployer/nest-effect";
 
-import { ServiceClients } from '../../../clients/service-clients'
+import { ServiceClients } from "../../../clients/service-clients";
 
 @Controller()
 export class AuditDelegationController {
-    @Implement(auditContract.list)
-    list() {
-        return procedure(auditContract.list)
-            .use(
-                accessDelegated(
-                    'identity decides this procedure; the BFF forwards the caller credentials'
-                )
-            )
-            .effect(function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('identity', auditContract)
-                    .list(input)
-            })
-    }
 
-    @Implement(auditContract.export)
-    export() {
-        return procedure(auditContract.export)
-            .use(
-                accessDelegated(
-                    'identity decides this procedure; the BFF forwards the caller credentials'
-                )
-            )
-            .effect(function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('identity', auditContract)
-                    .export(input)
-            })
-    }
+	@Implement(auditContract.list)
+	list() {
+		return procedure(auditContract.list)
+			.use(accessDelegated("identity decides this procedure; the BFF forwards the caller credentials"))
+			.effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("identity", auditContract).list(input);
+		});
+	}
+
+	@Implement(auditContract.export)
+	export() {
+		return procedure(auditContract.export)
+			.use(accessDelegated("identity decides this procedure; the BFF forwards the caller credentials"))
+			.effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("identity", auditContract).export(input);
+		});
+	}
 }

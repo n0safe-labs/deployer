@@ -36,6 +36,14 @@ export const deploymentPhaseEnum = pgEnum('deployment_phase', [
     ...zodEnumToPgEnumValues(deploymentPhaseSchema),
 ])
 
+/** PROJ-089: one second-person decision per parked production deployment. */
+export const deploymentApprovalStatusEnum = pgEnum('deployment_approval_status', [
+    'pending',
+    'approved',
+    'rejected',
+    'expired',
+])
+
 export const logLevelEnum = pgEnum('log_level', [
     ...zodEnumToPgEnumValues(logLevelSchema),
 ])
@@ -139,6 +147,12 @@ export const deployments = pgTable(
             // Rollback metadata
             rollbackFrom?: string
             targetDeploymentId?: string
+            // PROJ-089 approval metadata
+            approvalStatus?: 'pending' | 'approved' | 'rejected' | 'expired'
+            approvalExpiredAt?: string
+            approvalRequestId?: string
+            // Free-form extras written by newer code without a schema bump.
+            [key: string]: unknown
         }>(),
         createdAt: timestamp('created_at')
             .$defaultFn(() => new Date())
@@ -329,3 +343,57 @@ export const deploymentRules = pgTable('deployment_rules', {
         .$defaultFn(() => new Date())
         .notNull(),
 })
+
+/**
+ * PROJ-089/DEPLOY-009 — the production approval gate.
+ *
+ * One row per deployment that `requireApprovalForProduction` parked in
+ * `awaiting_approval`. The queue job exists but is not claimable until `status`
+ * becomes `approved`; a denial, a withdrawal or the expiry settles the deployment
+ * as `failed` and cancels the job. `requestedBy` is null for a webhook/system
+ * trigger, whose actor is recorded on the sealed manifest instead.
+ *
+ * `expiresAt` is enforced whenever the row is read or decided (there is no cron):
+ * an expired request can never be approved later.
+ */
+export const deploymentApprovals = pgTable(
+    'deployment_approvals',
+    {
+        id: uuid('id').primaryKey().defaultRandom(),
+        /** One approval per attempt; a retry is a new attempt and asks again. */
+        deploymentId: uuid('deployment_id')
+            .notNull()
+            .unique()
+            .references(() => deployments.id, { onDelete: 'cascade' }),
+        status: deploymentApprovalStatusEnum('status')
+            .default('pending')
+            .notNull(),
+        /** Who triggered the deploy; null when a system actor did. */
+        requestedBy: text('requested_by').references(() => user.id, {
+            onDelete: 'set null',
+        }),
+        /** `system:<source>` for a webhook/schedule-triggered attempt. */
+        requestedBySystem: text('requested_by_system'),
+        /** The project role a decider needs: no deployer, member or viewer. */
+        requiredRole: text('required_role').default('maintainer').notNull(),
+        decidedBy: text('decided_by').references(() => user.id, {
+            onDelete: 'set null',
+        }),
+        decidedAt: timestamp('decided_at'),
+        comment: text('comment'),
+        expiresAt: timestamp('expires_at').notNull(),
+        createdAt: timestamp('created_at')
+            .$defaultFn(() => new Date())
+            .notNull(),
+        updatedAt: timestamp('updated_at')
+            .$defaultFn(() => new Date())
+            .notNull(),
+    },
+    (table) => [
+        /** The expiry scan and the pending inbox both read by status. */
+        index('deployment_approvals_status_expires_idx').on(
+            table.status,
+            table.expiresAt
+        ),
+    ]
+)

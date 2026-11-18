@@ -6,8 +6,11 @@ import {
     count,
     desc,
     eq,
+    gt,
     inArray,
+    isNull,
     lt,
+    lte,
     notInArray,
     or,
     sql,
@@ -18,6 +21,9 @@ import { Cause, Effect, Exit } from 'effect'
 import {
     deploymentStreamSchema,
     type DeploymentStream,
+    type EnvironmentTrigger,
+    type ServicePortMapping,
+    type ServiceProcess,
 } from '@deployer/contracts-entities'
 import { DbError, type DbShape } from '@deployer/effect-infra'
 import { resolveNodeId } from '@deployer/env'
@@ -25,6 +31,7 @@ import { resourceOwnershipIndex } from '@deployer/nest-schema/global/fleet/clust
 import { previewEnvironments } from '@deployer/nest-schema/global/fleet/deployment'
 import {
     projects,
+    projectCollaborators,
     serviceDependencies,
     services,
 } from '@deployer/nest-schema/global/project/deployment'
@@ -35,6 +42,7 @@ import {
 } from '@deployer/nest-schema/global/project/environment'
 import {
     deployments,
+    deploymentApprovals,
     deploymentLogs,
     deploymentRollbacks,
     deploymentStreams,
@@ -42,6 +50,10 @@ import {
 import { localEventOutbox } from '@deployer/nest-schema/global/runtime/runtime'
 import { deploymentTriggerSourceSchema } from '@deployer/runtime-contracts/modules/deployment/crud'
 import type { DeploymentTriggerSource } from '@deployer/runtime-contracts/modules/deployment/crud'
+import type {
+    DeploymentApproval,
+    DeploymentApprovalStatus,
+} from '@deployer/runtime-contracts/modules/deployment/approval'
 import type { DeploymentListInput } from '@deployer/runtime-contracts/modules/deployment/list'
 import type { DeploymentStreamListInput } from '@deployer/runtime-contracts/modules/deployment/stream'
 import {
@@ -113,6 +125,11 @@ type DeploymentCreateInput = {
     /** DEPLOY-003: persisted before the job is enqueued. */
     releaseManifest?: DeploymentRow['releaseManifest']
     metadata?: DeploymentRow['metadata']
+    /**
+     * PROJ-089: a production attempt that requires approval is created PARKED; every
+     * other attempt starts as `queued` (the queue owns it from here).
+     */
+    status?: 'queued' | 'awaiting_approval'
 }
 
 type StreamFilters = {
@@ -158,6 +175,26 @@ function toDto(row: DeploymentRow) {
         buildCompletedAt: row.buildCompletedAt?.toISOString() ?? null,
         deployStartedAt: row.deployStartedAt?.toISOString() ?? null,
         deployCompletedAt: row.deployCompletedAt?.toISOString() ?? null,
+        createdAt: row.createdAt.toISOString(),
+        updatedAt: row.updatedAt.toISOString(),
+    }
+}
+
+/** PROJ-089: the approval row as the contract names it (ISO strings, like the entity DTOs). */
+export function toApprovalDto(
+    row: typeof deploymentApprovals.$inferSelect
+): DeploymentApproval {
+    return {
+        id: row.id,
+        deploymentId: row.deploymentId,
+        status: row.status,
+        requestedBy: row.requestedBy,
+        requestedBySystem: row.requestedBySystem,
+        requiredRole: row.requiredRole,
+        decidedBy: row.decidedBy,
+        decidedAt: row.decidedAt?.toISOString() ?? null,
+        comment: row.comment,
+        expiresAt: row.expiresAt.toISOString(),
         createdAt: row.createdAt.toISOString(),
         updatedAt: row.updatedAt.toISOString(),
     }
@@ -490,6 +527,49 @@ export class DeploymentRepository {
     }
 
     /**
+     * PROJ-072: the environments in this service's project that declare a trigger.
+     *
+     * The trigger is the operator's branch/PR → environment mapping. It is stored
+     * as typed JSONB, so the filter is the presence of a `source`; matching the
+     * pattern is pure (`resolveTriggeredEnvironment`) and tested without a DB.
+     * Inactive environments are included on purpose: the trigger policy refuses
+     * them with a stated reason instead of silently ignoring the mapping.
+     */
+    async findEnvironmentTriggers(serviceId: string): Promise<
+        {
+            id: string
+            name: string
+            kind: EnvironmentRow['kind']
+            trigger: EnvironmentTrigger
+        }[]
+    > {
+        const rows = await this.databaseService.db
+            .select({
+                id: environments.id,
+                name: environments.name,
+                kind: environments.kind,
+                trigger: environments.trigger,
+            })
+            .from(services)
+            .innerJoin(
+                environments,
+                eq(environments.projectId, services.projectId)
+            )
+            .where(eq(services.id, serviceId))
+
+        return rows.filter(
+            (
+                row
+            ): row is (typeof rows)[number] & {
+                trigger: EnvironmentTrigger
+            } =>
+                row.trigger !== null &&
+                typeof row.trigger === 'object' &&
+                typeof row.trigger.source === 'string'
+        )
+    }
+
+    /**
      * DEPLOY-008/DEPLOY-096: what the trigger policy needs to decide whether this service may
      * deploy at all — the target environment's pause switch, kind and rules, and the service's
      * own link to it (`isEnabled` + `overrides`). One row, no N+1. `null` on either side is a
@@ -549,6 +629,10 @@ export class DeploymentRepository {
                 )
             )
             .where(eq(services.id, serviceId))
+            // PROJ-050: name/slug are unique per project, so this resolves at
+            // most one row; the ordering makes it deterministic even for a
+            // legacy database that has not been deduplicated yet.
+            .orderBy(asc(environments.createdAt), asc(environments.id))
             .limit(1)
 
         if (!row) {
@@ -618,13 +702,41 @@ export class DeploymentRepository {
             healthCheckInterval: number | null
             healthCheckTimeout: number | null
             healthCheckRetries: number | null
+            /** PROJ-047 probe fields; optional so pre-existing fakes stay valid. */
+            healthCheckMethod?: string | null
+            healthCheckScheme?: string | null
+            healthCheckHost?: string | null
+            healthCheckPort?: number | null
+            healthCheckStartPeriod?: number | null
+            healthCheckExpectedStatus?: number | null
+            healthCheckExpectedText?: string | null
+            healthCheckCommand?: string | null
             customDomains: string[] | null
             environmentVariables: Record<string, string> | null
+            /** PROJ-025: the build/runtime split of the map above. */
+            secretEnvironmentVariables?: string[] | null
+            environmentVariableScopes?: Record<
+                string,
+                'build' | 'runtime' | 'both'
+            > | null
             resourceLimits: {
                 memory?: string | null
                 cpu?: string | null
+                reservations?: { memory?: string | null; cpu?: string | null }
+            } | null
+            /** PROJ-043: the persisted desired count the resolver clamps. */
+            replicas?: number | null
+            /** PROJ-042: the persisted restart policy (runner mapping). */
+            restartPolicy?: {
+                condition?: 'none' | 'on-failure' | 'any'
+                maxAttempts?: number
+                delaySeconds?: number
             } | null
             metadata?: Record<string, unknown> | null
+            /** PROJ-048: process roles of a multi-process service. */
+            processes?: ServiceProcess[] | null
+            /** PROJ-048: extra published ports. */
+            portMappings?: ServicePortMapping[] | null
         }
     } | null> {
         const db = this.databaseService.db
@@ -641,9 +753,23 @@ export class DeploymentRepository {
                 healthCheckInterval: services.healthCheckInterval,
                 healthCheckTimeout: services.healthCheckTimeout,
                 healthCheckRetries: services.healthCheckRetries,
+                healthCheckMethod: services.healthCheckMethod,
+                healthCheckScheme: services.healthCheckScheme,
+                healthCheckHost: services.healthCheckHost,
+                healthCheckPort: services.healthCheckPort,
+                healthCheckStartPeriod: services.healthCheckStartPeriod,
+                healthCheckExpectedStatus: services.healthCheckExpectedStatus,
+                healthCheckExpectedText: services.healthCheckExpectedText,
+                healthCheckCommand: services.healthCheckCommand,
                 customDomains: services.customDomains,
                 environmentVariables: services.environmentVariables,
+                secretEnvironmentVariables: services.secretEnvironmentVariables,
+                environmentVariableScopes: services.environmentVariableScopes,
                 resourceLimits: services.resourceLimits,
+                replicas: services.replicas,
+                restartPolicy: services.restartPolicy,
+                processes: services.processes,
+                portMappings: services.portMappings,
                 metadata: services.metadata,
             })
             .from(services)
@@ -663,7 +789,15 @@ export class DeploymentRepository {
                 builderId: row.builderId,
                 customDomains: row.customDomains ?? null,
                 environmentVariables: row.environmentVariables ?? null,
+                secretEnvironmentVariables:
+                    row.secretEnvironmentVariables ?? null,
+                environmentVariableScopes:
+                    row.environmentVariableScopes ?? null,
                 resourceLimits: row.resourceLimits ?? null,
+                replicas: row.replicas ?? null,
+                restartPolicy: row.restartPolicy ?? null,
+                processes: row.processes ?? null,
+                portMappings: row.portMappings ?? null,
                 metadata: row.metadata ?? null,
                 providerConfig: isRecord(row.providerConfig)
                     ? row.providerConfig
@@ -676,6 +810,15 @@ export class DeploymentRepository {
                 healthCheckInterval: row.healthCheckInterval ?? null,
                 healthCheckTimeout: row.healthCheckTimeout ?? null,
                 healthCheckRetries: row.healthCheckRetries ?? null,
+                healthCheckMethod: row.healthCheckMethod ?? null,
+                healthCheckScheme: row.healthCheckScheme ?? null,
+                healthCheckHost: row.healthCheckHost ?? null,
+                healthCheckPort: row.healthCheckPort ?? null,
+                healthCheckStartPeriod: row.healthCheckStartPeriod ?? null,
+                healthCheckExpectedStatus:
+                    row.healthCheckExpectedStatus ?? null,
+                healthCheckExpectedText: row.healthCheckExpectedText ?? null,
+                healthCheckCommand: row.healthCheckCommand ?? null,
             },
         }
     }
@@ -748,6 +891,9 @@ export class DeploymentRepository {
                           )
                 )
             )
+            // PROJ-050: at most one row now; ordering keeps it deterministic on
+            // an un-deduplicated legacy database.
+            .orderBy(asc(environments.createdAt), asc(environments.id))
             .limit(1)
         return row ?? null
     }
@@ -780,7 +926,7 @@ export class DeploymentRepository {
                     ...(data.id ? { id: data.id } : {}),
                     serviceId: data.serviceId,
                     triggeredBy: data.triggeredBy,
-                    status: 'queued',
+                    status: data.status ?? 'queued',
                     environment: data.environment,
                     environmentId: data.environmentId ?? null,
                     sourceType: data.sourceType,
@@ -829,7 +975,9 @@ export class DeploymentRepository {
         status: DeploymentStatus,
         metadata?: DeploymentRow['metadata'],
         /** Extra `WHERE` clause, e.g. the queue claim that must still own the row (DEPLOY-019). */
-        guard?: SQL
+        guard?: SQL,
+        /** Set when the status itself is the reason (a rejected production approval). */
+        errorMessage?: string | null
     ) {
         const updates: Partial<typeof deployments.$inferInsert> = {
             status,
@@ -837,6 +985,9 @@ export class DeploymentRepository {
         }
         if (metadata !== undefined) {
             updates.metadata = metadata
+        }
+        if (errorMessage !== undefined) {
+            updates.errorMessage = errorMessage
         }
         const [row] = await this.inTransaction(async (tx: GlobalDatabase) => {
             const [updated] = await tx
@@ -875,6 +1026,170 @@ export class DeploymentRepository {
             return [updated]
         })
         return row ? toDto(row) : null
+    }
+
+    // ─── PROJ-089: production approvals ─────────────────────────────────────
+
+    /**
+     * Record the request for a parked deployment. Idempotent on `deployment_id`:
+     * a second trigger of the same attempt cannot ask twice (the trigger resolves
+     * a fresh deployment id per attempt, so this is a guard, not a flow).
+     */
+    async createApproval(input: {
+        deploymentId: string
+        requestedBy: string | null
+        requestedBySystem: string | null
+        requiredRole: 'owner' | 'maintainer'
+        expiresAt: Date
+    }): Promise<DeploymentApproval | null> {
+        const db = this.databaseService.db
+        const [row] = await db
+            .insert(deploymentApprovals)
+            .values({
+                deploymentId: input.deploymentId,
+                requestedBy: input.requestedBy,
+                requestedBySystem: input.requestedBySystem,
+                requiredRole: input.requiredRole,
+                expiresAt: input.expiresAt,
+            })
+            .onConflictDoNothing({
+                target: deploymentApprovals.deploymentId,
+            })
+            .returning()
+        return row ? toApprovalDto(row) : null
+    }
+
+    async findApproval(deploymentId: string): Promise<DeploymentApproval | null> {
+        const db = this.databaseService.db
+        const [row] = await db
+            .select()
+            .from(deploymentApprovals)
+            .where(eq(deploymentApprovals.deploymentId, deploymentId))
+            .limit(1)
+        return row ? toApprovalDto(row) : null
+    }
+
+    /**
+     * The decision write. Guarded on `pending`, so two maintainers clicking at once
+     * produce one decision and the loser gets `null` (a 409, never an overwrite).
+     */
+    async settleApproval(
+        deploymentId: string,
+        input: {
+            status: Extract<
+                DeploymentApprovalStatus,
+                'approved' | 'rejected' | 'expired'
+            >
+            decidedBy: string | null
+            comment: string | null
+        }
+    ): Promise<DeploymentApproval | null> {
+        const db = this.databaseService.db
+        const [row] = await db
+            .update(deploymentApprovals)
+            .set({
+                status: input.status,
+                decidedBy: input.decidedBy,
+                decidedAt: new Date(),
+                comment: input.comment,
+                updatedAt: new Date(),
+            })
+            .where(
+                and(
+                    eq(deploymentApprovals.deploymentId, deploymentId),
+                    eq(deploymentApprovals.status, 'pending')
+                )
+            )
+            .returning()
+        return row ? toApprovalDto(row) : null
+    }
+
+    /** Every request whose deadline has passed, settled as `expired` in one statement. */
+    async expireOverdueApprovals(
+        now: Date = new Date()
+    ): Promise<DeploymentApproval[]> {
+        const db = this.databaseService.db
+        const rows = await db
+            .update(deploymentApprovals)
+            .set({
+                status: 'expired',
+                decidedAt: now,
+                comment: 'Approval expired without a decision',
+                updatedAt: now,
+            })
+            .where(
+                and(
+                    eq(deploymentApprovals.status, 'pending'),
+                    lte(deploymentApprovals.expiresAt, now)
+                )
+            )
+            .returning()
+        return rows.map(toApprovalDto)
+    }
+
+    /** The approval inbox: pending requests for one service or one project. */
+    async listPendingApprovals(filter: {
+        serviceId?: string
+        projectId?: string
+    }): Promise<
+        (DeploymentApproval & { serviceId: string; environment: string })[]
+    > {
+        const db = this.databaseService.db
+        const conditions: SQL[] = [
+            eq(deploymentApprovals.status, 'pending'),
+            // A request whose deployment already moved on (cancelled, failed) is not
+            // decidable any more, whatever the row says.
+            eq(deployments.status, 'awaiting_approval'),
+            gt(deploymentApprovals.expiresAt, new Date()),
+        ]
+        if (filter.serviceId !== undefined) {
+            conditions.push(eq(deployments.serviceId, filter.serviceId))
+        }
+        if (filter.projectId !== undefined) {
+            conditions.push(eq(services.projectId, filter.projectId))
+        }
+        const rows = await db
+            .select({
+                approval: deploymentApprovals,
+                serviceId: deployments.serviceId,
+                environment: deployments.environment,
+            })
+            .from(deploymentApprovals)
+            .innerJoin(
+                deployments,
+                eq(deployments.id, deploymentApprovals.deploymentId)
+            )
+            .innerJoin(services, eq(services.id, deployments.serviceId))
+            .where(and(...conditions))
+            .orderBy(asc(deploymentApprovals.expiresAt))
+        return rows.map((row) => ({
+            ...toApprovalDto(row.approval),
+            serviceId: row.serviceId,
+            environment: row.environment,
+        }))
+    }
+
+    /**
+     * True when this user is the project's ONLY member (its owner). A production
+     * approval normally needs a second person; a one-person project must still be
+     * deployable, so that is the one case self-approval is allowed.
+     */
+    async isSoleProjectMember(
+        projectId: string,
+        userId: string
+    ): Promise<boolean> {
+        const db = this.databaseService.db
+        const [project] = await db
+            .select({ ownerId: projects.ownerId })
+            .from(projects)
+            .where(eq(projects.id, projectId))
+            .limit(1)
+        if (!project || project.ownerId !== userId) return false
+        const [members] = await db
+            .select({ count: count() })
+            .from(projectCollaborators)
+            .where(eq(projectCollaborators.projectId, projectId))
+        return (members?.count ?? 0) === 0
     }
 
     async updatePhase(
@@ -1481,8 +1796,16 @@ export class DeploymentRepository {
     /**
      * The latest successful row for a service: the deployment that owns the live
      * workload. Used by scaling, which addresses the swarm service, not a run.
+     *
+     * `environment` scopes it to the run in force for ONE environment (PROJ-030):
+     * a service's latest success may be a preview run, which says nothing about
+     * production. Rows created before `environment_id` existed match by the
+     * legacy name instead of disappearing from the comparison.
      */
-    async findLatestSuccessfulDeployment(serviceId: string) {
+    async findLatestSuccessfulDeployment(
+        serviceId: string,
+        environment?: { id: string; name: string }
+    ) {
         const db = this.databaseService.db
         const [row] = await db
             .select()
@@ -1490,7 +1813,24 @@ export class DeploymentRepository {
             .where(
                 and(
                     eq(deployments.serviceId, serviceId),
-                    eq(deployments.status, 'success')
+                    eq(deployments.status, 'success'),
+                    ...(environment
+                        ? [
+                              or(
+                                  eq(
+                                      deployments.environmentId,
+                                      environment.id
+                                  ),
+                                  and(
+                                      isNull(deployments.environmentId),
+                                      eq(
+                                          deployments.environment,
+                                          environment.name
+                                      )
+                                  )
+                              ),
+                          ]
+                        : [])
                 )
             )
             .orderBy(desc(deployments.createdAt))

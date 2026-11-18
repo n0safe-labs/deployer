@@ -200,4 +200,24 @@ describe('environment references (DEPLOY-023)', () => {
         expect(isEnvironmentReference(environmentReference('X'))).toBe(true)
         expect(isEnvironmentReference(SECRET)).toBe(false)
     })
+
+    it('masks a build secret on read and redacts it from the build log (PROJ-025)', () => {
+        const payload = {
+            context: {
+                executionPlan: {
+                    buildSecrets: { NPM_TOKEN: SECRET },
+                },
+            },
+        }
+        const masked = maskQueueJobForRead(queueJob(payload))
+
+        expect(masked.payload.context).toMatchObject({
+            executionPlan: {
+                buildSecrets: { NPM_TOKEN: ENVIRONMENT_VALUE_MASK },
+            },
+        })
+        expect(JSON.stringify(masked)).not.toContain('s3cret')
+        // It is a real secret, so the build log redactor must know its value.
+        expect(legacyEnvironmentValues(payload)).toEqual([SECRET])
+    })
 })

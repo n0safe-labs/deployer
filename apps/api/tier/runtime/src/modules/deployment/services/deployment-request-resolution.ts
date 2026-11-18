@@ -1,10 +1,20 @@
 import { createHash } from 'node:crypto'
 
 import type {
+    DeploymentBuilderKind,
+    EnvVariableScope,
     RuntimeRunnerOptions,
     RuntimeRunnerKind,
+    ServicePortMapping,
+    ServiceProcess,
 } from '@deployer/contracts-entities'
-import { runtimeRunnerOptionsSchema } from '@deployer/contracts-entities'
+import {
+    SERVICE_PROVIDER_EXECUTIONS,
+    SERVICE_RUNNER_EXECUTIONS,
+    runtimeRunnerOptionsSchema,
+    servicePortMappingsSchema,
+    serviceProcessesSchema,
+} from '@deployer/contracts-entities'
 import type { DeploymentTriggerSource } from '@deployer/runtime-contracts/modules/deployment/crud'
 import { isRecord } from '@n0safe-labs/type-guards'
 
@@ -27,12 +37,46 @@ export type SavedServiceConfig = {
     readonly healthCheckInterval: number | null
     readonly healthCheckTimeout: number | null
     readonly healthCheckRetries: number | null
+    /** PROJ-047: the rest of the probe; each `null` keeps the runner default. */
+    readonly healthCheckMethod?: string | null
+    readonly healthCheckScheme?: string | null
+    readonly healthCheckHost?: string | null
+    readonly healthCheckPort?: number | null
+    readonly healthCheckStartPeriod?: number | null
+    readonly healthCheckExpectedStatus?: number | null
+    readonly healthCheckExpectedText?: string | null
+    readonly healthCheckCommand?: string | null
     readonly environmentVariables: Record<string, string> | null
+    /**
+     * PROJ-025: keys of `environmentVariables` that are write-only, and the
+     * per-key `build|runtime|both` scope. Both decide the build/runtime split;
+     * neither may carry a value.
+     */
+    readonly secretEnvironmentVariables?: readonly string[] | null
+    readonly environmentVariableScopes?: Readonly<
+        Record<string, EnvVariableScope>
+    > | null
     readonly resourceLimits: {
         readonly memory?: string | null
         readonly cpu?: string | null
+        readonly reservations?: {
+            readonly memory?: string | null
+            readonly cpu?: string | null
+        } | null
+    } | null
+    /** PROJ-043: the persisted desired replica count; `null` = the runner's default. */
+    readonly replicas?: number | null
+    /** PROJ-042: the persisted restart policy; `null` = the runner's default. */
+    readonly restartPolicy?: {
+        readonly condition?: 'none' | 'on-failure' | 'any'
+        readonly maxAttempts?: number
+        readonly delaySeconds?: number
     } | null
     readonly metadata?: Record<string, unknown> | null
+    /** PROJ-048: process roles (web/worker) of a multi-process service. */
+    readonly processes?: readonly ServiceProcess[] | null
+    /** PROJ-048: extra container ports / host-port mappings to publish. */
+    readonly portMappings?: readonly ServicePortMapping[] | null
 }
 
 /**
@@ -50,14 +94,7 @@ export type DeployLifecycleCommands = {
 export type ResolvedDeploymentSettings = {
     /** The source the providers receive; structural fields are server-owned. */
     readonly source: DeploymentTriggerSource
-    readonly builder:
-        | 'dockerfile'
-        | 'docker_compose'
-        | 'nixpacks'
-        | 'buildpack'
-        | 'railpack'
-        | 'external'
-        | null
+    readonly builder: DeploymentBuilderKind | null
     readonly runner: RuntimeRunnerKind | null
     readonly runtimeRunnerOptions: RuntimeRunnerOptions | null
     /** DEPLOY-054: pre/post-deploy commands; `null` when the service configures neither. */
@@ -67,7 +104,19 @@ export type ResolvedDeploymentSettings = {
 }
 
 const IMAGE_PROVIDER_IDS = new Set(['container-registry', 'artifact-bundle'])
-const COMPOSE_BUILDER_IDS = new Set(['compose', 'orchestrator'])
+
+/**
+ * PROJ-041: what a SAVED runner id (`services.builder_id`) executes as is decided by
+ * the shared executor registry, not by a set re-listed here. A value with no executor
+ * is refused with the registry's reason instead of being silently deployed as docker.
+ */
+function savedRunnerExecution(builderId: string) {
+    return Object.hasOwn(SERVICE_RUNNER_EXECUTIONS, builderId)
+        ? SERVICE_RUNNER_EXECUTIONS[
+              builderId as keyof typeof SERVICE_RUNNER_EXECUTIONS
+          ]
+        : null
+}
 
 function stringField(
     record: Record<string, unknown> | null,
@@ -105,6 +154,17 @@ function numberArrayField(
     return Array.isArray(value)
         ? value.filter((entry): entry is number => typeof entry === 'number')
         : []
+}
+
+/** PROJ-048: stored lists are re-validated so a legacy row cannot widen the plan. */
+function parseProcesses(value: unknown): ServiceProcess[] {
+    const parsed = serviceProcessesSchema.safeParse(value ?? [])
+    return parsed.success ? parsed.data : []
+}
+
+function parsePortMappings(value: unknown): ServicePortMapping[] {
+    const parsed = servicePortMappingsSchema.safeParse(value ?? [])
+    return parsed.success ? parsed.data : []
 }
 
 /** `512m`, `1g`, `2G` → bytes. Unparseable values are left out instead of guessed. */
@@ -165,6 +225,22 @@ function resolveSource(
                 : {}),
             customData: { uploadId: dynamicSource.uploadId },
         }
+    }
+
+    // PROJ-041: a saved provider with no source resolver is refused with the shared
+    // registry's reason (bitbucket until DEPLOY-036), not by a check re-listed here.
+    const providerExecution = Object.hasOwn(
+        SERVICE_PROVIDER_EXECUTIONS,
+        providerId
+    )
+        ? SERVICE_PROVIDER_EXECUTIONS[
+              providerId as keyof typeof SERVICE_PROVIDER_EXECUTIONS
+          ]
+        : null
+    if (providerExecution?.status === 'unavailable') {
+        throw new RuntimeInvalid({
+            reason: `Service provider '${providerId}' cannot be deployed: ${providerExecution.reason}`,
+        })
     }
 
     if (providerId === 'github' || providerId === 'manual') {
@@ -249,12 +325,6 @@ function resolveSource(
         }
     }
 
-    if (providerId === 'bitbucket') {
-        throw new RuntimeInvalid({
-            reason: 'Bitbucket source is not supported by the runtime deployer',
-        })
-    }
-
     if (savedRepositoryUrl) {
         return {
             sourceType: 'github',
@@ -287,18 +357,22 @@ function resolveBuilderAndRunner(
         return { builder: 'external', runner: null, dockerfilePath }
     }
 
-    if (COMPOSE_BUILDER_IDS.has(builderId)) {
-        return {
-            builder: 'docker_compose',
-            runner: 'docker_compose',
-            dockerfilePath,
-        }
+    const execution = savedRunnerExecution(builderId)
+
+    if (execution?.status === 'unavailable') {
+        // PROJ-041: the service was saved with a runner nothing executes. Say so
+        // at plan time instead of deploying it as an ordinary docker container.
+        throw new RuntimeInvalid({
+            reason: `Service runner '${builderId}' cannot be deployed: ${execution.reason}`,
+        })
     }
 
-    if (builderId === 'static') {
-        // There is no static runner yet (DEPLOY-039): resolve the intent honestly and let
-        // the registry refuse it instead of silently running a container.
-        return { builder: null, runner: 'static', dockerfilePath }
+    if (execution?.status === 'executable' && execution.builder !== null) {
+        return {
+            builder: execution.builder,
+            runner: execution.runner,
+            dockerfilePath,
+        }
     }
 
     if (dockerfilePath) {
@@ -363,7 +437,14 @@ function resolveRuntimeRunnerOptions(input: {
     networkMode: string | null
     cpuShares: number | null
     memoryLimitBytes: number | null
+    cpuReservationShares: number | null
+    memoryReservationBytes: number | null
+    replicas: number | null
+    restartPolicy: SavedServiceConfig['restartPolicy']
+    stopGraceSeconds: number | null
     healthCheckRetries: number | null
+    processes: ServiceProcess[]
+    portMappings: ServicePortMapping[]
 }): RuntimeRunnerOptions | null {
     const runner = input.runner ?? 'docker'
     const allowedNetworkModes = new Set(['bridge', 'host', 'overlay'])
@@ -371,17 +452,39 @@ function resolveRuntimeRunnerOptions(input: {
         input.networkMode && allowedNetworkModes.has(input.networkMode)
             ? (input.networkMode as 'bridge' | 'host' | 'overlay')
             : undefined
+    const restart = input.restartPolicy ?? null
 
     const options: Record<string, unknown> = {
         runner,
         ...(input.startCommand ? { startupCommand: input.startCommand } : {}),
         ...(networkMode ? { networkMode } : {}),
+        ...(input.replicas !== null ? { replicas: input.replicas } : {}),
         ...(input.cpuShares !== null ? { cpuShares: input.cpuShares } : {}),
         ...(input.memoryLimitBytes !== null
             ? { memoryLimitBytes: input.memoryLimitBytes }
             : {}),
+        ...(input.cpuReservationShares !== null
+            ? { cpuReservationShares: input.cpuReservationShares }
+            : {}),
+        ...(input.memoryReservationBytes !== null
+            ? { memoryReservationBytes: input.memoryReservationBytes }
+            : {}),
+        ...(restart?.condition ? { restartPolicy: restart.condition } : {}),
+        ...(typeof restart?.maxAttempts === 'number'
+            ? { restartMaxAttempts: restart.maxAttempts }
+            : {}),
+        ...(typeof restart?.delaySeconds === 'number'
+            ? { restartDelaySeconds: restart.delaySeconds }
+            : {}),
+        ...(input.stopGraceSeconds !== null
+            ? { stopGraceSeconds: input.stopGraceSeconds }
+            : {}),
         ...(input.healthCheckRetries !== null
             ? { healthCheckMaxRetries: input.healthCheckRetries }
+            : {}),
+        ...(input.processes.length > 0 ? { processes: input.processes } : {}),
+        ...(input.portMappings.length > 0
+            ? { portMappings: input.portMappings }
             : {}),
     }
 
@@ -433,6 +536,8 @@ function resolveEffectiveConfig(input: {
     const builderConfig = input.service.builderConfig
     const ports = numberArrayField(builderConfig, 'ports')
     const port = input.service.port ?? ports[0] ?? null
+    const processes = parseProcesses(input.service.processes)
+    const portMappings = parsePortMappings(input.service.portMappings)
 
     return {
         providerId: input.service.providerId,
@@ -447,15 +552,29 @@ function resolveEffectiveConfig(input: {
         ...(stringField(providerConfig, 'rootPath')
             ? { rootPath: stringField(providerConfig, 'rootPath') }
             : {}),
+        // PROJ-046: the watch list the push gate evaluated is part of the plan, so the
+        // sealed manifest explains why this release exists (an empty list = every push).
+        watchPaths: stringArrayField(providerConfig, 'watchPaths'),
         builder: input.builder,
         runner: input.runner,
         port,
         ports,
+        processes,
+        portMappings,
         healthCheck: {
             path: input.service.healthCheckPath,
             intervalSeconds: input.service.healthCheckInterval,
             timeoutSeconds: input.service.healthCheckTimeout,
             retries: input.service.healthCheckRetries,
+            // PROJ-047: the probe shape. `null` is "use the executor default".
+            method: input.service.healthCheckMethod ?? null,
+            scheme: input.service.healthCheckScheme ?? null,
+            host: input.service.healthCheckHost ?? null,
+            port: input.service.healthCheckPort ?? null,
+            startPeriodSeconds: input.service.healthCheckStartPeriod ?? null,
+            expectedStatus: input.service.healthCheckExpectedStatus ?? null,
+            expectedText: input.service.healthCheckExpectedText ?? null,
+            command: input.service.healthCheckCommand ?? null,
         },
         startCommand: stringField(builderConfig, 'startCommand'),
         args: stringArrayField(builderConfig, 'args'),
@@ -463,9 +582,12 @@ function resolveEffectiveConfig(input: {
         secretRefs: stringArrayField(builderConfig, 'secretRefs'),
         networkMode: stringField(builderConfig, 'networkMode'),
         lifecycleCommands: input.lifecycleCommands,
+        replicas: input.service.replicas ?? null,
+        restartPolicy: input.service.restartPolicy ?? null,
         resources: {
             cpu: input.service.resourceLimits?.cpu ?? null,
             memory: input.service.resourceLimits?.memory ?? null,
+            reservations: input.service.resourceLimits?.reservations ?? null,
         },
     }
 }
@@ -501,6 +623,22 @@ export function resolveDeploymentRequest(input: {
     const memoryLimitBytes =
         parseMemoryBytes(resourceLimits?.memory ?? null) ??
         parseMemoryBytes(stringField(declaredResources, 'memory'))
+    // PROJ-042: a reservation is what the scheduler counts against a node; absent
+    // means "the limit is the reservation", which the runner implements.
+    const cpuReservationShares = parseCpuCount(
+        resourceLimits?.reservations?.cpu ?? null
+    )
+    const memoryReservationBytes = parseMemoryBytes(
+        resourceLimits?.reservations?.memory ?? null
+    )
+    // PROJ-043: the persisted count is the desired state; the configuration
+    // resolver clamps it into the environment's bounds later (DEPLOY-060).
+    const replicas =
+        typeof input.service.replicas === 'number' &&
+        Number.isInteger(input.service.replicas) &&
+        input.service.replicas >= 0
+            ? input.service.replicas
+            : null
 
     return {
         source,
@@ -512,7 +650,17 @@ export function resolveDeploymentRequest(input: {
             networkMode,
             cpuShares,
             memoryLimitBytes,
+            cpuReservationShares,
+            memoryReservationBytes,
+            replicas,
+            restartPolicy: input.service.restartPolicy ?? null,
+            stopGraceSeconds: numberField(
+                builderConfig,
+                'gracefulShutdownSeconds'
+            ),
             healthCheckRetries: input.service.healthCheckRetries,
+            processes: parseProcesses(input.service.processes),
+            portMappings: parsePortMappings(input.service.portMappings),
         }),
         lifecycleCommands,
         effectiveConfig: resolveEffectiveConfig({
@@ -529,19 +677,30 @@ export function resolveDeploymentRequest(input: {
 // ─── Build inputs (DEPLOY-048) ─────────────────────────────────────────────
 
 /**
- * Build-time inputs declared on the saved service: literal `ARG` values and the secret ids whose
- * VALUES come from this environment. A declared secret with no value is refused here, before a
- * worker starts, instead of building an image that silently lacks its token.
+ * Build-time inputs declared on the saved service: literal `ARG` values, the secret ids whose
+ * VALUES come from this environment, and — PROJ-025 — every environment key scoped `build` or
+ * `both`. A declared secret with no value is refused here, before a worker starts, instead of
+ * building an image that silently lacks its token.
+ *
+ * The same call returns the environment the workload actually runs with: a `build`-only key is
+ * removed from it. That split is the whole point of the scope, so the two halves are computed
+ * together and cannot drift.
  */
 export function resolveBuildInputs(input: {
     builderConfig: Record<string, unknown> | null
     environment: Record<string, string>
+    /** PROJ-025: `key → build|runtime|both`; absent = `runtime`. */
+    scopes?: Readonly<Record<string, EnvVariableScope>> | null
+    /** PROJ-025: a `build`-scoped secret goes to the builder as a BuildKit secret. */
+    secretKeys?: readonly string[] | null
 }): {
     buildArgs: Record<string, string>
     buildSecrets: Record<string, string>
+    /** The workload's env: every key whose scope is not `build`. */
+    runtimeEnvironment: Record<string, string>
 } {
     const declaredArgs = input.builderConfig?.['buildArgs']
-    const buildArgs = isRecord(declaredArgs)
+    const buildArgs: Record<string, string> = isRecord(declaredArgs)
         ? Object.fromEntries(
               Object.entries(declaredArgs).filter(
                   (entry): entry is [string, string] =>
@@ -560,7 +719,32 @@ export function resolveBuildInputs(input: {
         }
         buildSecrets[key] = value
     }
-    return { buildArgs, buildSecrets }
+
+    const secrets = new Set(input.secretKeys ?? [])
+    const runtimeEnvironment: Record<string, string> = {}
+    for (const [key, value] of Object.entries(input.environment)) {
+        const scope = input.scopes?.[key] ?? 'runtime'
+        if (scope === 'build' || scope === 'both') {
+            // A reference is resolved by the env resolver for the workload, not
+            // for the builder: passing the literal `${{…}}` to `--build-arg`
+            // would bake it into the image as text.
+            if (value.includes('${{')) {
+                throw new RuntimeInvalid({
+                    reason: `'${key}' is scoped ${scope} but its value is a reference; a build input must be a literal`,
+                })
+            }
+            // A secret is mounted as a BuildKit secret; a non-secret value is an
+            // ARG. A literal declared in the builder config wins, so a saved
+            // value is never silently overridden by a same-named variable.
+            if (secrets.has(key)) {
+                buildSecrets[key] ??= value
+            } else {
+                buildArgs[key] ??= value
+            }
+        }
+        if (scope !== 'build') runtimeEnvironment[key] = value
+    }
+    return { buildArgs, buildSecrets, runtimeEnvironment }
 }
 
 // ─── Release manifest (DEPLOY-003) ──────────────────────────────────────────
@@ -634,6 +818,154 @@ export function hashReleasePlan(input: {
     )
 }
 
+/**
+ * PROJ-030: a config snapshot is the resolved effective config plus the
+ * environment's key → sha256 map, so nothing in it can be a secret.
+ */
+export type DeployableConfigSnapshot = {
+    readonly effectiveConfig: Record<string, unknown>
+    readonly environmentVariables: Record<string, { readonly hash: string }>
+}
+
+/** `{ KEY: value }` → the manifest's `{ KEY: { ref, hash } }`; the value never leaves this call. */
+export function hashEnvironmentVariables(
+    values: Record<string, string>
+): Record<string, { ref: string; hash: string }> {
+    return Object.fromEntries(
+        Object.entries(values).map(([key, value]) => [
+            key,
+            { ref: `env:${key}`, hash: sha256(value) },
+        ])
+    )
+}
+
+/**
+ * The source's STRUCTURAL fields only. A manifest records the ref a run built
+ * (`commitSha`, PR, upload file), which changes on every deploy and is not
+ * configuration: keeping it would make the badge appear after every commit.
+ */
+function stableSource(source: unknown): unknown {
+    if (!isRecord(source)) return source
+    const stable: Record<string, unknown> = {}
+    for (const key of ['sourceType', 'repositoryUrl', 'branch'] as const) {
+        if (source[key] !== undefined) stable[key] = source[key]
+    }
+    const customData = isRecord(source.customData) ? source.customData : null
+    if (typeof customData?.containerImage === 'string') {
+        stable.customData = { containerImage: customData.containerImage }
+    }
+    return stable
+}
+
+/** The config as it must be compared: per-run source refs removed. */
+export function normalizeDeployableConfig(
+    effectiveConfig: Record<string, unknown>
+): Record<string, unknown> {
+    return isRecord(effectiveConfig.source)
+        ? { ...effectiveConfig, source: stableSource(effectiveConfig.source) }
+        : effectiveConfig
+}
+
+/**
+ * PROJ-030: the ONE hash that answers "is the saved config still what runs?".
+ *
+ * It covers the whole resolved effective config plus the environment, so a port,
+ * health-check, builder, resource or env edit changes it. Only env values are
+ * folded into their sha256: a manifest holds key + ref + hash and never a secret.
+ */
+export function hashDeployableConfig(
+    snapshot: DeployableConfigSnapshot
+): string {
+    return sha256(
+        canonicalJson({
+            effectiveConfig: normalizeDeployableConfig(
+                snapshot.effectiveConfig
+            ),
+            environmentVariables: Object.fromEntries(
+                Object.entries(snapshot.environmentVariables).map(
+                    ([key, entry]) => [key, entry.hash]
+                )
+            ),
+        })
+    )
+}
+
+/** Leaf paths of an effective config, so a diff names what changed instead of "config". */
+function flattenConfig(
+    value: unknown,
+    prefix: string,
+    out: Map<string, string>
+): void {
+    if (isRecord(value)) {
+        const entries = Object.entries(value)
+        if (entries.length === 0) {
+            out.set(prefix, canonicalJson(value))
+            return
+        }
+        for (const [key, nested] of entries) {
+            flattenConfig(nested, prefix ? `${prefix}.${key}` : key, out)
+        }
+        return
+    }
+    out.set(prefix, canonicalJson(value))
+}
+
+/** PROJ-030: which config paths and env keys differ, capped so a response stays small. */
+export function diffDeployableConfig(input: {
+    deployed: DeployableConfigSnapshot
+    current: DeployableConfigSnapshot
+    limit?: number
+}): {
+    changes: Array<{ kind: 'config' | 'environment'; key: string }>
+    truncated: boolean
+} {
+    const limit = input.limit ?? 50
+    const changes: Array<{ kind: 'config' | 'environment'; key: string }> = []
+
+    const deployedConfig = new Map<string, string>()
+    const currentConfig = new Map<string, string>()
+    flattenConfig(
+        normalizeDeployableConfig(input.deployed.effectiveConfig),
+        '',
+        deployedConfig
+    )
+    flattenConfig(
+        normalizeDeployableConfig(input.current.effectiveConfig),
+        '',
+        currentConfig
+    )
+
+    for (const path of new Set([
+        ...deployedConfig.keys(),
+        ...currentConfig.keys(),
+    ])) {
+        if (deployedConfig.get(path) !== currentConfig.get(path)) {
+            changes.push({ kind: 'config', key: path || '(root)' })
+        }
+    }
+
+    const deployedEnv = input.deployed.environmentVariables
+    const currentEnv = input.current.environmentVariables
+    for (const key of new Set([
+        ...Object.keys(deployedEnv),
+        ...Object.keys(currentEnv),
+    ])) {
+        if (deployedEnv[key]?.hash !== currentEnv[key]?.hash) {
+            changes.push({ kind: 'environment', key })
+        }
+    }
+
+    changes.sort(
+        (left, right) =>
+            left.kind.localeCompare(right.kind) ||
+            left.key.localeCompare(right.key)
+    )
+    return {
+        changes: changes.slice(0, limit),
+        truncated: changes.length > limit,
+    }
+}
+
 /** Build the manifest persisted on `deployments.release_manifest` before enqueue. */ export function buildReleaseManifest(input: {
     deploymentId: string
     serviceId: string
@@ -647,11 +979,8 @@ export function hashReleasePlan(input: {
     environmentVariables: Record<string, string>
     now?: Date
 }): ReleaseManifest {
-    const environmentVariables = Object.fromEntries(
-        Object.entries(input.environmentVariables).map(([key, value]) => [
-            key,
-            { ref: `env:${key}`, hash: sha256(value) },
-        ])
+    const environmentVariables = hashEnvironmentVariables(
+        input.environmentVariables
     )
 
     return {

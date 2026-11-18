@@ -28,6 +28,14 @@ function makeService(overrides: Partial<Service> = {}): Service {
         healthCheckInterval: DEFAULT_HEALTH_CHECK.interval,
         healthCheckTimeout: DEFAULT_HEALTH_CHECK.timeout,
         healthCheckRetries: DEFAULT_HEALTH_CHECK.retries,
+        healthCheckMethod: DEFAULT_HEALTH_CHECK.method,
+        healthCheckScheme: DEFAULT_HEALTH_CHECK.scheme,
+        healthCheckHost: DEFAULT_HEALTH_CHECK.host,
+        healthCheckPort: null,
+        healthCheckStartPeriod: DEFAULT_HEALTH_CHECK.startPeriod,
+        healthCheckExpectedStatus: null,
+        healthCheckExpectedText: null,
+        healthCheckCommand: null,
         deploymentRetention: null,
         traefikConfig: null,
         customDomains: null,
@@ -107,6 +115,14 @@ describe('mergeServiceConfig (Compose-merge inheritance)', () => {
             interval: 60,
             timeout: 20,
             retries: 5,
+            method: DEFAULT_HEALTH_CHECK.method,
+            scheme: DEFAULT_HEALTH_CHECK.scheme,
+            host: DEFAULT_HEALTH_CHECK.host,
+            startPeriod: DEFAULT_HEALTH_CHECK.startPeriod,
+            port: null,
+            expectedStatus: null,
+            expectedText: null,
+            command: null,
         })
     })
 
@@ -125,7 +141,39 @@ describe('mergeServiceConfig (Compose-merge inheritance)', () => {
             interval: 60,
             timeout: DEFAULT_HEALTH_CHECK.timeout,
             retries: DEFAULT_HEALTH_CHECK.retries,
+            method: DEFAULT_HEALTH_CHECK.method,
+            scheme: DEFAULT_HEALTH_CHECK.scheme,
+            host: DEFAULT_HEALTH_CHECK.host,
+            startPeriod: DEFAULT_HEALTH_CHECK.startPeriod,
+            port: null,
+            expectedStatus: null,
+            expectedText: null,
+            command: null,
         })
+    })
+
+    it('health check: a probe set on the child wins, the rest stays inherited', () => {
+        const parent = makeService({
+            healthCheckCommand: null,
+            healthCheckExpectedStatus: 200,
+            healthCheckHost: '10.0.0.5',
+        })
+        const child = makeService({
+            healthCheckCommand: 'pg_isready -U app',
+            healthCheckStartPeriod: 45,
+        })
+        const effective = mergeServiceConfig(
+            mergeServiceConfig(emptyEffectiveConfig(), parent),
+            child
+        )
+        expect(effective.healthCheck).toEqual(
+            expect.objectContaining({
+                command: 'pg_isready -U app',
+                expectedStatus: 200,
+                host: '10.0.0.5',
+                startPeriod: 45,
+            })
+        )
     })
 
     it('resource limits merge field-by-field, child wins', () => {

@@ -3,6 +3,12 @@ import { envNameSchema } from '@deployer/contracts-common/environment.schema'
 
 export const deploymentStatusSchema = z.enum([
     'pending',
+    /**
+     * PROJ-089/DEPLOY-009: a production deployment that `requireApprovalForProduction`
+     * parked before any build or rollout. Its queue job exists but is not claimable
+     * until an authorised project member approves (or denies) it.
+     */
+    'awaiting_approval',
     'queued',
     'building',
     'deploying',

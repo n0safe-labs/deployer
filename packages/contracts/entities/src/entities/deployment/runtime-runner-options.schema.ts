@@ -13,6 +13,10 @@
  */
 import z from 'zod/v4'
 import { runnerNetworkModeSchema } from '@deployer/contracts-common'
+import {
+    servicePortMappingSchema,
+    serviceProcessSchema,
+} from '../service/process.schema'
 
 // ─── Execution-level fields shared by every runner kind ────────────────────
 
@@ -27,12 +31,39 @@ const executionLevelOptionsShape = {
     replicas: z.number().int().min(0).optional(),
     cpuShares: z.number().positive().optional(),
     memoryLimitBytes: z.number().positive().optional(),
+    /**
+     * PROJ-042: what the scheduler may RESERVE, when it differs from the cap
+     * above. Absent = the limit is also the reservation (CLUSTER-039), which is
+     * what every service did before this field existed.
+     */
+    cpuReservationShares: z.number().positive().optional(),
+    memoryReservationBytes: z.number().positive().optional(),
+    /**
+     * PROJ-042: what the engine does with an exited task, and the cap that parks
+     * a crash loop. Absent = the runner's own default.
+     */
+    restartPolicy: z.enum(['none', 'on-failure', 'any']).optional(),
+    restartMaxAttempts: z.number().int().nonnegative().optional(),
+    restartDelaySeconds: z.number().nonnegative().optional(),
+    /** PROJ-042: how long a task may take to shut down before it is killed. */
+    stopGraceSeconds: z.number().int().nonnegative().optional(),
     healthCheckUrl: z.string().min(1).optional(),
     healthCheckMaxRetries: z.number().int().positive().optional(),
     healthCheckRetryIntervalMs: z.number().int().positive().optional(),
     traefikSyncMaxAttempts: z.number().int().positive().optional(),
     convergenceRetryBaseDelayMs: z.number().int().positive().optional(),
     startupCommand: z.string().min(1).optional(),
+    /**
+     * PROJ-048: extra container ports and host-port mappings the runner must
+     * publish (one entry per published port, validated unique upstream).
+     */
+    portMappings: z.array(servicePortMappingSchema).optional(),
+    /**
+     * PROJ-048: the process roles of a multi-process service. The primary
+     * (`web`) process is the routed/health-checked one; workers run alongside it
+     * from the same build.
+     */
+    processes: z.array(serviceProcessSchema).optional(),
 } as const
 
 // ─── Runner-specific nested options (one per runner kind) ──────────────────

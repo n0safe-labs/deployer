@@ -22,6 +22,7 @@ import {
     ConfigRepoConflict,
     ConfigRepoForbidden,
     ConfigRepoInvalid,
+    ConfigRevisionMissing,
     ConfigRevisionNotFound,
 } from '../domain/config-repo.errors'
 import {
@@ -42,11 +43,18 @@ import {
 } from './config-repo-git'
 
 import {
+    ConfigRevisionStore,
+    type ConfigResourceType,
+} from '@/modules/config-history/repositories/config-history.repository'
+import { ConfigHistoryService } from '@/modules/config-history/services/config-history.service'
+import {
     diffManifest,
     hashValue,
     readManifestLock,
     type ManifestDiff,
 } from '@/modules/manifest/services/manifest-diff'
+import { ProjectStore } from '@/modules/project/repositories/project.repository'
+import { assertProjectAccess } from '@/modules/project/services/project-access'
 
 export type ConfigRepoActor = {
     readonly userId: string
@@ -376,7 +384,11 @@ class ConfigRepoServiceImpl {
                 input.commit,
                 loaded.plan.planHash
             )
-            if (previous) {
+            if (
+                previous &&
+                previous.commitSha !== null &&
+                previous.actualPlanHash !== null
+            ) {
                 return {
                     commit: previous.commitSha,
                     planHash: previous.actualPlanHash,
@@ -611,6 +623,120 @@ class ConfigRepoServiceImpl {
                 appliedAt: row.appliedAt.toISOString(),
                 appliedBy: row.appliedBy,
             }))
+        })
+    }
+
+    /** The dashboard revisions of one resource, newest first (PROJ-029). */
+    revisions(
+        input: {
+            resourceType: ConfigResourceType
+            resourceId: string
+            limit: number
+        },
+        actor: ConfigRepoActor
+    ) {
+        return Effect.gen({ self: this }, function* () {
+            const projectId = yield* this.projectOf(
+                input.resourceType,
+                input.resourceId
+            )
+            yield* assertProjectAccess(projectId, actor.userId, 'read')
+
+            const store = yield* ConfigRevisionStore
+            const rows = yield* store.listFor(
+                input.resourceType,
+                input.resourceId,
+                input.limit
+            )
+            return {
+                revisions: rows
+                    .filter((row) => row.resourceType !== null)
+                    .map((row) => ({
+                        id: row.id,
+                        resourceType: row.resourceType as ConfigResourceType,
+                        resourceId: row.resourceId as string,
+                        operation: row.operation,
+                        rollbackOf: row.rollbackOf,
+                        parentRevisionId: row.parentRevisionId,
+                        snapshotHash: row.snapshotHash,
+                        appliedAt: row.appliedAt.toISOString(),
+                        appliedBy: row.appliedBy,
+                    })),
+            }
+        })
+    }
+
+    /** A field-level diff of two dashboard revisions of the same resource. */
+    diff(
+        input: { from: string; to: string },
+        actor: ConfigRepoActor
+    ) {
+        return Effect.gen({ self: this }, function* () {
+            const history = yield* ConfigHistoryService
+            const result = yield* history.diff(input.from, input.to)
+            const projectId = yield* this.projectOf(
+                result.resourceType,
+                result.resourceId
+            )
+            yield* assertProjectAccess(projectId, actor.userId, 'read')
+            return result
+        })
+    }
+
+    /**
+     * Restore a dashboard revision. Restoring is a config WRITE, so it needs
+     * `admin` on the owning project — the same level as the edit it undoes. The
+     * ledger only ever appends: the target revision is not rewritten.
+     */
+    restore(input: { revisionId: string }, actor: ConfigRepoActor) {
+        return Effect.gen({ self: this }, function* () {
+            const store = yield* ConfigRevisionStore
+            const target = yield* store.findById(input.revisionId)
+            if (!target) {
+                return yield* Effect.fail(
+                    new ConfigRevisionMissing({ revisionId: input.revisionId })
+                )
+            }
+            if (!target.resourceType || !target.resourceId) {
+                return yield* Effect.fail(
+                    new ConfigRepoInvalid({
+                        reason: 'Only a dashboard revision can be restored; a git revision is rolled back by re-applying its commit',
+                    })
+                )
+            }
+
+            const projectId = yield* this.projectOf(
+                target.resourceType,
+                target.resourceId
+            )
+            yield* assertProjectAccess(projectId, actor.userId, 'admin')
+
+            const history = yield* ConfigHistoryService
+            return yield* history.restore(input.revisionId, actor.userId)
+        })
+    }
+
+    /** The project a revision's resource belongs to, for the access check. */
+    private projectOf(
+        resourceType: ConfigResourceType,
+        resourceId: string
+    ) {
+        return Effect.gen(function* () {
+            if (resourceType === 'project') return resourceId
+            const projects = yield* ProjectStore
+            const projectId =
+                resourceType === 'service'
+                    ? yield* projects.findServiceProjectId(resourceId)
+                    : (yield* projects.findEnvironmentById(resourceId))
+                          ?.projectId
+            if (!projectId) {
+                return yield* Effect.fail(
+                    new ConfigRepoInvalid({
+                        reason: `The ${resourceType} this revision belongs to no longer exists`,
+                    })
+                )
+            }
+            return projectId
         })
     }
 

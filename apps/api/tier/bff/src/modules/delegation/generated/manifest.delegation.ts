@@ -36,77 +36,54 @@
  * Regenerate with `scripts/gen-bff-delegation.py`; do not hand-edit.
  */
 
-import { Controller } from '@nestjs/common'
-import { Implement } from '@orpc/nest'
+import { Controller } from "@nestjs/common";
+import { Implement } from "@orpc/nest";
 
-import { accessDelegated, procedure } from '@deployer/nest-effect'
-import { manifestContract } from '@deployer/project-contracts'
+import { accessDelegated, procedure } from "@deployer/nest-effect";
+import { manifestContract } from "@deployer/project-contracts";
 
-import { ServiceClients } from '../../../clients/service-clients'
+import { ServiceClients } from "../../../clients/service-clients";
 
 @Controller()
 export class ManifestDelegationController {
-    @Implement(manifestContract.plan)
-    plan() {
-        return procedure(manifestContract.plan)
-            .use(
-                accessDelegated(
-                    'project decides this procedure; the BFF forwards the caller credentials'
-                )
-            )
-            .effect(function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('project', manifestContract)
-                    .plan(input)
-            })
-    }
 
-    @Implement(manifestContract.apply)
-    apply() {
-        return procedure(manifestContract.apply)
-            .use(
-                accessDelegated(
-                    'project decides this procedure; the BFF forwards the caller credentials'
-                )
-            )
-            .effect(function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('project', manifestContract)
-                    .apply(input)
-            })
-    }
+	@Implement(manifestContract.plan)
+	plan() {
+		return procedure(manifestContract.plan)
+			.use(accessDelegated("project decides this procedure; the BFF forwards the caller credentials"))
+			.effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("project", manifestContract).plan(input);
+		});
+	}
 
-    @Implement(manifestContract.generate)
-    generate() {
-        return procedure(manifestContract.generate)
-            .use(
-                accessDelegated(
-                    'project decides this procedure; the BFF forwards the caller credentials'
-                )
-            )
-            .effect(function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('project', manifestContract)
-                    .generate(input)
-            })
-    }
+	@Implement(manifestContract.apply)
+	apply() {
+		return procedure(manifestContract.apply)
+			.use(accessDelegated("project decides this procedure; the BFF forwards the caller credentials"))
+			.effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("project", manifestContract).apply(input);
+		});
+	}
 
-    @Implement(manifestContract.drift)
-    drift() {
-        return procedure(manifestContract.drift)
-            .use(
-                accessDelegated(
-                    'project decides this procedure; the BFF forwards the caller credentials'
-                )
-            )
-            .effect(function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('project', manifestContract)
-                    .drift(input)
-            })
-    }
+	@Implement(manifestContract.generate)
+	generate() {
+		return procedure(manifestContract.generate)
+			.use(accessDelegated("project decides this procedure; the BFF forwards the caller credentials"))
+			.effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("project", manifestContract).generate(input);
+		});
+	}
+
+	@Implement(manifestContract.drift)
+	drift() {
+		return procedure(manifestContract.drift)
+			.use(accessDelegated("project decides this procedure; the BFF forwards the caller credentials"))
+			.effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("project", manifestContract).drift(input);
+		});
+	}
 }

@@ -221,4 +221,75 @@ describe('evaluateDeploymentTriggerPolicy (DEPLOY-008/DEPLOY-096)', () => {
 
         expect(decision.allowed).toBe(true)
     })
+
+    describe('watch paths (PROJ-046 / DEPLOY-041)', () => {
+        const watched = { ...github, watchPaths: ['apps/api/**'] }
+
+        it('refuses a push that touched none of the service paths', () => {
+            const decision = evaluateDeploymentTriggerPolicy(
+                input({
+                    origin: 'event',
+                    branch: 'main',
+                    providerConfig: watched,
+                    changedFiles: ['apps/web/page.tsx', 'docs/readme.md'],
+                })
+            )
+
+            expect(refused(decision)).toBe('watch_paths_unmatched')
+            if (!decision.allowed) {
+                expect(decision.reason).toContain('apps/api/**')
+            }
+        })
+
+        it('allows a push that touched a watched path', () => {
+            const decision = evaluateDeploymentTriggerPolicy(
+                input({
+                    origin: 'event',
+                    branch: 'main',
+                    providerConfig: watched,
+                    changedFiles: ['apps/web/page.tsx', 'apps/api/index.ts'],
+                })
+            )
+
+            expect(decision.allowed).toBe(true)
+        })
+
+        it('never refuses a manual deploy, which names no files', () => {
+            const decision = evaluateDeploymentTriggerPolicy(
+                input({
+                    origin: 'manual',
+                    providerConfig: watched,
+                    changedFiles: ['apps/web/page.tsx'],
+                })
+            )
+
+            expect(decision.allowed).toBe(true)
+        })
+
+        it('deploys when the push does not name its files, rather than silently dropping it', () => {
+            const decision = evaluateDeploymentTriggerPolicy(
+                input({
+                    origin: 'event',
+                    branch: 'main',
+                    providerConfig: watched,
+                    changedFiles: [],
+                })
+            )
+
+            expect(decision.allowed).toBe(true)
+        })
+
+        it('deploys every push when no watch list is saved', () => {
+            const decision = evaluateDeploymentTriggerPolicy(
+                input({
+                    origin: 'event',
+                    branch: 'main',
+                    providerConfig: { ...github, watchPaths: [] },
+                    changedFiles: ['apps/web/page.tsx'],
+                })
+            )
+
+            expect(decision.allowed).toBe(true)
+        })
+    })
 })

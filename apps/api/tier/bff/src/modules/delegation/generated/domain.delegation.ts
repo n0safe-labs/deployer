@@ -36,221 +36,144 @@
  * Regenerate with `scripts/gen-bff-delegation.py`; do not hand-edit.
  */
 
-import { Controller } from '@nestjs/common'
-import { Implement } from '@orpc/nest'
+import { Controller } from "@nestjs/common";
+import { Implement } from "@orpc/nest";
 
-import { accessDelegated, procedure } from '@deployer/nest-effect'
-import { domainContract } from '@deployer/project-contracts'
+import { accessDelegated, procedure } from "@deployer/nest-effect";
+import { domainContract } from "@deployer/project-contracts";
 
-import { ServiceClients } from '../../../clients/service-clients'
+import { ServiceClients } from "../../../clients/service-clients";
 
 @Controller()
 export class DomainDelegationController {
-    @Implement(domainContract.listProjectDomains)
-    listProjectDomains() {
-        return procedure(domainContract.listProjectDomains)
-            .use(
-                accessDelegated(
-                    'project decides this procedure; the BFF forwards the caller credentials'
-                )
-            )
-            .effect(function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('project', domainContract)
-                    .listProjectDomains(input)
-            })
-    }
 
-    @Implement(domainContract.getAvailableDomains)
-    getAvailableDomains() {
-        return procedure(domainContract.getAvailableDomains)
-            .use(
-                accessDelegated(
-                    'project decides this procedure; the BFF forwards the caller credentials'
-                )
-            )
-            .effect(function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('project', domainContract)
-                    .getAvailableDomains(input)
-            })
-    }
+	@Implement(domainContract.listProjectDomains)
+	listProjectDomains() {
+		return procedure(domainContract.listProjectDomains)
+			.use(accessDelegated("project decides this procedure; the BFF forwards the caller credentials"))
+			.effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("project", domainContract).listProjectDomains(input);
+		});
+	}
 
-    @Implement(domainContract.getAvailableDomainsForService)
-    getAvailableDomainsForService() {
-        return procedure(domainContract.getAvailableDomainsForService)
-            .use(
-                accessDelegated(
-                    'project decides this procedure; the BFF forwards the caller credentials'
-                )
-            )
-            .effect(function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('project', domainContract)
-                    .getAvailableDomainsForService(input)
-            })
-    }
+	@Implement(domainContract.getAvailableDomains)
+	getAvailableDomains() {
+		return procedure(domainContract.getAvailableDomains)
+			.use(accessDelegated("project decides this procedure; the BFF forwards the caller credentials"))
+			.effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("project", domainContract).getAvailableDomains(input);
+		});
+	}
 
-    @Implement(domainContract.addProjectDomain)
-    addProjectDomain() {
-        return procedure(domainContract.addProjectDomain)
-            .use(
-                accessDelegated(
-                    'project decides this procedure; the BFF forwards the caller credentials'
-                )
-            )
-            .effect(function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('project', domainContract)
-                    .addProjectDomain(input)
-            })
-    }
+	@Implement(domainContract.getAvailableDomainsForService)
+	getAvailableDomainsForService() {
+		return procedure(domainContract.getAvailableDomainsForService)
+			.use(accessDelegated("project decides this procedure; the BFF forwards the caller credentials"))
+			.effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("project", domainContract).getAvailableDomainsForService(input);
+		});
+	}
 
-    @Implement(domainContract.updateProjectDomain)
-    updateProjectDomain() {
-        return procedure(domainContract.updateProjectDomain)
-            .use(
-                accessDelegated(
-                    'project decides this procedure; the BFF forwards the caller credentials'
-                )
-            )
-            .effect(function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('project', domainContract)
-                    .updateProjectDomain(input)
-            })
-    }
+	@Implement(domainContract.addProjectDomain)
+	addProjectDomain() {
+		return procedure(domainContract.addProjectDomain)
+			.use(accessDelegated("project decides this procedure; the BFF forwards the caller credentials"))
+			.effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("project", domainContract).addProjectDomain(input);
+		});
+	}
 
-    @Implement(domainContract.removeProjectDomain)
-    removeProjectDomain() {
-        return procedure(domainContract.removeProjectDomain)
-            .use(
-                accessDelegated(
-                    'project decides this procedure; the BFF forwards the caller credentials'
-                )
-            )
-            .effect(function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('project', domainContract)
-                    .removeProjectDomain(input)
-            })
-    }
+	@Implement(domainContract.updateProjectDomain)
+	updateProjectDomain() {
+		return procedure(domainContract.updateProjectDomain)
+			.use(accessDelegated("project decides this procedure; the BFF forwards the caller credentials"))
+			.effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("project", domainContract).updateProjectDomain(input);
+		});
+	}
 
-    @Implement(domainContract.verifyProjectDomain)
-    verifyProjectDomain() {
-        return procedure(domainContract.verifyProjectDomain)
-            .use(
-                accessDelegated(
-                    'project decides this procedure; the BFF forwards the caller credentials'
-                )
-            )
-            .effect(function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('project', domainContract)
-                    .verifyProjectDomain(input)
-            })
-    }
+	@Implement(domainContract.removeProjectDomain)
+	removeProjectDomain() {
+		return procedure(domainContract.removeProjectDomain)
+			.use(accessDelegated("project decides this procedure; the BFF forwards the caller credentials"))
+			.effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("project", domainContract).removeProjectDomain(input);
+		});
+	}
 
-    @Implement(domainContract.checkSubdomainAvailability)
-    checkSubdomainAvailability() {
-        return procedure(domainContract.checkSubdomainAvailability)
-            .use(
-                accessDelegated(
-                    'project decides this procedure; the BFF forwards the caller credentials'
-                )
-            )
-            .effect(function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('project', domainContract)
-                    .checkSubdomainAvailability(input)
-            })
-    }
+	@Implement(domainContract.verifyProjectDomain)
+	verifyProjectDomain() {
+		return procedure(domainContract.verifyProjectDomain)
+			.use(accessDelegated("project decides this procedure; the BFF forwards the caller credentials"))
+			.effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("project", domainContract).verifyProjectDomain(input);
+		});
+	}
 
-    @Implement(domainContract.listServiceDomains)
-    listServiceDomains() {
-        return procedure(domainContract.listServiceDomains)
-            .use(
-                accessDelegated(
-                    'project decides this procedure; the BFF forwards the caller credentials'
-                )
-            )
-            .effect(function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('project', domainContract)
-                    .listServiceDomains(input)
-            })
-    }
+	@Implement(domainContract.checkSubdomainAvailability)
+	checkSubdomainAvailability() {
+		return procedure(domainContract.checkSubdomainAvailability)
+			.use(accessDelegated("project decides this procedure; the BFF forwards the caller credentials"))
+			.effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("project", domainContract).checkSubdomainAvailability(input);
+		});
+	}
 
-    @Implement(domainContract.addServiceDomain)
-    addServiceDomain() {
-        return procedure(domainContract.addServiceDomain)
-            .use(
-                accessDelegated(
-                    'project decides this procedure; the BFF forwards the caller credentials'
-                )
-            )
-            .effect(function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('project', domainContract)
-                    .addServiceDomain(input)
-            })
-    }
+	@Implement(domainContract.listServiceDomains)
+	listServiceDomains() {
+		return procedure(domainContract.listServiceDomains)
+			.use(accessDelegated("project decides this procedure; the BFF forwards the caller credentials"))
+			.effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("project", domainContract).listServiceDomains(input);
+		});
+	}
 
-    @Implement(domainContract.updateServiceDomain)
-    updateServiceDomain() {
-        return procedure(domainContract.updateServiceDomain)
-            .use(
-                accessDelegated(
-                    'project decides this procedure; the BFF forwards the caller credentials'
-                )
-            )
-            .effect(function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('project', domainContract)
-                    .updateServiceDomain(input)
-            })
-    }
+	@Implement(domainContract.addServiceDomain)
+	addServiceDomain() {
+		return procedure(domainContract.addServiceDomain)
+			.use(accessDelegated("project decides this procedure; the BFF forwards the caller credentials"))
+			.effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("project", domainContract).addServiceDomain(input);
+		});
+	}
 
-    @Implement(domainContract.setPrimaryServiceDomain)
-    setPrimaryServiceDomain() {
-        return procedure(domainContract.setPrimaryServiceDomain)
-            .use(
-                accessDelegated(
-                    'project decides this procedure; the BFF forwards the caller credentials'
-                )
-            )
-            .effect(function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('project', domainContract)
-                    .setPrimaryServiceDomain(input)
-            })
-    }
+	@Implement(domainContract.updateServiceDomain)
+	updateServiceDomain() {
+		return procedure(domainContract.updateServiceDomain)
+			.use(accessDelegated("project decides this procedure; the BFF forwards the caller credentials"))
+			.effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("project", domainContract).updateServiceDomain(input);
+		});
+	}
 
-    @Implement(domainContract.removeServiceDomain)
-    removeServiceDomain() {
-        return procedure(domainContract.removeServiceDomain)
-            .use(
-                accessDelegated(
-                    'project decides this procedure; the BFF forwards the caller credentials'
-                )
-            )
-            .effect(function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('project', domainContract)
-                    .removeServiceDomain(input)
-            })
-    }
+	@Implement(domainContract.setPrimaryServiceDomain)
+	setPrimaryServiceDomain() {
+		return procedure(domainContract.setPrimaryServiceDomain)
+			.use(accessDelegated("project decides this procedure; the BFF forwards the caller credentials"))
+			.effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("project", domainContract).setPrimaryServiceDomain(input);
+		});
+	}
+
+	@Implement(domainContract.removeServiceDomain)
+	removeServiceDomain() {
+		return procedure(domainContract.removeServiceDomain)
+			.use(accessDelegated("project decides this procedure; the BFF forwards the caller credentials"))
+			.effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("project", domainContract).removeServiceDomain(input);
+		});
+	}
 }

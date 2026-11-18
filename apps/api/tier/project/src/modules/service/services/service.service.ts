@@ -8,6 +8,10 @@ import type {
     ServiceEffectiveConfig,
     ServiceWithEffectiveConfig,
 } from '@deployer/contracts-entities'
+import {
+    planVolumeLifecycle,
+    resolveSavedServiceVolumes,
+} from '@deployer/contracts-entities'
 import type { ServiceCreateInput } from '@deployer/project-contracts/modules/service/crud/create'
 import type { ServiceUpdateInput } from '@deployer/project-contracts/modules/service/crud/update'
 import type { ServiceDependencyTargetConfig } from '@deployer/project-contracts/modules/service/dependencies/shared'
@@ -28,6 +32,7 @@ import {
     hashDeployHookToken,
 } from '@deployer/shared/core/modules/secrets/deploy-hook-token'
 
+import { recordConfigRevision } from '@/modules/config-history/record'
 import {
     FILE_MANAGED_REMOVAL_REFUSAL,
     FILE_MANAGED_SERVICE_REFUSAL,
@@ -63,10 +68,14 @@ import {
 import {
     describeServiceConfigIssues,
     builderConfigIssues,
+    builderExecutorIssues,
     providerConfigIssues,
+    providerExecutorIssues,
     serviceConfigIssues,
+    topologyIssues,
 } from './service-config-validation'
 import { resolveDependencyGraph } from './service-dependency-graph'
+import { refusedServiceConfigFields } from './service-config-refusals'
 import {
     emptyEffectiveConfig,
     foldServiceChain,
@@ -80,7 +89,6 @@ import {
     orphanedRecordReason,
     releaseServiceDnsRecords,
 } from './service-network.service'
-import { resolveServiceVolumes } from './service-volumes'
 
 type StreamEventWithMeta<T extends object> = T & {
     sequence: number
@@ -218,34 +226,116 @@ function loadServiceWithConfig(id: string) {
     })
 }
 
+/** Default cap when the project never set `maxServicesPerProject` (PROJ-082). */
+const DEFAULT_MAX_SERVICES_PER_PROJECT = 20
+
+/** The project's service quota and resource defaults, as `/config/resource` stores them. */
+type ProjectResourcePolicy = {
+    maxServices: number
+    defaultCpuLimit: string | null
+    defaultMemoryLimit: string | null
+}
+
+/**
+ * The `projects.settings` JSONB as the flat record every config surface writes.
+ * The column's declared type only names the keys older code read, so the cast is
+ * the read seam for the rest.
+ */
+function settingsRecord(settings: unknown): Record<string, unknown> | null {
+    return settings !== null && typeof settings === 'object'
+        ? (settings as Record<string, unknown>)
+        : null
+}
+
+/**
+ * PROJ-082: `maxServicesPerProject` and `defaultCpu/MemoryLimit` are FLAT keys
+ * in the project's settings blob. An absent key means the platform default,
+ * never "no limit"; a blank string is "not configured".
+ *
+ * `defaultStorageLimit` is deliberately not read here: no runner enforces a
+ * storage quota, and PROJ-040 refuses a stored `resourceLimits.storage` for
+ * exactly that reason — copying it would only manufacture dead data.
+ */
+function projectResourcePolicy(
+    settings: Record<string, unknown> | null
+): ProjectResourcePolicy {
+    const text = (key: string): string | null => {
+        const value = settings?.[key]
+        return typeof value === 'string' && value.trim() !== '' ? value : null
+    }
+    const max = settings?.['maxServicesPerProject']
+    return {
+        maxServices:
+            typeof max === 'number' && Number.isFinite(max) && max > 0
+                ? Math.floor(max)
+                : DEFAULT_MAX_SERVICES_PER_PROJECT,
+        defaultCpuLimit: text('defaultCpuLimit'),
+        defaultMemoryLimit: text('defaultMemoryLimit'),
+    }
+}
+
+/** How many service rows a create request writes: the root plus every descendant. */
+function countServiceTree(input: ServiceCreateInput): number {
+    return (input.children ?? []).reduce(
+        (total, child) => total + countServiceTree(child),
+        1
+    )
+}
+
+/** PROJ-082: a service that sets no limit inherits the project's default limit. */
+function withProjectResourceDefaults(
+    input: ServiceCreateInput,
+    policy: ProjectResourcePolicy
+): ServiceCreateInput {
+    const limits = input.resourceLimits ?? {}
+    const cpu = limits.cpu ?? policy.defaultCpuLimit ?? undefined
+    const memory = limits.memory ?? policy.defaultMemoryLimit ?? undefined
+    if (cpu === undefined && memory === undefined) {
+        return input
+    }
+    return {
+        ...input,
+        resourceLimits: {
+            ...limits,
+            ...(cpu === undefined ? {} : { cpu }),
+            ...(memory === undefined ? {} : { memory }),
+        },
+    }
+}
+
 /**
  * Recursively validate runtime-config constraints + fill default configs
  * for a service and its whole children tree before persisting.
  */
 function resolveCreatePayload(
-    input: ServiceCreateInput
+    input: ServiceCreateInput,
+    policy: ProjectResourcePolicy,
+    projectSettings: Record<string, unknown> | null
 ): Effect.Effect<ServiceCreateInput, Error, RuntimeConfigurationAccessor> {
     return Effect.gen(function* () {
         const configuration = yield* RuntimeConfigurationAccessor
+        const requested = withProjectResourceDefaults(input, policy)
 
         const resolvedRuntimeConfiguration = yield* configurationRule(
             configuration.resolveStrict({
                 scope: 'project',
                 context: {
-                    projectId: input.projectId,
-                    requestedProviderType: mapProviderType(input.providerId),
-                    requestedRunnerType: mapRunnerType(input.builderId),
+                    projectId: requested.projectId,
+                    requestedProviderType: mapProviderType(requested.providerId),
+                    requestedRunnerType: mapRunnerType(requested.builderId),
                 },
-                project: {},
+                // PROJ-082: the project's declared limits are both the ceiling and
+                // the fallback the resolver applies to a service that sets none.
+                project: configuration.projectConfigFromSettings(projectSettings),
                 service: configuration.serviceConfigFromRecord({
-                    providerId: input.providerId,
-                    builderId: input.builderId,
-                    customDomains: input.customDomains ?? null,
-                    environmentVariables: input.environmentVariables ?? null,
-                    resourceLimits: input.resourceLimits
+                    providerId: requested.providerId,
+                    builderId: requested.builderId,
+                    customDomains: requested.customDomains ?? null,
+                    environmentVariables: requested.environmentVariables ?? null,
+                    resourceLimits: requested.resourceLimits
                         ? {
-                              memory: input.resourceLimits.memory ?? null,
-                              cpu: input.resourceLimits.cpu ?? null,
+                              memory: requested.resourceLimits.memory ?? null,
+                              cpu: requested.resourceLimits.cpu ?? null,
                           }
                         : null,
                 }),
@@ -270,18 +360,45 @@ function resolveCreatePayload(
             )
         }
 
-        const children = input.children?.length
-            ? yield* Effect.forEach(input.children, (child) =>
-                  resolveCreatePayload(child)
+        // PROJ-082: a service may not request more than the project allows. The
+        // resolver already marks it; refusing here makes it actionable at the
+        // write, with the numbers the operator set.
+        if (
+            resolvedRuntimeConfiguration.effective.constraints
+                .resourcesWithinProjectLimits === false
+        ) {
+            const cpu = projectSettings?.['defaultCpuLimit']
+            const memory = projectSettings?.['defaultMemoryLimit']
+            const limits = [
+                typeof cpu === 'string' ? `CPU ${cpu}` : null,
+                typeof memory === 'string' ? `memory ${memory}` : null,
+            ]
+                .filter((limit): limit is string => limit !== null)
+                .join(' / ')
+            return yield* Effect.fail(
+                new ProjectInvalid({
+                    reason:
+                        `Service "${requested.name}" exceeds the project resource limits` +
+                        (limits === '' ? '' : ` (${limits})`) +
+                        '. Lower its CPU/memory limits or raise the project default limits.',
+                })
+            )
+        }
+
+        const children = requested.children?.length
+            ? yield* Effect.forEach(requested.children, (child) =>
+                  resolveCreatePayload(child, policy, projectSettings)
               )
             : undefined
 
         return {
-            ...input,
+            ...requested,
             providerConfig:
-                input.providerConfig ?? defaultProviderConfig(input.providerId),
+                requested.providerConfig ??
+                defaultProviderConfig(requested.providerId),
             builderConfig:
-                input.builderConfig ?? defaultRunnerConfig(input.builderId),
+                requested.builderConfig ??
+                defaultRunnerConfig(requested.builderId),
             children,
         }
     })
@@ -765,6 +882,27 @@ export class ServiceServiceImpl {
 
             yield* assertProjectAccess(input.projectId, requesterId, 'deploy')
 
+            // PROJ-082: the project's service quota is checked BEFORE anything is
+            // written, and `maxServicesPerProject` counts sub-services too — the
+            // request's whole tree is what will be inserted.
+            const projectSettings = settingsRecord(
+                yield* services.getProjectSettings(input.projectId)
+            )
+            const policy = projectResourcePolicy(projectSettings)
+            const existingCount = yield* services.countByProject(input.projectId)
+            const incoming = countServiceTree(input)
+            if (existingCount + incoming > policy.maxServices) {
+                return yield* Effect.fail(
+                    new ProjectInvalid({
+                        reason:
+                            `Project service quota reached: ${String(existingCount)} of ` +
+                            `${String(policy.maxServices)} services already exist and this ` +
+                            `request creates ${String(incoming)}. Delete a service or raise ` +
+                            `"Max services per project" in the project's resource settings.`,
+                    })
+                )
+            }
+
             // A service created under a parent must be parented INSIDE the
             // project the caller was just checked against; `parentId` is not a
             // way into another project's tree.
@@ -788,6 +926,22 @@ export class ServiceServiceImpl {
             }
             yield* assertChildrenInProject(input, input.projectId)
 
+            // PROJ-049: a service is addressed by name (deploy hook, manifest,
+            // CLI), so the name is unique inside its project. The unique index
+            // is the race-proof half; this read is what makes the ordinary
+            // duplicate a readable 409.
+            const duplicate = yield* services.findByNameInProject(
+                input.projectId,
+                input.name
+            )
+            if (duplicate) {
+                return yield* Effect.fail(
+                    new ProjectConflict({
+                        reason: `A service named "${input.name}" already exists in this project`,
+                    })
+                )
+            }
+
             // PROJ-040: whatever the client persists is what deploy will read.
             // The contract's refinement cannot run on a `.partial()` update
             // input, so the write path validates here. Server-filled defaults
@@ -798,6 +952,8 @@ export class ServiceServiceImpl {
                 providerConfig: input.providerConfig,
                 builderId: input.builderId,
                 builderConfig: input.builderConfig,
+                processes: input.processes ?? null,
+                portMappings: input.portMappings ?? null,
                 children: input.children ?? [],
             })
             if (configIssues.length > 0) {
@@ -807,13 +963,29 @@ export class ServiceServiceImpl {
                     })
                 )
             }
+            // PROJ-040: do not store a field no consumer reads.
+            const refusedFields = refusedServiceConfigFields({
+                resourceLimits: input.resourceLimits,
+                traefikConfig: input.traefikConfig,
+                children: input.children,
+            })
+            if (refusedFields.length > 0) {
+                return yield* Effect.fail(
+                    new ProjectInvalid({ reason: refusedFields.join(' | ') })
+                )
+            }
 
-            // Resolve runtime config constraints for the root service, and fill
-            // default provider/runner configs when not provided. Children are
-            // resolved recursively — each sub-service is a REAL service row.
-            const createPayload = yield* resolveCreatePayload(input)
+            // Resolve runtime config constraints for the root service, apply the
+            // project's resource defaults (PROJ-082), and fill default
+            // provider/runner configs when not provided. Children are resolved
+            // recursively — each sub-service is a REAL service row.
+            const createPayload = yield* resolveCreatePayload(
+                input,
+                policy,
+                projectSettings
+            )
 
-            const created = yield* services.create(createPayload)
+            const created = yield* services.create(createPayload, requesterId)
             yield* events.emitEffect(
                 'serviceCreated',
                 { projectId: created.projectId },
@@ -826,6 +998,7 @@ export class ServiceServiceImpl {
                     timestamp: new Date().toISOString(),
                 }
             )
+            yield* recordConfigRevision('service', created.id, requesterId)
             return created
         })
     }
@@ -847,6 +1020,40 @@ export class ServiceServiceImpl {
                 'deploy'
             )
             yield* assertServiceWritable(existing, origin)
+
+            // PROJ-049: a rename must not take a name another service in the
+            // same project already owns. Keeping its own name is not a conflict.
+            if (input.name !== undefined && input.name !== existing.name) {
+                const duplicate = yield* services.findByNameInProject(
+                    existing.projectId,
+                    input.name
+                )
+                if (duplicate && duplicate !== existing.id) {
+                    return yield* Effect.fail(
+                        new ProjectConflict({
+                            reason: `A service named "${input.name}" already exists in this project`,
+                        })
+                    )
+                }
+            }
+
+            // PROJ-041: a provider/runner id nothing executes must not be (re)written.
+            // Checked on the incoming id only, so an untouched legacy row stays
+            // editable; the deploy plan refuses the same values with the same reason.
+            const executorIssue =
+                (input.providerId !== undefined
+                    ? providerExecutorIssues(input.providerId)
+                    : null) ??
+                (input.builderId !== undefined
+                    ? builderExecutorIssues(input.builderId)
+                    : null)
+            if (executorIssue) {
+                return yield* Effect.fail(
+                    new ProjectInvalid({
+                        reason: describeServiceConfigIssues([executorIssue]),
+                    })
+                )
+            }
 
             // PROJ-040: persist only a config that matches the provider/runner
             // deploy will read. Checked whenever the pair is touched, including a
@@ -883,6 +1090,50 @@ export class ServiceServiceImpl {
                     return yield* Effect.fail(
                         new ProjectInvalid({
                             reason: describeServiceConfigIssues([issue]),
+                        })
+                    )
+                }
+            }
+            // PROJ-040: refuse a new value for a field deploy never reads; an
+            // unchanged echo of the stored value keeps a legacy form saveable.
+            if (
+                input.resourceLimits !== undefined ||
+                input.traefikConfig !== undefined
+            ) {
+                const refusedFields = refusedServiceConfigFields(input, {
+                    resourceLimits: existing.resourceLimits,
+                    traefikConfig: existing.traefikConfig,
+                })
+                if (refusedFields.length > 0) {
+                    return yield* Effect.fail(
+                        new ProjectInvalid({
+                            reason: refusedFields.join(' | '),
+                        })
+                    )
+                }
+            }
+
+            // PROJ-048: process names/ports are unique and a declared process
+            // list has exactly one primary — enforced with the stored values when
+            // only one of the two lists is patched.
+            if (
+                input.processes !== undefined ||
+                input.portMappings !== undefined
+            ) {
+                const issues = topologyIssues({
+                    processes:
+                        input.processes !== undefined
+                            ? input.processes
+                            : existing.processes,
+                    portMappings:
+                        input.portMappings !== undefined
+                            ? input.portMappings
+                            : existing.portMappings,
+                })
+                if (issues.length > 0) {
+                    return yield* Effect.fail(
+                        new ProjectInvalid({
+                            reason: describeServiceConfigIssues(issues),
                         })
                     )
                 }
@@ -977,7 +1228,7 @@ export class ServiceServiceImpl {
                 )
             }
 
-            const updated = yield* services.update(id, input)
+            const updated = yield* services.update(id, input, requesterId)
             if (!updated) {
                 return yield* Effect.fail(
                     new ResourceNotFound({ entity: 'Service', id: id })
@@ -997,6 +1248,7 @@ export class ServiceServiceImpl {
                     timestamp: new Date().toISOString(),
                 }
             )
+            yield* recordConfigRevision('service', id, requesterId)
             return updated
         })
     }
@@ -1583,13 +1835,17 @@ export class ServiceServiceImpl {
                 requiredDependents: dependents
                     .filter((dependent) => dependent.isRequired)
                     .map((dependent) => dependent.serviceId),
-                volumes: resolveServiceVolumes(
-                    service.builderConfig &&
-                        'volumeMounts' in service.builderConfig
-                        ? service.builderConfig.volumeMounts
-                        : [],
-                    service.id
-                ),
+                volumes: planVolumeLifecycle(
+                    resolveSavedServiceVolumes(
+                        service.builderConfig,
+                        service.id
+                    ),
+                    'teardown',
+                    { deleteVolumes: true }
+                ).map(({ volume, action }) => ({
+                    ...volume,
+                    deletable: action === 'delete',
+                })),
             }
         })
     }

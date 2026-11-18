@@ -36,45 +36,34 @@
  * Regenerate with `scripts/gen-bff-delegation.py`; do not hand-edit.
  */
 
-import { Controller } from '@nestjs/common'
-import { Implement } from '@orpc/nest'
+import { Controller } from "@nestjs/common";
+import { Implement } from "@orpc/nest";
 
-import { stepUpContract } from '@deployer/identity-contracts'
-import { accessDelegated, procedure } from '@deployer/nest-effect'
+import { stepUpContract } from "@deployer/identity-contracts";
+import { accessDelegated, procedure } from "@deployer/nest-effect";
 
-import { ServiceClients } from '../../../clients/service-clients'
+import { ServiceClients } from "../../../clients/service-clients";
 
 @Controller()
 export class StepUpDelegationController {
-    @Implement(stepUpContract.status)
-    status() {
-        return procedure(stepUpContract.status)
-            .use(
-                accessDelegated(
-                    'identity decides this procedure; the BFF forwards the caller credentials'
-                )
-            )
-            .effect(function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('identity', stepUpContract)
-                    .status(input)
-            })
-    }
 
-    @Implement(stepUpContract.assertCritical)
-    assertCritical() {
-        return procedure(stepUpContract.assertCritical)
-            .use(
-                accessDelegated(
-                    'identity decides this procedure; the BFF forwards the caller credentials'
-                )
-            )
-            .effect(function* ({ input }) {
-                const clients = yield* ServiceClients
-                return yield* clients
-                    .effectFor('identity', stepUpContract)
-                    .assertCritical(input)
-            })
-    }
+	@Implement(stepUpContract.status)
+	status() {
+		return procedure(stepUpContract.status)
+			.use(accessDelegated("identity decides this procedure; the BFF forwards the caller credentials"))
+			.effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("identity", stepUpContract).status(input);
+		});
+	}
+
+	@Implement(stepUpContract.assertCritical)
+	assertCritical() {
+		return procedure(stepUpContract.assertCritical)
+			.use(accessDelegated("identity decides this procedure; the BFF forwards the caller credentials"))
+			.effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("identity", stepUpContract).assertCritical(input);
+		});
+	}
 }

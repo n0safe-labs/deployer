@@ -359,7 +359,7 @@ export class PreviewProvisioningService extends Context.Service<
                 const existing = yield* store.findActiveBySubdomain(
                     input.previewName
                 )
-                if (existing === null && policy.maxPreviews !== null) {
+                if (existing === null) {
                     const active = yield* store.countActiveForServiceProject(
                         input.serviceId
                     )

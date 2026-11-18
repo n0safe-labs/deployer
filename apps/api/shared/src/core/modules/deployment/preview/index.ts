@@ -50,3 +50,9 @@ export {
     type EnvRefField,
     type SeedPolicy,
 } from './db-branching'
+
+export {
+    selectPreviewEnvironmentVariables,
+    type PreviewScopedRow,
+    type SelectedPreviewVariable,
+} from './preview-env-scope'
