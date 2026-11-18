@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect } from 'react'
 
+import { useDirtyGuardRegistry } from './dirty-guard-provider'
+
 export interface DirtyGuardOptions {
     /** Confirmation text shown when the user tries to leave. */
     message?: string
@@ -63,6 +65,10 @@ export function useDirtyGuard<T>(
     const { message = DEFAULT_MESSAGE } = options
     const dirtyCount = countChanges(initial, current)
     const isDirty = dirtyCount > 0
+    const registry = useDirtyGuardRegistry()
+
+    // Joins the shell's route-level prompt when a `DirtyGuardProvider` is mounted.
+    useEffect(() => registry?.register(() => isDirty), [registry, isDirty])
 
     useEffect(() => {
         if (!isDirty) return

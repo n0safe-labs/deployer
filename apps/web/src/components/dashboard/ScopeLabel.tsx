@@ -25,7 +25,7 @@ export function ScopeLabel({
     if (scope === 'node') {
         return (
             <Badge variant="secondary" className="gap-1.5 font-normal">
-                <Server className="size-3" />
+                <Server aria-hidden className="size-4" />
                 Node{nodeName ? ` · ${nodeName}` : ''}
             </Badge>
         )
@@ -33,7 +33,7 @@ export function ScopeLabel({
 
     return (
         <Badge variant="outline" className="gap-1.5 font-normal">
-            <Network className="size-3" />
+            <Network aria-hidden className="size-4" />
             Mesh
         </Badge>
     )

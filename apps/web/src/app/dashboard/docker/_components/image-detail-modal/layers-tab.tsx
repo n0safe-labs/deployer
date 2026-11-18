@@ -7,7 +7,7 @@ import type { DockerImageLayerEntry } from '@deployer/contracts-entities'
 import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
 
 import { DockerCopyableId } from '../docker-copy-button'
-import { DockerRelativeTime } from '../docker-relative-time'
+import { Time } from '@/components/dashboard/relative-time'
 
 import type { LayerRisk } from './scan-model'
 
@@ -90,12 +90,12 @@ export function ImageLayersTab({
                                     {expanded ? (
                                         <ChevronDown
                                             aria-hidden
-                                            className="text-muted-foreground h-4 w-4 shrink-0"
+                                            className="text-muted-foreground size-4 shrink-0"
                                         />
                                     ) : (
                                         <ChevronRight
                                             aria-hidden
-                                            className="text-muted-foreground h-4 w-4 shrink-0"
+                                            className="text-muted-foreground size-4 shrink-0"
                                         />
                                     )}
                                     <p className="text-left font-mono text-xs break-all">
@@ -140,9 +140,7 @@ export function ImageLayersTab({
                                         <p className="text-muted-foreground">
                                             Created
                                         </p>
-                                        <DockerRelativeTime
-                                            value={layer.createdAt}
-                                        />
+                                        <Time iso={layer.createdAt} />
                                     </div>
                                     <div className="md:col-span-2">
                                         <p className="text-muted-foreground">

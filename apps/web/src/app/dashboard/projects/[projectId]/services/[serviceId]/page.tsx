@@ -1,43 +1,40 @@
 import { deploymentEndpoints } from '@/domains/deployment/endpoints'
+import { dockerEndpoints } from '@/domains/docker/endpoints'
 import { projectEndpoints } from '@/domains/project/endpoints'
 import { reachabilityEndpoints } from '@/domains/reachability/endpoints'
 import { serviceEndpoints } from '@/domains/service/endpoints'
 import { page } from '@/lib/server/loader'
-import { prefetch, prefetchAll, prefetchAndGet } from '@/lib/server/query'
+import { prefetchAll } from '@/lib/server/query'
 import { AuthDashboardProjectsProjectIdServicesServiceId } from '@/routes'
 
+import { ServiceDetailContentSkeleton } from './_components/service-detail-skeleton'
 import { DashboardServiceOverviewView } from './service-overview-view'
 
 /**
  * Service overview.
  *
- * The status band and the recent-runs card read six caller-scoped queries; all
- * are prefetched with the same `queryOptions({ input })` the view's hooks use.
- * A sub-service also reads its parent's row for the banner: that second wave runs
- * only once the service read tells us there is a parent.
+ * The masthead (layout) and this view share three reads — the service, this
+ * service's newest runs and this service's replicas — so each is prefetched
+ * once with the same input its hook uses. Replicas are scoped by `serviceId` on
+ * the server: the view never filters a global container window.
  *
- * Under `cacheComponents` the page is dynamic by default, so the loader runs per
- * request; only the CLIENT cache is fresh.
+ * The fallback is body-only: the layout paints the real masthead, so a header
+ * here would be a second one.
  */
 
 export default AuthDashboardProjectsProjectIdServicesServiceId.Route(
     page(
         {
+            fallback: <ServiceDetailContentSkeleton />,
             cache: { staleTime: 10_000, gcTime: 5 * 60_000 },
             loader: async ({ queryClient, props }) => {
                 const { projectId, serviceId } = props.params
                 // The client owns the error: a failed prefetch must not fail the
                 // render — the page's own error state shows it.
-                const service = await prefetchAndGet<{
-                    parentId?: string | null
-                }>(
-                    queryClient,
+                await prefetchAll(queryClient, [
                     serviceEndpoints.crud.findById.queryOptions({
                         input: { params: { id: serviceId } },
-                    })
-                )
-
-                await prefetchAll(queryClient, [
+                    }),
                     projectEndpoints.findById.queryOptions({
                         input: { params: { id: projectId } },
                     }),
@@ -64,17 +61,21 @@ export default AuthDashboardProjectsProjectIdServicesServiceId.Route(
                             },
                         },
                     }),
+                    dockerEndpoints.containers.list.queryOptions({
+                        input: {
+                            query: {
+                                limit: 100,
+                                offset: 0,
+                                filter: {
+                                    serviceId: {
+                                        operator: 'eq',
+                                        value: serviceId,
+                                    },
+                                },
+                            },
+                        },
+                    }),
                 ])
-
-                const parentId = service?.parentId
-                if (parentId) {
-                    await prefetch(
-                        queryClient,
-                        serviceEndpoints.crud.findById.queryOptions({
-                            input: { params: { id: parentId } },
-                        })
-                    )
-                }
             },
         },
         (

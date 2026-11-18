@@ -2,12 +2,8 @@ import '@/test-support/mocks'
 import { describePageStates } from '@/test-support'
 import { PROJECT_ID } from '@/test-support/fixtures/projects'
 
-import { ProjectDeploymentsView } from './[projectId]/deployments/deployments-view'
-import { ProjectDomainsView } from './[projectId]/domains/domains-view'
 import { DashboardProjectEnvironmentsView } from './[projectId]/environments/environments-view'
 import { DashboardProjectOverviewView } from './[projectId]/overview-view'
-import { DashboardProjectServicesView } from './[projectId]/services/services-view'
-import { ProjectTeamView } from './[projectId]/team/team-view'
 import { DashboardProjectsView } from './projects-view'
 
 const params = { projectId: PROJECT_ID }
@@ -34,17 +30,6 @@ describePageStates('Project overview', {
     ],
 })
 
-describePageStates('Project deployments', {
-    page: () => <ProjectDeploymentsView />,
-    params,
-    empty: { action: /deploy|service|trigger|create/i },
-})
-
-describePageStates('Project services', {
-    page: () => <DashboardProjectServicesView />,
-    params,
-    empty: { action: /create|add|new service/i },
-})
 
 describePageStates('Project environments', {
     page: () => <DashboardProjectEnvironmentsView />,
@@ -52,14 +37,3 @@ describePageStates('Project environments', {
     empty: { action: /create|add|new environment/i },
 })
 
-describePageStates('Project team', {
-    page: () => <ProjectTeamView />,
-    params,
-    empty: { action: /add member/i },
-})
-
-describePageStates('Project domains', {
-    page: () => <ProjectDomainsView />,
-    params,
-    empty: { action: /add domain/i },
-})

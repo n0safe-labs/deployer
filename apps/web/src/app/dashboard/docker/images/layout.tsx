@@ -6,7 +6,7 @@ import type { ReactNode } from 'react'
 // Next.js forbids a `metadata` export from a `'use client'` file.
 export const metadata = pageMetadata(
     'Images',
-    'Local images, pulls and security scans'
+    "Images stored on this node's engine, with layers and scan findings"
 )
 
 export default function DockerImagesLayout({

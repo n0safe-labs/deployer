@@ -83,7 +83,7 @@ export function DockerTablePagination({
                         onPageChange(page - 1)
                     }}
                 >
-                    <ChevronLeft className="h-3.5 w-3.5" />
+                    <ChevronLeft aria-hidden className="size-4" />
                     Prev
                 </Button>
 
@@ -98,7 +98,7 @@ export function DockerTablePagination({
                     }}
                 >
                     Next
-                    <ChevronRight className="h-3.5 w-3.5" />
+                    <ChevronRight aria-hidden className="size-4" />
                 </Button>
             </div>
         </nav>

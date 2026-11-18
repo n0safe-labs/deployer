@@ -1,322 +1,160 @@
 'use client'
 
-import { Boxes, Server } from 'lucide-react'
 import { useMemo } from 'react'
 
+import { EmptyState, PageFrame, ScopeLabel } from '@/components/dashboard'
 import {
-    Table,
-    TableBody,
-    TableCell,
-    TableHead,
-    TableHeader,
-    TableRow,
-} from '@n0safe-labs/ui/components/shadcn/table'
-
-import type { DockerContainer } from '@deployer/contracts-entities'
-
-import {
-    EmptyState,
-    EnvironmentBadge,
-    StatStrip,
-    StatStripItem,
-    StatusBadge,
-    type StatusTone,
-} from '@/components/dashboard'
-import {
-    useDockerContainerListSuspense,
+    useDockerContainerList,
     useDockerImageList,
-    useDockerRuntimeSnapshot,
+    useDockerRuntimeActivityList,
     useDockerRuntimeSseState,
-    useDockerServiceList,
 } from '@/domains/docker/hooks'
-import type { DockerRuntimeSseState } from '@/domains/docker/hooks'
 import { useDockerLiveRefetch } from '@/domains/docker/use-docker-live'
 import { AuthDashboardDockerContainers } from '@/routes'
 
-import { DockerContainerDetailModalTrigger } from './_components/container-detail-modal'
-import { DockerEngineError } from './_components/docker-engine-error'
-import { DockerTableLoadingRows } from './_components/docker-loading-states'
-import { DockerRelativeTime } from './_components/docker-relative-time'
+import { useDockerNode } from './_components/docker-node-context'
+import { AttentionBand } from './_components/overview/attention-band'
+import { EngineStatusBand } from './_components/overview/engine-status-band'
+import { EventTailBand } from './_components/overview/event-tail-band'
+import { PressureBand } from './_components/overview/pressure-band'
+import { WorkloadsBand } from './_components/overview/workloads-band'
+import {
+    DOCKER_OVERVIEW_IMAGES_INPUT,
+    DOCKER_OVERVIEW_LIST_INPUT,
+    deriveAttention,
+    deriveWorkloads,
+    summarizeImages,
+} from './_utils/overview'
+
+const TITLE = 'Docker engine'
+const DESCRIPTION =
+    "The engine serving this dashboard: whether the daemon answers, what it stores, what needs attention and what it is running."
+
+const CONTAINER_LIVE_EVENTS = [
+    'create',
+    'update',
+    'destroy',
+    'die',
+    'start',
+    'stop',
+    'restart',
+    'kill',
+    'pause',
+    'unpause',
+    'rename',
+    'attach',
+    'detach',
+] as const
+
+/** Same frame, no header bones: the title is painted before the reads land. */
+export function DockerSkeleton() {
+    return (
+        <PageFrame
+            template="overview"
+            eyebrow="Node engine"
+            title={TITLE}
+            description={DESCRIPTION}
+            shape="detail"
+            rows={3}
+        />
+    )
+}
 
 /**
- * Live-state tones for the runtime event stream. A bare word like "disconnected"
- * reads as neutral text; the same word in a status tone reads as a problem, which
- * is what it is — the page stops updating when the stream drops.
+ * `/dashboard/docker` — five bands read top-down: is the daemon alive, is there
+ * disk headroom, what needs attention, what is running, what just happened.
+ *
+ * Two inventory reads feed it (containers, images) plus the event tail. The
+ * engine's own version/disk are not exposed by the API yet, so those fields
+ * render `—` with a reason instead of a derived number.
  */
-const RUNTIME_STREAM_TONES: Record<
-    DockerRuntimeSseState['status'],
-    StatusTone
-> = {
-    connected: 'live',
-    connecting: 'pending',
-    disconnected: 'danger',
-    error: 'danger',
-}
-
-const DOCKER_LIST_INPUT = {
-    query: {
-        limit: 100,
-        offset: 0,
-    },
-} as const
-
-const SERVICE_LIST_INPUT = {
-    query: {
-        limit: 100,
-        offset: 0,
-    },
-} as const
-
-interface ContainerProjection {
-    id: string
-    name: string
-    image: string
-    status: DockerContainer['status']
-    environment: DockerContainer['environment']
-    updatedAt: string
-}
-
-function fallbackImageRefFromId(imageId: string | null): string {
-    if (!imageId) return 'unknown-image'
-    if (imageId.startsWith('sha256:')) {
-        return `sha256:${imageId.slice(7, 19)}`
-    }
-    return imageId.slice(0, 18)
-}
-
 export function DockerView() {
-    const containerListQuery = useDockerContainerListSuspense(DOCKER_LIST_INPUT)
-    const imageListQuery = useDockerImageList(DOCKER_LIST_INPUT)
-    const serviceListQuery = useDockerServiceList(SERVICE_LIST_INPUT)
-    const runtimeSnapshotQuery = useDockerRuntimeSnapshot()
-    const { status: runtimeSseStatus } = useDockerRuntimeSseState()
+    const { nodeName } = useDockerNode()
+    const containerQuery = useDockerContainerList(DOCKER_OVERVIEW_LIST_INPUT)
+    const imageQuery = useDockerImageList(DOCKER_OVERVIEW_IMAGES_INPUT)
+    const activityQuery = useDockerRuntimeActivityList({
+        query: { limit: 5, offset: 0 },
+    })
+    const { status: streamStatus } = useDockerRuntimeSseState()
 
     useDockerLiveRefetch({
-        on: {
-            container: [
-                'create',
-                'update',
-                'destroy',
-                'die',
-                'start',
-                'stop',
-                'restart',
-                'kill',
-                'pause',
-                'unpause',
-                'rename',
-                'attach',
-                'detach',
-            ],
-        },
+        on: { container: [...CONTAINER_LIVE_EVENTS] },
         onData: () => {
-            void containerListQuery.refetch()
-            void imageListQuery.refetch()
-            void serviceListQuery.refetch()
+            void containerQuery.refetch()
+            void imageQuery.refetch()
         },
         debounceMs: 1000,
     })
 
-    const { data: containerEntityData } = containerListQuery
-    const { data: imageEntityData } = imageListQuery
-    const { data: serviceData } = serviceListQuery
-
-    const containerEntities = useMemo(
-        () => containerEntityData.data,
-        [containerEntityData]
+    const containers = useMemo(
+        () => containerQuery.data?.data ?? [],
+        [containerQuery.data]
     )
-    const containerEntityById = useMemo(
-        () =>
-            new Map(
-                containerEntities.map((container) => [container.id, container])
-            ),
-        [containerEntities]
+    const images = useMemo(
+        () => imageQuery.data?.data ?? [],
+        [imageQuery.data]
     )
-    const imageEntities = useMemo(
-        () => imageEntityData?.data ?? [],
-        [imageEntityData]
+    const events = useMemo(
+        () => activityQuery.data?.data ?? [],
+        [activityQuery.data]
     )
-    const services = useMemo(() => serviceData?.data ?? [], [serviceData])
-    const runtimeCatalog = runtimeSnapshotQuery.data
 
-    const containers = useMemo<ContainerProjection[]>(() => {
-        const imageById = new Map(
-            imageEntities.map((image) => [image.id, image])
-        )
-
-        return containerEntities
-            .map((container) => {
-                const imageEntity = container.imageId
-                    ? imageById.get(container.imageId)
-                    : null
-                const image = imageEntity
-                    ? `${imageEntity.registry}/${imageEntity.repository}${imageEntity.tag ? `:${imageEntity.tag}` : ''}`
-                    : fallbackImageRefFromId(container.imageId)
-
-                return {
-                    id: container.id,
-                    name: container.name,
-                    image,
-                    status: container.status,
-                    environment: container.environment,
-                    updatedAt: container.updatedAt,
-                }
-            })
-            .sort(
-                (a, b) =>
-                    new Date(b.updatedAt).getTime() -
-                    new Date(a.updatedAt).getTime()
-            )
-    }, [containerEntities, imageEntities])
-
-    const projectCount = useMemo(
-        () => new Set(services.map((service) => service.projectId)).size,
-        [services]
+    const attention = useMemo(() => deriveAttention(containers), [containers])
+    const workloads = useMemo(() => deriveWorkloads(containers), [containers])
+    const pressure = useMemo(
+        () => summarizeImages(images, imageQuery.data?.meta.total),
+        [imageQuery.data]
     )
-    const runningCount = containers.filter((c) => c.status === 'running').length
 
-    const firstError =
-        containerListQuery.error ??
-        imageListQuery.error ??
-        serviceListQuery.error ??
-        runtimeSnapshotQuery.error
-    const isContainerTableLoading =
-        imageListQuery.isLoading && containers.length === 0
-    const retryAll = () => {
-        void containerListQuery.refetch()
-        void imageListQuery.refetch()
-        void serviceListQuery.refetch()
-        void runtimeSnapshotQuery.refetch()
-    }
+    const readError = containerQuery.error
+    const lastReadAt =
+        containerQuery.dataUpdatedAt > 0 ? containerQuery.dataUpdatedAt : null
+    // "Empty" is only a claim a successful read can make.
+    const inventoryLoaded = !readError && containerQuery.data !== undefined
+    const inventoryEmpty = inventoryLoaded && containers.length === 0
 
     return (
-        <div className="space-y-6">
-            {firstError ? (
-                <DockerEngineError
-                    what="the engine overview"
-                    error={firstError}
-                    onRetry={retryAll}
-                    isRetrying={containerListQuery.isFetching}
+        <PageFrame
+            template="overview"
+            eyebrow="Node engine"
+            title={TITLE}
+            description={DESCRIPTION}
+            chips={[<ScopeLabel key="node" scope="node" nodeName={nodeName} />]}
+        >
+            <EngineStatusBand
+                nodeName={nodeName}
+                containerTotal={containerQuery.data?.meta.total ?? null}
+                lastReadAt={lastReadAt}
+                streamStatus={streamStatus}
+                readError={readError}
+                onRetry={() => {
+                    void containerQuery.refetch()
+                }}
+                isRetrying={containerQuery.isFetching}
+            />
+
+            {inventoryEmpty ? (
+                <EmptyState
+                    title="No containers on this node"
+                    reason="Containers appear once a deployment runs on this engine."
+                    action={{
+                        label: 'All containers',
+                        href: AuthDashboardDockerContainers(),
+                    }}
                 />
             ) : null}
 
-            <StatStrip>
-                <StatStripItem
-                    icon={Boxes}
-                    label="Containers"
-                    value={containers.length}
-                    hint={`${String(runningCount)} running`}
-                />
-                <StatStripItem
-                    label="Images"
-                    value={
-                        imageListQuery.isLoading ? '…' : imageEntities.length
-                    }
-                />
-                <StatStripItem
-                    label="Networks / volumes"
-                    value={
-                        runtimeCatalog
-                            ? `${String(runtimeCatalog.networks.length)} / ${String(runtimeCatalog.volumes.length)}`
-                            : '…'
-                    }
-                />
-                <StatStripItem
-                    icon={Server}
-                    label="Live updates"
-                    value={runtimeSseStatus}
-                    tone={RUNTIME_STREAM_TONES[runtimeSseStatus]}
-                    hint={
-                        runtimeSseStatus === 'connected'
-                            ? undefined
-                            : 'lists refresh slower while disconnected'
-                    }
-                />
-                <StatStripItem
-                    label="Projects with services"
-                    value={projectCount}
-                />
-            </StatStrip>
-
-            <section className="border-border/60 bg-card/50 overflow-hidden rounded-xl border">
-                <div className="border-border/60 flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3">
-                    <div>
-                        <h2 className="text-sm font-semibold">
-                            Recently changed containers
-                        </h2>
-                        <p className="text-muted-foreground text-xs">
-                            The 12 most recently updated containers on this
-                            node.
-                        </p>
-                    </div>
-                    <AuthDashboardDockerContainers.Link className="text-sm font-medium underline">
-                        All containers
-                    </AuthDashboardDockerContainers.Link>
-                </div>
-                <div className="overflow-x-auto">
-                    <Table>
-                        <TableHeader className="bg-card sticky top-0">
-                            <TableRow>
-                                <TableHead>Name</TableHead>
-                                <TableHead>Image</TableHead>
-                                <TableHead>Status</TableHead>
-                                <TableHead>Environment</TableHead>
-                                <TableHead>Updated</TableHead>
-                            </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                            {isContainerTableLoading ? (
-                                <DockerTableLoadingRows columns={5} rows={6} />
-                            ) : (
-                                containers.slice(0, 12).map((container) => (
-                                    <TableRow key={container.id}>
-                                        <TableCell className="font-medium">
-                                            <DockerContainerDetailModalTrigger
-                                                id={container.id}
-                                                container={containerEntityById.get(
-                                                    container.id
-                                                )}
-                                            >
-                                                {container.name}
-                                            </DockerContainerDetailModalTrigger>
-                                        </TableCell>
-                                        <TableCell className="font-mono text-xs break-all">
-                                            {container.image}
-                                        </TableCell>
-                                        <TableCell>
-                                            <StatusBadge
-                                                status={container.status}
-                                            />
-                                        </TableCell>
-                                        <TableCell>
-                                            <EnvironmentBadge
-                                                environment={
-                                                    container.environment
-                                                }
-                                            />
-                                        </TableCell>
-                                        <TableCell>
-                                            <DockerRelativeTime
-                                                value={container.updatedAt}
-                                            />
-                                        </TableCell>
-                                    </TableRow>
-                                ))
-                            )}
-                        </TableBody>
-                    </Table>
-                    {!isContainerTableLoading &&
-                    containers.length === 0 &&
-                    !firstError ? (
-                        <EmptyState
-                            compact
-                            icon={Boxes}
-                            title="No containers on this node"
-                            description="Containers appear here once something runs on this node's Docker engine, for example after a deployment."
-                        />
-                    ) : null}
-                </div>
-            </section>
-        </div>
+            {inventoryLoaded && !inventoryEmpty ? (
+                <>
+                    <PressureBand pressure={pressure} />
+                    <AttentionBand rows={attention} />
+                    <WorkloadsBand rows={workloads} />
+                    <EventTailBand
+                        events={events}
+                        total={activityQuery.data?.meta.total ?? events.length}
+                    />
+                </>
+            ) : null}
+        </PageFrame>
     )
 }

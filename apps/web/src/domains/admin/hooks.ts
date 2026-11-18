@@ -10,6 +10,8 @@
 import { useQuery, useMutation } from '@tanstack/react-query'
 import { toast } from 'sonner'
 
+import { notify } from '@/lib/notify'
+
 import {
     isDefinedORPCError,
     UNKNOWN_ORPC_ERROR_MESSAGE,
@@ -72,10 +74,10 @@ export function useAdminBanUser() {
     return useMutation(
         enhancedAdmin.banUser.mutationOptions({
             onSuccess: enhancedAdmin.banUser.withInvalidationOnSuccess(() => {
-                toast.success('User banned successfully')
+                notify.done('User banned successfully')
             }),
             onError: (error) => {
-                toast.error(
+                notify.failed(
                     isDefinedORPCError(error)
                         ? getErrorMessage(error, 'Failed to ban user')
                         : UNKNOWN_ORPC_ERROR_MESSAGE
@@ -92,10 +94,10 @@ export function useAdminUnbanUser() {
     return useMutation(
         enhancedAdmin.unbanUser.mutationOptions({
             onSuccess: enhancedAdmin.unbanUser.withInvalidationOnSuccess(() => {
-                toast.success('User unbanned successfully')
+                notify.done('User unbanned successfully')
             }),
             onError: (error) => {
-                toast.error(
+                notify.failed(
                     isDefinedORPCError(error)
                         ? getErrorMessage(error, 'Failed to unban user')
                         : UNKNOWN_ORPC_ERROR_MESSAGE
@@ -116,11 +118,11 @@ export function useAdminSetRole() {
                     const roleStr = Array.isArray(variables.role)
                         ? variables.role.join(', ')
                         : variables.role
-                    toast.success(`User role updated to ${roleStr}`)
+                    notify.done(`User role updated to ${roleStr}`)
                 }
             ),
             onError: (error) => {
-                toast.error(
+                notify.failed(
                     isDefinedORPCError(error)
                         ? getErrorMessage(error, 'Failed to update role')
                         : UNKNOWN_ORPC_ERROR_MESSAGE
@@ -138,11 +140,11 @@ export function useAdminCreateUser() {
         enhancedAdmin.createUser.mutationOptions({
             onSuccess: enhancedAdmin.createUser.withInvalidationOnSuccess(
                 () => {
-                    toast.success('User created successfully')
+                    notify.done('User created successfully')
                 }
             ),
             onError: (error) => {
-                toast.error(
+                notify.failed(
                     isDefinedORPCError(error)
                         ? getErrorMessage(error, 'Failed to create user')
                         : UNKNOWN_ORPC_ERROR_MESSAGE
@@ -160,11 +162,11 @@ export function useAdminUpdateUser() {
         enhancedAdmin.updateUser.mutationOptions({
             onSuccess: enhancedAdmin.updateUser.withInvalidationOnSuccess(
                 () => {
-                    toast.success('User updated successfully')
+                    notify.done('User updated successfully')
                 }
             ),
             onError: (error) => {
-                toast.error(
+                notify.failed(
                     isDefinedORPCError(error)
                         ? getErrorMessage(error, 'Failed to update user')
                         : UNKNOWN_ORPC_ERROR_MESSAGE
@@ -182,11 +184,11 @@ export function useAdminRemoveUser() {
         enhancedAdmin.removeUser.mutationOptions({
             onSuccess: enhancedAdmin.removeUser.withInvalidationOnSuccess(
                 () => {
-                    toast.success('User removed successfully')
+                    notify.done('User removed successfully')
                 }
             ),
             onError: (error) => {
-                toast.error(
+                notify.failed(
                     isDefinedORPCError(error)
                         ? getErrorMessage(error, 'Failed to remove user')
                         : UNKNOWN_ORPC_ERROR_MESSAGE
@@ -220,10 +222,10 @@ export function useRevokeUserSession() {
     return useMutation(
         enhancedAdmin.revokeSession.mutationOptions({
             onSuccess: () => {
-                toast.success('Session revoked')
+                notify.done('Session revoked')
             },
             onError: (error) => {
-                toast.error(
+                notify.failed(
                     isDefinedORPCError(error)
                         ? getErrorMessage(error, 'Failed to revoke the session')
                         : UNKNOWN_ORPC_ERROR_MESSAGE
@@ -261,12 +263,12 @@ export function useAdminSetPassword() {
     return useMutation(
         enhancedAdmin.setPassword.mutationOptions({
             onSuccess: () => {
-                toast.success(
+                notify.done(
                     'Password set. The target has been signed out everywhere.'
                 )
             },
             onError: (error) => {
-                toast.error(
+                notify.failed(
                     isDefinedORPCError(error)
                         ? getErrorMessage(error, 'Failed to set the password')
                         : UNKNOWN_ORPC_ERROR_MESSAGE
@@ -286,17 +288,13 @@ export function useAdminImpersonate() {
     return useMutation(
         enhancedAdmin.impersonate.mutationOptions({
             onSuccess: () => {
-                toast.success('Now acting as that user (read-only).')
+                notify.done('Now acting as that user (read-only).')
                 window.location.assign('/dashboard')
             },
             onError: (error) => {
-                toast.error(
+                notify.failed(
                     'Impersonation refused. Check that you are a super admin and verified with a passkey in the last five minutes.',
-                    {
-                        description: isDefinedORPCError(error)
-                            ? getErrorMessage(error)
-                            : undefined,
-                    }
+                    isDefinedORPCError(error) ? getErrorMessage(error) : undefined
                 )
             },
         })

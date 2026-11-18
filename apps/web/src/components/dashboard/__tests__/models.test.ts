@@ -4,7 +4,6 @@ import { buildBreadcrumbs, shortId } from '../breadcrumbs-model'
 import { fuzzyMatch } from '../fuzzy'
 import {
     deriveNodeHealth,
-    formatAgo,
     summarizePulse,
     NODE_STALE_AFTER_MS,
 } from '../mesh-pulse-model'
@@ -63,11 +62,6 @@ describe('deriveNodeHealth', () => {
             managers: 1,
         })
     })
-    it('formats ages', () => {
-        expect(formatAgo(5_000)).toBe('just now')
-        expect(formatAgo(3 * 60_000)).toBe('3 min ago')
-        expect(formatAgo(5 * 3_600_000)).toBe('5 h ago')
-    })
 })
 
 describe('buildBreadcrumbs', () => {
@@ -78,7 +72,7 @@ describe('buildBreadcrumbs', () => {
             (kind, v) => (kind === 'projects' && v === id ? 'Shop' : undefined)
         )
         expect(crumbs.map((c) => c.label)).toEqual([
-            'Dashboard',
+            'Command center',
             'Projects',
             'Shop',
         ])
@@ -91,7 +85,7 @@ describe('buildBreadcrumbs', () => {
         const labels = buildBreadcrumbs('/dashboard/admin/settings').map(
             (c) => c.label
         )
-        expect(labels).toEqual(['Dashboard', 'Settings'])
+        expect(labels).toEqual(['Command center', 'Settings'])
     })
 })
 

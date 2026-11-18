@@ -1,6 +1,7 @@
 'use client'
 
 import { formatDateTime, formatTime } from '@/lib/format/date'
+import { formatRelative } from '@/lib/format/time'
 import { cn } from '@/lib/utils'
 
 import { useNow } from './use-now'
@@ -17,27 +18,19 @@ export type StreamConnectionStatus =
     'connecting' | 'connected' | 'disconnected' | 'error'
 
 const SECOND = 1000
-const MINUTE = 60 * SECOND
-const HOUR = 60 * MINUTE
-const DAY = 24 * HOUR
 
 /** TanStack reports `0` before the first successful fetch — same as "no timestamp". */
 function hasTimestamp(value: number | null | undefined): value is number {
     return typeof value === 'number' && value > 0
 }
 
-/** `"just now"`, `"12 s ago"`, `"3 min ago"`, `"2 h ago"`, `"4 d ago"`. */
+/** `"just now"`, `"3 min ago"`, `"2 h ago"`, `"in 2 h"` — wording lives in `lib/format/time`. */
 export function formatTimeAgo(
     updatedAt: number | null | undefined,
     now: number
 ): string {
     if (!hasTimestamp(updatedAt)) return 'never'
-    const diff = Math.max(0, now - updatedAt)
-    if (diff < 5 * SECOND) return 'just now'
-    if (diff < MINUTE) return `${String(Math.floor(diff / SECOND))} s ago`
-    if (diff < HOUR) return `${String(Math.floor(diff / MINUTE))} min ago`
-    if (diff < DAY) return `${String(Math.floor(diff / HOUR))} h ago`
-    return `${String(Math.floor(diff / DAY))} d ago`
+    return formatRelative(updatedAt, now)
 }
 
 /** `"Updated 3 min ago"` / `"Not loaded yet"`. */

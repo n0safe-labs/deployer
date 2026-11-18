@@ -1,6 +1,12 @@
 'use client'
 
-import { useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
+import {
+    keepPreviousData,
+    useMutation,
+    useQuery,
+    useQueryClient,
+    useSuspenseQuery,
+} from '@tanstack/react-query'
 import {
     createContext,
     createElement,
@@ -25,6 +31,7 @@ import {
     type DockerRuntimeCatalog,
     type DockerRuntimeEvent,
 } from '@deployer/contracts-entities'
+import type { ClusterImagePruneResult } from '@deployer/fleet-contracts'
 import { isRecord } from '@n0safe-labs/type-guards'
 
 import { useDeploymentList } from '@/domains/deployment/hooks'
@@ -38,6 +45,12 @@ import {
 } from '@/lib/orpc/typed-errors'
 
 import { dockerEndpoints } from './endpoints'
+import {
+    dockerContainerFileReads,
+    dockerContainerReads,
+    dockerImageReads,
+    invalidateDockerReads,
+} from './invalidations'
 
 /**
  * Type guard that narrows `unknown` to a record-like object so we can
@@ -130,6 +143,7 @@ export function useDockerContainerList(
     return useQuery({
         ...dockerContainerListOptions(input),
         enabled: options?.enabled ?? true,
+        placeholderData: keepPreviousData,
     })
 }
 
@@ -217,6 +231,7 @@ export function useDockerImageList(
         refetchOnMount: 'always',
         refetchOnWindowFocus: true,
         refetchInterval: false,
+        placeholderData: keepPreviousData,
     })
 }
 
@@ -233,8 +248,8 @@ export function useDockerImageListSuspense(
 }
 
 export function useDockerNetworkList(input?: QueryInput) {
-    return useQuery(
-        dockerEndpoints.networks.list.queryOptions({
+    return useQuery({
+        ...dockerEndpoints.networks.list.queryOptions({
             input: {
                 query: {
                     limit: input?.query?.limit ?? 100,
@@ -242,13 +257,14 @@ export function useDockerNetworkList(input?: QueryInput) {
                 },
             },
             refetchInterval: false,
-        })
-    )
+        }),
+        placeholderData: keepPreviousData,
+    })
 }
 
 export function useDockerVolumeList(input?: QueryInput) {
-    return useQuery(
-        dockerEndpoints.volumes.list.queryOptions({
+    return useQuery({
+        ...dockerEndpoints.volumes.list.queryOptions({
             input: {
                 query: {
                     limit: input?.query?.limit ?? 100,
@@ -256,8 +272,9 @@ export function useDockerVolumeList(input?: QueryInput) {
                 },
             },
             refetchInterval: false,
-        })
-    )
+        }),
+        placeholderData: keepPreviousData,
+    })
 }
 
 type DockerRuntimeEventsStreamInput = Parameters<
@@ -1032,8 +1049,8 @@ export function useDockerRuntimeActivityList(
     input?: DockerRuntimeActivityListInput,
     options?: { enabled?: boolean }
 ) {
-    return useQuery(
-        dockerEndpoints.runtime.activity.list.queryOptions({
+    return useQuery({
+        ...dockerEndpoints.runtime.activity.list.queryOptions({
             input: input ?? {
                 query: {
                     limit: 200,
@@ -1042,8 +1059,9 @@ export function useDockerRuntimeActivityList(
             },
             enabled: options?.enabled ?? true,
             refetchInterval: false,
-        })
-    )
+        }),
+        placeholderData: keepPreviousData,
+    })
 }
 
 export function useDockerRuntimeActivityDetail(
@@ -1306,33 +1324,65 @@ export function useDockerContainerReadFile(
 }
 
 export function useDockerWriteContainerFile() {
+    const queryClient = useQueryClient()
     return useMutation(
-        dockerEndpoints.containers.filesystem.write.mutationOptions()
+        dockerEndpoints.containers.filesystem.write.mutationOptions({
+            onSuccess: () => {
+                invalidateDockerReads(queryClient, dockerContainerFileReads)
+            },
+        })
     )
 }
 
 export function useDockerDeleteContainerPath() {
+    const queryClient = useQueryClient()
     return useMutation(
-        dockerEndpoints.containers.filesystem.deletePath.mutationOptions()
+        dockerEndpoints.containers.filesystem.deletePath.mutationOptions({
+            onSuccess: () => {
+                invalidateDockerReads(queryClient, dockerContainerFileReads)
+            },
+        })
     )
 }
 
 export function useDockerRenameContainerPath() {
+    const queryClient = useQueryClient()
     return useMutation(
-        dockerEndpoints.containers.filesystem.renamePath.mutationOptions()
+        dockerEndpoints.containers.filesystem.renamePath.mutationOptions({
+            onSuccess: () => {
+                invalidateDockerReads(queryClient, dockerContainerFileReads)
+            },
+        })
     )
 }
 
 export function useDockerCreateContainerDirectory() {
+    const queryClient = useQueryClient()
     return useMutation(
-        dockerEndpoints.containers.filesystem.createDirectory.mutationOptions()
+        dockerEndpoints.containers.filesystem.createDirectory.mutationOptions({
+            onSuccess: () => {
+                invalidateDockerReads(queryClient, dockerContainerFileReads)
+            },
+        })
     )
 }
 
 export function useDockerRunContainerAction() {
-    return useMutation(dockerEndpoints.containers.actions.run.mutationOptions())
+    const queryClient = useQueryClient()
+    return useMutation(
+        dockerEndpoints.containers.actions.run.mutationOptions({
+            onSuccess: () => {
+                invalidateDockerReads(queryClient, dockerContainerReads)
+            },
+        })
+    )
 }
 
+/**
+ * Terminal sessions are pushed over their stream, not read from the query
+ * cache, so open/send/close declare no read key — the session state in the
+ * container route is the record.
+ */
 export function useDockerOpenContainerTerminalSession() {
     return useMutation(
         dockerEndpoints.containers.terminal.open.mutationOptions()
@@ -1440,6 +1490,26 @@ export function useDockerImageInspect(
     )
 
     return query
+}
+
+/**
+ * Prune dangling images on this node's engine.
+ *
+ * No `docker.images.prune` procedure exists yet; `cluster.pruneImages`
+ * (CLUSTER-057) is the same engine operation and returns what it actually
+ * freed, so callers report the server's bytes and never an estimate.
+ */
+export function useDockerPruneImages(options?: {
+    onSuccess?: (result: ClusterImagePruneResult) => void
+}) {
+    const queryClient = useQueryClient()
+    return useMutation({
+        ...dockerEndpoints.images.prune.mutationOptions(),
+        onSuccess: (result) => {
+            invalidateDockerReads(queryClient, dockerImageReads)
+            options?.onSuccess?.(result)
+        },
+    })
 }
 
 export function useDockerImageEventsStream<

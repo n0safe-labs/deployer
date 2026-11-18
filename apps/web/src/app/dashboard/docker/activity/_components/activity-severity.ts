@@ -1,6 +1,15 @@
-import type { DockerRuntimeActivityEntity } from '@deployer/contracts-entities'
+import type {
+    DockerRuntimeActivityEntity,
+    DockerRuntimeActivitySeverity,
+} from '@deployer/contracts-entities'
 
 import type { StatusBadgeVariant } from '@/components/dashboard'
+
+export const SEVERITY_LABELS: Record<DockerRuntimeActivitySeverity, string> = {
+    info: 'Info',
+    warning: 'Warning',
+    error: 'Error',
+}
 
 /** Severity is its own axis (how bad an EVENT was), so it maps straight to a badge variant. */
 export function severityVariant(

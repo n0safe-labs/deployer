@@ -15,18 +15,21 @@ function time(activity: MergeableActivity): number {
 }
 
 /**
- * Merge `incoming` into `existing`, newest first, deduplicated by event key
- * (`incoming` wins), capped at `cap` entries so a long-lived tab cannot grow without bound.
+ * Merge `incoming` into `existing`, sorted by `occurredAt` in `direction`
+ * (`incoming` wins on a duplicate key), capped at `cap` entries so a long-lived
+ * tab cannot grow without bound.
  */
 export function mergeActivities<T extends MergeableActivity>(
     existing: readonly T[],
     incoming: readonly T[],
-    cap: number
+    cap: number,
+    direction: 'asc' | 'desc' = 'desc'
 ): T[] {
     const byKey = new Map<string, T>()
     for (const item of existing) byKey.set(activityKey(item), item)
     for (const item of incoming) byKey.set(activityKey(item), item)
+    const sign = direction === 'asc' ? 1 : -1
     return Array.from(byKey.values())
-        .sort((a, b) => time(b) - time(a))
+        .sort((a, b) => sign * (time(a) - time(b)))
         .slice(0, Math.max(0, cap))
 }

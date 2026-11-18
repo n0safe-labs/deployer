@@ -1,6 +1,6 @@
 'use client'
 
-import { Download, Loader2, ScrollText, Shield } from 'lucide-react'
+import { ScrollText, Shield } from 'lucide-react'
 import { type ReactNode, useMemo } from 'react'
 
 import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
@@ -10,61 +10,35 @@ import {
     type DockerFlowTabItem,
 } from './docker-flow-tab-group'
 
-export type DockerImageSecurityFlowStage = 'pulling' | 'logs' | 'results'
+/** A scan has two observable stages: what the scanners printed, what they found. */
+export type DockerImageSecurityFlowStage = 'logs' | 'results'
 
 interface DockerImageSecurityFlowProps {
     activeStage: DockerImageSecurityFlowStage
     onStageChange: (stage: DockerImageSecurityFlowStage) => void
-    pullStatus: 'idle' | 'pulling' | 'complete' | 'error'
     logsCount: number
     resultsCount: number
-    pullingContent: ReactNode
     logsContent: ReactNode
     resultsContent: ReactNode
 }
 
+/**
+ * The scan's two panes. There is no "pulling" stage: the scanner images are
+ * pulled server-side and the stream only reports log lines, so a progress bar
+ * here would be invented. Those lines are in the log pane, in order.
+ */
 export function DockerImageSecurityFlow({
     activeStage,
     onStageChange,
-    pullStatus,
     logsCount,
     resultsCount,
-    pullingContent,
     logsContent,
     resultsContent,
 }: DockerImageSecurityFlowProps) {
     const tabs = useMemo<
         readonly DockerFlowTabItem<DockerImageSecurityFlowStage>[]
-    >(() => {
-        return [
-            {
-                value: 'pulling',
-                label: 'Pulling',
-                icon: Download,
-                badge: (
-                    <>
-                        {pullStatus === 'pulling' ? (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        ) : null}
-                        {pullStatus === 'complete' ? (
-                            <Badge
-                                variant="default"
-                                className="h-5 px-1 text-xs"
-                            >
-                                done
-                            </Badge>
-                        ) : null}
-                        {pullStatus === 'error' ? (
-                            <Badge
-                                variant="destructive"
-                                className="h-5 px-1 text-xs"
-                            >
-                                error
-                            </Badge>
-                        ) : null}
-                    </>
-                ),
-            },
+    >(
+        () => [
             {
                 value: 'logs',
                 label: 'Logs',
@@ -85,8 +59,9 @@ export function DockerImageSecurityFlow({
                     </Badge>
                 ),
             },
-        ] as const
-    }, [logsCount, pullStatus, resultsCount])
+        ],
+        [logsCount, resultsCount]
+    )
 
     return (
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
@@ -97,11 +72,6 @@ export function DockerImageSecurityFlow({
             />
 
             <div className="min-h-0 flex-1 overflow-hidden pt-2">
-                <div
-                    className={`h-full ${activeStage === 'pulling' ? 'block' : 'hidden'}`}
-                >
-                    {pullingContent}
-                </div>
                 <div
                     className={`h-full ${activeStage === 'logs' ? 'block' : 'hidden'}`}
                 >

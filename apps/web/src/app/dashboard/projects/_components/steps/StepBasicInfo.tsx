@@ -7,7 +7,6 @@ import {
     Field,
     FieldLabel,
     FieldDescription,
-    FieldError,
     FieldGroup,
     FieldSet,
     FieldLegend,
@@ -15,7 +14,9 @@ import {
 import { Input } from '@n0safe-labs/ui/components/shadcn/input'
 import { Textarea } from '@n0safe-labs/ui/components/shadcn/textarea'
 
-import { RequiredError } from './required-error'
+import { FormField } from '@/components/forms'
+
+import { requiredMessage } from './required-error'
 
 import type { CreateServiceFormApi } from '../CreateService.hook'
 
@@ -65,49 +66,37 @@ export function StepBasicInfo({ form }: { form: CreateServiceFormApi }) {
                 <form.Field
                     name="basicInfo.name"
                     children={(field) => {
-                        const isInvalid =
-                            field.state.meta.isTouched &&
-                            !field.state.meta.isValid
                         return (
-                            <Field data-invalid={isInvalid || undefined}>
-                                <FieldLabel>
-                                    Service name{' '}
-                                    <span className="text-destructive">*</span>
-                                </FieldLabel>
+                            <FormField
+                                label="Service name"
+                                required
+                                hint="Shown across the dashboard. Pick something your team will recognise."
+                                error={requiredMessage(
+                                    field.state.meta.isTouched,
+                                    field.state.value,
+                                    'Give the service a name.'
+                                )}
+                            >
                                 <Input
                                     value={field.state.value}
                                     onBlur={field.handleBlur}
                                     onChange={(e) => {
                                         field.handleChange(e.target.value)
                                     }}
-                                    aria-invalid={isInvalid || undefined}
                                     placeholder="api-gateway"
+                                    autoComplete="off"
                                 />
-                                <FieldDescription>
-                                    Shown across the dashboard. Pick something
-                                    your team will recognise.
-                                </FieldDescription>
-                                {isInvalid && (
-                                    <FieldError
-                                        errors={field.state.meta.errors}
-                                    />
-                                )}
-                                {!isInvalid && (
-                                    <RequiredError
-                                        touched={field.state.meta.isTouched}
-                                        value={field.state.value}
-                                        message="Give the service a name."
-                                    />
-                                )}
-                            </Field>
+                            </FormField>
                         )
                     }}
                 />
                 <form.Field
                     name="basicInfo.description"
                     children={(field) => (
-                        <Field>
-                            <FieldLabel>Description</FieldLabel>
+                        <FormField
+                            label="Description"
+                            hint="What this service does. Optional."
+                        >
                             <Textarea
                                 value={field.state.value ?? ''}
                                 onBlur={field.handleBlur}
@@ -117,14 +106,19 @@ export function StepBasicInfo({ form }: { form: CreateServiceFormApi }) {
                                 placeholder="What does this service do?"
                                 className="min-h-20 resize-y"
                             />
-                        </Field>
+                        </FormField>
                     )}
                 />
                 <form.Field
                     name="basicInfo.tags"
                     children={(field) => (
-                        <Field>
-                            <FieldLabel>Tags</FieldLabel>
+                        <Field
+                            role="group"
+                            aria-labelledby="service-tags-label"
+                        >
+                            <FieldLabel id="service-tags-label">
+                                Tags
+                            </FieldLabel>
                             <TagField
                                 value={field.state.value ?? []}
                                 onChange={(next) => {

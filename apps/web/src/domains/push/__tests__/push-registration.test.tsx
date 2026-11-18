@@ -19,7 +19,11 @@ const hoisted = vi.hoisted(() => ({
 }))
 
 vi.mock('sonner', () => ({
-    toast: { error: hoisted.toastError, success: vi.fn() },
+    toast: {
+        error: hoisted.toastError,
+        success: vi.fn(),
+        dismiss: vi.fn(),
+    },
 }))
 
 vi.mock('../hooks', () => ({
@@ -113,7 +117,10 @@ describe('push subscription registration path', () => {
         })
         await waitFor(() => {
             expect(hoisted.toastError).toHaveBeenCalledWith(
-                'Failed to subscribe to notifications'
+                'Failed to subscribe to notifications',
+                expect.objectContaining({
+                    id: 'Failed to subscribe to notifications',
+                })
             )
         })
         expect(hoisted.subscribe).not.toHaveBeenCalled()

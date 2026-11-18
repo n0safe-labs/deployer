@@ -1,28 +1,37 @@
 /* eslint-disable @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access -- @playwright/test is an optional dependency; its types are absent until the harness is installed (see README.md) */
 /**
- * Accessibility and 375 px responsiveness scaffolding (WEB-124).
+ * Accessibility and 375 px responsiveness (WEB-124, wave-3/09 §5).
  *
- * - axe runs only when `@axe-core/playwright` is installed; it is not a
- *   dependency yet, so the test reports "skipped" rather than failing.
- * - The responsive check needs no extra dependency: it asserts the document
- *   does not overflow a 375 px viewport and attaches a full-page screenshot.
+ * - axe gates the six core surfaces at `serious`+, one run per surface plus one
+ *   run with `data-contrast="more"`; axe runs only when `@axe-core/playwright`
+ *   is installed, so the test reports "skipped" rather than failing.
+ * - The focus-ring test needs no extra dependency: it tabs once and reads the
+ *   computed outline of the focused element.
+ * - The responsive check asserts the document does not overflow 375 px and
+ *   attaches a full-page screenshot.
  *
  * Tags: @web @pr. Skipped when no stack is configured.
  */
 import { expect, test } from '@playwright/test'
 
+import type { Page, TestInfo } from '@playwright/test'
+
 import { isStackConfigured } from '../fixtures/stack'
 
-/** Routes the audit covers; extend as screens stabilize. */
-const AUDITED_ROUTES = ['/', '/auth/signin'] as const
+/**
+ * The six core surfaces (37 §6, 09 §5 step 8): the command center, the
+ * operations inbox, the three inventories an operator lives in, and account
+ * settings — which is also where the contrast preference lives.
+ */
+const CORE_SURFACES = [
+    '/dashboard',
+    '/dashboard/operations',
+    '/dashboard/nodes',
+    '/dashboard/projects',
+    '/dashboard/deployments',
+    '/dashboard/settings/account',
+] as const
 const MOBILE_VIEWPORT = { width: 375, height: 812 } as const
-
-interface E2ePage {
-    goto(url: string): Promise<unknown>
-    setViewportSize(size: { width: number; height: number }): Promise<void>
-    evaluate<T>(callback: () => T): Promise<T>
-    screenshot(options?: { fullPage?: boolean }): Promise<unknown>
-}
 
 interface AxeViolation {
     id: string
@@ -60,11 +69,11 @@ test.describe('accessibility @web @pr', () => {
         'No stack: set E2E_BASE_URL (see src/e2e/playwright/README.md)'
     )
 
-    for (const route of AUDITED_ROUTES) {
+    for (const route of CORE_SURFACES) {
         test(`${route} has no serious or critical axe violations`, async ({
             page,
         }: {
-            page: E2ePage
+            page: Page
         }) => {
             const AxeBuilderCtor = await loadAxeBuilder()
             if (AxeBuilderCtor === null) {
@@ -95,6 +104,62 @@ test.describe('accessibility @web @pr', () => {
             ).toEqual([])
         })
     }
+
+    test('high contrast adds no violation on the command center', async ({
+        page,
+    }: {
+        page: Page
+    }) => {
+        const AxeBuilderCtor = await loadAxeBuilder()
+        if (AxeBuilderCtor === null) {
+            test.skip(true, 'axe not installed (see README.md)')
+            return
+        }
+
+        await page.goto('/dashboard')
+        // The preference is an attribute on <html>; set it the way the toggle
+        // does, then re-run the same gate against the high-contrast tokens.
+        await page.evaluate(() => {
+            document.documentElement.dataset.contrast = 'more'
+        })
+        const results = await new AxeBuilderCtor({ page })
+            .withTags(['wcag2a', 'wcag2aa'])
+            .analyze()
+        const serious = results.violations.filter(
+            (v) => v.impact === 'serious' || v.impact === 'critical'
+        )
+        expect(serious, serious.map((v) => `${v.id}: ${v.help}`).join('\n')).toEqual(
+            []
+        )
+    })
+
+    /**
+     * One cursor (37 D9): the first tab stop paints an opaque ring of at least
+     * 2 px. This asserts the CSS contract, not a class name, so a call site
+     * that deletes its ring is still covered by the token layer.
+     */
+    test('the first tab stop paints a 2 px opaque focus ring', async ({
+        page,
+    }: {
+        page: Page
+    }) => {
+        await page.goto('/dashboard')
+        await page.keyboard.press('Tab')
+        const ring = await page.evaluate(() => {
+            const el = document.activeElement
+            if (!(el instanceof HTMLElement)) return null
+            const style = getComputedStyle(el)
+            return {
+                width: Number.parseFloat(style.outlineWidth),
+                style: style.outlineStyle,
+                colour: style.outlineColor,
+            }
+        })
+        expect(ring?.style).not.toBe('none')
+        expect(ring?.width ?? 0).toBeGreaterThanOrEqual(2)
+        // Opaque: an alpha-composited ring is the defect this replaces.
+        expect(ring?.colour ?? '').not.toMatch(/rgba\([^)]*,\s*0?\.\d+\)/)
+    })
 })
 
 test.describe('responsive @web @pr', () => {
@@ -103,15 +168,15 @@ test.describe('responsive @web @pr', () => {
         'No stack: set E2E_BASE_URL (see src/e2e/playwright/README.md)'
     )
 
-    for (const route of AUDITED_ROUTES) {
-        test(`${route} does not overflow 375 px`, async ({
-            page,
-        }, testInfo) => {
-            const e2ePage = page as unknown as E2ePage
-            await e2ePage.setViewportSize(MOBILE_VIEWPORT)
-            await e2ePage.goto(route)
+    for (const route of CORE_SURFACES) {
+        test(`${route} does not overflow 375 px`, async (
+            { page }: { page: Page },
+            testInfo: TestInfo
+        ) => {
+            await page.setViewportSize(MOBILE_VIEWPORT)
+            await page.goto(route)
 
-            const overflow = await e2ePage.evaluate(
+            const overflow = await page.evaluate(
                 () =>
                     document.documentElement.scrollWidth -
                     document.documentElement.clientWidth

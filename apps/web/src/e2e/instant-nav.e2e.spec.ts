@@ -70,29 +70,16 @@ describe('instant navigation — static shell contracts', () => {
         expect(html).toContain('Sign in to Deployer')
     })
 
-    it('auth error page serves the shell with its Suspense fallback', async () => {
-        const { status, html } = await fetchHtml(
-            '/auth/error?error=AccessDenied'
-        )
-        expect(status).toBe(200)
-        // The error card is a client component reading useSearchParams(); it
-        // suspends during SSR and resolves after hydration — so the static
-        // document carries the root shell plus the Suspense fallback text,
-        // NOT the error content itself.
-        expect(html).toContain('bg-background')
-        expect(html).toContain('Loading')
-    })
-
     it('unauthenticated dashboard requests redirect preserving redirectTo', async () => {
         const { status, location } = await fetchHtml(
-            '/dashboard/projects/some-project-id/team'
+            '/dashboard/projects/some-project-id/environments'
         )
         expect(status).toBe(307)
         if (!location)
             throw new Error('307 response is missing a Location header')
         expect(location).toContain('/auth/signin')
         expect(decodeURIComponent(location)).toContain(
-            'redirectTo=/dashboard/projects/some-project-id/team'
+            'redirectTo=/dashboard/projects/some-project-id/environments'
         )
     })
 
@@ -118,7 +105,7 @@ describe('instant navigation — static shell contracts', () => {
         const page = readFileSync(
             resolve(
                 cwd,
-                'src/app/dashboard/projects/[projectId]/team/page.tsx'
+                'src/app/dashboard/projects/[projectId]/environments/page.tsx'
             ),
             'utf-8'
         )

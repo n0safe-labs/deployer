@@ -2,6 +2,8 @@
 
 import { useQuery, useMutation } from '@tanstack/react-query'
 
+import type { UpdateIngressInput } from '@deployer/fleet-contracts/modules/reachability/contracts'
+
 import { wrapWithInvalidations } from '../shared/helpers'
 
 import {
@@ -105,9 +107,9 @@ export function useIngress(options: { refetchInterval?: number } = {}) {
 /**
  * Change the lanes. Only the fields sent change.
  *
- * The public lane names an edge provider from the catalog (`edge.providers`) and
- * carries that provider's options; the API provisions the new edge before the
- * lanes switch, and tears the previous one down after.
+ * The public lane takes a discriminated action — `serve` (name a provider), or
+ * `pause` / `resume` (stop or restart serving while keeping the edge). There is
+ * no `null` any more: tearing the edge down is `useTeardownPublicEdge`.
  */
 export function useUpdateIngress() {
     return useMutation(
@@ -117,6 +119,15 @@ export function useUpdateIngress() {
         })
     )
 }
+
+/**
+ * What `updateIngress.public` can ask for. `pause` is the reversible "stop
+ * serving, keep the tunnel": only `teardownPublicEdge` destroys anything.
+ */
+export type PublicLaneChange = NonNullable<UpdateIngressInput['public']>
+
+export const pausePublicLane = { action: 'pause' } as const
+export const resumePublicLane = { action: 'resume' } as const
 
 /**
  * Tear the public edge down: delete what its provider created, remove its DNS

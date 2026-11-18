@@ -1,53 +1,50 @@
 'use client'
 
-import { MailCheck, TriangleAlert } from 'lucide-react'
 import * as React from 'react'
-
-import {
-    Alert,
-    AlertDescription,
-    AlertTitle,
-} from '@n0safe-labs/ui/components/shadcn/alert'
-import { Button } from '@n0safe-labs/ui/components/shadcn/button'
-import {
-    Card,
-    CardContent,
-    CardDescription,
-    CardHeader,
-} from '@n0safe-labs/ui/components/shadcn/card'
 
 import { authClient } from '@/lib/auth'
 import { AuthSignin } from '@/routes'
 
-/** The verification token, read once from the URL (no prerender-time suspension). */
-function readToken(): string {
-    if (typeof window === 'undefined') return ''
-    return new URLSearchParams(window.location.search).get('token') ?? ''
-}
+import { AuthAlert } from '../_components/auth-alert'
+import { AuthDoor } from '../_components/auth-door'
+import { readErrorCode } from '../_utils/copy'
+import { useLinkToken } from '../_utils/link-token'
+import { useRequestedReturnTarget } from '../_utils/url'
 
 type Outcome =
     | { kind: 'checking' }
     | { kind: 'verified' }
-    | { kind: 'error'; message: string }
+    | { kind: 'error'; code: string }
 
 /**
  * Email-address verification (`WEB-021`).
  *
- * The token comes from the verification mail Better Auth sends when the
- * deployment configured a transport. There is no way to verify an address
- * without that mail, so the page never offers to resend one; it states the
- * outcome and the way to sign in.
+ * The token is read once after hydration and stripped from the address bar; a
+ * valid link therefore shows "Checking the link…" first and never paints the
+ * terminal failure into the server HTML (defect D1).
+ *
+ * The page never offers to resend: verification mail only exists when this
+ * deployment has a transport, and the copy says so instead of pretending.
  */
-function VerifyEmailPage() {
-    const [token] = React.useState(readToken)
-    const [outcome, setOutcome] = React.useState<Outcome>(
-        token === ''
-            ? { kind: 'error', message: 'This link has no token.' }
-            : { kind: 'checking' }
-    )
+export default function VerifyEmailPage() {
+    const link = useLinkToken()
+    const [outcome, setOutcome] = React.useState<Outcome>({
+        kind: 'checking',
+    })
+    const returnTo = useRequestedReturnTarget()
+
+    const token = link.state === 'token' ? link.token : null
+    const missing = link.state === 'missing'
+
+    // A link with no token is a terminal state, derived rather than assigned in
+    // an effect; the fetch below only ever resolves in its own callbacks.
+    const shown: Outcome = missing
+        ? { kind: 'error', code: 'INVALID_TOKEN' }
+        : outcome
 
     React.useEffect(() => {
-        if (token === '') return
+        if (token === null) return
+
         let active = true
         void authClient
             .$fetch<{ status?: boolean; user?: unknown }>(
@@ -59,84 +56,58 @@ function VerifyEmailPage() {
                 if (result.error) {
                     setOutcome({
                         kind: 'error',
-                        message:
-                            result.error.message ??
-                            'The link is invalid or has expired.',
+                        code: readErrorCode(result.error, 'INVALID_TOKEN'),
                     })
                     return
                 }
                 setOutcome({ kind: 'verified' })
             })
-            .catch((error: unknown) => {
-                if (!active) return
-                setOutcome({
-                    kind: 'error',
-                    message:
-                        error instanceof Error
-                            ? error.message
-                            : 'The verification request failed.',
-                })
+            .catch(() => {
+                if (active) setOutcome({ kind: 'error', code: 'NETWORK' })
             })
+
         return () => {
             active = false
         }
     }, [token])
 
     return (
-        <div className="flex min-h-dvh items-center justify-center p-6">
-            <Card className="w-full max-w-md">
-                <CardHeader>
-                    <h1 className="flex items-center gap-2 text-sm font-medium">
-                        {outcome.kind === 'verified' ? (
-                            <MailCheck className="size-5" />
-                        ) : (
-                            <TriangleAlert className="size-5" />
-                        )}
-                        Verify your email address
-                    </h1>
-                    <CardDescription>
-                        Confirms that this address belongs to your account.
-                    </CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-4">
-                    {outcome.kind === 'checking' ? (
-                        <p className="text-muted-foreground text-sm">
-                            Checking the link…
-                        </p>
-                    ) : outcome.kind === 'verified' ? (
-                        <Alert>
-                            <MailCheck className="size-4" />
-                            <AlertTitle>Address verified</AlertTitle>
-                            <AlertDescription>
-                                Every address on this account can now be used to
-                                sign in and receive notifications.
-                            </AlertDescription>
-                        </Alert>
-                    ) : (
-                        <Alert variant="destructive">
-                            <TriangleAlert className="size-4" />
-                            <AlertTitle>
-                                This link could not be verified
-                            </AlertTitle>
-                            <AlertDescription>
-                                {outcome.message} Verification mail is only sent
-                                when this deployment has a mail transport; if it
-                                does not, an administrator has to confirm the
-                                address.
-                            </AlertDescription>
-                        </Alert>
-                    )}
-                    <Button asChild className="w-full">
-                        <AuthSignin.Link>Go to sign in</AuthSignin.Link>
-                    </Button>
-                </CardContent>
-            </Card>
-        </div>
+        <AuthDoor
+            eyebrow="Verify"
+            title="Verify your email address"
+            description="Confirms that this address belongs to your account."
+            footer={
+                <p>
+                    <AuthSignin.Link
+                        search={{ returnTo }}
+                        className="text-foreground underline-offset-2 hover:underline"
+                    >
+                        Go to sign in
+                    </AuthSignin.Link>
+                </p>
+            }
+        >
+            {shown.kind === 'checking' ? (
+                <p className="text-muted-foreground text-sm" aria-busy="true">
+                    Checking the link…
+                </p>
+            ) : shown.kind === 'verified' ? (
+                <div
+                    role="status"
+                    className="border-border/60 rounded-md border px-3 py-2.5"
+                >
+                    <p className="text-sm font-medium">Address verified</p>
+                    <p className="text-muted-foreground mt-1 text-[13px]">
+                        Every address on this account can now be used to sign in
+                        and receive notifications.
+                    </p>
+                </div>
+            ) : (
+                <AuthAlert
+                    code={shown.code}
+                    detail="Verification mail is only sent when this deployment has a mail transport; if it does not, an administrator has to confirm the address."
+                />
+            )}
+        </AuthDoor>
     )
 }
-
-// NOT wrapped in the route builder: this page has no params and no search schema,
-// so the wrapper would add nothing but a `useSearchParams` read — which suspends
-// during SSR and emptied the static HTML, taking the "no token" message with it.
-// A plain client page renders its initial state on the server and hydrates.
-export default VerifyEmailPage

@@ -1,89 +1,100 @@
-import { latestBy, toTime } from './workload'
+import z from 'zod/v4'
 
-export interface ProjectLite {
-    id: string
-    name: string
-    description: string | null
-    /** Present on the API entity; optional here so older stubs still type-check. */
-    ownerId?: string
-    createdAt: string
-    updatedAt: string
-}
-export interface ServiceLite {
-    id: string
-    projectId: string
-    parentId?: string | null
-}
-export interface DeploymentLite {
-    id: string
-    serviceId: string
-    status: string
-    createdAt: string | Date
+import type { projectWithStatsSchema } from '@deployer/contracts-entities'
+
+import { parseSort } from '@/lib/query/grammar'
+
+/**
+ * A project as the list returns it: the row already carries its server-computed
+ * `_count` and `latestDeployment`, so nothing here folds a 100-row window.
+ */
+export type ProjectRow = z.infer<typeof projectWithStatsSchema>
+
+/** Rows per request. The contract's default is 20 and its ceiling 100. */
+export const PROJECT_PAGE_SIZE = 20
+
+/**
+ * The sort fields the API accepts (`withSorting` in the list contract). The URL
+ * grammar carries one key: `updatedAt.desc`, `name`, …
+ */
+export const PROJECT_SORT_FIELDS = {
+    name: 'name',
+    updatedAt: 'updatedAt',
+    createdAt: 'createdAt',
+} as const
+
+export type ProjectSortField = keyof typeof PROJECT_SORT_FIELDS
+
+/** `updatedAt.desc` — newest change first, the API's own default. */
+export const PROJECT_SORT_DEFAULT = 'updatedAt.desc'
+
+/**
+ * `?sort=` → the API's `sortBy`/`sortDirection`. An unknown key falls back to
+ * the default instead of sending a field the contract would reject.
+ */
+export function projectListSort(sort: string): {
+    key: ProjectSortField
+    dir: 'asc' | 'desc'
+} {
+    const parsed = parseSort(sort)
+    const key =
+        parsed !== null && parsed.key in PROJECT_SORT_FIELDS
+            ? (parsed.key as ProjectSortField)
+            : 'updatedAt'
+    return { key, dir: parsed?.direction ?? 'desc' }
 }
 
-export interface ProjectGlance {
-    servicesCount: number
-    lastDeployment: DeploymentLite | null
-}
-
-/** Services count + last deployment per project, derived from the two lists the page already has. */
-export function buildProjectGlance(
-    projects: readonly ProjectLite[],
-    services: readonly ServiceLite[],
-    deployments: readonly DeploymentLite[]
-): Map<string, ProjectGlance> {
-    const projectOfService = new Map(services.map((s) => [s.id, s.projectId]))
-    const latestByProject = latestBy(deployments, (d) =>
-        projectOfService.get(d.serviceId)
-    )
-    const counts = new Map<string, number>()
-    for (const s of services) {
-        if (s.parentId != null) continue
-        counts.set(s.projectId, (counts.get(s.projectId) ?? 0) + 1)
+/**
+ * The one mapping from URL state to the list contract, used by the server
+ * loader and the client hook so both build the same query key.
+ */
+export function projectListInput({
+    q,
+    sort,
+    page,
+}: {
+    q: string
+    sort: string
+    page: number
+}) {
+    const order = projectListSort(sort)
+    const text = q.trim()
+    return {
+        query: {
+            limit: PROJECT_PAGE_SIZE,
+            offset: (Math.max(1, page) - 1) * PROJECT_PAGE_SIZE,
+            sortBy: PROJECT_SORT_FIELDS[order.key],
+            sortDirection: order.dir,
+            ...(text === ''
+                ? {}
+                : {
+                      filter: {
+                          name: { operator: 'ilike' as const, value: text },
+                      },
+                  }),
+        },
     }
-    return new Map(
-        projects.map((p) => [
-            p.id,
-            {
-                servicesCount: counts.get(p.id) ?? 0,
-                lastDeployment: latestByProject.get(p.id) ?? null,
-            },
-        ])
-    )
 }
 
-export type ProjectSortKey = 'updated' | 'name' | 'created' | 'lastDeploy'
-
-export function sortProjects(
-    projects: readonly ProjectLite[],
-    key: ProjectSortKey,
-    glance: ReadonlyMap<string, ProjectGlance>
-): ProjectLite[] {
-    const copy = [...projects]
-    copy.sort((a, b) => {
-        if (key === 'name') return a.name.localeCompare(b.name)
-        if (key === 'created')
-            return (toTime(b.createdAt) ?? 0) - (toTime(a.createdAt) ?? 0)
-        if (key === 'lastDeploy') {
-            return (
-                (toTime(glance.get(b.id)?.lastDeployment?.createdAt) ?? 0) -
-                (toTime(glance.get(a.id)?.lastDeployment?.createdAt) ?? 0)
-            )
-        }
-        return (toTime(b.updatedAt) ?? 0) - (toTime(a.updatedAt) ?? 0)
-    })
-    return copy
+/** A run has an address (wave-3 §2.2); the row links to it, not to the service. */
+export function projectRunHref(deploymentId: string): string {
+    return `/dashboard/deployments/${deploymentId}`
 }
 
-export function matchesProjectQuery(
-    project: ProjectLite,
-    query: string
-): boolean {
-    const q = query.trim().toLowerCase()
-    if (!q) return true
-    return (
-        project.name.toLowerCase().includes(q) ||
-        project.id.toLowerCase().includes(q) ||
-        (project.description ?? '').toLowerCase().includes(q)
-    )
+/**
+ * "5 services and 2 environments" — the blast radius the delete dialog prints.
+ * Both numbers come from the server `_count`; `—` is not an option on the one
+ * action that cannot be undone, so a missing count is a contract bug, not a 0.
+ */
+export function projectDeleteScope(count: {
+    services: number
+    environments: number
+}): string {
+    const plural = (value: number, one: string, many: string) =>
+        `${String(value)} ${value === 1 ? one : many}`
+    return `${plural(count.services, 'service', 'services')} and ${plural(
+        count.environments,
+        'environment',
+        'environments'
+    )}`
 }

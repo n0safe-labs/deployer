@@ -71,12 +71,18 @@ x-api-service-common: &api-service-common
     APP_DIR: /app
     DEP_OUTPUT_ROOT: /app/dep-output
     WAIT_FOR_DEPS: ${WAIT_FOR_DEPS:-1}
-    # ── AUTHORIZATION ENFORCEMENT (`SEC-062`) ──────────────────────────────
-    # off | shadow | enforce, read once by `createOrpcModule`. `off` is the default because a
-    # flip is a DECISION, not a deploy: `shadow` evaluates every declaration and logs the
-    # would-denies without refusing, `enforce` refuses. Unset and a typo both mean `off` (with
-    # one warning), so this file cannot lock an installation out by being wrong.
-    AUTHZ_MODE: ${AUTHZ_MODE:-off}
+    # ── AUTHORIZATION ENFORCEMENT (P0-6) ───────────────────────────────────
+    # enforce | shadow | off, read once by `createOrpcModule`. ENFORCE IS THE SHIPPED DEFAULT now that a
+    # project-scoped requirement resolves: `ProjectScopeCapabilitySource`
+    # (`apps/api/shared/src/core/authz/project-scope-capability.source.ts`) answers from `projects.owner_id` +
+    # `project_collaborators` and maps the role through `SYSTEM_ROLES_TABLE`, the same declaration the platform
+    # store reads. It is installed by the two processes that gate project declarations: svc-project (the owner) and
+    # the BFF (which composes the same contracts). The platform store remains the answer for `platform` scope and
+    # the fallback for anything a source does not claim, so a platform `superAdmin` keeps its permissions.
+    # `shadow` decides and logs without refusing (the per-area kill switch clamps to it); `off` is a DEV-ONLY
+    # bypass: it makes NO decision, every check reports `allowed: false` with an explicit reason, each one logs a
+    # warning, and it is refused when NODE_ENV=production.
+    AUTHZ_MODE: ${AUTHZ_MODE:-enforce}
     # ── HOW LONG PREFLIGHT WAITS, AND WHY IT IS LONGER HERE ─────────────────
     # Every app in this profile declares `DEPENDENCIES.database` and exits 5 when
     # it is not usable (`PreflightModule` → `DependencyNotReadyError`). The 60s

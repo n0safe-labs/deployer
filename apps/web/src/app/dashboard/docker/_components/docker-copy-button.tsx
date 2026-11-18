@@ -41,9 +41,9 @@ export function DockerCopyButton({
             }}
         >
             {copied ? (
-                <Check className="size-3" />
+                <Check aria-hidden className="size-4" />
             ) : (
-                <Copy className="size-3" />
+                <Copy aria-hidden className="size-4" />
             )}
         </Button>
     )

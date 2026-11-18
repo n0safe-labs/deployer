@@ -291,8 +291,8 @@ Rules:
 
 - `_models/*` is the source of truth for feature data shape. Define Zod schemas there and infer TypeScript types from schema.
 - `_data-table/columns.tsx` defines typed table columns only (renderers/accessors).
-- `_data-table/filter-config.ts` defines filter model/config for data tables (keys, operators, defaults, UI metadata).
-- `_hooks/*` composes domain hooks + route state + filter state; avoid inlining filter schemas/column definitions in pages.
+- `_data-table/filter-config.ts`, when present, holds static column/presentation config (labels, widths, priorities). A list's **filters and paging live in the URL grammar** (`lib/query` + `useListQuery`), never in a local filter store.
+- `_hooks/*` composes domain hooks + route state; list filters arrive from `useListQuery`, not a second state owner. Avoid inlining schemas/column definitions in pages.
 - `_components/*` consumes hooks and renders UI composition; keep business parsing/normalization out of JSX trees.
 - `_utils/*` contains only pure helpers (no React hooks/components).
 

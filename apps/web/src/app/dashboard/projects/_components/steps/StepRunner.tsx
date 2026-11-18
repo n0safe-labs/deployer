@@ -30,7 +30,7 @@ export function StepRunner({ form }: { form: CreateServiceFormApi }) {
                         runnerId === 'compose' && (
                             <div className="border-primary/30 bg-primary/5 rounded-lg border p-3">
                                 <div className="flex items-start gap-2">
-                                    <Layers className="text-primary mt-0.5 size-4 shrink-0" />
+                                    <Layers aria-hidden className="text-primary mt-0.5 size-4 shrink-0" />
                                     <div className="min-w-0 flex-1">
                                         <p className="text-sm font-medium">
                                             Detected{' '}
@@ -72,7 +72,7 @@ export function StepRunner({ form }: { form: CreateServiceFormApi }) {
                                                     )
                                                 }}
                                             >
-                                                <Layers className="size-3.5" />{' '}
+                                                <Layers aria-hidden className="size-4" />{' '}
                                                 Manage as sub-services
                                             </Button>
                                             <Button
@@ -96,7 +96,7 @@ export function StepRunner({ form }: { form: CreateServiceFormApi }) {
                                                     )
                                                 }}
                                             >
-                                                <ShipWheel className="size-3.5" />{' '}
+                                                <ShipWheel aria-hidden className="size-4" />{' '}
                                                 Keep as one stack
                                             </Button>
                                         </div>

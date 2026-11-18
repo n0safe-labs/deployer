@@ -46,7 +46,7 @@ export function DetectionSummary({
                         type="button"
                         className="flex w-full items-center gap-2 px-3 py-2 text-left"
                     >
-                        <Sparkles className="text-primary size-3.5 shrink-0" />
+                        <Sparkles aria-hidden className="text-primary size-4 shrink-0" />
                         <span className="text-xs font-medium">
                             Auto-detected
                         </span>
@@ -61,9 +61,9 @@ export function DetectionSummary({
                             </span>
                         )}
                         {open ? (
-                            <ChevronDown className="text-muted-foreground size-3.5 shrink-0" />
+                            <ChevronDown aria-hidden className="text-muted-foreground size-4 shrink-0" />
                         ) : (
-                            <ChevronRight className="text-muted-foreground size-3.5 shrink-0" />
+                            <ChevronRight aria-hidden className="text-muted-foreground size-4 shrink-0" />
                         )}
                     </button>
                 </CollapsibleTrigger>

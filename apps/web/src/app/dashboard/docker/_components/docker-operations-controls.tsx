@@ -1,53 +1,6 @@
 'use client'
 
-import { useEffect } from 'react'
-
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
-
-interface DockerSavedViewSelectProps {
-    storageKey: string
-    /** Accessible name of the select (what it chooses). */
-    label?: string
-    options: { value: string; label: string }[]
-    value: string
-    onChange: (value: string) => void
-}
-
-export function DockerSavedViewSelect({
-    storageKey,
-    label = 'Saved view',
-    options,
-    value,
-    onChange,
-}: DockerSavedViewSelectProps) {
-    useEffect(() => {
-        const cached = globalThis.localStorage.getItem(storageKey)
-        if (cached && options.some((option) => option.value === cached)) {
-            onChange(cached)
-        }
-    }, [onChange, options, storageKey])
-
-    useEffect(() => {
-        globalThis.localStorage.setItem(storageKey, value)
-    }, [storageKey, value])
-
-    return (
-        <select
-            aria-label={label}
-            className="bg-background h-9 rounded-md border px-3 text-sm"
-            value={value}
-            onChange={(event) => {
-                onChange(event.target.value)
-            }}
-        >
-            {options.map((option) => (
-                <option key={option.value} value={option.value}>
-                    {option.label}
-                </option>
-            ))}
-        </select>
-    )
-}
 
 export type DockerBatchAction =
     'start' | 'stop' | 'restart' | 'update' | 'remove'

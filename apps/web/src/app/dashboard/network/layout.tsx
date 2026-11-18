@@ -7,15 +7,13 @@ import type { ReactNode } from 'react'
 // Title lives here, not in `page.tsx`: the page is a client component and
 // Next.js forbids a `metadata` export from a `'use client'` file.
 export const metadata = pageMetadata(
-    'Network',
+    'Lanes',
     'How the stack is reached, and the mesh it runs on'
 )
 
 /**
- * Every networking page shares one section nav, so the planes read as ONE system
- * — lanes and edge (how clients reach Traefik), the mesh (how nodes reach each
- * other), DNS (where names point) and the domains riding on top — instead of
- * pages scattered across the dashboard.
+ * Both networking pages share one section nav: Lanes (how clients reach the
+ * stack) and DNS (where the names point).
  */
 export default function NetworkLayout({ children }: { children: ReactNode }) {
     return (

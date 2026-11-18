@@ -6,7 +6,12 @@
  * React hooks for deployment management with automatic cache invalidation.
  */
 
-import { useQuery, useMutation, useSuspenseQuery } from '@tanstack/react-query'
+import {
+    keepPreviousData,
+    useMutation,
+    useQuery,
+    useSuspenseQuery,
+} from '@tanstack/react-query'
 
 import { wrapWithInvalidations } from '../shared/helpers'
 import { useStreamedInvalidation } from '../shared/use-streamed-invalidation'
@@ -14,6 +19,7 @@ import { useStreamedInvalidation } from '../shared/use-streamed-invalidation'
 import { deploymentEndpoints } from './endpoints'
 import { deploymentInvalidations } from './invalidations'
 
+import type { DeploymentEnvironment } from '@deployer/contracts-entities'
 import type { QueryKey } from '@tanstack/react-query'
 
 const enhancedDeployment = wrapWithInvalidations(
@@ -29,14 +35,22 @@ const UUID_RE =
     /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 
 /** Only fetch when the id is a real UUID — never a `:id` route-template placeholder. */
-function isIdUsable(id: string | undefined | null): id is string {
+export function isDeploymentId(id: string | undefined | null): id is string {
     return typeof id === 'string' && UUID_RE.test(id)
 }
 
+/**
+ * The run ledger. A new key (filter, sort, page, node scope) keeps the rows the
+ * operator is reading (`placeholderData`) and the shell dims them, so a table
+ * edit never reverts the page to a skeleton (wave-4/26 §3 D8).
+ */
 export function useDeploymentList(
     input: Parameters<typeof deploymentEndpoints.list.call>[0]
 ) {
-    return useQuery(deploymentEndpoints.list.queryOptions({ input }))
+    return useQuery({
+        ...deploymentEndpoints.list.queryOptions({ input }),
+        placeholderData: keepPreviousData,
+    })
 }
 
 /** The same read, SUSPENDING — see `useFleetServersSuspense`. */
@@ -52,7 +66,7 @@ export function useServicePreviews(serviceId: string) {
         ...deploymentEndpoints.listServicePreviews.queryOptions({
             input: { params: { serviceId } },
         }),
-        enabled: isIdUsable(serviceId),
+        enabled: isDeploymentId(serviceId),
     })
 }
 
@@ -64,7 +78,7 @@ export function useDeployment(
         ...deploymentEndpoints.findById.queryOptions({
             input: { params: { id: deploymentId } },
         }),
-        enabled: isIdUsable(deploymentId) && (options?.enabled ?? true),
+        enabled: isDeploymentId(deploymentId) && (options?.enabled ?? true),
     })
 }
 
@@ -75,14 +89,13 @@ export function useDeploymentLogs(
         query?: infer Q
     }
         ? Q
-        : never,
-    options?: { enabled?: boolean }
+        : never
 ) {
     return useQuery({
         ...deploymentEndpoints.getLogs.queryOptions({
             input: { params: { id: deploymentId }, query: query ?? {} },
         }),
-        enabled: isIdUsable(deploymentId) && (options?.enabled ?? true),
+        enabled: isDeploymentId(deploymentId),
     })
 }
 
@@ -92,15 +105,7 @@ export function useDeploymentLogs(
  * Replays the recent events on subscribe and then streams `statusChanged` /
  * `logAppended` / `completed`. The streamed hook accumulates the events, so the
  * caller can derive both the newest status and the log tail without polling.
- *
- * `isComplete` makes a CUT stream retry: without it a torn connection ends with a
- * clean `complete()`, TanStack records a success, and the viewer sits on its last
- * line forever. A run that reached a terminal status is genuinely finished, so
- * the resolved list stops the retries; anything else reconnects and the replay
- * catches the client up.
  */
-const TERMINAL_DEPLOYMENT_STATUSES = new Set(['success', 'failed', 'cancelled'])
-
 export function useDeploymentStream(
     deploymentId: string,
     options?: { enabled?: boolean }
@@ -111,26 +116,10 @@ export function useDeploymentStream(
                 params: { id: deploymentId },
                 query: { replay: true, replayLimit: 500 },
             },
-            enabled: isIdUsable(deploymentId) && (options?.enabled ?? true),
+            enabled: isDeploymentId(deploymentId) && (options?.enabled ?? true),
             refetchInterval: false,
-            isComplete: (events) =>
-                events.some(
-                    (event) =>
-                        event.type === 'statusChanged' &&
-                        TERMINAL_DEPLOYMENT_STATUSES.has(event.status)
-                ),
         })
     )
-}
-
-/**
- * The whole log as one file (`deployment.downloadLogs`), bounded server-side.
- *
- * `truncated` in the result is the honest marker: a long build may not fit the
- * byte budget, and the file says so instead of reading as a complete run.
- */
-export function useDownloadDeploymentLogs() {
-    return useMutation(deploymentEndpoints.downloadLogs.mutationOptions())
 }
 
 /** All deployments of a service (`deployment.streamService`). */
@@ -145,7 +134,7 @@ export function useServiceDeploymentStream(
                     params: { serviceId },
                     query: { replay: false, replayLimit: 100 },
                 },
-                enabled: isIdUsable(serviceId) && (options?.enabled ?? true),
+                enabled: isDeploymentId(serviceId) && (options?.enabled ?? true),
                 refetchInterval: false,
             }
         )
@@ -164,7 +153,7 @@ const DEPLOYMENT_LIST_KEYS: readonly QueryKey[] = [
  * the CLI, a webhook) refetches exactly what the page shows.
  */
 export function useProjectDeploymentStream(projectId: string) {
-    const enabled = isIdUsable(projectId)
+    const enabled = isDeploymentId(projectId)
     const options =
         deploymentEndpoints.streamQuery.experimental_streamedObservableOptions({
             input: { query: { projectId, replay: false } },
@@ -179,7 +168,44 @@ export function useDeploymentRollbackHistory(deploymentId: string) {
         ...deploymentEndpoints.getRollbackHistory.queryOptions({
             input: { params: { id: deploymentId } },
         }),
-        enabled: isIdUsable(deploymentId),
+        enabled: isDeploymentId(deploymentId),
+    })
+}
+
+/**
+ * The successful runs of ONE service in ONE environment, newest first.
+ *
+ * The run detail needs the previous success for both compare and rollback, and
+ * the run may sit outside the list window. There is no `createdAt <` filter, so
+ * this is the newest 100 successes of that pair; the caller picks the newest
+ * one older than the open run. ponytail: paginate (or a keyset filter) when a
+ * pair routinely holds more than 100 successes.
+ */
+export function useServiceEnvironmentSuccesses(
+    serviceId: string | null | undefined,
+    environment: DeploymentEnvironment | null | undefined
+) {
+    return useQuery({
+        ...deploymentEndpoints.list.queryOptions({
+            input: {
+                query: {
+                    filter: {
+                        serviceId: {
+                            operator: 'eq' as const,
+                            value: serviceId ?? '',
+                        },
+                        environment: {
+                            operator: 'eq' as const,
+                            value: environment ?? 'production',
+                        },
+                        status: { operator: 'eq' as const, value: 'success' },
+                    },
+                    limit: 100,
+                    offset: 0,
+                },
+            },
+        }),
+        enabled: isDeploymentId(serviceId) && environment != null,
     })
 }
 

@@ -3,13 +3,13 @@ import { describe, expect, it } from 'vitest'
 import {
     cancellableDeployment,
     commitLabel,
-    deployingChip,
+    deploymentStatusOf,
     enabledServiceEnvironments,
-    failedButServing,
     filterByEnvironment,
     isRunningDeployment,
     latestSuccessful,
     newestDeployment,
+    replicaState,
     rollbackFrom,
     rollbackPair,
     summarizeReplicas,
@@ -22,18 +22,13 @@ const row = (
         environment: string
         createdAt: string
         commitSha: string
-        triggeredBy: string | null
     }> = {}
 ) => ({
     id,
     status: overrides.status ?? 'success',
     environment: overrides.environment ?? 'production',
     createdAt: overrides.createdAt ?? `2026-11-0${id}T10:00:00.000Z`,
-    triggeredBy:
-        overrides.triggeredBy === undefined ? 'user-1' : overrides.triggeredBy,
-    sourceConfig: overrides.commitSha
-        ? { commitSha: overrides.commitSha }
-        : null,
+    sourceConfig: overrides.commitSha ? { commitSha: overrides.commitSha } : null,
 })
 
 describe('service header evidence', () => {
@@ -92,74 +87,33 @@ describe('service header evidence', () => {
         expect(
             enabledServiceEnvironments(
                 [
-                    {
-                        serviceId: 's1',
-                        environmentName: 'production',
-                        isEnabled: true,
-                    },
-                    {
-                        serviceId: 's1',
-                        environmentName: 'staging',
-                        isEnabled: true,
-                    },
-                    {
-                        serviceId: 's1',
-                        environmentName: 'staging',
-                        isEnabled: true,
-                    },
-                    {
-                        serviceId: 's1',
-                        environmentName: 'preview',
-                        isEnabled: false,
-                    },
-                    {
-                        serviceId: 's2',
-                        environmentName: 'production',
-                        isEnabled: true,
-                    },
+                    { serviceId: 's1', environmentName: 'production', isEnabled: true },
+                    { serviceId: 's1', environmentName: 'staging', isEnabled: true },
+                    { serviceId: 's1', environmentName: 'staging', isEnabled: true },
+                    { serviceId: 's1', environmentName: 'preview', isEnabled: false },
+                    { serviceId: 's2', environmentName: 'production', isEnabled: true },
                 ],
                 's1'
             )
         ).toEqual(['production', 'staging'])
     })
 
-    it('describes a run in flight, with commit, environment and initiator', () => {
-        expect(
-            deployingChip(
-                row('1', {
-                    status: 'deploying',
-                    environment: 'staging',
-                    commitSha: 'abcdef123456',
-                })
-            )
-        ).toBe('Deploying abcdef1 (staging, by user-1)')
-        expect(
-            deployingChip(row('1', { status: 'building', triggeredBy: null }))
-        ).toBe('Deploying 1 (production, by system)')
-        expect(deployingChip(row('1', { status: 'success' }))).toBeNull()
-        expect(deployingChip(null)).toBeNull()
+    it('reads the lamp from replicas, and never calls an unseen replica stopped', () => {
+        expect(replicaState({ total: 0, healthy: 0, unhealthy: 0 })).toBeNull()
+        expect(replicaState({ total: 3, healthy: 3, unhealthy: 0 })).toBe(
+            'running'
+        )
+        expect(replicaState({ total: 3, healthy: 2, unhealthy: 1 })).toBe(
+            'degraded'
+        )
+        expect(replicaState({ total: 2, healthy: 0, unhealthy: 0 })).toBe(
+            'starting'
+        )
     })
 
-    it('reports the older success still serving when the newest run failed', () => {
-        const rows = [
-            row('1', {
-                createdAt: '2026-11-01T10:00:00Z',
-                commitSha: 'aaa1111',
-            }),
-            row('2', {
-                status: 'failed',
-                createdAt: '2026-11-02T10:00:00Z',
-            }),
-        ]
-        expect(failedButServing(rows)).toMatchObject({
-            failed: { id: '2' },
-            serving: { id: '1' },
-        })
-        // A failed first deploy has nothing serving behind it.
-        expect(failedButServing([rows[1]!])).toBeNull()
-        // A successful newest run is not a failure banner.
-        expect(
-            failedButServing([row('1'), row('2', { status: 'success' })])
-        ).toBeNull()
+    it('accepts only contract run statuses for the header lamp', () => {
+        expect(deploymentStatusOf('success')).toBe('success')
+        expect(deploymentStatusOf('active')).toBeNull()
+        expect(deploymentStatusOf(undefined)).toBeNull()
     })
 })

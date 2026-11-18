@@ -35,6 +35,7 @@ export interface SearchableOption {
  * apps, compose candidates, …).
  */
 export function SearchableSelect({
+    id,
     value,
     onChange,
     options,
@@ -44,7 +45,11 @@ export function SearchableSelect({
     allowCustom = false,
     className,
     onClose,
+    'aria-invalid': ariaInvalid,
+    'aria-describedby': ariaDescribedBy,
 }: {
+    /** Forwarded by `FormField` to the trigger, so `<Label htmlFor>` names it. */
+    id?: string
     value: string
     onChange: (next: string) => void
     options: SearchableOption[]
@@ -56,6 +61,8 @@ export function SearchableSelect({
     className?: string
     /** Called when the popover closes (wire to the field's blur). */
     onClose?: () => void
+    'aria-invalid'?: boolean | 'true' | 'false'
+    'aria-describedby'?: string
 }) {
     const [open, setOpen] = useState(false)
     const [search, setSearch] = useState('')
@@ -87,9 +94,12 @@ export function SearchableSelect({
         >
             <PopoverTrigger asChild>
                 <button
+                    id={id}
                     type="button"
                     role="combobox"
                     aria-expanded={open}
+                    aria-invalid={ariaInvalid}
+                    aria-describedby={ariaDescribedBy}
                     className={cn(
                         'border-input bg-input/20 focus-visible:border-ring focus-visible:ring-ring/30 data-placeholder:text-muted-foreground flex w-full items-center justify-between gap-1.5 rounded-md border px-2 py-1.5 text-left text-xs whitespace-nowrap transition-colors outline-none focus-visible:ring-2 disabled:cursor-not-allowed disabled:opacity-50',
                         className
@@ -118,7 +128,7 @@ export function SearchableSelect({
                             </span>
                         )}
                     </span>
-                    <ChevronsUpDown className="ml-2 size-3.5 shrink-0 opacity-50" />
+                    <ChevronsUpDown aria-hidden className="ml-2 size-4 shrink-0 opacity-50" />
                 </button>
             </PopoverTrigger>
             <PopoverContent
@@ -161,7 +171,7 @@ export function SearchableSelect({
                                                 </span>
                                             ) : null}
                                             {value === o.value && (
-                                                <Check className="text-primary size-3.5" />
+                                                <Check aria-hidden className="text-primary size-4" />
                                             )}
                                         </span>
                                     </CommandItem>
@@ -179,7 +189,7 @@ export function SearchableSelect({
                                         }}
                                         className="text-primary flex items-center gap-2"
                                     >
-                                        <PencilLine className="size-3.5" />
+                                        <PencilLine aria-hidden className="size-4" />
                                         <span className="truncate">
                                             Use “{customValue}”
                                         </span>

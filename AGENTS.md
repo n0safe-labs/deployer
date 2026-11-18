@@ -2,6 +2,14 @@
 
 This file defines how AI coding agents must operate in this repository. It exists alongside per-app and per-package AGENTS.md files that add local rules. Always read the root AGENTS.md first, then the closest AGENTS.md to where you will work.
 
+> **The MCP repo manager is not in this tree.** `packages/mcp-repo-manager` does not
+> exist (the `repo://…` resources and `list-apps`/`docker-up`/`api-db` tools below
+> are described from an earlier layout). When a rule below says "use MCP", the
+> equivalent is direct: read the `AGENTS.md` chain and the workspace
+> `package.json`, inspect with `rg`/`git`, and run the root Bun scripts
+> (`bun run lint`, `bun run type-check`, `bun run test`, `bun x turbo run …`).
+> Nothing blocks on an unavailable resource — report it instead of retrying.
+
 ## Golden Rules (Must Follow)
 
 0) Services are classes with `static live`, never `make*` factories (hard rule)
@@ -29,29 +37,27 @@ This file defines how AI coding agents must operate in this repository. It exist
   has the pattern should be converted in the same change when it is the service you are editing.
 - This applies to every agent and subagent working in this repository, including generated tasks.
 
-1) Always load repo context via MCP first
-- Use the MCP server in `packages/mcp-repo-manager` as your primary interface.
-- Before changing anything, call these resources in order:
-  - `repo://summary` (overview)
-  - `repo://apps` and `repo://packages`
-  - `repo://agents` (index of all AGENTS.md files)
-- Use resource templates to inspect targets:
-  - `repo://app/{name}/package.json` and `repo://package/{name}/package.json`
-  - `repo://app/{name}/dependencies` and `repo://package/{name}/dependencies`
-  - `repo://graph/uses/{name}` and `repo://graph/used-by/{name}`
+1) Always load repo context first
+- The historical MCP repo manager (`packages/mcp-repo-manager`, `repo://…`) is **not in this
+  tree**. Load the equivalent directly and in this order:
+  - `AGENTS.md` (this file) → the target workspace's `AGENTS.md`
+  - the target's `package.json` (deps, scripts)
+  - `rg`/`find` for the symbol, and `git log`/`git diff` for the change history
+- If an MCP tool named below is unavailable, fall back to the file and Bun-script
+  equivalent; do not retry a missing tool.
 
 2) Read the nearest AGENTS.md
 - For any change inside `apps/<name>/` or `packages/<name>/`, read that folder’s `AGENTS.md`.
 - If conflicts exist, local AGENTS.md overrides root only for that scope.
 
-3) Prefer MCP tools over ad-hoc edits
-- Use MCP tools to list/create/update targets and dependencies:
+3) Prefer the repo's own tooling over ad-hoc edits
+- Where the MCP repo manager is installed, use it to list/create/update targets and dependencies:
   - Tools: `list-apps`, `list-packages`, `show-*-dependencies`, `add-dependency`, `remove-dependency`, `add-script`, `bump-version`, `run-script`, `delete-target` (danger), `list-internal-dependencies`.
-- When creating apps/packages, use the provided tools: `create-app`, `create-package`.
+- When creating apps/packages, use `create-app` / `create-package` if present; otherwise copy an existing workspace and update the root `package.json` workspaces.
 
 4) Validate changes
-- Run `bun check --no-script` before concluding work on a change (compile → lint → type-check → test), and `bun lint` to lint/auto-fix.
-- **Use `bun lint` and `bun check --no-script` — never invoke `eslint` or `tsc` directly** (not `bunx eslint`, `npx tsc`, `bunx tsc --noEmit`). The scripts carry the right memory flags, build order (`build:types` first) and per-workspace config; raw CLIs skip those and give misleading or out-of-memory results.
+- Full gate: `bun check` (runs the root `check` script → `turbo run compile lint test type-check`). Type-check alone: `bun check --no-script` (Bun's built-in checker; it ignores the `check` script). Lint alone: `bun lint`.
+- **Never invoke `eslint` or `tsc` directly** (not `bunx eslint`, `npx tsc`, `bunx tsc --noEmit`). The scripts carry the right memory flags, build order (`build:types` first) and per-workspace config; raw CLIs skip those and give misleading or out-of-memory results.
 - Scoped to one workspace: `cd apps/<name> && bun lint` / `bun run type-check`, or `bun run <app> -- lint`.
 - For graph-impacting changes (dependencies, versions), also check reverse dependents via `repo://graph/used-by/{name}`.
 
@@ -76,7 +82,8 @@ This file defines how AI coding agents must operate in this repository. It exist
 - Subagents: one agent = one workspace. If your change spans packages, validate the owner workspace once and report the dependents you could not check.
 
 5) Documentation is mandatory
-- If you add new concepts, patterns, or workflows, update documentation per `.github/copilot-instructions.md` “New Concept Documentation Protocol”.
+- If you add new concepts, patterns, or workflows, update documentation in the same change: the nearest `AGENTS.md` and the page that answers the question (e.g. `docs/architecture/16-web-data.md` for loader/cache, `docs/architecture/17-console-contracts.md` for console primitives). A new concept without its doc is incomplete.
+- The console's operating contracts (URL grammar, `DataTableShell`, page frame/fallback and PPR holes, dialog tiers, capability gates, node metric history, focus/panes) are in [`docs/architecture/17-console-contracts.md`](docs/architecture/17-console-contracts.md). Read it before building or changing a dashboard route; `apps/web/UI-PRINCIPLES.md` is the review bar.
 
 6) Immediate error recovery for MCP actions
 - When using the MCP Repo Manager tools/resources and an error occurs, you must immediately attempt to fix it and retry.

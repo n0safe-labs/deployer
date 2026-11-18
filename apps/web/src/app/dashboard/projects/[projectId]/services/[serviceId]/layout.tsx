@@ -10,8 +10,7 @@ import type { ReactNode } from 'react'
 // `metadata` cannot be exported from a `'use client'` file.
 export const metadata: Metadata = {
     title: 'Service',
-    description:
-        'Deployments, configuration, logs and monitoring for this service',
+    description: 'Deployments, configuration and logs for this service',
 }
 
 /**

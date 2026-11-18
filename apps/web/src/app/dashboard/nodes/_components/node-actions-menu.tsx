@@ -49,11 +49,11 @@ export function NodeActionsMenu({
                     title={
                         disabled
                             ? 'Requires platform administrator'
-                            : 'Drain, pause, activate, promote, demote or remove this node'
+                            : 'Drain, pause, activate, promote, demote or delete this node'
                     }
                     disabled={disabled}
                 >
-                    <MoreHorizontal />
+                    <MoreHorizontal aria-hidden />
                 </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
@@ -64,14 +64,14 @@ export function NodeActionsMenu({
                                 onAction(node, 'drain')
                             }}
                         >
-                            <ArrowDownToLine className="size-4" /> Drain
+                            <ArrowDownToLine aria-hidden className="size-4" /> Drain
                         </DropdownMenuItem>
                         <DropdownMenuItem
                             onSelect={() => {
                                 onAction(node, 'pause')
                             }}
                         >
-                            <CirclePause className="size-4" /> Pause scheduling
+                            <CirclePause aria-hidden className="size-4" /> Pause scheduling
                         </DropdownMenuItem>
                     </>
                 ) : (
@@ -80,7 +80,7 @@ export function NodeActionsMenu({
                             onAction(node, 'activate')
                         }}
                     >
-                        <CirclePlay className="size-4" /> Activate
+                        <CirclePlay aria-hidden className="size-4" /> Activate
                     </DropdownMenuItem>
                 )}
                 {isManager ? (
@@ -89,7 +89,7 @@ export function NodeActionsMenu({
                             onAction(node, 'demote')
                         }}
                     >
-                        <ArrowDownToLine className="size-4" /> Demote to worker
+                        <ArrowDownToLine aria-hidden className="size-4" /> Demote to worker
                     </DropdownMenuItem>
                 ) : (
                     <DropdownMenuItem
@@ -97,7 +97,7 @@ export function NodeActionsMenu({
                             onAction(node, 'promote')
                         }}
                     >
-                        <ArrowUpFromLine className="size-4" /> Promote to
+                        <ArrowUpFromLine aria-hidden className="size-4" /> Promote to
                         manager
                     </DropdownMenuItem>
                 )}
@@ -108,7 +108,7 @@ export function NodeActionsMenu({
                         onAction(node, 'remove')
                     }}
                 >
-                    <Trash2 className="size-4" /> Remove from cluster
+                    <Trash2 aria-hidden className="size-4" /> Delete from cluster
                 </DropdownMenuItem>
             </DropdownMenuContent>
         </DropdownMenu>

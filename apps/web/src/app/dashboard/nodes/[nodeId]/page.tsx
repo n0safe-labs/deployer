@@ -1,3 +1,4 @@
+import { PageFrame } from '@/components/dashboard'
 import { clusterEndpoints } from '@/domains/cluster/endpoints'
 import { deploymentEndpoints } from '@/domains/deployment/endpoints'
 import { fleetEndpoints } from '@/domains/fleet/endpoints'
@@ -9,19 +10,30 @@ import { AuthDashboardNodesNodeId } from '@/routes'
 import { NodeDetailView } from './node-detail-view'
 
 /**
- * Node workspace — the registry, this node's allocations, the Swarm inventory,
- * the local mesh identity and the node's deployment runs are prefetched from the
- * route param. The config read is prefetched only when this node is the local
- * one, matching the view's `enabled: isLocal`. The tabs' extra reads
- * (Swarm resources, etc.) mount on demand and are not part of first paint.
+ * Node workspace — one node's facts, its allocations and the Swarm inventory it
+ * belongs to are prefetched from the route param, plus the node-scoped run
+ * count (`limit: 1` — only `meta.total` is read, the rows are not).
  *
- * All reads are node/permission scoped: per request, never server-cached.
+ * The fleet read asks for the widest page the contract allows because the
+ * registry has no `get(id)` operation: the detail route finds its node in the
+ * list, and a 20-row default would make node 21 unopenable.
+ * ponytail: 100-node ceiling; add `nodes.getServer(nodeId)` when a fleet exceeds it.
+ *
+ * The local-only config read stays conditional, matching the view's `enabled`.
  */
-
 export default AuthDashboardNodesNodeId.Route(
     page<typeof AuthDashboardNodesNodeId.$Infer.Props>(
         {
             cache: { staleTime: 10_000, gcTime: 5 * 60_000 },
+            fallback: (
+                <PageFrame
+                    template="detail"
+                    eyebrow="Node"
+                    title="Node"
+                    shape="detail"
+                    rows={2}
+                />
+            ),
             loader: async ({ queryClient, props }) => {
                 const nodeId = props.params.nodeId
 
@@ -34,7 +46,7 @@ export default AuthDashboardNodesNodeId.Route(
 
                 await prefetchAll(queryClient, [
                     fleetEndpoints.listServers.queryOptions({
-                        input: {},
+                        input: { limit: 100 },
                     }),
                     fleetEndpoints.listAllocations.queryOptions({
                         input: { query: { serverNodeId: nodeId } },
@@ -51,7 +63,7 @@ export default AuthDashboardNodesNodeId.Route(
                                         value: nodeId,
                                     },
                                 },
-                                limit: 10,
+                                limit: 1,
                                 offset: 0,
                             },
                         },

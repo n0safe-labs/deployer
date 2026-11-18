@@ -13,7 +13,6 @@ export const meshEndpoints = {
     subscribeEventStream: orpc.mesh.subscribeEventStream,
     membershipSnapshot: orpc.mesh.membershipSnapshot,
     lookupResource: orpc.mesh.lookupResource,
-    issueJoinToken: orpc.mesh.issueJoinToken,
     streamTopology: orpc.mesh.streamTopology,
 
     // ─── Node Configuration ─────────────────────────────────────────

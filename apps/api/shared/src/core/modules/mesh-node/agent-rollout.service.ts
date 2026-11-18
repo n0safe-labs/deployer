@@ -96,9 +96,6 @@ const DEFAULT_OPTIONS: AgentRolloutOptions = {
     sleep: (ms) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
 }
 
-/** The stored setting is one image reference; a blank value is not a build and reads as unset. */
-export const agentImageSettingSchema = z.string().trim().min(1)
-
 export class AgentRollout extends Context.Service<
     AgentRollout,
     AgentRolloutShape

@@ -2,8 +2,10 @@ export { DashboardSidebar, DashboardSidebarShell } from './DashboardSidebar'
 export { DashboardSidebarSkeleton } from './DashboardSidebarSkeleton'
 export { DashboardBreadcrumbs } from './DashboardBreadcrumbs'
 export { PageHeader, PageFrame } from './PageHeader'
+export { RequiresDesktop, DesktopOnly } from './RequiresDesktop'
+export { useDesktop } from './use-desktop'
 export { PageErrorState } from './PageStates'
-export { PageSkeleton, TableSkeleton, LineSkeleton } from './Skeletons'
+export { TableSkeleton, LineSkeleton } from './Skeletons'
 export {
     Freshness,
     StreamReconnectBanner,

@@ -1,49 +1,22 @@
 'use client'
 
-import {
-    Globe,
-    LayoutGrid,
-    Network,
-    Route as RouteIcon,
-    ShieldCheck,
-    Waypoints,
-} from 'lucide-react'
+import { Globe, Network } from 'lucide-react'
 
 import { SectionNav, type SectionNavItem } from '@/components/dashboard'
-import {
-    AuthDashboardNetwork,
-    AuthDashboardNetworkCertificates,
-    AuthDashboardNetworkDns,
-    AuthDashboardNetworkDomains,
-    AuthDashboardNetworkIngress,
-    AuthDashboardNetworkMesh,
-} from '@/routes'
+import { AuthDashboardNetwork, AuthDashboardNetworkDns } from '@/routes'
 
 /**
- * Ordered the way traffic flows: how clients reach the stack (Ingress & edge),
- * how nodes reach each other (Mesh), where names point (DNS), and the domains
- * deployments publish on top of all three.
+ * Two places: how the stack is reached (Lanes) and where names point (DNS,
+ * which also owns the DNS/edge providers).
  */
 const ITEMS: readonly SectionNavItem[] = [
     {
-        title: 'Overview',
+        title: 'Lanes',
         route: AuthDashboardNetwork,
-        icon: LayoutGrid,
+        icon: Network,
         exact: true,
     },
-    {
-        title: 'Ingress & edge',
-        route: AuthDashboardNetworkIngress,
-        icon: RouteIcon,
-    },
-    { title: 'Mesh', route: AuthDashboardNetworkMesh, icon: Waypoints },
-    { title: 'DNS', route: AuthDashboardNetworkDns, icon: Network },
-    { title: 'Domains', route: AuthDashboardNetworkDomains, icon: Globe },
-    {
-        title: 'Certificates',
-        route: AuthDashboardNetworkCertificates,
-        icon: ShieldCheck,
-    },
+    { title: 'DNS', route: AuthDashboardNetworkDns, icon: Globe },
 ]
 
 export function NetworkNav() {

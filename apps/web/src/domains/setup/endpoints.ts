@@ -14,12 +14,14 @@ import { orpc } from '@/lib/orpc'
 export const setupEndpoints = {
     getState: orpc.setup.getState,
     getNodeStatus: orpc.setup.getNodeStatus,
+    getPreflight: orpc.setup.getPreflight,
     probeDatabase: orpc.setup.probeDatabase,
     triggerInitialize: orpc.setup.triggerInitialize,
     getInitializeStream: orpc.setup.getInitializeStream,
     listPostSetupHints: orpc.setup.listPostSetupHints,
     dismissPostSetupHint: orpc.setup.dismissPostSetupHint,
     getPostSetupVerification: orpc.setup.getPostSetupVerification,
+    getPostSetupDestination: orpc.setup.getPostSetupDestination,
     getPostSetupVerificationStream: orpc.setup.getPostSetupVerificationStream,
 } as const
 

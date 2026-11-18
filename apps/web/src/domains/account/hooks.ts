@@ -11,7 +11,7 @@
  * |---|---|
  * | passkey | No client method — `/passkey/list-user-passkeys` via `$fetch` |
  * | two-factor | `authClient.twoFactor.*`, enrolment state on the user |
- * | api-key | `authClient.apiKey.list({ query })`, returns `{ apiKeys }` |
+ * | api-key | `orpc.apiKey.list/create/revoke` (identity), never a session |
  * | multi-session | `authClient.multiSession.listDeviceSessions()` |
  * | core session | `authClient.listSessions()` — devices, not just this browser |
  * | device-authorization | `/device/code` — pending CLI approvals |
@@ -25,6 +25,8 @@
 import * as React from 'react'
 
 import { logger } from '@n0safe-labs/logger'
+
+import type { ApiKey } from '@deployer/identity-contracts'
 
 import { authClient } from '@/lib/auth'
 import { orpc } from '@/lib/orpc'
@@ -60,16 +62,15 @@ export interface SessionSummary {
     expiresAt: Date | string
 }
 
-/** A key issued through the API Key plugin. */
-export interface ApiKeySummary {
-    id: string
-    name: string | null
-    start: string | null
-    enabled: boolean
-    expiresAt: Date | null
-    lastRequest: Date | null
-    remaining: number | null
-    requestCount: number
+/** A key issued through the API-key procedures (`AUTH-021`). The secret is never part of this shape. */
+export type ApiKeySummary = ApiKey
+
+/** The capability ceiling a key can be minted with: a platform role the caller outranks. */
+export interface ApiKeyScopeOption {
+    readonly name: string
+    readonly label: string
+    readonly rank: number
+    readonly permissions: readonly string[]
 }
 
 /** An AI agent registered against this platform. */
@@ -166,22 +167,6 @@ function fromClient<T>(
     return { data: result.data ?? null, error: null }
 }
 
-/**
- * Turn a client-side mutation failure into a rejection.
- *
- * Better Auth's client returns `{ error }` instead of throwing, so a caller that
- * only `await`s the result treats a 401 as success. The write helpers below run
- * through this so their call sites' `catch` blocks actually fire.
- */
-function throwOnError(
-    result: { error?: { message?: string } | null },
-    fallback: string
-): void {
-    if (result.error) {
-        throw new Error(result.error.message ?? fallback)
-    }
-}
-
 /** Read an array payload that may arrive bare or wrapped in a named key. */
 function pickArray<T>(payload: unknown, key: string): T[] {
     if (Array.isArray(payload)) return payload as T[]
@@ -218,20 +203,14 @@ export function usePasskeys(): AccountResource<PasskeySummary[]> {
     return useAccountResource(loader, 'passkeys')
 }
 
-/** Remove a passkey. Rejects when the server refuses; callers reload afterwards. */
+/** Remove a passkey. Throws nothing — callers reload afterwards. */
 export async function deletePasskey(id: string): Promise<void> {
-    throwOnError(
-        await authClient.passkey.deletePasskey({ id }),
-        'Failed to remove passkey'
-    )
+    await authClient.passkey.deletePasskey({ id })
 }
 
 /** Start WebAuthn enrolment. Resolves once the browser prompt completes. */
 export async function addPasskey(name?: string): Promise<void> {
-    throwOnError(
-        await authClient.passkey.addPasskey(name ? { name } : undefined),
-        'Failed to register passkey'
-    )
+    await authClient.passkey.addPasskey(name ? { name } : undefined)
 }
 
 // ---------------------------------------------------------------------------
@@ -255,7 +234,7 @@ export interface TwoFactorActions {
     enable: (password: string) => Promise<boolean>
     /** Confirm the first code from the app; only then is 2FA on. */
     verify: (code: string) => Promise<boolean>
-    disable: () => Promise<boolean>
+    disable: () => Promise<void>
     regenerateBackupCodes: () => Promise<void>
     clearBackupCodes: () => void
 }
@@ -348,17 +327,16 @@ export function useTwoFactor(_enabledFromSession: boolean): TwoFactorActions {
         [run]
     )
 
-    const disable = React.useCallback(async (): Promise<boolean> => {
-        let disabled = false
-        await run(
-            () => authClient.twoFactor.disable({}),
-            () => {
-                disabled = true
-                setBackupCodes([])
-            }
-        )
-        return disabled
-    }, [run])
+    const disable = React.useCallback(
+        () =>
+            run(
+                () => authClient.twoFactor.disable({}),
+                () => {
+                    setBackupCodes([])
+                }
+            ),
+        [run]
+    )
 
     const regenerateBackupCodes = React.useCallback(
         () =>
@@ -401,62 +379,47 @@ export function useTwoFactor(_enabledFromSession: boolean): TwoFactorActions {
 /** API keys owned by the signed-in account. */
 export function useApiKeys(): AccountResource<ApiKeySummary[]> {
     const loader = React.useCallback(async () => {
-        const result = await authClient.apiKey.list({
-            query: { limit: 50, offset: 0 },
-        })
-        const { data, error } = fromClient(result, 'Failed to load API keys')
-        return { data: pickArray<ApiKeySummary>(data, 'apiKeys'), error }
+        const result = await orpc.apiKey.list.call({})
+        return { data: result.data, error: null }
     }, [])
 
     return useAccountResource(loader, 'API keys')
 }
 
-/** Options for minting a key. */
+/** Options for minting a key. The server caps `role` below the caller's own and keeps `expiresInDays` within 1–365. */
 export interface CreateApiKeyOptions {
     name: string
-    /** Seconds until expiry. Omitted means the key never expires. */
-    expiresIn?: number
-    metadata?: Record<string, string>
+    /** The capability ceiling: a platform role the caller outranks. */
+    role: string
+    expiresInDays: number
 }
 
 /** Mint a key. Returns the raw key ONCE — it is never retrievable again. */
 export async function createApiKey(
     options: CreateApiKeyOptions
 ): Promise<{ key: string | null; error: string | null }> {
-    const result = await authClient.apiKey.create({
-        name: options.name,
-        ...(options.expiresIn !== undefined
-            ? { expiresIn: options.expiresIn }
-            : {}),
-        ...(options.metadata ? { metadata: options.metadata } : {}),
-    })
-
-    if (result.error) {
+    try {
+        const created = await orpc.apiKey.create.call(options)
+        return { key: created.key, error: null }
+    } catch (error) {
         return {
             key: null,
-            error: result.error.message ?? 'Failed to create API key',
+            error:
+                error instanceof Error
+                    ? error.message
+                    : 'Failed to create API key',
         }
     }
-
-    const created = result.data as { key?: string } | null
-    if (!created?.key) {
-        return { key: null, error: 'The server returned no key value' }
-    }
-    return { key: created.key, error: null }
 }
 
 /**
  * Revoke a key: the row is deleted, so the key stops authenticating immediately.
  *
- * The card said "disable, record kept", which is not what `apiKey.delete` does — and `apiKey.update({ enabled: false })`,
- * which would keep the record, is a different operation the UI does not offer. The honest name and the comment match
- * the call: revoking is final, and an audit trail of past keys is not something this store keeps (AUTH-021).
+ * The card said "disable, record kept", which is not what a revoke does. Revoking is final, and an audit trail of past
+ * keys is not something this store keeps (`AUTH-021`); the API records the act in the audit ledger.
  */
 export async function revokeApiKey(keyId: string): Promise<void> {
-    throwOnError(
-        await authClient.apiKey.delete({ keyId }),
-        'Failed to revoke API key'
-    )
+    await orpc.apiKey.revoke.call({ params: { id: keyId } })
 }
 
 // ---------------------------------------------------------------------------
@@ -481,18 +444,12 @@ export function useActiveSessions(): AccountResource<SessionSummary[]> {
 
 /** Revoke one session by token. */
 export async function revokeSession(token: string): Promise<void> {
-    throwOnError(
-        await authClient.revokeSession({ token }),
-        'Failed to revoke session'
-    )
+    await authClient.revokeSession({ token })
 }
 
 /** Revoke every session except the current one. */
 export async function revokeOtherSessions(): Promise<void> {
-    throwOnError(
-        await authClient.revokeOtherSessions(),
-        'Failed to revoke other sessions'
-    )
+    await authClient.revokeOtherSessions()
 }
 
 // ---------------------------------------------------------------------------
@@ -561,28 +518,6 @@ export function useAgentHosts(): AccountResource<AgentHostSummary[]> {
 // ---------------------------------------------------------------------------
 // Formatting helpers (shared by every surface that renders these resources)
 // ---------------------------------------------------------------------------
-
-/** Human-readable "3 minutes ago", or `fallback` for absent/invalid values. */
-export function relativeTime(
-    value: Date | string | null | undefined,
-    fallback = 'never'
-): string {
-    if (!value) return fallback
-    const date = value instanceof Date ? value : new Date(value)
-    if (Number.isNaN(date.getTime())) return fallback
-
-    const diffMs = date.getTime() - Date.now()
-    const abs = Math.abs(diffMs)
-    const minute = 60_000
-    const hour = 60 * minute
-    const day = 24 * hour
-
-    const fmt = new Intl.RelativeTimeFormat('en', { numeric: 'auto' })
-    if (abs < minute) return fmt.format(Math.round(diffMs / 1000), 'second')
-    if (abs < hour) return fmt.format(Math.round(diffMs / minute), 'minute')
-    if (abs < day) return fmt.format(Math.round(diffMs / hour), 'hour')
-    return fmt.format(Math.round(diffMs / day), 'day')
-}
 
 /** True when the value is a date in the past. */
 export function isExpired(value: Date | string | null | undefined): boolean {

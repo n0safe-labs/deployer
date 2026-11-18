@@ -6,7 +6,12 @@
  * React hooks for project management with automatic cache invalidation.
  */
 
-import { useQuery, useMutation, useSuspenseQuery } from '@tanstack/react-query'
+import {
+    keepPreviousData,
+    useMutation,
+    useQuery,
+    useSuspenseQuery,
+} from '@tanstack/react-query'
 
 import { wrapWithInvalidations } from '../shared/helpers'
 import { useStreamedInvalidation } from '../shared/use-streamed-invalidation'
@@ -33,10 +38,14 @@ function isProjectIdUsable(id: string | undefined | null): id is string {
     return typeof id === 'string' && UUID_RE.test(id)
 }
 
+/** A new filter/page key keeps the rows on screen while the next page lands. */
 export function useProjectList(
     input: Parameters<typeof projectEndpoints.list.call>[0]
 ) {
-    return useQuery(projectEndpoints.list.queryOptions({ input }))
+    return useQuery({
+        ...projectEndpoints.list.queryOptions({ input }),
+        placeholderData: keepPreviousData,
+    })
 }
 
 const PROJECT_STREAM_KEYS: readonly QueryKey[] = [
@@ -331,6 +340,21 @@ export function useRemoveProjectCollaborator() {
         projectEndpoints.removeCollaborator.mutationOptions({
             onSuccess:
                 enhancedProject.removeCollaborator.withInvalidationOnSuccess(),
+        })
+    )
+}
+
+/**
+ * Archive (`archivedAt: new Date().toISOString()`) or restore (`archivedAt: null`).
+ *
+ * Rides the update contract: the server stamps the time, the client only says
+ * whether. Archived projects drop out of `useProjectList` unless the list input
+ * carries `archived: true` (`?archived=1`).
+ */
+export function useSetProjectArchived() {
+    return useMutation(
+        projectEndpoints.update.mutationOptions({
+            onSuccess: enhancedProject.update.withInvalidationOnSuccess(),
         })
     )
 }

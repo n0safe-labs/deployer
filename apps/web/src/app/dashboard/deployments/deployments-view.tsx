@@ -1,734 +1,441 @@
 'use client'
 
-import { Columns3, RefreshCw, Rocket, Search, Star } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { RefreshCw } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
+import { z } from 'zod'
 
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
-import {
-    Card,
-    CardContent,
-    CardDescription,
-    CardHeader,
-    CardTitle,
-} from '@n0safe-labs/ui/components/shadcn/card'
-import {
-    Dialog,
-    DialogContent,
-    DialogDescription,
-    DialogFooter,
-    DialogHeader,
-    DialogTitle,
-} from '@n0safe-labs/ui/components/shadcn/dialog'
-import {
-    DropdownMenu,
-    DropdownMenuCheckboxItem,
-    DropdownMenuContent,
-    DropdownMenuLabel,
-    DropdownMenuSeparator,
-    DropdownMenuTrigger,
-} from '@n0safe-labs/ui/components/shadcn/dropdown-menu'
-import { Input } from '@n0safe-labs/ui/components/shadcn/input'
-import {
-    Select,
-    SelectContent,
-    SelectItem,
-    SelectTrigger,
-    SelectValue,
-} from '@n0safe-labs/ui/components/shadcn/select'
 
+import type { Deployment } from '@deployer/contracts-entities'
+
+import { Freshness } from '@/components/dashboard'
+import { DeferredLoading } from '@/components/dashboard/DeferredLoading'
+import { EmptyState } from '@/components/dashboard/EmptyState'
+import { environmentLabel } from '@/components/dashboard/env-badge'
 import {
-    PageFrame,
-    PageHeader,
-    ScopeLabel,
-    EmptyState,
-    FilteredEmptyState,
-    StatStrip,
-    StatStripItem,
-    Freshness,
-} from '@/components/dashboard'
-import { usePersistedViewState } from '@/components/dashboard/persisted-state'
+    FilterBar,
+    type FilterFacet,
+} from '@/components/dashboard/filters/FilterBar'
+import { PageFrame } from '@/components/dashboard/PageFrame'
+import { PageError, PartialBanner } from '@/components/dashboard/PageStates'
+import { lookupStatus } from '@/components/dashboard/status/vocabulary'
 import { useNow } from '@/components/dashboard/use-now'
+import { DataTableShell } from '@/components/data-table/DataTableShell'
+import { DecisionDialog } from '@/components/forms/decision-dialog'
 import {
-    useCancelDeployment,
-    useDeploymentListSuspense,
+    useDeploymentList,
     useRetryDeployment,
-    useRollbackDeployment,
+    useTriggerDeployment,
 } from '@/domains/deployment/hooks'
-import { useNodeScope } from '@/domains/node/node-context'
 import { useServiceList } from '@/domains/service/hooks'
-import { useCan } from '@/lib/access/permissions'
-import { useSession } from '@/lib/auth'
-import { formatDateTime } from '@/lib/format/date'
-import { AuthDashboardProjects } from '@/routes'
-import { usePush } from '@/routes/hooks'
+import { installStage } from '@/lib/first-run/install-stage'
+import { resolveView, useListQuery } from '@/lib/query'
+import {
+    AuthDashboardProjects,
+    AuthDashboardServices,
+} from '@/routes'
 
-import {
-    errorReason,
-    InlineError,
-} from '../projects/_components/workload/WorkloadStates'
-import {
-    ROLLBACK_NO_TARGET,
-    cancelDialogCopy,
-    restartToastCopy,
-    rollbackToastCopy,
-} from '../projects/_utils/deploy-action-copy'
-import {
-    filterDeployments,
-    hasActiveFilters,
-    sortDeployments,
-} from '../projects/_utils/deployment-list'
+import { errorReason } from '../projects/_components/workload/WorkloadStates'
+import { restartToastCopy } from '../projects/_utils/deploy-action-copy'
 import { shortId } from '../projects/_utils/deployment-states'
-import { resolveRollbackTarget } from '../projects/_utils/rollback'
-import { summarizeDeployments } from '../projects/_utils/workload'
+import { isInProgress } from '../projects/_utils/workload'
 
+import { CancelDeploymentSheet } from './_components/cancel-deployment-sheet'
 import {
-    DeploymentsTable,
+    DeploymentRowActions,
+    deploymentColumns,
+    deploymentRunHref,
     type ServiceRef,
 } from './_components/deployments-table'
+import { deployAgainSource } from './_utils/deployment-run'
 import {
-    DEPLOYMENT_COLUMNS,
-    DEPLOYMENT_COLUMN_LABELS,
-    DEPLOYMENT_VIEW_DEFAULTS,
-    deploymentViewFilters,
-    isDeploymentViewCustomized,
-    visibleDeploymentColumns,
-    type DeploymentColumn,
-} from './_models/deployment-view-state'
+    DEPLOYMENT_PAGE_SIZE,
+    DEPLOYMENT_VIEWS,
+    ENV_FILTERS,
+    SORT_FILTERS,
+    STATUS_FILTERS,
+    ledgerCaption,
+    ledgerEmpty,
+    ledgerListInput,
+    ledgerQuerySchema,
+    ledgerSort,
+} from './_utils/ledger'
 
-const WINDOW = 100
+const FACETS: readonly FilterFacet[] = [
+    {
+        key: 'status',
+        label: 'Status',
+        options: STATUS_FILTERS.map((value) => ({
+            value,
+            label:
+                value === ''
+                    ? 'Any status'
+                    : lookupStatus('deployment', value).word,
+        })),
+    },
+    {
+        key: 'env',
+        label: 'Environment',
+        options: ENV_FILTERS.map((value) => ({
+            value,
+            label: value === '' ? 'Any environment' : environmentLabel(value),
+        })),
+    },
+]
+
+/** A UUID chip is noise; the short form is the one the rest of the console prints. */
+function chipValue(key: string, value: string): string {
+    if (key === 'status') return lookupStatus('deployment', value).word
+    if (key === 'env') return environmentLabel(value)
+    if (key === 'project' || key === 'service' || key === 'node') {
+        return `${value.slice(0, 8)}…`
+    }
+    return value
+}
 
 export function DeploymentsSkeleton() {
     return (
         <PageFrame
+            template="list"
             eyebrow="Workloads"
             title="Deployments"
-            description="Every deployment run across the mesh, newest first. Open a run to inspect logs and act on it."
+            description="Every deployment run across the mesh."
+            shape="table"
+            rows={8}
         />
     )
 }
 
 export function DeploymentsView() {
-    const pushProjects = usePush(AuthDashboardProjects)
-    const { nodeId, isNodeSelected } = useNodeScope()
+    const query = useListQuery(ledgerQuerySchema, { mode: 'ledger' })
+    const urlParams = query.params
+    // A saved view is resolved read-only against this list's schema: the URL
+    // keeps the slug, the read gets the params, and nothing rewrites the link
+    // the operator pasted (AUDIT F2).
+    const view = useMemo(
+        () => resolveView(DEPLOYMENT_VIEWS, urlParams.view, ledgerQuerySchema),
+        [urlParams.view]
+    )
+    const params = useMemo(
+        () => (view === null ? urlParams : { ...urlParams, ...view.params }),
+        [urlParams, view]
+    )
+    // Editing a facet leaves the named preset: the view is cleared in the same
+    // write, and the hook treats a cleared view as a filter edit (no push).
+    const setFilters = useCallback(
+        (patch: Partial<z.infer<typeof ledgerQuerySchema>>) => {
+            const orderingOnly = Object.keys(patch).every(
+                (key) => key === 'sort' || key === 'page'
+            )
+            query.set(
+                orderingOnly || 'view' in patch
+                    ? patch
+                    : { ...patch, view: '' }
+            )
+        },
+        [query.set]
+    )
     const now = useNow(30_000)
-    const { data: session } = useSession()
 
-    // Filters, visible columns and starred runs survive a reload, per user.
-    const { view, setView, resetView } = usePersistedViewState({
-        scope: 'deployments',
-        userId: session?.user.id,
-        defaults: DEPLOYMENT_VIEW_DEFAULTS,
-    })
-    const { search, status, environment, sort, favouritesOnly } = useMemo(
-        () => deploymentViewFilters(view),
-        [view]
-    )
-    const visibleColumns = useMemo(() => visibleDeploymentColumns(view), [view])
-    const favourites = useMemo(
-        () => new Set(view.favourites),
-        [view.favourites]
-    )
-    const setFilter = (patch: Record<string, string>) => {
-        setView({ filters: { ...view.filters, ...patch } })
-    }
-    const toggleFavourite = (id: string) => {
-        setView({
-            favourites: favourites.has(id)
-                ? view.favourites.filter((fav) => fav !== id)
-                : [...view.favourites, id],
-        })
-    }
-    const toggleColumn = (column: DeploymentColumn) => {
-        const isVisible = visibleColumns.includes(column)
-        if (isVisible && visibleColumns.length === 1) return
-        const next = isVisible
-            ? visibleColumns.filter((c) => c !== column)
-            : DEPLOYMENT_COLUMNS.filter(
-                  (c) => visibleColumns.includes(c) || c === column
-              )
-        // An all-column selection is stored as "defaults", not as a custom view.
-        setView({
-            columns: next.length === DEPLOYMENT_COLUMNS.length ? [] : [...next],
-        })
-    }
-
-    const deploymentInput = useMemo(
-        () => ({
-            query: {
-                ...(nodeId
-                    ? {
-                          filter: {
-                              nodeId: {
-                                  operator: 'eq' as const,
-                                  value: nodeId,
-                              },
-                          },
-                      }
-                    : {}),
-                limit: WINDOW,
-                offset: 0,
-            },
-        }),
-        [nodeId]
-    )
-    const deploymentsQuery = useDeploymentListSuspense(deploymentInput)
+    const input = useMemo(() => ledgerListInput(params), [params])
+    const deploymentsQuery = useDeploymentList(input)
+    // Names are a lookup for the rows on this page, never a scope: a service
+    // past the lookup window still renders, addressed by id.
     const servicesQuery = useServiceList({ query: { limit: 100, offset: 0 } })
-    const retryDeployment = useRetryDeployment()
-    const cancelDeployment = useCancelDeployment()
-    const rollbackDeployment = useRollbackDeployment()
-    const [cancelId, setCancelId] = useState<string | null>(null)
-    const [rollbackId, setRollbackId] = useState<string | null>(null)
 
-    const deployments = useMemo(
-        () => deploymentsQuery.data.data,
-        [deploymentsQuery.data]
-    )
+    const retry = useRetryDeployment()
+    const trigger = useTriggerDeployment()
+    const [cancelRun, setCancelRun] = useState<Deployment | null>(null)
+    const [deployRun, setDeployRun] = useState<Deployment | null>(null)
+
+    const runs = deploymentsQuery.data?.data ?? []
+    const meta = deploymentsQuery.data?.meta
+    const total = Math.max(meta?.total ?? 0, runs.length)
+
     const services = useMemo(
         () =>
             new Map<string, ServiceRef>(
-                (servicesQuery.data?.data ?? []).map((s) => [
-                    s.id,
-                    { name: s.name, projectId: s.projectId },
+                (servicesQuery.data?.data ?? []).map((service) => [
+                    service.id,
+                    { name: service.name, projectId: service.projectId },
                 ])
             ),
         [servicesQuery.data]
     )
-    const serviceName = useMemo(
-        () => (id: string) => services.get(id)?.name ?? '',
-        [services]
-    )
+    const servicesTotal = servicesQuery.data?.meta.total ?? 0
 
-    const filters = { search, status, environment }
-    const rows = useMemo(() => {
-        const matched = filterDeployments(
-            deployments,
-            { search, status, environment },
-            serviceName
-        )
-        const starred = favouritesOnly
-            ? matched.filter((row) => favourites.has(row.id))
-            : matched
-        return sortDeployments(starred, sort, serviceName)
-    }, [
-        deployments,
-        search,
-        status,
-        environment,
-        sort,
-        favouritesOnly,
-        favourites,
-        serviceName,
-    ])
-    const summary = useMemo(
-        () => summarizeDeployments(deployments),
-        [deployments]
+    const sort = ledgerSort(params.sort)
+    const columns = useMemo(
+        () => deploymentColumns({ services, now }),
+        [services, now]
     )
-    const rollbackable = useMemo(
-        () =>
-            new Set(
-                deployments
-                    .filter(
-                        (row) =>
-                            row.status === 'success' &&
-                            resolveRollbackTarget(deployments, row.id) !== null
-                    )
-                    .map((row) => row.id)
-            ),
-        [deployments]
-    )
-    const cancelRow = useMemo(
-        () => deployments.find((row) => row.id === cancelId) ?? null,
-        [deployments, cancelId]
-    )
-    const rollbackTarget = useMemo(
-        () => resolveRollbackTarget(deployments, rollbackId),
-        [deployments, rollbackId]
-    )
-    const actionPending =
-        retryDeployment.isPending ||
-        cancelDeployment.isPending ||
-        rollbackDeployment.isPending
-    // The mesh-wide list is not scoped to one project, so it gates on the
-    // platform capabilities; the project pages gate on the project role. The
-    // API refuses either way.
-    const canRetryDeployment = useCan('deployment:create')
-    const canCancelDeployment = useCan('deployment:cancel')
-    const canRollbackDeployment = useCan('deployment:rollback')
-    const permissions = {
-        retry: canRetryDeployment,
-        cancel: canCancelDeployment,
-        rollback: canRollbackDeployment,
-    }
+    // What this page actually read: services and runs. It cannot claim "no node"
+    // without a fleet read, so the bare stage is never returned here.
+    const stage = installStage({
+        services: servicesQuery.data?.meta.total,
+        runs: meta?.total,
+    })
+    const empty = ledgerEmpty({
+        node: params.node,
+        // While the catalogue is still arriving, "no service exists" would be
+        // a claim without evidence; assume there are services until told.
+        services: servicesQuery.data === undefined ? 1 : servicesTotal,
+        projectsHref: AuthDashboardProjects(),
+        servicesHref: AuthDashboardServices(
+            undefined,
+            params.project === '' ? undefined : { project: params.project }
+        ),
+    })
+
+    const actionPending = retry.isPending || trigger.isPending
+    const live = runs.some((run) => isInProgress(run.status))
+
+    // A run that is still building must not stay "Building" because nobody
+    // pressed Refresh. Bounded to live rows, and in the page, not the hook.
+    const refetch = deploymentsQuery.refetch
+    useEffect(() => {
+        if (!live) return
+        const id = window.setInterval(() => {
+            void refetch()
+        }, 15_000)
+        return () => {
+            window.clearInterval(id)
+        }
+    }, [live, refetch])
 
     const handleRetry = (id: string) => {
-        retryDeployment.mutate(
+        retry.mutate(
             { params: { id } },
             {
                 onSuccess: (data) => {
-                    const copy = restartToastCopy({
-                        id: data.retryDeploymentId,
-                    })
-                    toast.success(copy.title, {
-                        description: copy.description,
-                    })
+                    const copy = restartToastCopy({ id: data.retryDeploymentId })
+                    toast.success(copy.title, { description: copy.description })
                 },
-                onError: (err) => {
+                onError: (error) => {
                     toast.error('Could not retry this deployment', {
-                        description: errorReason(err),
+                        description: errorReason(error),
                     })
                 },
             }
         )
     }
 
-    const handleCancel = () => {
-        if (cancelId === null) return
-        const copy = cancelDialogCopy({
-            id: cancelId,
-            status: cancelRow?.status ?? 'pending',
-        })
-        cancelDeployment.mutate(
-            { params: { id: cancelId } },
+    const handleDeploySource = () => {
+        if (deployRun === null) return
+        const plan = deployAgainSource(deployRun)
+        if (!plan.ok) return
+        trigger.mutate(
             {
-                onSuccess: () => {
-                    toast.success('Deployment cancelled', {
-                        description: copy.description,
-                    })
-                    setCancelId(null)
-                },
-                onError: (err) => {
-                    toast.error('Could not cancel this deployment', {
-                        description: errorReason(err),
-                    })
-                },
-            }
-        )
-    }
-
-    const handleRollback = () => {
-        if (rollbackId === null || rollbackTarget === null) return
-        const copy = rollbackToastCopy({ restoredId: rollbackTarget.id })
-        rollbackDeployment.mutate(
-            {
-                params: { id: rollbackId },
-                body: { targetDeploymentId: rollbackTarget.id },
+                serviceId: deployRun.serviceId,
+                environment: deployRun.environment,
+                source: plan.source,
             },
             {
-                onSuccess: () => {
-                    toast.success(copy.title, {
-                        description: copy.description,
+                onSuccess: (data) => {
+                    toast.success(`Deployment ${shortId(data.deploymentId)} queued`, {
+                        description:
+                            'It builds from the source this run recorded. The earlier runs and their logs stay.',
                     })
-                    setRollbackId(null)
+                    setDeployRun(null)
                 },
-                onError: (err) => {
-                    toast.error('Could not roll back', {
-                        description: errorReason(err),
+                onError: (error) => {
+                    toast.error('Could not deploy this source', {
+                        description: errorReason(error),
                     })
                 },
             }
         )
     }
 
-    const clearFilters = () => {
-        setView({ filters: DEPLOYMENT_VIEW_DEFAULTS.filters })
-    }
-    const filtered = hasActiveFilters(filters) || favouritesOnly
-    const scopeText = isNodeSelected ? 'on this node' : 'across the mesh'
-    const windowFull = deployments.length >= WINDOW
+    // The header states the order actually in effect, not the one the default
+    // happened to ship with.
+    const order =
+        sort.key === 'createdAt'
+            ? sort.dir === 'desc'
+                ? 'newest first'
+                : 'oldest first'
+            : `sorted by ${sort.key}`
+    const description =
+        params.node === ''
+            ? `Every deployment run across the mesh, ${order}.`
+            : `Deployment runs on node ${params.node.slice(0, 8)}, ${order}.`
 
-    return (
-        <div className="space-y-5">
-            <PageHeader
-                eyebrow="Workloads"
-                title="Deployments"
-                description={`Every deployment run ${scopeText}, newest first. Open a run to inspect logs and act on it.`}
-                badge={<ScopeLabel scope={isNodeSelected ? 'node' : 'mesh'} />}
-                actions={
-                    <>
-                        <Freshness
-                            dataUpdatedAt={deploymentsQuery.dataUpdatedAt}
-                        />
-                        <Button
-                            type="button"
-                            variant="outline"
-                            onClick={() => void deploymentsQuery.refetch()}
-                            disabled={deploymentsQuery.isFetching}
-                        >
-                            <RefreshCw
-                                className={`mr-1.5 size-4 ${deploymentsQuery.isFetching ? 'animate-spin motion-reduce:animate-none' : ''}`}
-                            />
-                            Refresh
-                        </Button>
-                        <Button asChild variant="outline">
-                            <AuthDashboardProjects.Link>
-                                Projects
-                            </AuthDashboardProjects.Link>
-                        </Button>
-                    </>
-                }
-            />
-
+    const body = deploymentsQuery.isLoading ? (
+        <DeferredLoading busy shape="table" rows={8} />
+    ) : deploymentsQuery.isError ? (
+        <PageError
+            title="Could not load deployments"
+            message="The run ledger did not answer. The filters below are kept; retry reads the same view."
+            onRetry={() => void deploymentsQuery.refetch()}
+            filters={query.activeFilters.map(
+                (filter) => `${filter.label}: ${chipValue(filter.key, filter.value)}`
+            )}
+        />
+    ) : (
+        <>
             {servicesQuery.isError ? (
-                <InlineError
-                    title="Service names could not be loaded"
-                    error={servicesQuery.error}
+                <PartialBanner
+                    message="Service names could not be loaded, so rows show the service id."
+                    sources={['service names']}
                     onRetry={() => void servicesQuery.refetch()}
                 />
             ) : null}
+            <DataTableShell
+                label="Deployment runs"
+                caption={
+                    runs.length > 0
+                        ? ledgerCaption({ total, rows: runs })
+                        : 'Deployment runs'
+                }
+                captionHidden={false}
+                rows={runs}
+                columns={columns}
+                rowKey={(run) => run.id}
+                rowHref={(run) => deploymentRunHref(run.id)}
+                density="compact"
+                stickyHeader
+                sort={sort}
+                onSortChange={(next) => {
+                    const requested =
+                        next.dir === 'desc'
+                            ? `${next.key}.desc`
+                            : next.key
+                    setFilters({
+                        sort:
+                            SORT_FILTERS.find(
+                                (value) => value === requested
+                            ) ?? '',
+                    })
+                }}
+                isFetching={deploymentsQuery.isFetching}
+                pager={{
+                    page: params.page,
+                    pageSize: DEPLOYMENT_PAGE_SIZE,
+                    total,
+                    onPageChange: (page) => {
+                        setFilters({ page })
+                    },
+                }}
+                mobileFamily="B"
+                empty={
+                    <EmptyState
+                        variant={
+                            params.node === '' &&
+                            stage === 'fleet-no-workload'
+                                ? 'first-run'
+                                : 'zero'
+                        }
+                        title={empty.title}
+                        reason={empty.reason}
+                        action={
+                            empty.clearsNode
+                                ? {
+                                      label: empty.action.label,
+                                      onClick: () => {
+                                          setFilters({ node: '' })
+                                      },
+                                  }
+                                : {
+                                      label: empty.action.label,
+                                      href: empty.action.href,
+                                  }
+                        }
+                    />
+                }
+                filtered={{
+                    active: query.activeFilters.length > 0,
+                    onClear: query.clearFilters,
+                }}
+                rowActionsHeader="Actions"
+                rowActions={(run) => (
+                    <DeploymentRowActions
+                        run={run}
+                        actionPending={actionPending}
+                        onCancel={setCancelRun}
+                        onRetry={handleRetry}
+                        onDeploySource={setDeployRun}
+                    />
+                )}
+            />
+        </>
+    )
 
-            {deployments.length === 0 ? (
-                <EmptyState
-                    icon={Rocket}
-                    title={
-                        isNodeSelected
-                            ? 'No deployments on this node yet'
-                            : 'No deployments yet'
-                    }
-                    description={
-                        isNodeSelected
-                            ? 'Nothing has been deployed to this node. Switch the scope to All nodes to see the rest of the mesh.'
-                            : 'Deployments appear here once a service is deployed. Open a project, pick a service and choose Deploy.'
-                    }
-                    action={{
-                        label: 'Go to projects',
-                        onClick: () => {
-                            pushProjects({})
-                        },
-                    }}
-                />
-            ) : (
+    return (
+        <PageFrame
+            template="list"
+            eyebrow="Workloads"
+            title="Deployments"
+            description={description}
+            actions={
                 <>
-                    <StatStrip>
-                        <StatStripItem
-                            label="Runs"
-                            value={summary.total}
-                            hint={
-                                windowFull
-                                    ? `first ${String(WINDOW)} only`
-                                    : undefined
-                            }
-                        />
-                        <StatStripItem
-                            label="Succeeded"
-                            value={summary.success}
-                            tone={summary.success > 0 ? 'live' : undefined}
-                        />
-                        <StatStripItem
-                            label="Failed"
-                            value={summary.failed}
-                            tone={summary.failed > 0 ? 'danger' : undefined}
-                        />
-                        <StatStripItem
-                            label="In progress"
-                            value={summary.inProgress}
-                            tone={summary.inProgress > 0 ? 'busy' : undefined}
-                        />
-                        <StatStripItem
-                            label="Success rate"
-                            value={
-                                summary.successRate === null
-                                    ? undefined
-                                    : `${String(summary.successRate)}%`
-                            }
-                            hint={
-                                summary.successRate === null
-                                    ? 'no finished runs yet'
-                                    : 'of finished runs'
-                            }
-                        />
-                    </StatStrip>
-
-                    <Card>
-                        <CardHeader>
-                            <CardTitle>Runs</CardTitle>
-                            <CardDescription>
-                                {windowFull
-                                    ? `Showing ${String(rows.length)} matching of the first ${String(WINDOW)} runs — older runs are not loaded.`
-                                    : `${String(rows.length)} of ${String(deployments.length)} shown.`}
-                            </CardDescription>
-                        </CardHeader>
-                        <CardContent className="space-y-3">
-                            <div className="flex flex-wrap items-center gap-2">
-                                <div className="relative min-w-52 flex-1 md:max-w-sm">
-                                    <Search className="text-muted-foreground pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2" />
-                                    <Input
-                                        value={search}
-                                        onChange={(event) => {
-                                            setFilter({
-                                                search: event.target.value,
-                                            })
-                                        }}
-                                        placeholder="Search service, initiator or id"
-                                        className="pl-9"
-                                        aria-label="Search deployments"
-                                    />
-                                </div>
-                                <Select
-                                    value={status}
-                                    onValueChange={(v) => {
-                                        setFilter({ status: v })
-                                    }}
-                                >
-                                    <SelectTrigger
-                                        className="w-40"
-                                        aria-label="Filter by status"
-                                    >
-                                        <SelectValue />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        <SelectItem value="all">
-                                            All statuses
-                                        </SelectItem>
-                                        <SelectItem value="in-progress">
-                                            In progress
-                                        </SelectItem>
-                                        <SelectItem value="success">
-                                            Succeeded
-                                        </SelectItem>
-                                        <SelectItem value="failed">
-                                            Failed
-                                        </SelectItem>
-                                        <SelectItem value="cancelled">
-                                            Cancelled
-                                        </SelectItem>
-                                    </SelectContent>
-                                </Select>
-                                <Select
-                                    value={environment}
-                                    onValueChange={(v) => {
-                                        setFilter({ environment: v })
-                                    }}
-                                >
-                                    <SelectTrigger
-                                        className="w-44"
-                                        aria-label="Filter by environment"
-                                    >
-                                        <SelectValue />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        <SelectItem value="all">
-                                            All environments
-                                        </SelectItem>
-                                        <SelectItem value="production">
-                                            Production
-                                        </SelectItem>
-                                        <SelectItem value="staging">
-                                            Staging
-                                        </SelectItem>
-                                        <SelectItem value="preview">
-                                            Preview
-                                        </SelectItem>
-                                        <SelectItem value="development">
-                                            Development
-                                        </SelectItem>
-                                    </SelectContent>
-                                </Select>
-                                <Select
-                                    value={sort}
-                                    onValueChange={(v) => {
-                                        setFilter({ sort: v })
-                                    }}
-                                >
-                                    <SelectTrigger
-                                        className="w-44"
-                                        aria-label="Sort deployments"
-                                    >
-                                        <SelectValue />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        <SelectItem value="newest">
-                                            Newest first
-                                        </SelectItem>
-                                        <SelectItem value="oldest">
-                                            Oldest first
-                                        </SelectItem>
-                                        <SelectItem value="service">
-                                            Service (A–Z)
-                                        </SelectItem>
-                                        <SelectItem value="status">
-                                            Status
-                                        </SelectItem>
-                                        <SelectItem value="environment">
-                                            Environment
-                                        </SelectItem>
-                                    </SelectContent>
-                                </Select>
-                                {filtered ? (
-                                    <Button
-                                        variant="ghost"
-                                        size="sm"
-                                        onClick={clearFilters}
-                                    >
-                                        Clear filters
-                                    </Button>
-                                ) : null}
-                                <Button
-                                    type="button"
-                                    variant={
-                                        favouritesOnly ? 'secondary' : 'ghost'
-                                    }
-                                    size="sm"
-                                    aria-pressed={favouritesOnly}
-                                    onClick={() => {
-                                        setFilter({
-                                            favouritesOnly: favouritesOnly
-                                                ? 'false'
-                                                : 'true',
-                                        })
-                                    }}
-                                >
-                                    <Star
-                                        className={`mr-1.5 size-3.5 ${favouritesOnly ? 'fill-current' : ''}`}
-                                    />
-                                    Starred
-                                </Button>
-                                <DropdownMenu>
-                                    <DropdownMenuTrigger asChild>
-                                        <Button variant="ghost" size="sm">
-                                            <Columns3 className="mr-1.5 size-4" />
-                                            Columns
-                                        </Button>
-                                    </DropdownMenuTrigger>
-                                    <DropdownMenuContent align="end">
-                                        <DropdownMenuLabel>
-                                            Visible columns
-                                        </DropdownMenuLabel>
-                                        <DropdownMenuSeparator />
-                                        {DEPLOYMENT_COLUMNS.map((column) => (
-                                            <DropdownMenuCheckboxItem
-                                                key={column}
-                                                checked={visibleColumns.includes(
-                                                    column
-                                                )}
-                                                onSelect={(event) => {
-                                                    event.preventDefault()
-                                                }}
-                                                onCheckedChange={() => {
-                                                    toggleColumn(column)
-                                                }}
-                                            >
-                                                {
-                                                    DEPLOYMENT_COLUMN_LABELS[
-                                                        column
-                                                    ]
-                                                }
-                                            </DropdownMenuCheckboxItem>
-                                        ))}
-                                    </DropdownMenuContent>
-                                </DropdownMenu>
-                                {isDeploymentViewCustomized(view) ? (
-                                    <Button
-                                        variant="ghost"
-                                        size="sm"
-                                        onClick={resetView}
-                                    >
-                                        Reset view
-                                    </Button>
-                                ) : null}
-                            </div>
-
-                            {rows.length === 0 ? (
-                                <FilteredEmptyState
-                                    label="No deployment matches these filters."
-                                    onClear={clearFilters}
-                                />
-                            ) : (
-                                <DeploymentsTable
-                                    rows={rows}
-                                    services={services}
-                                    now={now}
-                                    visibleColumns={visibleColumns}
-                                    favourites={favourites}
-                                    onToggleFavourite={toggleFavourite}
-                                    rollbackable={rollbackable}
-                                    actionPending={actionPending}
-                                    permissions={permissions}
-                                    onRetry={handleRetry}
-                                    onCancel={setCancelId}
-                                    onRollback={setRollbackId}
-                                />
-                            )}
-                        </CardContent>
-                    </Card>
-
-                    <Dialog
-                        open={cancelId !== null}
-                        onOpenChange={(open) => {
-                            if (!open) setCancelId(null)
-                        }}
+                    <Freshness dataUpdatedAt={deploymentsQuery.dataUpdatedAt} />
+                    <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => void deploymentsQuery.refetch()}
+                        disabled={deploymentsQuery.isFetching}
                     >
-                        <DialogContent>
-                            <DialogHeader>
-                                <DialogTitle>
-                                    Cancel this deployment?
-                                </DialogTitle>
-                                <DialogDescription>
-                                    {cancelRow === null
-                                        ? 'This run is no longer in the loaded window.'
-                                        : `Run ${shortId(cancelRow.id)} of ${serviceName(cancelRow.serviceId) || shortId(cancelRow.serviceId)} in ${cancelRow.environment}. ${cancelDialogCopy({ id: cancelRow.id, status: cancelRow.status }).description}`}
-                                </DialogDescription>
-                            </DialogHeader>
-                            <DialogFooter>
-                                <Button
-                                    variant="outline"
-                                    onClick={() => {
-                                        setCancelId(null)
-                                    }}
-                                >
-                                    Keep it running
-                                </Button>
-                                <Button
-                                    variant="destructive"
-                                    disabled={cancelDeployment.isPending}
-                                    onClick={handleCancel}
-                                >
-                                    Cancel deployment
-                                </Button>
-                            </DialogFooter>
-                        </DialogContent>
-                    </Dialog>
-
-                    <Dialog
-                        open={rollbackId !== null}
-                        onOpenChange={(open) => {
-                            if (!open) setRollbackId(null)
-                        }}
-                    >
-                        <DialogContent>
-                            <DialogHeader>
-                                <DialogTitle>
-                                    Roll back this deployment?
-                                </DialogTitle>
-                                <DialogDescription>
-                                    {rollbackTarget === null
-                                        ? ROLLBACK_NO_TARGET
-                                        : `This replaces run ${shortId(rollbackId ?? '')} in ${rollbackTarget.environment} with run ${shortId(rollbackTarget.id)}, last started ${formatDateTime(rollbackTarget.createdAt)}.`}
-                                </DialogDescription>
-                            </DialogHeader>
-                            <DialogFooter>
-                                <Button
-                                    variant="outline"
-                                    onClick={() => {
-                                        setRollbackId(null)
-                                    }}
-                                >
-                                    Keep current
-                                </Button>
-                                <Button
-                                    disabled={
-                                        rollbackDeployment.isPending ||
-                                        rollbackTarget === null
-                                    }
-                                    onClick={handleRollback}
-                                >
-                                    Roll back
-                                </Button>
-                            </DialogFooter>
-                        </DialogContent>
-                    </Dialog>
+                        <RefreshCw className="mr-1.5 size-4" aria-hidden />
+                        Refresh
+                    </Button>
                 </>
-            )}
-        </div>
+            }
+        >
+            <FilterBar
+                query={{
+                    params,
+                    set: setFilters,
+                    clearFilters: query.clearFilters,
+                    activeFilters: query.activeFilters.map((filter) => ({
+                        ...filter,
+                        value: chipValue(filter.key, filter.value),
+                    })),
+                }}
+                searchPlaceholder="Search service or container"
+                facets={FACETS}
+                views={DEPLOYMENT_VIEWS}
+            />
+            {body}
+
+            <CancelDeploymentSheet
+                run={cancelRun}
+                serviceName={
+                    cancelRun === null
+                        ? ''
+                        : (services.get(cancelRun.serviceId)?.name ?? '')
+                }
+                onOpenChange={(open) => {
+                    if (!open) setCancelRun(null)
+                }}
+            />
+
+            <DecisionDialog
+                open={deployRun !== null}
+                onOpenChange={(open) => {
+                    if (!open) setDeployRun(null)
+                }}
+                level="consequence"
+                title="Deploy this source again?"
+                objectName={
+                    deployRun === null
+                        ? ''
+                        : (services.get(deployRun.serviceId)?.name ??
+                          deployRun.serviceId.slice(0, 8))
+                }
+                confirmLabel="Deploy this source"
+                consequence={
+                    deployRun === null
+                        ? null
+                        : `A new run of this service in ${deployRun.environment} builds from ${
+                              deployRun.sourceConfig?.branch ??
+                              deployRun.sourceConfig?.commitSha?.slice(0, 8) ??
+                              deployRun.sourceType
+                          }. Run ${shortId(deployRun.id)} and its logs stay.`
+                }
+                pending={trigger.isPending}
+                onConfirm={handleDeploySource}
+            />
+        </PageFrame>
     )
 }

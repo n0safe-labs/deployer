@@ -2,10 +2,14 @@ import { describe, expect, it } from 'vitest'
 
 import {
     actionTargets,
+    applyLiveMetrics,
+    attentionOf,
     fallbackImageRef,
     filterContainerRows,
     formatPorts,
     hasActiveFilters,
+    pageOf,
+    sortContainerRows,
     summarizeContainers,
 } from './container-rows'
 
@@ -20,8 +24,12 @@ function row(overrides: Partial<ContainerRow>): ContainerRow {
         status: 'running',
         health: 'none',
         environment: null,
-        serviceId: 'svc-1',
         managedBy: 'orphan',
+        managedDeploymentId: null,
+        restartCount: 0,
+        startedAt: null,
+        cpuPercent: null,
+        memoryPercent: null,
         ports: [],
         updatedAt: '2026-01-01T00:00:00Z',
         ...overrides,
@@ -30,10 +38,10 @@ function row(overrides: Partial<ContainerRow>): ContainerRow {
 
 const NO_FILTER = {
     q: '',
-    view: 'all',
-    status: 'all',
-    environment: 'all',
-    ownership: 'all',
+    status: '',
+    env: '',
+    ownership: '',
+    attention: false,
 } as const
 
 describe('formatPorts', () => {
@@ -68,16 +76,12 @@ describe('filterContainerRows', () => {
         }),
         row({ id: 'c', name: 'cache', status: 'running', health: 'unhealthy' }),
     ]
-    it('applies views', () => {
+    it('attention keeps only rows that need a look', () => {
         expect(
-            filterContainerRows(rows, { ...NO_FILTER, view: 'active' }).map(
-                (r) => r.id
-            )
-        ).toEqual(['a', 'c'])
-        expect(
-            filterContainerRows(rows, { ...NO_FILTER, view: 'failed' }).map(
-                (r) => r.id
-            )
+            filterContainerRows(rows, {
+                ...NO_FILTER,
+                attention: true,
+            }).map((r) => r.id)
         ).toEqual(['b', 'c'])
     })
     it('applies ownership, environment and search', () => {
@@ -90,7 +94,7 @@ describe('filterContainerRows', () => {
         expect(
             filterContainerRows(rows, {
                 ...NO_FILTER,
-                environment: 'production',
+                env: 'production',
             }).map((r) => r.id)
         ).toEqual(['b'])
         expect(
@@ -102,6 +106,65 @@ describe('filterContainerRows', () => {
     it('knows when a filter is active', () => {
         expect(hasActiveFilters(NO_FILTER)).toBe(false)
         expect(hasActiveFilters({ ...NO_FILTER, q: 'x' })).toBe(true)
+        expect(hasActiveFilters({ ...NO_FILTER, attention: true })).toBe(true)
+    })
+})
+
+describe('attentionOf', () => {
+    it('ranks dead and unhealthy above merely stopped', () => {
+        const dead = attentionOf(row({ status: 'dead' }))
+        const unhealthy = attentionOf(row({ health: 'unhealthy' }))
+        const stopped = attentionOf(row({ status: 'exited' }))
+        const healthy = attentionOf(row({ status: 'running' }))
+        expect(dead.rank).toBeLessThan(unhealthy.rank)
+        expect(unhealthy.rank).toBeLessThan(stopped.rank)
+        expect(stopped.rank).toBeLessThan(healthy.rank)
+        expect(healthy.reason).toBeNull()
+    })
+})
+
+describe('sortContainerRows', () => {
+    it('puts an unhealthy row before a more recently updated running row', () => {
+        const sorted = sortContainerRows(
+            [
+                row({
+                    id: 'fresh',
+                    status: 'running',
+                    updatedAt: '2026-03-01T00:00:00Z',
+                }),
+                row({
+                    id: 'bad',
+                    health: 'unhealthy',
+                    updatedAt: '2026-01-01T00:00:00Z',
+                }),
+            ],
+            'attention',
+            'asc'
+        )
+        expect(sorted.map((r) => r.id)).toEqual(['bad', 'fresh'])
+    })
+    it('keeps unknown resource readings last in both directions', () => {
+        const rows = [
+            row({ id: 'unknown', cpuPercent: null }),
+            row({ id: 'busy', cpuPercent: 80 }),
+            row({ id: 'calm', cpuPercent: 5 }),
+        ]
+        expect(
+            sortContainerRows(rows, 'resources', 'desc').map((r) => r.id)
+        ).toEqual(['busy', 'calm', 'unknown'])
+        expect(
+            sortContainerRows(rows, 'resources', 'asc').map((r) => r.id)
+        ).toEqual(['calm', 'busy', 'unknown'])
+    })
+})
+
+describe('pageOf', () => {
+    it('slices one page without changing the total', () => {
+        const rows = Array.from({ length: 5 }, (_, index) =>
+            row({ id: String(index) })
+        )
+        expect(pageOf(rows, 2, 2).map((r) => r.id)).toEqual(['2', '3'])
+        expect(pageOf(rows, 3, 2).map((r) => r.id)).toEqual(['4'])
     })
 })
 
@@ -109,12 +172,51 @@ describe('actionTargets', () => {
     const rows = [
         row({ id: 'run', status: 'running' }),
         row({ id: 'off', status: 'exited' }),
+        row({ id: 'paused', status: 'paused' }),
     ]
-    it('stop and restart skip stopped containers, start skips live ones', () => {
-        expect(actionTargets('stop', rows).map((r) => r.id)).toEqual(['run'])
-        expect(actionTargets('restart', rows).map((r) => r.id)).toEqual(['run'])
+    it('applies the lifecycle rules per action', () => {
+        expect(actionTargets('stop', rows).map((r) => r.id)).toEqual([
+            'run',
+            'paused',
+        ])
+        expect(actionTargets('restart', rows).map((r) => r.id)).toEqual([
+            'run',
+            'paused',
+        ])
+        expect(actionTargets('kill', rows).map((r) => r.id)).toEqual([
+            'run',
+            'paused',
+        ])
         expect(actionTargets('start', rows).map((r) => r.id)).toEqual(['off'])
-        expect(actionTargets('remove', rows)).toHaveLength(2)
+        expect(actionTargets('pause', rows).map((r) => r.id)).toEqual(['run'])
+        expect(actionTargets('unpause', rows).map((r) => r.id)).toEqual([
+            'paused',
+        ])
+        expect(actionTargets('remove', rows)).toHaveLength(3)
+    })
+})
+
+describe('applyLiveMetrics', () => {
+    it('overlays a live reading on a running row only', () => {
+        const rows = [
+            row({ id: 'run', status: 'running' }),
+            row({ id: 'off', status: 'exited', cpuPercent: 3 }),
+            row({ id: 'quiet', status: 'running' }),
+        ]
+        const merged = applyLiveMetrics(
+            rows,
+            new Map([
+                ['run', { cpu: 12, memory: 34 }],
+                ['off', { cpu: 99, memory: 99 }],
+            ])
+        )
+        expect(merged[0]?.cpuPercent).toBe(12)
+        expect(merged[0]?.memoryPercent).toBe(34)
+        // A stopped container has no current reading: its snapshot is not one.
+        expect(merged[1]?.cpuPercent).toBe(3)
+        // No event means unknown, not zero.
+        expect(merged[2]?.cpuPercent).toBeNull()
+        expect(merged[2]?.memoryPercent).toBeNull()
     })
 })
 

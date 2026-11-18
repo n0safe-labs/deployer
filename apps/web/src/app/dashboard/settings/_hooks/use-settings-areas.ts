@@ -1,49 +1,37 @@
 'use client'
 
-import {
-    BellRing,
-    CheckCheck,
-    KeyRound,
-    Plug,
-    ScrollText,
-    Server,
-    ShieldCheck,
-    User,
-    Users,
-    Wrench,
-} from 'lucide-react'
+import { KeyRound, MonitorSmartphone, Server, ShieldCheck, User } from 'lucide-react'
 
 import { can, type Permission } from '@deployer/auth/authz'
 
 import { useCapabilities } from '@/lib/access/permissions'
 import {
-    AuthDashboardAdminProviders,
     AuthDashboardSettingsAccount,
-    AuthDashboardSettingsApprovals,
-    AuthDashboardSettingsAudit,
-    AuthDashboardSettingsMaintenance,
+    AuthDashboardSettingsAccountSecurity,
+    AuthDashboardSettingsAccountSessions,
     AuthDashboardSettingsNode,
-    AuthDashboardSettingsNotifications,
-    AuthDashboardSettingsRoles,
     AuthDashboardSettingsSecrets,
-    AuthDashboardSettingsUsers,
 } from '@/routes'
 
-import type { SettingsRoute } from '../_components/settings-card'
+import type { SettingsRoute } from '../_components/settings-row'
 import type { ComponentType } from 'react'
 
-/** The settings areas that actually have a route. Nothing is listed here without a page. */
+/**
+ * The settings areas that actually have a route. Nothing is listed here without a
+ * page: Access (`/settings/access`) and Integrations
+ * (`/settings/integrations`) are wave-2 routes, and the pages they replace
+ * (`/settings/users`, `/settings/roles`, `/admin/providers`) are deleted.
+ *
+ * Personal areas are `permission: null` — they mutate only the session's own
+ * records. Platform areas name the capability their API checks, so the hub, the
+ * strip and the page body answer the same question the same way.
+ */
 export type SettingsAreaKey =
     | 'account'
-    | 'users'
-    | 'roles'
-    | 'approvals'
-    | 'audit'
-    | 'notifications'
+    | 'security'
+    | 'sessions'
     | 'secrets'
     | 'node'
-    | 'integrations'
-    | 'maintenance'
 
 /** Who the area belongs to: the signed-in account, or this platform. */
 export type SettingsAudience = 'account' | 'platform'
@@ -76,62 +64,29 @@ const AREAS: readonly SettingsAreaDefinition[] = [
     {
         key: 'account',
         title: 'Account',
-        description:
-            'Your name, email, security, sessions and personal preferences.',
+        description: 'Your name, appearance and the data we hold about you.',
         audience: 'account',
         route: AuthDashboardSettingsAccount,
         icon: User,
         permission: null,
     },
     {
-        key: 'users',
-        title: 'Users & access',
-        description:
-            'Who can sign in, which role each person has, and pending invitations.',
-        audience: 'platform',
-        route: AuthDashboardSettingsUsers,
-        icon: Users,
-        permission: 'user:list',
-    },
-    {
-        key: 'roles',
-        title: 'Roles',
-        description:
-            'What each platform role can do, and the custom roles you have added.',
-        audience: 'platform',
-        route: AuthDashboardSettingsRoles,
+        key: 'security',
+        title: 'Security',
+        description: 'Password, two-factor, passkeys and step-up confirmation.',
+        audience: 'account',
+        route: AuthDashboardSettingsAccountSecurity,
         icon: ShieldCheck,
-        permission: 'role:read',
+        permission: null,
     },
     {
-        key: 'approvals',
-        title: 'Approvals',
-        description:
-            'Actions somebody could not do alone, waiting for a second person to decide.',
-        audience: 'platform',
-        route: AuthDashboardSettingsApprovals,
-        icon: CheckCheck,
-        permission: 'approval:read',
-    },
-    {
-        key: 'audit',
-        title: 'Audit log',
-        description:
-            'Every authentication and administration event, with its CSV export.',
-        audience: 'platform',
-        route: AuthDashboardSettingsAudit,
-        icon: ScrollText,
-        permission: 'audit:read',
-    },
-    {
-        key: 'notifications',
-        title: 'Notifications',
-        description:
-            'Where alerts are delivered and which events each channel receives.',
-        audience: 'platform',
-        route: AuthDashboardSettingsNotifications,
-        icon: BellRing,
-        permission: 'push:stats',
+        key: 'sessions',
+        title: 'Sessions & tokens',
+        description: 'Devices with access, API keys and connected accounts.',
+        audience: 'account',
+        route: AuthDashboardSettingsAccountSessions,
+        icon: MonitorSmartphone,
+        permission: null,
     },
     {
         key: 'secrets',
@@ -147,30 +102,10 @@ const AREAS: readonly SettingsAreaDefinition[] = [
         key: 'node',
         title: 'This node',
         description:
-            "This server's identity, address, region, database and persisted configuration. Most changes apply after a restart.",
+            "This node's configuration file, database and restart state.",
         audience: 'platform',
         route: AuthDashboardSettingsNode,
         icon: Server,
-        permission: 'settings:manage',
-    },
-    {
-        key: 'integrations',
-        title: 'Integrations',
-        description:
-            'Connect GitHub or GitLab to deploy from, and Cloudflare for DNS records and the public edge tunnel.',
-        audience: 'platform',
-        route: AuthDashboardAdminProviders,
-        icon: Plug,
-        permission: 'settings:manage',
-    },
-    {
-        key: 'maintenance',
-        title: 'Maintenance',
-        description:
-            'Docker disk usage on this node, and the deployment retention that is stored but not enforced yet.',
-        audience: 'platform',
-        route: AuthDashboardSettingsMaintenance,
-        icon: Wrench,
         permission: 'settings:manage',
     },
 ]
@@ -188,7 +123,9 @@ export function useSettingsAreas(): readonly SettingsArea[] {
             ...area,
             href: area.route(),
             visible,
-            reason: visible ? null : `Needs the ${permission} capability.`,
+            reason: visible
+                ? null
+                : `Needs the ${permission} capability.`,
         }
     })
 }

@@ -1271,11 +1271,14 @@ export function wrapWithInvalidations<
                     >['onSuccess']
                 > => {
                     return async (data, variables, onMutateResult, context) => {
-                        // Apply invalidations using queryClient from context
+                        // Schedule the refetches, never await them: pending ends
+                        // when the write settles, not when the list catches up
+                        // (wave-4/20 §3.1, MF-18). The keys are declared by the
+                        // writer; the toast and the spinner do not wait on them.
                         const keysToInvalidate = invalidationFn(variables)
 
                         for (const queryKey of keysToInvalidate) {
-                            await context.client.invalidateQueries({
+                            void context.client.invalidateQueries({
                                 queryKey: queryKey as never,
                             })
                         }

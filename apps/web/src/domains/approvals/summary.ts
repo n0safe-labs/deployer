@@ -48,23 +48,3 @@ export function approvalFacts(scope: Record<string, unknown>): ApprovalFact[] {
         .map(([key, value]) => ({ label: key, value: String(value) }))
     return [...known, ...extra]
 }
-
-/**
- * How long is left, in the unit an operator thinks in.
- *
- * The API already refuses an expired row; this is the label, so a negative value
- * says "expired" rather than "-2 min".
- */
-export function expiresIn(
-    expiresAt: Date | string,
-    now: number = Date.now()
-): string {
-    const remainingMs = new Date(expiresAt).getTime() - now
-    if (Number.isNaN(remainingMs)) return 'expiry unknown'
-    if (remainingMs <= 0) return 'expired'
-    const minutes = Math.floor(remainingMs / 60_000)
-    if (minutes < 60) return `expires in ${String(minutes)} min`
-    const hours = Math.floor(minutes / 60)
-    if (hours < 48) return `expires in ${String(hours)} h`
-    return `expires in ${String(Math.floor(hours / 24))} d`
-}

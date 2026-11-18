@@ -31,6 +31,26 @@ export function useFleetServersSuspense() {
     )
 }
 
+/**
+ * The node's sampled resource history. One window per read; the API buckets it,
+ * so a gap in the samples arrives as a `null` point rather than a zero.
+ */
+export function useFleetMetricsHistory(
+    input: { serverNodeId: string; windowMinutes?: number },
+    options?: { enabled?: boolean }
+) {
+    return useQuery({
+        ...fleetEndpoints.metricsHistory.queryOptions({
+            input: {
+                serverNodeId: input.serverNodeId,
+                windowMinutes: input.windowMinutes ?? 60,
+            },
+        }),
+        enabled: options?.enabled ?? true,
+        refetchInterval: 60_000,
+    })
+}
+
 export function useFleetAllocations(
     input?: {
         serverNodeId?: string

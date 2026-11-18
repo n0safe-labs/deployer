@@ -17,15 +17,13 @@ import {
     SelectValue,
 } from '@n0safe-labs/ui/components/shadcn/select'
 import { Skeleton } from '@n0safe-labs/ui/components/shadcn/skeleton'
-import {
-    Table,
-    TableBody,
-    TableCell,
-    TableHead,
-    TableHeader,
-    TableRow,
-} from '@n0safe-labs/ui/components/shadcn/table'
 
+import { ExpiryBadge } from '@/components/dashboard/expiry-badge'
+import { Time } from '@/components/dashboard/relative-time'
+import {
+    DataTableShell,
+    type DataTableColumn,
+} from '@/components/data-table/DataTableShell'
 import { authClient } from '@/lib/auth'
 
 import { useDevtoolsResource } from '../use-devtools-resource'
@@ -61,51 +59,8 @@ interface ApiKeyRow {
     requestCount: number
 }
 
-function relativeTime(value: Date | null): string {
-    if (!value) return 'never'
-    const date = value instanceof Date ? value : new Date(String(value))
-    if (Number.isNaN(date.getTime())) return 'never'
-
-    const diffMs = date.getTime() - Date.now()
-    const abs = Math.abs(diffMs)
-    const minute = 60_000
-    const hour = 60 * minute
-    const day = 24 * hour
-
-    const fmt = new Intl.RelativeTimeFormat('en', { numeric: 'auto' })
-    if (abs < minute) return fmt.format(Math.round(diffMs / 1000), 'second')
-    if (abs < hour) return fmt.format(Math.round(diffMs / minute), 'minute')
-    if (abs < day) return fmt.format(Math.round(diffMs / hour), 'hour')
-    return fmt.format(Math.round(diffMs / day), 'day')
-}
-
-function ExpiryCell({
-    expiresAt,
-    now,
-}: {
-    expiresAt: Date | null
-    now: number
-}) {
-    if (!expiresAt)
-        return <span className="text-muted-foreground text-xs">never</span>
-
-    const date = expiresAt instanceof Date ? expiresAt : new Date(expiresAt)
-    if (Number.isNaN(date.getTime())) {
-        return <span className="text-muted-foreground text-xs">never</span>
-    }
-    if (date.getTime() <= now)
-        return <Badge variant="destructive">expired</Badge>
-
-    return (
-        <span className="text-xs" title={date.toISOString()}>
-            {relativeTime(date)}
-        </span>
-    )
-}
-
 interface ApiKeysSnapshot {
     keys: ApiKeyRow[]
-    loadedAt: number
 }
 
 async function fetchApiKeys(): Promise<ApiKeysSnapshot> {
@@ -116,7 +71,7 @@ async function fetchApiKeys(): Promise<ApiKeysSnapshot> {
     if (result.error) {
         throw new Error(result.error.message ?? 'Failed to load API keys')
     }
-    return { keys: result.data.apiKeys, loadedAt: Date.now() }
+    return { keys: result.data.apiKeys }
 }
 
 export function ApiKeysPanel() {
@@ -130,8 +85,6 @@ export function ApiKeysPanel() {
         reload: load,
     } = useDevtoolsResource(fetchApiKeys)
     const keys = data?.keys ?? null
-    // Captured when the list was fetched, so "expired" is judged at a fixed instant.
-    const loadedAt = data?.loadedAt ?? 0
     const [revoking, setRevoking] = useState<string | null>(null)
 
     const handleRevoke = async (keyId: string) => {
@@ -174,6 +127,68 @@ export function ApiKeysPanel() {
               : !k.enabled
     )
 
+    const columns: readonly DataTableColumn<ApiKeyRow>[] = [
+        {
+            id: 'name',
+            header: 'Name',
+            priority: 1,
+            cell: (key) => (
+                <span className="font-medium">{key.name ?? '—'}</span>
+            ),
+        },
+        {
+            id: 'preview',
+            header: 'Preview',
+            priority: 2,
+            cell: (key) => (
+                <span className="font-mono text-xs">
+                    {key.start ?? '—'}…
+                </span>
+            ),
+        },
+        {
+            id: 'status',
+            header: 'Status',
+            priority: 3,
+            cell: (key) =>
+                key.enabled ? (
+                    <Badge variant="default">active</Badge>
+                ) : (
+                    <Badge variant="secondary">disabled</Badge>
+                ),
+        },
+        {
+            id: 'expires',
+            header: 'Expires',
+            priority: 4,
+            cell: (key) => (
+                <ExpiryBadge at={key.expiresAt} fallback="never" />
+            ),
+        },
+        {
+            id: 'last-used',
+            header: 'Last used',
+            priority: 5,
+            cell: (key) => (
+                <span className="text-xs">
+                    <Time iso={key.lastRequest} fallback="never" />
+                </span>
+            ),
+        },
+        {
+            id: 'used',
+            header: 'Used',
+            priority: 6,
+            cell: (key) => (
+                <span className="text-xs">
+                    {key.remaining === null
+                        ? `${String(key.requestCount)} (uncapped)`
+                        : `${String(key.requestCount)} / ${String(key.requestCount + key.remaining)}`}
+                </span>
+            ),
+        },
+    ]
+
     return (
         <div className="flex h-full flex-col gap-3 p-4">
             <div className="flex items-center justify-between gap-2">
@@ -214,82 +229,38 @@ export function ApiKeysPanel() {
                 </div>
             </div>
 
-            {visible.length === 0 ? (
-                <div className="text-muted-foreground rounded-lg border p-6 text-center text-sm">
-                    No API keys
-                    {statusFilter !== 'all' ? ' with this status' : ''}.
-                </div>
-            ) : (
-                <div className="min-h-0 flex-1 overflow-auto rounded-lg border">
-                    <Table>
-                        <TableHeader>
-                            <TableRow>
-                                <TableHead>Name</TableHead>
-                                <TableHead>Preview</TableHead>
-                                <TableHead>Status</TableHead>
-                                <TableHead>Expires</TableHead>
-                                <TableHead>Last used</TableHead>
-                                <TableHead>Used</TableHead>
-                                <TableHead />
-                            </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                            {visible.map((key) => (
-                                <TableRow key={key.id}>
-                                    <TableCell className="font-medium">
-                                        {key.name ?? '—'}
-                                    </TableCell>
-                                    <TableCell className="font-mono text-xs">
-                                        {key.start ?? '—'}…
-                                    </TableCell>
-                                    <TableCell>
-                                        {key.enabled ? (
-                                            <Badge variant="default">
-                                                active
-                                            </Badge>
-                                        ) : (
-                                            <Badge variant="secondary">
-                                                disabled
-                                            </Badge>
-                                        )}
-                                    </TableCell>
-                                    <TableCell>
-                                        <ExpiryCell
-                                            expiresAt={key.expiresAt}
-                                            now={loadedAt}
-                                        />
-                                    </TableCell>
-                                    <TableCell className="text-xs">
-                                        {relativeTime(key.lastRequest)}
-                                    </TableCell>
-                                    <TableCell className="text-xs">
-                                        {key.remaining === null
-                                            ? `${String(key.requestCount)} (uncapped)`
-                                            : `${String(key.requestCount)} / ${String(key.requestCount + key.remaining)}`}
-                                    </TableCell>
-                                    <TableCell>
-                                        <Button
-                                            size="sm"
-                                            variant="ghost"
-                                            disabled={
-                                                !key.enabled ||
-                                                revoking === key.id
-                                            }
-                                            onClick={() =>
-                                                void handleRevoke(key.id)
-                                            }
-                                        >
-                                            {revoking === key.id
-                                                ? 'Revoking…'
-                                                : 'Revoke'}
-                                        </Button>
-                                    </TableCell>
-                                </TableRow>
-                            ))}
-                        </TableBody>
-                    </Table>
-                </div>
-            )}
+            <DataTableShell
+                className="min-h-0 flex-1"
+                label="API keys"
+                caption="Keys issued by this deployment, with the preview, status, expiry and request count of each."
+                rows={visible}
+                columns={columns}
+                rowKey={(key) => key.id}
+                mobileFamily="A"
+                rowActionsHeader={null}
+                filtered={{
+                    active: statusFilter !== 'all',
+                    onClear: () => {
+                        setStatusFilter('all')
+                    },
+                    label: 'No API keys with this status',
+                }}
+                empty={
+                    <p className="text-muted-foreground text-sm">
+                        No API keys.
+                    </p>
+                }
+                rowActions={(key) => (
+                    <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={!key.enabled || revoking === key.id}
+                        onClick={() => void handleRevoke(key.id)}
+                    >
+                        {revoking === key.id ? 'Revoking…' : 'Revoke'}
+                    </Button>
+                )}
+            />
         </div>
     )
 }

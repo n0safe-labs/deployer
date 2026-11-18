@@ -6,7 +6,7 @@ import {
     Pause,
     CircleHelp,
     TriangleAlert,
-    Rocket,
+    Loader2,
     type LucideIcon,
 } from 'lucide-react'
 
@@ -98,7 +98,7 @@ const DESTRUCTIVE: StatusMeta = {
 const INFO: StatusMeta = {
     variant: 'info',
     tone: 'busy',
-    icon: Rocket,
+    icon: Loader2,
     dotClass: 'bg-status-busy',
     animate: true,
 }
@@ -263,9 +263,9 @@ export function StatusBadge({
             className={cn('gap-1 capitalize', className)}
         >
             {showDot ? <StatusDot status={status} pulse={animating} /> : null}
-            <Icon
+            <Icon aria-hidden
                 className={cn(
-                    'size-3',
+                    'size-4',
                     meta.animate &&
                         !pulse &&
                         'animate-spin motion-reduce:animate-none'

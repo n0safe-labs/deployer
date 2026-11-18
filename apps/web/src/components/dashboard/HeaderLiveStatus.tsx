@@ -58,9 +58,9 @@ export function liveStatusCopy(state: {
  * HeaderLiveStatus — reports control-plane reachability on every dashboard page.
  * Reads the cluster snapshot and explains in a tooltip what that indicator does
  * and does not measure. Visible at every width: a dot on phones, dot + label
- * from `sm` up. It is deliberately not a live region — it sits in the sticky
- * header of every page and refetches on its own, so announcing it would talk
- * over the page; the label + explanation are read when the chip is focused.
+ * from `sm` up. It is not a live region — the shell owns the only one
+ * (`PageAnnouncer`), and a lamp that re-announces every poll is noise; the
+ * sentence is still available to a screen reader on focus.
  */
 export function HeaderLiveStatus() {
     const { data: snapshot, isPending, isError } = useClusterSnapshot()
@@ -73,10 +73,7 @@ export function HeaderLiveStatus() {
     return (
         <Tooltip>
             <TooltipTrigger asChild>
-                <span
-                    tabIndex={0}
-                    className="border-border/60 bg-background/60 text-foreground focus-visible:ring-ring inline-flex shrink-0 items-center gap-2 rounded-full border px-2.5 py-1 text-xs font-medium focus-visible:ring-2 focus-visible:outline-none"
-                >
+                <span className="border-border/60 bg-background/60 text-foreground inline-flex shrink-0 items-center gap-2 rounded-full border px-2.5 py-1 text-xs font-medium max-md:min-h-11 max-md:px-3 [@media(pointer:coarse)]:min-h-11">
                     <StatusDot tone={copy.tone} pulse={isPending} />
                     <span className="sr-only sm:not-sr-only">{copy.label}</span>
                     <span className="sr-only">{copy.explanation}</span>

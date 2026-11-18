@@ -1,5 +1,5 @@
 import type { useMeshSseState } from '@/domains/mesh/hooks'
-import { formatDateTime as formatDate } from '@/lib/format/date'
+import { formatAbsolute } from '@/lib/format/time'
 
 export interface ServiceLogLine {
     id: string
@@ -110,7 +110,7 @@ export function projectServiceActivity(params: {
                 containerName: container.name,
                 source: 'replica',
                 status: 'started',
-                message: `${container.name} started at ${formatDate(container.startedAt)}`,
+                message: `${container.name} started at ${formatAbsolute(container.startedAt)}`,
                 timestamp: container.startedAt,
             })
         }
@@ -170,7 +170,7 @@ export function formatActivityLines(lines: readonly ServiceLogLine[]): string {
     return lines
         .map(
             (log) =>
-                `${formatDate(log.timestamp)}\t${log.containerName}\t${log.source}\t${log.message}`
+                `${formatAbsolute(log.timestamp)}\t${log.containerName}\t${log.source}\t${log.message}`
         )
         .join('\n')
 }

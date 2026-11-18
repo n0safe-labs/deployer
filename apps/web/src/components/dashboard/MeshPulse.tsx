@@ -8,12 +8,13 @@ import type { ClusterNodeInventoryRow } from '@deployer/fleet-contracts'
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 
 import { useClusterNodes } from '@/domains/cluster/hooks'
+import { formatBytes } from '@/lib/format'
+import { formatRelative } from '@/lib/format/time'
 import { cn } from '@/lib/utils'
 import { AuthDashboardNodes, AuthDashboardNodesNodeId } from '@/routes'
 
 import {
     deriveNodeHealth,
-    formatAgo,
     summarizePulse,
     type NodeEvidence,
     type NodeScheduling,
@@ -54,6 +55,13 @@ const SCHEDULING_LABEL: Record<
 > = {
     drained: 'Drained',
     paused: 'Paused',
+}
+
+/** The engine reports the slug; the row never shows it. */
+const ROLE_LABEL: Record<ClusterNodeInventoryRow['swarmRole'], string> = {
+    manager: 'Manager',
+    worker: 'Worker',
+    none: 'No role',
 }
 
 function PulseShell({
@@ -147,14 +155,6 @@ export function MeshPulse({
     const now = useNow()
 
     const summary = useMemo(() => summarizePulse(nodes, now), [nodes, now])
-    const maxMemoryBytes = useMemo(
-        () =>
-            nodes.reduce(
-                (max, node) => Math.max(max, node.capacity.memoryBytes ?? 0),
-                0
-            ),
-        [nodes]
-    )
 
     if (loading || (isPending && nodes.length === 0))
         return <PulseSkeleton className={className} />
@@ -231,7 +231,6 @@ export function MeshPulse({
                         key={node.nodeId}
                         node={node}
                         now={now}
-                        maxMemoryBytes={maxMemoryBytes}
                         onOpen={() => {
                             router.push(
                                 AuthDashboardNodesNodeId({
@@ -251,12 +250,10 @@ const EMPTY_NODES: ClusterNodeInventoryRow[] = []
 function MeshPulseRow({
     node,
     now,
-    maxMemoryBytes,
     onOpen,
 }: {
     node: ClusterNodeInventoryRow
     now: number
-    maxMemoryBytes: number
     onOpen: () => void
 }) {
     const health = deriveNodeHealth(node, now)
@@ -267,12 +264,14 @@ function MeshPulseRow({
     const isLeader = node.isMaster
     const shortId = node.nodeId.slice(0, 8)
     const memoryBytes = node.capacity.memoryBytes
-    const memoryGb =
+    const memoryText =
         memoryBytes != null && memoryBytes > 0
-            ? `${(memoryBytes / 1e9).toFixed(1)} GB`
+            ? formatBytes(memoryBytes)
             : null
     const seen =
-        health.lastSeenMs === null ? null : formatAgo(now - health.lastSeenMs)
+        health.lastSeenMs === null
+            ? null
+            : formatRelative(health.lastSeenMs, now)
 
     return (
         <li>
@@ -340,7 +339,7 @@ function MeshPulseRow({
                                 : 'bg-muted text-muted-foreground'
                         )}
                     >
-                        {node.swarmRole}
+                        {ROLE_LABEL[node.swarmRole]}
                     </span>
                     {node.isIngress ? (
                         <span className="bg-mesh/15 text-mesh rounded px-1.5 py-0.5 font-mono text-[11px] tracking-wider uppercase">
@@ -349,33 +348,19 @@ function MeshPulseRow({
                     ) : null}
                 </span>
 
-                {memoryGb && memoryBytes != null ? (
+                {memoryText === null ? (
                     <span
-                        className="hidden w-16 shrink-0 items-center md:flex"
-                        title={`${memoryGb} memory`}
-                    >
-                        <span className="sr-only">{memoryGb} memory</span>
-                        <span
-                            aria-hidden
-                            className="bg-muted h-1 w-full overflow-hidden rounded-full"
-                        >
-                            <span
-                                className="bg-mesh/60 block h-full rounded-full"
-                                style={{
-                                    width:
-                                        maxMemoryBytes > 0
-                                            ? `${String(Math.max(4, (memoryBytes / maxMemoryBytes) * 100))}%`
-                                            : '0%',
-                                }}
-                            />
-                        </span>
-                    </span>
-                ) : (
-                    <span
-                        className="text-muted-foreground hidden w-16 shrink-0 text-center font-mono text-xs md:block"
+                        className="text-muted-foreground hidden w-16 shrink-0 justify-end font-mono text-xs tabular-nums md:flex"
                         title="Memory not reported"
                     >
                         —
+                    </span>
+                ) : (
+                    <span
+                        className="text-muted-foreground hidden w-16 shrink-0 justify-end font-mono text-xs tabular-nums md:flex"
+                        title="Memory reported by the node"
+                    >
+                        {memoryText}
                     </span>
                 )}
             </button>

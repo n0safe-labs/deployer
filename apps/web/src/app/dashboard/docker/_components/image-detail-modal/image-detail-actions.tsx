@@ -30,7 +30,7 @@ export function ImageDetailActions({
                 onClick={onRescan}
                 aria-label="Rescan image"
             >
-                <ScanSearch aria-hidden className="h-3.5 w-3.5" />
+                <ScanSearch aria-hidden className="size-4" />
                 <span className="max-sm:sr-only">Rescan</span>
             </Button>
         </div>

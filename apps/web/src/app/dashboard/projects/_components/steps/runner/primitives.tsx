@@ -13,16 +13,19 @@ import {
 } from '@n0safe-labs/ui/components/shadcn/select'
 
 export function TagsInput({
+    id,
     value,
     onChange,
     placeholder,
 }: {
+    id?: string
     value: string[]
     onChange: (v: string[]) => void
     placeholder?: string
 }) {
     return (
         <Input
+            id={id}
             value={value.join(', ')}
             onChange={(e) => {
                 onChange(
@@ -39,11 +42,13 @@ export function TagsInput({
 }
 
 export function NumberField({
+    id,
     value,
     onChange,
     options,
     placeholder,
 }: {
+    id?: string
     value: number
     onChange: (v: number) => void
     options: readonly string[]
@@ -58,7 +63,7 @@ export function NumberField({
                 onChange(Number(v))
             }}
         >
-            <SelectTrigger className="h-7 text-xs">
+            <SelectTrigger id={id} className="h-7 text-xs">
                 <SelectValue placeholder={placeholder} />
             </SelectTrigger>
             <SelectContent>
@@ -95,6 +100,7 @@ export function KeyValueEditor({
             {entries.map(([k, v]) => (
                 <div key={k} className="flex items-center gap-1.5">
                     <Input
+                        aria-label={`Variable ${k} name`}
                         value={k}
                         onChange={(e) => {
                             const nv: Record<string, string> = {}
@@ -109,6 +115,7 @@ export function KeyValueEditor({
                     />
                     <span className="text-muted-foreground">=</span>
                     <Input
+                        aria-label={`Variable ${k} value`}
                         value={v}
                         onChange={(e) => {
                             update({ ...value, [k]: e.target.value })
@@ -130,7 +137,7 @@ export function KeyValueEditor({
                             update(nv)
                         }}
                     >
-                        <X className="size-3" />
+                        <X aria-hidden className="size-4" />
                     </Button>
                 </div>
             ))}
@@ -146,7 +153,7 @@ export function KeyValueEditor({
                     })
                 }}
             >
-                <Plus className="size-3" /> Add
+                <Plus aria-hidden className="size-4" /> Add
             </Button>
         </div>
     )

@@ -4,40 +4,59 @@ import { useCallback, useState } from 'react'
 import { toast } from 'sonner'
 
 import { useDockerRunContainerAction } from '@/domains/docker/hooks'
+import { notify } from '@/lib/notify'
 
-import { actionTargets } from '../_utils/container-rows'
-
-import type {
-    ContainerAction,
-    ContainerRow,
+import {
+    CONTAINER_ACTION_IDS,
+    CONTAINER_ACTION_META,
+    type ContainerAction,
+    type ContainerRow,
 } from '../_models/container-list.model'
+import { actionTargets } from '../_utils/container-rows'
 
 export interface ContainerActionRequest {
     action: ContainerAction
     rows: ContainerRow[]
+    /** `typed` requires the operator to repeat the target name. */
+    level: 'consequence' | 'typed'
+    typedValue: string
 }
 
-const PAST_TENSE: Record<ContainerAction, string> = {
-    start: 'started',
-    stop: 'stopped',
-    restart: 'restarted',
-    remove: 'removed',
-}
-
-/** Stopping and removing interrupt or destroy something, so they are confirmed first. */
-const NEEDS_CONFIRMATION: ReadonlySet<ContainerAction> = new Set([
-    'stop',
-    'remove',
-])
+const CONFIRMING = new Set<ContainerAction>(
+    CONTAINER_ACTION_IDS.filter(
+        (action) => CONTAINER_ACTION_META[action].confirm !== 'none'
+    )
+)
 
 function plural(count: number): string {
     return `${String(count)} container${count === 1 ? '' : 's'}`
 }
 
 /**
- * Runs start/stop/restart/remove on one or many containers. Rows an action cannot
- * apply to are skipped (stopping a stopped container is a no-op, not an error).
- * Stop and remove go through a confirmation request first.
+ * Resolves the confirm level for a target set. Removing a deployment-owned
+ * container names it back; a bulk remove names the set size. Stop stays a
+ * consequence; restart, pause, unpause and start run immediately because they
+ * are reversible and frequently used.
+ */
+function confirmationFor(
+    action: ContainerAction,
+    rows: readonly ContainerRow[]
+): Pick<ContainerActionRequest, 'level' | 'typedValue'> {
+    if (action !== 'remove') return { level: 'consequence', typedValue: '' }
+    const managed = rows.filter(
+        (row) => row.managedBy === 'deployment_service'
+    ).length
+    if (managed === 0) return { level: 'consequence', typedValue: '' }
+    return {
+        level: 'typed',
+        typedValue: rows.length === 1 ? (rows[0]?.name ?? '') : plural(rows.length),
+    }
+}
+
+/**
+ * Runs the seven lifecycle actions on one or many containers. Rows an action
+ * cannot apply to are skipped (stopping a stopped container is a no-op, not an
+ * error). Stop, kill and remove go through a confirmation request first.
  */
 export function useContainerActions({
     onSettled,
@@ -78,21 +97,18 @@ export function useContainerActions({
                 )
                 await onSettled()
                 if (succeededIds.length > 0) {
-                    toast.success(
-                        `${plural(succeededIds.length)} ${PAST_TENSE[action]}`
+                    notify.done(
+                        `${plural(succeededIds.length)} ${CONTAINER_ACTION_META[action].pastTense}`
                     )
                     if (action === 'remove') onRemoved?.(succeededIds)
                 }
                 if (failures.length > 0) {
                     const reason: unknown = failures[0]?.reason
-                    toast.error(
+                    notify.failed(
                         `Could not ${action} ${plural(failures.length)}`,
-                        {
-                            description:
-                                reason instanceof Error
-                                    ? reason.message
-                                    : 'The Docker engine rejected the request.',
-                        }
+                        reason instanceof Error
+                            ? reason.message
+                            : 'The Docker engine rejected the request.'
                     )
                 }
             } finally {
@@ -113,8 +129,12 @@ export function useContainerActions({
                 })
                 return
             }
-            const next = { action, rows: targets }
-            if (NEEDS_CONFIRMATION.has(action)) setConfirmation(next)
+            const next: ContainerActionRequest = {
+                action,
+                rows: targets,
+                ...confirmationFor(action, targets),
+            }
+            if (CONFIRMING.has(action)) setConfirmation(next)
             else void execute(next)
         },
         [execute]

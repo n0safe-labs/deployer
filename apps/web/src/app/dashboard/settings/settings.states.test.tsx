@@ -6,7 +6,6 @@ import { asComponent, describePageStates, sessionFor } from '@/test-support'
 import SettingsAccountPage from './account/page'
 import { SettingsNodeView } from './node/node-view'
 import { SettingsView } from './settings-view'
-import { SettingsUsersView } from './users/users-view'
 
 const SettingsAccount = asComponent<{ session: unknown }>(SettingsAccountPage)
 
@@ -36,13 +35,9 @@ describePageStates('Settings account', {
     page: () => {
         return <SettingsAccount session={sessionFor('admin').data} />
     },
-    empty: { action: /add|create|save|enable|register/i },
-})
-
-describePageStates('Settings users & access', {
-    page: () => <SettingsUsersView />,
-    skipEmpty:
-        'an empty user list cannot occur: the signed-in admin is always a user; the table only runs out of rows by paging past the end',
+    // Identity and preference only: the credential lists moved to
+    // `account/security` and `account/sessions`, so there is no empty list here.
+    empty: { action: /download|delete|save/i },
 })
 
 describePageStates('Settings this node', {

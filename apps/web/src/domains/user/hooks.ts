@@ -6,13 +6,13 @@
 
 'use client'
 
-import { useQuery, useMutation } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query'
 
 import { AuthSignin } from '@/routes'
 
 import { wrapWithInvalidations } from '../shared/helpers'
 
-import { userEndpoints } from './endpoints'
+import { userEndpoints, toUserFilter, type UserCountFilter } from './endpoints'
 import { userInvalidations } from './invalidations'
 
 // Wrap endpoints with automatic invalidation
@@ -32,17 +32,20 @@ function isIdUsable(id: string | undefined | null): id is string {
 
 /**
  * List users with filters
+ *
+ * A new filter/page key keeps the rows on screen while the next page lands.
  */
 export function useUserList(
     input: Parameters<typeof userEndpoints.list.call>[0],
     options?: { enabled?: boolean }
 ) {
-    return useQuery(
-        userEndpoints.list.queryOptions({
+    return useQuery({
+        ...userEndpoints.list.queryOptions({
             input,
             enabled: options?.enabled ?? true,
-        })
-    )
+        }),
+        placeholderData: keepPreviousData,
+    })
 }
 
 /**
@@ -70,10 +73,26 @@ export function useCheckEmail(email: string, options?: { enabled?: boolean }) {
 }
 
 /**
- * Get user count statistics
+ * Accounts matching `filter`, counted by the server.
+ *
+ * The count contract takes an untyped filter, but the API reads the same fields
+ * `list` does — this is the deployment-wide number, not the loaded page.
  */
-export function useUserCount() {
-    return useQuery(userEndpoints.count.queryOptions({ input: { query: {} } }))
+export function useUserCount(
+    filter?: UserCountFilter,
+    options?: { enabled?: boolean }
+) {
+    return useQuery({
+        ...userEndpoints.count.queryOptions({
+            input: {
+                query:
+                    filter === undefined
+                        ? {}
+                        : { filter: toUserFilter(filter) },
+            },
+        }),
+        enabled: options?.enabled ?? true,
+    })
 }
 
 // ============================================================================

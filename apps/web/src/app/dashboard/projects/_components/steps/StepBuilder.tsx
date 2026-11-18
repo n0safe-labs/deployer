@@ -7,13 +7,10 @@ import {
     AlertDescription,
     AlertTitle,
 } from '@n0safe-labs/ui/components/shadcn/alert'
-import {
-    Field,
-    FieldLabel,
-    FieldDescription,
-} from '@n0safe-labs/ui/components/shadcn/field'
 import { Input } from '@n0safe-labs/ui/components/shadcn/input'
 import { cn } from '@n0safe-labs/ui/lib/utils'
+
+import { FormField } from '@/components/forms'
 
 import { AutocompleteField } from './autocomplete-field'
 import { useRunnerDetection } from './runner-detection-context'
@@ -84,8 +81,9 @@ function BuildMethodPicker({
                         )}
                     >
                         <Icon
+                            aria-hidden
                             className={cn(
-                                'mt-0.5 size-3.5 shrink-0',
+                                'mt-0.5 size-4 shrink-0',
                                 selected
                                     ? 'text-primary'
                                     : 'text-muted-foreground'
@@ -100,7 +98,7 @@ function BuildMethodPicker({
                             </span>
                         </span>
                         {selected && (
-                            <Check className="text-primary ml-auto size-3 shrink-0" />
+                            <Check aria-hidden className="text-primary ml-auto size-4 shrink-0" />
                         )}
                     </button>
                 )
@@ -124,7 +122,7 @@ export function StepBuilder({ form }: { form: CreateServiceFormApi }) {
                     {/* Detection hint — compact one-liner */}
                     {hints && (
                         <Alert className="border-primary/30 bg-primary/5 py-2">
-                            <Sparkles className="text-primary size-3.5" />
+                            <Sparkles aria-hidden className="text-primary size-4" />
                             <AlertTitle className="text-xs">
                                 Build detection
                             </AlertTitle>
@@ -175,7 +173,7 @@ export function StepBuilder({ form }: { form: CreateServiceFormApi }) {
 
                     {method === 'external' ? (
                         <Alert>
-                            <Container className="size-4" />
+                            <Container aria-hidden className="size-4" />
                             <AlertTitle className="text-xs">
                                 No build step
                             </AlertTitle>
@@ -193,8 +191,10 @@ export function StepBuilder({ form }: { form: CreateServiceFormApi }) {
                                 <form.Field
                                     name="runner.build.rootPath"
                                     children={(f) => (
-                                        <Field>
-                                            <FieldLabel>Root path</FieldLabel>
+                                        <FormField
+                                            label="Root path"
+                                            hint="Folder of the repository that contains your app (use / for the whole repo, or a sub-folder in a monorepo)."
+                                        >
                                             <AutocompleteField
                                                 value={f.state.value ?? ''}
                                                 onChange={(v) => {
@@ -204,22 +204,16 @@ export function StepBuilder({ form }: { form: CreateServiceFormApi }) {
                                                 placeholder="/"
                                                 detected={hints?.rootPath}
                                             />
-                                            <FieldDescription>
-                                                Folder of the repository that
-                                                contains your app (use / for the
-                                                whole repo, or a sub-folder in a
-                                                monorepo).
-                                            </FieldDescription>
-                                        </Field>
+                                        </FormField>
                                     )}
                                 />
                                 <form.Field
                                     name="runner.build.buildContext"
                                     children={(f) => (
-                                        <Field>
-                                            <FieldLabel>
-                                                Build context
-                                            </FieldLabel>
+                                        <FormField
+                                            label="Build context"
+                                            hint="Folder sent to the build, relative to the root path."
+                                        >
                                             <AutocompleteField
                                                 value={f.state.value ?? ''}
                                                 onChange={(v) => {
@@ -229,21 +223,17 @@ export function StepBuilder({ form }: { form: CreateServiceFormApi }) {
                                                 placeholder="."
                                                 detected={hints?.buildContext}
                                             />
-                                            <FieldDescription>
-                                                Folder sent to the build,
-                                                relative to the root path.
-                                            </FieldDescription>
-                                        </Field>
+                                        </FormField>
                                     )}
                                 />
                                 {method === 'dockerfile' && (
                                     <form.Field
                                         name="runner.build.dockerfilePath"
                                         children={(f) => (
-                                            <Field>
-                                                <FieldLabel>
-                                                    Dockerfile path
-                                                </FieldLabel>
+                                            <FormField
+                                                label="Dockerfile path"
+                                                hint="Location of the Dockerfile in the repository."
+                                            >
                                                 <AutocompleteField
                                                     value={f.state.value ?? ''}
                                                     onChange={(v) => {
@@ -255,11 +245,7 @@ export function StepBuilder({ form }: { form: CreateServiceFormApi }) {
                                                         hints?.dockerfilePath
                                                     }
                                                 />
-                                                <FieldDescription>
-                                                    Location of the Dockerfile
-                                                    in the repository.
-                                                </FieldDescription>
-                                            </Field>
+                                            </FormField>
                                         )}
                                     />
                                 )}
@@ -267,10 +253,10 @@ export function StepBuilder({ form }: { form: CreateServiceFormApi }) {
                                     <form.Field
                                         name="runner.build.composeFile"
                                         children={(f) => (
-                                            <Field>
-                                                <FieldLabel>
-                                                    Compose file (optional)
-                                                </FieldLabel>
+                                            <FormField
+                                                label="Compose file (optional)"
+                                                hint="Optional path to a compose file in the repository, kept as a reference."
+                                            >
                                                 <AutocompleteField
                                                     value={f.state.value ?? ''}
                                                     onChange={(v) => {
@@ -282,12 +268,7 @@ export function StepBuilder({ form }: { form: CreateServiceFormApi }) {
                                                         hints?.composeFile
                                                     }
                                                 />
-                                                <FieldDescription>
-                                                    Optional path to a compose
-                                                    file in the repository, kept
-                                                    as a reference.
-                                                </FieldDescription>
-                                            </Field>
+                                            </FormField>
                                         )}
                                     />
                                 )}
@@ -298,10 +279,10 @@ export function StepBuilder({ form }: { form: CreateServiceFormApi }) {
                                         <form.Field
                                             name="runner.build.buildCommand"
                                             children={(f) => (
-                                                <Field>
-                                                    <FieldLabel>
-                                                        Build command
-                                                    </FieldLabel>
+                                                <FormField
+                                                    label="Build command"
+                                                    hint="Optional. The command that compiles your app during the build."
+                                                >
                                                     <Input
                                                         value={
                                                             f.state.value ?? ''
@@ -313,21 +294,16 @@ export function StepBuilder({ form }: { form: CreateServiceFormApi }) {
                                                         }}
                                                         placeholder="npm run build"
                                                     />
-                                                    <FieldDescription>
-                                                        Optional. The command
-                                                        that compiles your app
-                                                        during the build.
-                                                    </FieldDescription>
-                                                </Field>
+                                                </FormField>
                                             )}
                                         />
                                         <form.Field
                                             name="runner.build.runCommand"
                                             children={(f) => (
-                                                <Field>
-                                                    <FieldLabel>
-                                                        Run command
-                                                    </FieldLabel>
+                                                <FormField
+                                                    label="Run command"
+                                                    hint="Optional. The command the container runs to start your app."
+                                                >
                                                     <Input
                                                         value={
                                                             f.state.value ?? ''
@@ -339,12 +315,7 @@ export function StepBuilder({ form }: { form: CreateServiceFormApi }) {
                                                         }}
                                                         placeholder="npm start"
                                                     />
-                                                    <FieldDescription>
-                                                        Optional. The command
-                                                        the container runs to
-                                                        start your app.
-                                                    </FieldDescription>
-                                                </Field>
+                                                </FormField>
                                             )}
                                         />
                                     </>

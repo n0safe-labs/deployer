@@ -6,7 +6,7 @@ import type { ReactNode } from 'react'
 // Next.js forbids a `metadata` export from a `'use client'` file.
 export const metadata = pageMetadata(
     'Deployments',
-    'Every deployment run across the mesh'
+    'Every deployment run, scoped by the URL'
 )
 
 export default function DeploymentsLayout({

@@ -1,8 +1,4 @@
-import { Skeleton } from '@n0safe-labs/ui/components/shadcn/skeleton'
-
 import { cn } from '@/lib/utils'
-
-import { TableSkeleton } from './Skeletons'
 
 import type { ReactNode } from 'react'
 
@@ -10,30 +6,37 @@ import type { ReactNode } from 'react'
  * PageHeader — the single page-title pattern for the dashboard.
  *
  * Consistent anatomy:
- *   eyebrow  → uppercase micro-label (context, e.g. "Docker workspace")
- *   title    → h1, `text-2xl font-semibold tracking-tight`
- *   badge    → inline status chip next to the title (e.g. "v3")
- *   description → muted, max-w-3xl
- *   actions  → right-aligned action cluster (buttons, links)
+ *   eyebrow  → uppercase micro-label (kind: "Project", "Settings", …)
+ *   title    → h1, `text-2xl font-semibold tracking-tight` (one per route)
+ *   chips    → at most two status chips beside the title
+ *   context  → one muted line, readable measure
+ *   actions  → right-aligned cluster; below `lg` it wraps under the title
  *
- * The eyebrow carries structure (what section you're in), the title says
- * what the page is, and actions live at the top-right for scannability.
+ * Breadcrumbs and back affordances belong to the shell, never to a page.
  */
 export function PageHeader({
     eyebrow,
     title,
     badge,
+    chips,
     description,
     actions,
     className,
 }: {
     eyebrow?: ReactNode
     title: ReactNode
+    /** @deprecated Pass `chips`; kept so existing callers compile. */
     badge?: ReactNode
+    /** Status chips beside the title. Extra entries past two are dropped. */
+    chips?: readonly ReactNode[]
     description?: ReactNode
     actions?: ReactNode
     className?: string
 }) {
+    const tags = [badge, ...(chips ?? [])]
+        .filter((chip) => chip !== null && chip !== undefined && chip !== false)
+        .slice(0, 2)
+
     return (
         <div
             className={cn(
@@ -47,14 +50,21 @@ export function PageHeader({
                         {eyebrow}
                     </p>
                 ) : null}
-                <div className="flex flex-wrap items-center gap-3">
-                    <h1 className="text-2xl font-semibold tracking-tight">
+                <div className="flex flex-wrap items-center gap-2">
+                    <h1
+                        tabIndex={-1}
+                        className="scroll-mt-24 text-2xl font-semibold tracking-tight focus:outline-none"
+                    >
                         {title}
                     </h1>
-                    {badge}
+                    {tags.map((chip, i) => (
+                        <span key={i} className="inline-flex">
+                            {chip}
+                        </span>
+                    ))}
                 </div>
                 {description ? (
-                    <p className="text-muted-foreground max-w-3xl text-sm">
+                    <p className="text-muted-foreground max-w-[72ch] text-sm">
                         {description}
                     </p>
                 ) : null}
@@ -68,123 +78,7 @@ export function PageHeader({
     )
 }
 
-/**
- * PageFrame — the page's own header, painted while its data streams.
- *
- * ── WHY THIS IS NOT `PageSkeleton` ──────────────────────────────────────────
- * A fallback that draws its own header BONES below `PageHeader` shows two
- * headers: the real one, then a lookalike. And a fallback with no content block
- * leaves the page empty until the data arrives, which is a downward jump.
- *
- * So the frame is: the SAME `PageHeader` the view renders (identical props and
- * margins, no shift), then a toolbar line and one content block shaped like the
- * table, card grid or form that will replace it. A page that is mostly a stats
- * strip passes `strip`; one whose first block is a different height passes
- * `contentClassName`.
- */
-export function PageFrame({
-    eyebrow,
-    title,
-    badge,
-    description,
-    actions,
-    shape,
-    strip = true,
-    className,
-    contentClassName,
-}: {
-    eyebrow?: ReactNode
-    title: ReactNode
-    badge?: ReactNode
-    description?: ReactNode
-    actions?: ReactNode
-    /** First content block's real shape. Omit for a generic block. */
-    shape?: 'table' | 'cards' | 'form'
-    /** Reserve the stats/toolbar line between the header and the content. */
-    strip?: boolean
-    /** Spacing of the view's root, so the frame and the view share it. */
-    className?: string
-    contentClassName?: string
-}) {
-    return (
-        <div
-            role="status"
-            aria-busy="true"
-            aria-label={`Loading ${typeof title === 'string' ? title : 'page'}`}
-            className={cn('space-y-5', className)}
-        >
-            <PageHeader
-                eyebrow={eyebrow}
-                title={title}
-                badge={badge}
-                description={description}
-                actions={actions}
-            />
-            {strip ? <Skeleton className="h-12 w-full rounded-xl" /> : null}
-            {shape ? (
-                <FrameContent shape={shape} className={contentClassName} />
-            ) : (
-                <Skeleton
-                    className={cn('h-96 w-full rounded-xl', contentClassName)}
-                />
-            )}
-        </div>
-    )
-}
-
-function FrameContent({
-    shape,
-    className,
-}: {
-    shape: 'table' | 'cards' | 'form'
-    className?: string
-}) {
-    if (shape === 'table') {
-        return (
-            <div
-                className={cn(
-                    'border-border/60 rounded-xl border p-4',
-                    className
-                )}
-            >
-                <TableSkeleton rows={6} columns={4} />
-            </div>
-        )
-    }
-    if (shape === 'cards') {
-        return (
-            <div
-                className={cn(
-                    'grid gap-4 sm:grid-cols-2 lg:grid-cols-3',
-                    className
-                )}
-            >
-                {[0, 1, 2].map((i) => (
-                    <div
-                        key={i}
-                        className="border-border/60 space-y-3 rounded-xl border p-4"
-                    >
-                        <Skeleton className="h-4 w-24" />
-                        <Skeleton className="h-8 w-16" />
-                        <Skeleton className="h-3 w-full" />
-                    </div>
-                ))}
-            </div>
-        )
-    }
-    return (
-        <div
-            className={cn(
-                'border-border/60 space-y-5 rounded-xl border p-4',
-                className
-            )}
-        >
-            {[0, 1, 2].map((i) => (
-                <div key={i} className="space-y-2">
-                    <Skeleton className="h-4 w-32" />
-                    <Skeleton className="h-10 w-full" />
-                </div>
-            ))}
-        </div>
-    )
-}
+// Barrel compatibility: `index.ts` still re-exports `PageFrame` from this file.
+export { PageFrame, PAGE_TEMPLATE_WIDTH, type PageTemplate } from './PageFrame'
+export { PageBody, PAGE_WIDTHS, type PageWidth } from './PageBody'
+export { contentShape, ContentReserve, type ContentShape } from './Skeletons'

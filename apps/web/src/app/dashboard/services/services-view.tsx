@@ -1,461 +1,585 @@
 'use client'
 
-import { GitBranch, RefreshCw, Search, Server } from 'lucide-react'
-import { useDeferredValue, useMemo, useState } from 'react'
+import { GitBranch, Plus, RefreshCw } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import { toast } from 'sonner'
 
 import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
-import {
-    Card,
-    CardContent,
-    CardDescription,
-    CardHeader,
-    CardTitle,
-} from '@n0safe-labs/ui/components/shadcn/card'
-import { Input } from '@n0safe-labs/ui/components/shadcn/input'
-import {
-    Select,
-    SelectContent,
-    SelectItem,
-    SelectTrigger,
-    SelectValue,
-} from '@n0safe-labs/ui/components/shadcn/select'
-import {
-    Table,
-    TableBody,
-    TableCell,
-    TableHead,
-    TableHeader,
-    TableRow,
-} from '@n0safe-labs/ui/components/shadcn/table'
 
+import { EmptyState, EnvironmentBadge, PageFrame } from '@/components/dashboard'
+import { FilterBar } from '@/components/dashboard/filters/FilterBar'
+import { Time } from '@/components/dashboard/relative-time'
+import { Status } from '@/components/dashboard/status/Status'
 import {
-    PageFrame,
-    PageHeader,
-    PageErrorState,
-    ScopeLabel,
-    StatusBadge,
-    StatStrip,
-    StatStripItem,
-    EmptyState,
-    FilteredEmptyState,
-} from '@/components/dashboard'
-import { useDeploymentList } from '@/domains/deployment/hooks'
-import { useProjectList } from '@/domains/project/hooks'
-import { useServiceDirectory } from '@/domains/bff/hooks'
+    DataTableShell,
+    type DataTableColumn,
+} from '@/components/data-table/DataTableShell'
+import { DecisionDialog } from '@/components/forms'
+import {
+    useDeploymentList,
+    useServicePreviews,
+} from '@/domains/deployment/hooks'
+import {
+    useProjectList,
+    useProjectServiceEnvironmentLinks,
+} from '@/domains/project/hooks'
+import { useDeleteService, useServiceList } from '@/domains/service/hooks'
+import { useCan } from '@/lib/access/permissions'
+import { useProjectCan } from '@/lib/access/project-permissions'
+import { installStage } from '@/lib/first-run/install-stage'
+import { formatNumber } from '@/lib/format'
+import { parseSort, useListQuery } from '@/lib/query'
 import {
     AuthDashboardProjects,
-    AuthDashboardProjectsProjectIdServicesServiceId,
     AuthDashboardProjectsProjectId,
+    AuthDashboardProjectsProjectIdServicesServiceId,
 } from '@/routes'
-import { usePush } from '@/routes/hooks'
 
-import { IdChip } from '../projects/_components/workload/CopyButton'
-import { RelativeTime } from '../projects/_components/workload/RelativeTime'
-import {
-    errorReason,
-    useSlowLoading,
-} from '../projects/_components/workload/WorkloadStates'
+import { useCreateServiceFlow } from '../projects/_components/CreateService.flow'
+import { CreateServiceWizard } from '../projects/_components/CreateServiceWizard'
+import { enabledEnvironmentNamesByService } from '../projects/_utils/environment-link'
+import { teardownFacts } from '../projects/_utils/teardown-preview'
 import { latestBy } from '../projects/_utils/workload'
 
-type ActivityFilter = 'all' | 'active' | 'inactive'
+import { ServiceRowActions } from './_components/service-row-actions'
+import {
+    PROJECT_OPTIONS_INPUT,
+    SERVICES_PAGE_SIZE,
+    SERVICES_SORT_OPTIONS,
+    pageDeploymentsInput,
+    projectNamesInput,
+    servicesListInput,
+    servicesListQuerySchema,
+    type LatestDeployment,
+    type ServiceRow,
+} from './_models/services-list'
 
-/** The page the screen reads; search/project/activity are added by the view. */
-export const SERVICES_INPUT = { limit: 100, offset: 0 } as const
-
+/**
+ * Services — the one paged owner of the list (`wave-4/08 §3`).
+ *
+ * `/projects/[p]/services` is gone; `?project=` is this page's scope, and the
+ * loader, the toolbar, the table and the pager all read the same URL. Every
+ * filter reaches the API: no 100-row window is filtered in the browser and no
+ * count is derived from the rows on screen.
+ */
 export function ServicesView() {
-    const pushProjects = usePush(AuthDashboardProjects)
-    const [search, setSearch] = useState('')
-    const [activity, setActivity] = useState<ActivityFilter>('all')
-    const [projectFilter, setProjectFilter] = useState('all')
+    const query = useListQuery(servicesListQuerySchema, { mode: 'ledger' })
+    const { params } = query
 
-    const deferredSearch = useDeferredValue(search.trim())
-    const servicesQuery = useServiceDirectory({
-        ...SERVICES_INPUT,
-        search: deferredSearch === '' ? undefined : deferredSearch,
-        projectId: projectFilter === 'all' ? undefined : projectFilter,
-        activity,
-    })
-    const projectsQuery = useProjectList({ query: { limit: 100, offset: 0 } })
-    const deploymentsQuery = useDeploymentList({
-        query: { limit: 100, offset: 0 },
-    })
-    const slow = useSlowLoading(servicesQuery.isLoading)
-
+    const servicesQuery = useServiceList(servicesListInput(params))
     const services = useMemo(
         () => servicesQuery.data?.data ?? [],
         [servicesQuery.data]
     )
-    const projectNames = useMemo(
-        () =>
-            new Map(
-                (projectsQuery.data?.data ?? []).map((p) => [p.id, p.name])
-            ),
-        [projectsQuery.data]
-    )
-    const serviceNames = useMemo(
-        () => new Map(services.map((s) => [s.id, s.name])),
+    const total = servicesQuery.data?.meta.total ?? 0
+
+    // The facet's universe (one bounded read) and the names of exactly the rows
+    // on screen (one bounded read), so a row never prints `—` for its project.
+    const projectsQuery = useProjectList(PROJECT_OPTIONS_INPUT)
+    const pageProjectIds = useMemo(
+        () => [...new Set(services.map((service) => service.projectId))],
         [services]
     )
-    const latestByService = useMemo(
-        () => latestBy(deploymentsQuery.data?.data ?? [], (d) => d.serviceId),
-        [deploymentsQuery.data]
+    const pageProjectsQuery = useProjectList(projectNamesInput(pageProjectIds))
+    const projectNames = useMemo(() => {
+        const names = new Map<string, string>()
+        for (const project of projectsQuery.data?.data ?? []) {
+            names.set(project.id, project.name)
+        }
+        for (const project of pageProjectsQuery.data?.data ?? []) {
+            names.set(project.id, project.name)
+        }
+        return names
+    }, [projectsQuery.data, pageProjectsQuery.data])
+
+    const pageServiceIds = useMemo(
+        () => services.map((service) => service.id),
+        [services]
+    )
+    const deploymentsQuery = useDeploymentList(
+        pageDeploymentsInput(pageServiceIds)
+    )
+    const latestByService = useMemo(() => {
+        const latest = latestBy(
+            deploymentsQuery.data?.data ?? [],
+            (deployment) => deployment.serviceId
+        )
+        const projected = new Map<string, LatestDeployment>()
+        for (const [serviceId, deployment] of latest) {
+            projected.set(serviceId, {
+                status: deployment.status,
+                createdAt: deployment.createdAt,
+                domainUrl: deployment.domainUrl,
+            })
+        }
+        return projected
+    }, [deploymentsQuery.data])
+
+    // Environments are a project fact: they are read once, and only when the
+    // list is scoped (report: there is no fleet-wide environment-links read).
+    const envLinks = useProjectServiceEnvironmentLinks(params.project)
+    const environmentsByService = useMemo(
+        () => enabledEnvironmentNamesByService(envLinks.data?.links),
+        [envLinks.data]
     )
 
-    const rows = useMemo(() => {
-        const q = search.trim().toLowerCase()
-        return services.filter((s) => {
-            if (activity === 'active' && !s.isActive) return false
-            if (activity === 'inactive' && s.isActive) return false
-            if (projectFilter !== 'all' && s.projectId !== projectFilter)
-                return false
-            if (!q) return true
-            return (
-                s.name.toLowerCase().includes(q) ||
-                s.id.toLowerCase().includes(q) ||
-                s.type.toLowerCase().includes(q)
-            )
-        })
-    }, [services, search, activity, projectFilter])
+    const scopedProjectId = params.project
+    // Both authorities are asked on every render; only the answer is combined.
+    const canCreateOnPlatform = useCan('service:create')
+    const canDeleteOnPlatform = useCan('service:delete')
+    const canDeployOnPlatform = useCan('service:deploy')
+    const canCreateInScope = useProjectCan(scopedProjectId, 'service:create')
+    const canDeleteInScope = useProjectCan(scopedProjectId, 'service:delete')
+    const canDeployInScope = useProjectCan(scopedProjectId, 'service:deploy')
+    const canCreateService = canCreateOnPlatform || canCreateInScope
+    const canDeleteService = canDeleteOnPlatform || canDeleteInScope
+    const canDeployService = canDeployOnPlatform || canDeployInScope
 
-    if (servicesQuery.error) {
-        return (
-            <PageErrorState
-                title="Could not load services"
-                message={errorReason(servicesQuery.error)}
-                onRetry={() => void servicesQuery.refetch()}
-            />
-        )
+    const [creating, setCreating] = useState(false)
+    const [deleting, setDeleting] = useState<ServiceRow | null>(null)
+    const deleteService = useDeleteService()
+    const deletePreviews = useServicePreviews(deleting?.id ?? '')
+    const deleteEnvLinks = useProjectServiceEnvironmentLinks(
+        deleting?.projectId ?? ''
+    )
+    // The deleting row may sit outside the scoped project, so its teardown
+    // facts come from ITS project's links, not the column's.
+    const deleteEnvironments = useMemo(
+        () => enabledEnvironmentNamesByService(deleteEnvLinks.data?.links),
+        [deleteEnvLinks.data]
+    )
+    const deleteFacts = useMemo(
+        () =>
+            teardownFacts({
+                domains: deleting?.customDomains,
+                environments: deleting
+                    ? deleteEnvironments[deleting.id]
+                    : undefined,
+                previews: deletePreviews.data
+                    ? deletePreviews.data.previews.length
+                    : null,
+            }),
+        [deleting, deleteEnvironments, deletePreviews.data]
+    )
+
+    const projectName =
+        scopedProjectId === '' ? undefined : projectNames.get(scopedProjectId)
+
+    // Only the keys this route's schema reads may become chips: the grammar's
+    // other keys are absent from the parsed params, and a chip for a facet the
+    // page does not filter by would describe a filter that is not applied.
+    const filtersForBar = useMemo(
+        () =>
+            query.activeFilters.filter(
+                (filter) => filter.key === 'q' || filter.key === 'project'
+            ),
+        [query.activeFilters]
+    )
+    // `?project=` is a SCOPE, not a filter: an empty project shows its first-run
+    // state with Create, never "nothing matches these filters".
+    const filtersActive = filtersForBar.some((filter) => filter.key === 'q')
+    const sort = parseSort(params.sort)
+
+    const columns = useMemo<DataTableColumn<ServiceRow>[]>(() => {
+        const list: DataTableColumn<ServiceRow>[] = [
+            {
+                id: 'service',
+                header: 'Service',
+                priority: 1,
+                sortKey: 'name',
+                cell: (service) => (
+                    <div className="min-w-0">
+                        <AuthDashboardProjectsProjectIdServicesServiceId.Link
+                            projectId={service.projectId}
+                            serviceId={service.id}
+                            className="inline-flex items-center gap-1.5 font-medium hover:underline"
+                        >
+                            {service.parentId ? (
+                                <GitBranch
+                                    className="text-muted-foreground size-4"
+                                    aria-hidden
+                                />
+                            ) : null}
+                            {service.name}
+                        </AuthDashboardProjectsProjectIdServicesServiceId.Link>
+                        <p className="text-muted-foreground truncate text-xs">
+                            {service.parentId ? 'sub-service' : service.type}
+                        </p>
+                    </div>
+                ),
+            },
+            {
+                id: 'project',
+                header: 'Project',
+                priority: 3,
+                cell: (service) => {
+                    const name = projectNames.get(service.projectId)
+                    return name === undefined ? (
+                        <span
+                            className="text-muted-foreground font-mono text-xs"
+                            title={`Project ${service.projectId}`}
+                        >
+                            {service.projectId.slice(0, 8)}
+                        </span>
+                    ) : (
+                        <AuthDashboardProjectsProjectId.Link
+                            projectId={service.projectId}
+                            className="hover:underline"
+                        >
+                            {name}
+                        </AuthDashboardProjectsProjectId.Link>
+                    )
+                },
+            },
+            {
+                id: 'switch',
+                header: 'Switch',
+                priority: 2,
+                // ponytail: the vocabulary has no service-switch model (agent
+                // 04's file); `lane` is the identical On/Off word set. Add
+                // `serviceSwitch` there and swap this model.
+                cell: (service) => (
+                    <Status
+                        model="lane"
+                        value={service.isActive ? 'enabled' : 'disabled'}
+                    />
+                ),
+            },
+            {
+                id: 'latest',
+                header: 'Latest deployment',
+                priority: 4,
+                cell: (service) => {
+                    if (deploymentsQuery.isError) {
+                        return (
+                            <span
+                                className="text-muted-foreground"
+                                title="The deployments read failed"
+                            >
+                                —
+                            </span>
+                        )
+                    }
+                    const deployment = latestByService.get(service.id)
+                    if (deployment === undefined) {
+                        return (
+                            <span
+                                className="text-muted-foreground text-sm"
+                                title="No run of this service among the newest 100 deployments"
+                            >
+                                None in the latest runs
+                            </span>
+                        )
+                    }
+                    return (
+                        <div className="flex flex-wrap items-center gap-2">
+                            <Status
+                                model="deployment"
+                                value={deployment.status}
+                                size="sm"
+                            />
+                            <Time
+                                iso={deployment.createdAt}
+                                className="text-muted-foreground text-sm"
+                            />
+                        </div>
+                    )
+                },
+            },
+        ]
+
+        if (scopedProjectId !== '') {
+            list.push({
+                id: 'environments',
+                header: 'Environments',
+                priority: 5,
+                cell: (service) => {
+                    const names = environmentsByService[service.id] ?? []
+                    if (names.length === 0) {
+                        return (
+                            <span className="text-muted-foreground text-sm">
+                                None linked
+                            </span>
+                        )
+                    }
+                    const shown = names.slice(0, 3)
+                    const rest = names.length - shown.length
+                    return (
+                        <div className="flex flex-wrap items-center gap-1">
+                            {shown.map((name) => (
+                                <EnvironmentBadge
+                                    key={name}
+                                    environment={name}
+                                />
+                            ))}
+                            {rest > 0 ? (
+                                <Badge variant="outline" className="text-xs">
+                                    +{rest}
+                                </Badge>
+                            ) : null}
+                        </div>
+                    )
+                },
+            })
+        }
+
+        return list
+    }, [
+        deploymentsQuery.isError,
+        environmentsByService,
+        latestByService,
+        projectNames,
+        scopedProjectId,
+    ])
+
+    const servicesTotal = servicesQuery.data?.meta.total
+    // One derivation for the first-run branch (wave-4/25 §5 #2): the counts this
+    // page already reads, and an unread count never decides.
+    const stage = installStage({
+        projects: projectsQuery.data?.meta.total,
+        services: servicesTotal,
+    })
+    const firstRun = stage === 'fleet-no-workload'
+    const noProjects = projectsQuery.data?.meta.total === 0
+
+    const countLine =
+        servicesQuery.isPending && total === 0
+            ? 'Loading services…'
+            : `${formatNumber(total)} ${total === 1 ? 'service' : 'services'}`
+
+    const openCreate = () => {
+        setCreating(true)
     }
 
-    if (servicesQuery.isLoading) {
-        return (
-            <div className="space-y-4">
-                {/* Same frame the route fallback paints: the real header never
-                    disappears into header bones and the first block keeps its height. */}
-                <PageFrame
-                    eyebrow="Workloads"
-                    title="Services"
-                    description="Every service of every project, with whether it is switched on and how its latest deployment went. Open one to deploy, configure or read its logs."
-                />
-                {slow ? (
-                    <p
-                        role="status"
-                        className="text-status-pending text-sm font-medium"
-                    >
-                        Still loading — waiting on the platform API to return
-                        services. It may be starting.
-                    </p>
-                ) : null}
-            </div>
-        )
-    }
-
-    const deployDataOk = !deploymentsQuery.isError
-    const activeCount = services.filter((s) => s.isActive).length
-    const lastOk = [...latestByService.values()].filter(
-        (d) => d.status === 'success'
-    ).length
-    const lastFailed = [...latestByService.values()].filter(
-        (d) => d.status === 'failed'
-    ).length
-    const filtered =
-        search.trim() !== '' || activity !== 'all' || projectFilter !== 'all'
-    const clear = () => {
-        setSearch('')
-        setActivity('all')
-        setProjectFilter('all')
+    const clearFilters = () => {
+        query.clearFilters()
     }
 
     return (
-        <div className="space-y-5">
-            <PageHeader
-                eyebrow="Workloads"
-                title="Services"
-                description="Every service of every project, with whether it is switched on and how its latest deployment went. Open one to deploy, configure or read its logs."
-                badge={<ScopeLabel scope="mesh" />}
-                actions={
-                    <>
-                        <Button
-                            type="button"
-                            variant="outline"
-                            onClick={() => {
-                                void servicesQuery.refetch()
-                                void deploymentsQuery.refetch()
-                            }}
-                            disabled={servicesQuery.isFetching}
-                        >
-                            <RefreshCw
-                                className={`mr-1.5 size-4 ${servicesQuery.isFetching ? 'animate-spin motion-reduce:animate-none' : ''}`}
-                            />
-                            Refresh
+        <PageFrame
+            template="list"
+            eyebrow="Workloads"
+            title="Services"
+            description={
+                <span className="font-mono tabular-nums">
+                    {countLine}
+                    {scopedProjectId === '' ? null : (
+                        <>
+                            {' · '}
+                            <AuthDashboardProjectsProjectId.Link
+                                projectId={scopedProjectId}
+                                className="underline underline-offset-4"
+                            >
+                                {projectName ?? 'this project'}
+                            </AuthDashboardProjectsProjectId.Link>
+                        </>
+                    )}
+                </span>
+            }
+            actions={
+                <>
+                    {scopedProjectId !== '' && canCreateService ? (
+                        <Button type="button" onClick={openCreate}>
+                            <Plus aria-hidden className="mr-1.5 size-4" />
+                            Create service
                         </Button>
-                        <Button asChild variant="outline">
-                            <AuthDashboardProjects.Link>
-                                Projects
-                            </AuthDashboardProjects.Link>
-                        </Button>
-                    </>
+                    ) : null}
+                    <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => {
+                            void servicesQuery.refetch()
+                            void deploymentsQuery.refetch()
+                        }}
+                        disabled={servicesQuery.isFetching}
+                    >
+                        <RefreshCw className="mr-1.5 size-4" aria-hidden />
+                        Refresh
+                    </Button>
+                    <Button asChild variant="outline">
+                        <AuthDashboardProjects.Link>
+                            Projects
+                        </AuthDashboardProjects.Link>
+                    </Button>
+                </>
+            }
+        >
+            {noProjects ? null : (
+                <FilterBar
+                    query={{
+                        params: query.params,
+                        set: query.set,
+                        clearFilters: query.clearFilters,
+                        activeFilters: filtersForBar,
+                    }}
+                    searchPlaceholder="Search services"
+                    facets={[
+                        {
+                            key: 'project',
+                            label: 'Project',
+                            options: [
+                                { value: '', label: 'All projects' },
+                                ...(projectsQuery.data?.data ?? []).map(
+                                    (project) => ({
+                                        value: project.id,
+                                        label: project.name,
+                                    })
+                                ),
+                            ],
+                        },
+                    ]}
+                    sortOptions={SERVICES_SORT_OPTIONS}
+                />
+            )}
+
+            <DataTableShell
+                label="Services"
+                caption="Services by project, switch and latest deployment"
+                captionHidden
+                rows={services}
+                columns={columns}
+                rowKey={(service) => service.id}
+                rowHref={(service) =>
+                    AuthDashboardProjectsProjectIdServicesServiceId({
+                        projectId: service.projectId,
+                        serviceId: service.id,
+                    })
                 }
+                mobileFamily="A"
+                sort={
+                    sort === null
+                        ? undefined
+                        : { key: sort.key, dir: sort.direction }
+                }
+                onSortChange={(next) => {
+                    query.set({
+                        sort:
+                            next.dir === 'desc' ? `${next.key}.desc` : next.key,
+                    })
+                }}
+                isLoading={servicesQuery.isLoading}
+                isFetching={servicesQuery.isFetching}
+                error={servicesQuery.error}
+                onRetry={() => {
+                    void servicesQuery.refetch()
+                }}
+                pager={{
+                    page: params.page,
+                    pageSize: SERVICES_PAGE_SIZE,
+                    total,
+                    onPageChange: (page) => {
+                        query.set({ page })
+                    },
+                }}
+                filtered={{
+                    active: filtersActive,
+                    onClear: clearFilters,
+                    label: 'No service matches these filters.',
+                }}
+                empty={
+                    <EmptyState
+                        variant={firstRun ? 'first-run' : 'zero'}
+                        title={
+                            noProjects
+                                ? 'No services yet — a service lives in a project'
+                                : scopedProjectId === ''
+                                  ? 'No services yet'
+                                  : 'No services in this project yet'
+                        }
+                        reason={
+                            noProjects
+                                ? 'Create a project first; a service is one thing you deploy: a web app, an API, a worker or a compose stack.'
+                                : scopedProjectId === ''
+                                  ? 'Choose a project in the filter above to create a service in it.'
+                                  : 'A service is one thing you deploy: a web app, an API, a worker or a compose stack.'
+                        }
+                        action={
+                            noProjects
+                                ? {
+                                      label: 'Create a project',
+                                      href: AuthDashboardProjects({}),
+                                  }
+                                : scopedProjectId !== '' && canCreateService
+                                  ? {
+                                        label: 'Create your first service',
+                                        onClick: openCreate,
+                                    }
+                                  : {
+                                        label: 'Go to projects',
+                                        href: AuthDashboardProjects({}),
+                                    }
+                        }
+                    />
+                }
+                rowActionsHeader="Actions"
+                rowActions={(service) => (
+                    <ServiceRowActions
+                        service={service}
+                        latest={latestByService.get(service.id)}
+                        canDeploy={canDeployService}
+                        canDelete={canDeleteService}
+                        onDelete={setDeleting}
+                    />
+                )}
             />
 
-            {services.length === 0 ? (
-                <EmptyState
-                    icon={Server}
-                    title="No services yet"
-                    description="Services are created inside a project. Open a project and choose Create service."
-                    action={{
-                        label: 'Go to projects',
-                        onClick: () => {
-                            pushProjects({})
-                        },
+            {creating && scopedProjectId !== '' ? (
+                <CreateServiceDialog
+                    projectId={scopedProjectId}
+                    onClose={() => {
+                        setCreating(false)
                     }}
                 />
-            ) : (
-                <>
-                    <StatStrip>
-                        <StatStripItem
-                            label="Services"
-                            value={services.length}
-                        />
-                        <StatStripItem
-                            label="Switched on"
-                            value={activeCount}
-                            tone={activeCount > 0 ? 'live' : undefined}
-                            hint={`${String(services.length - activeCount)} off`}
-                        />
-                        <StatStripItem
-                            label="Last deploy succeeded"
-                            value={deployDataOk ? lastOk : undefined}
-                            hint={
-                                deployDataOk
-                                    ? undefined
-                                    : 'deployments unavailable'
-                            }
-                            tone={lastOk > 0 ? 'live' : undefined}
-                        />
-                        <StatStripItem
-                            label="Last deploy failed"
-                            value={deployDataOk ? lastFailed : undefined}
-                            tone={lastFailed > 0 ? 'danger' : undefined}
-                        />
-                    </StatStrip>
+            ) : null}
 
-                    <Card>
-                        <CardHeader>
-                            <CardTitle>All services</CardTitle>
-                            <CardDescription>
-                                {rows.length} of {services.length} shown.
-                                Sub-services are listed under their parent’s
-                                name.
-                            </CardDescription>
-                        </CardHeader>
-                        <CardContent className="space-y-3">
-                            <div className="flex flex-wrap items-center gap-2">
-                                <div className="relative min-w-52 flex-1 md:max-w-sm">
-                                    <Search className="text-muted-foreground pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2" />
-                                    <Input
-                                        value={search}
-                                        onChange={(event) => {
-                                            setSearch(event.target.value)
-                                        }}
-                                        placeholder="Search by name, type or id"
-                                        className="pl-9"
-                                        aria-label="Search services"
-                                    />
-                                </div>
-                                <Select
-                                    value={projectFilter}
-                                    onValueChange={setProjectFilter}
-                                >
-                                    <SelectTrigger
-                                        className="w-48"
-                                        aria-label="Filter by project"
-                                    >
-                                        <SelectValue />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        <SelectItem value="all">
-                                            All projects
-                                        </SelectItem>
-                                        {[...projectNames.entries()].map(
-                                            ([id, name]) => (
-                                                <SelectItem key={id} value={id}>
-                                                    {name}
-                                                </SelectItem>
-                                            )
-                                        )}
-                                    </SelectContent>
-                                </Select>
-                                <Select
-                                    value={activity}
-                                    onValueChange={(v) => {
-                                        setActivity(v as ActivityFilter)
-                                    }}
-                                >
-                                    <SelectTrigger
-                                        className="w-40"
-                                        aria-label="Filter by switch"
-                                    >
-                                        <SelectValue />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        <SelectItem value="all">
-                                            On and off
-                                        </SelectItem>
-                                        <SelectItem value="active">
-                                            Switched on
-                                        </SelectItem>
-                                        <SelectItem value="inactive">
-                                            Switched off
-                                        </SelectItem>
-                                    </SelectContent>
-                                </Select>
-                                {filtered ? (
-                                    <Button
-                                        variant="ghost"
-                                        size="sm"
-                                        onClick={clear}
-                                    >
-                                        Clear filters
-                                    </Button>
-                                ) : null}
-                            </div>
+            <DecisionDialog
+                level="typed"
+                open={deleting !== null}
+                onOpenChange={(open) => {
+                    if (!open) setDeleting(null)
+                }}
+                title={`Delete ${deleting?.name ?? 'this service'}?`}
+                objectName={deleting?.name ?? ''}
+                confirmLabel="Delete service"
+                consequence={`This permanently deletes the service, its sub-services and their deployment records, and cannot be undone. ${deleteFacts
+                    .map((fact) => `${fact.label}: ${fact.value}`)
+                    .join(' · ')}`}
+                pending={deleteService.isPending}
+                onConfirm={async () => {
+                    if (deleting === null) return
+                    await deleteService.mutateAsync({
+                        params: { id: deleting.id },
+                    })
+                    toast.success(`Service “${deleting.name}” deleted`)
+                    setDeleting(null)
+                }}
+            />
+        </PageFrame>
+    )
+}
 
-                            {rows.length === 0 ? (
-                                <FilteredEmptyState
-                                    label="No service matches these filters."
-                                    onClear={clear}
-                                />
-                            ) : (
-                                <div className="overflow-x-auto rounded-lg border">
-                                    <Table>
-                                        <TableHeader className="bg-card sticky top-0">
-                                            <TableRow>
-                                                <TableHead>Service</TableHead>
-                                                <TableHead>Project</TableHead>
-                                                <TableHead>Switch</TableHead>
-                                                <TableHead>
-                                                    Latest deployment
-                                                </TableHead>
-                                            </TableRow>
-                                        </TableHeader>
-                                        <TableBody>
-                                            {rows.map((s) => {
-                                                const deploy =
-                                                    latestByService.get(s.id)
-                                                const parentName = s.parentId
-                                                    ? serviceNames.get(
-                                                          s.parentId
-                                                      )
-                                                    : undefined
-                                                return (
-                                                    <TableRow
-                                                        key={s.id}
-                                                        className="hover:bg-muted/40"
-                                                    >
-                                                        <TableCell>
-                                                            <AuthDashboardProjectsProjectIdServicesServiceId.Link
-                                                                projectId={
-                                                                    s.projectId
-                                                                }
-                                                                serviceId={s.id}
-                                                                className="inline-flex items-center gap-1.5 font-medium hover:underline"
-                                                            >
-                                                                {s.parentId ? (
-                                                                    <GitBranch
-                                                                        className="text-muted-foreground size-3.5"
-                                                                        aria-label="Sub-service"
-                                                                    />
-                                                                ) : null}
-                                                                {s.name}
-                                                            </AuthDashboardProjectsProjectIdServicesServiceId.Link>
-                                                            {parentName ? (
-                                                                <p className="text-muted-foreground text-sm">
-                                                                    sub-service
-                                                                    of{' '}
-                                                                    {parentName}
-                                                                </p>
-                                                            ) : null}
-                                                            <div className="flex items-center gap-2">
-                                                                <Badge
-                                                                    variant="outline"
-                                                                    className="text-xs"
-                                                                >
-                                                                    {s.type}
-                                                                </Badge>
-                                                                <IdChip
-                                                                    id={s.id}
-                                                                    label={`Copy id of ${s.name}`}
-                                                                />
-                                                            </div>
-                                                        </TableCell>
-                                                        <TableCell>
-                                                            {projectNames.get(
-                                                                s.projectId
-                                                            ) ? (
-                                                                <AuthDashboardProjectsProjectId.Link
-                                                                    projectId={
-                                                                        s.projectId
-                                                                    }
-                                                                    className="hover:underline"
-                                                                >
-                                                                    {projectNames.get(
-                                                                        s.projectId
-                                                                    )}
-                                                                </AuthDashboardProjectsProjectId.Link>
-                                                            ) : (
-                                                                <span className="text-muted-foreground">
-                                                                    —
-                                                                </span>
-                                                            )}
-                                                        </TableCell>
-                                                        <TableCell>
-                                                            <StatusBadge
-                                                                status={
-                                                                    s.isActive
-                                                                        ? 'active'
-                                                                        : 'inactive'
-                                                                }
-                                                            />
-                                                        </TableCell>
-                                                        <TableCell>
-                                                            {!deployDataOk ? (
-                                                                <span className="text-muted-foreground">
-                                                                    —
-                                                                </span>
-                                                            ) : deploy ? (
-                                                                <div className="flex flex-wrap items-center gap-2">
-                                                                    <StatusBadge
-                                                                        status={
-                                                                            deploy.status
-                                                                        }
-                                                                    />
-                                                                    <RelativeTime
-                                                                        value={
-                                                                            deploy.createdAt
-                                                                        }
-                                                                        className="text-muted-foreground text-sm"
-                                                                    />
-                                                                </div>
-                                                            ) : (
-                                                                <span className="text-muted-foreground text-sm">
-                                                                    None in the
-                                                                    latest runs
-                                                                </span>
-                                                            )}
-                                                        </TableCell>
-                                                    </TableRow>
-                                                )
-                                            })}
-                                        </TableBody>
-                                    </Table>
-                                </div>
-                            )}
-                        </CardContent>
-                    </Card>
-                </>
-            )}
-        </div>
+/**
+ * The wizard needs one `projectId` for its whole life, including the post-create
+ * navigation, so it mounts only once the project is known.
+ */
+function CreateServiceDialog({
+    projectId,
+    onClose,
+}: {
+    projectId: string
+    onClose: () => void
+}) {
+    const { submit, creating } = useCreateServiceFlow(projectId)
+    return (
+        <CreateServiceWizard
+            open
+            onOpenChange={(open) => {
+                if (!open) onClose()
+            }}
+            projectId={projectId}
+            onConfirm={submit}
+            creating={creating}
+        />
     )
 }

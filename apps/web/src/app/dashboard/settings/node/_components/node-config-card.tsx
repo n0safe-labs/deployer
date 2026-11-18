@@ -67,7 +67,7 @@ export function NodeConfigCard() {
                 <div className="flex items-center justify-between gap-3">
                     <div>
                         <CardTitle className="flex items-center gap-2">
-                            <Settings className="text-primary size-5" />{' '}
+                            <Settings aria-hidden className="text-primary size-5" />{' '}
                             Configuration file
                         </CardTitle>
                         <CardDescription>
@@ -84,7 +84,7 @@ export function NodeConfigCard() {
                             className="gap-1"
                             onClick={form.open ? form.cancel : edit}
                         >
-                            <Sliders className="size-3.5" />{' '}
+                            <Sliders aria-hidden className="size-4" />{' '}
                             {form.open ? 'Cancel' : 'Edit config'}
                         </Button>
                     </div>
@@ -216,9 +216,9 @@ export function NodeConfigCard() {
                                         }}
                                     >
                                         {revealDb ? (
-                                            <EyeOff className="size-3.5" />
+                                            <EyeOff aria-hidden className="size-4" />
                                         ) : (
-                                            <Eye className="size-3.5" />
+                                            <Eye aria-hidden className="size-4" />
                                         )}
                                     </Button>
                                 ) : null}

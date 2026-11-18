@@ -3,92 +3,89 @@
 import { Info, Plus } from 'lucide-react'
 import { useMemo, useState } from 'react'
 
-import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
-import {
-    Card,
-    CardContent,
-    CardDescription,
-    CardHeader,
-    CardTitle,
-} from '@n0safe-labs/ui/components/shadcn/card'
+import { useSafeQueryParamStatesFromZod } from '@n0safe-labs/use-safe-query-param-states-from-zod'
 
 import {
     Freshness,
     PageFrame,
-    PageHeader,
-    ScopeLabel,
     StreamReconnectBanner,
 } from '@/components/dashboard'
+import { PartialBanner } from '@/components/dashboard/PageStates'
 import { useNow } from '@/components/dashboard/use-now'
-import { useClusterNodes } from '@/domains/cluster/hooks'
-import { useFleetServersSuspense } from '@/domains/fleet/hooks'
+import { useClusterMaster, useClusterNodes } from '@/domains/cluster/hooks'
+import {
+    useFleetAdmissionRequests,
+    useFleetAllocations,
+    useFleetServersSuspense,
+} from '@/domains/fleet/hooks'
 import { useMeshLocalNode, useMeshSseState } from '@/domains/mesh/hooks'
-import { useIsPlatformAdmin } from '@/lib/access/platform-role'
+import { useIngress } from '@/domains/reachability/hooks'
+import { useCan } from '@/lib/access/permissions'
+import { formatNumber } from '@/lib/format'
+import { useListQuery } from '@/lib/query'
 
-import { AddNodeDialog } from './_components/add-node-dialog'
+import { AddNodeDialog, AddNodePanel } from './_components/add-node-dialog'
+import { CapacityTab } from './_components/capacity-tab'
+import { FleetTab } from './_components/fleet-tab'
+import { MembershipTab } from './_components/membership-tab'
 import {
     NodeLifecycleDialog,
     type PendingNodeAction,
 } from './_components/node-lifecycle-dialog'
-import { NodesTable, type NodeRow } from './_components/nodes-table'
-import { nodeEngineState } from './_utils/node-engine-state'
-import type { LifecycleNode } from './_utils/node-lifecycle-guard'
+import { capacityLedger, formatCpu, formatMemory } from './_utils/capacity'
+import { clusterHealth } from './_utils/cluster-health'
+import { membershipRows } from './_utils/membership'
+import { reportedMetrics } from './_utils/node-metrics'
+import { nodeLabel, sortNodeRows, type NodeRow } from './_utils/node-row'
 import {
-    comparePresence,
-    isPresent,
     liveNodeIds,
-    nodePresence,
-    type NodePresence,
-} from './_utils/node-presence'
+    nodeStatus,
+} from './_utils/node-status'
+import { nodesQuerySchema } from './_utils/nodes-query'
 
-type PresenceFilter = 'all' | 'online' | 'stale' | 'offline'
+import type { LifecycleNode } from './_utils/node-lifecycle-guard'
 
-const FILTERS: readonly { id: PresenceFilter; label: string }[] = [
-    { id: 'all', label: 'All' },
-    { id: 'online', label: 'Online' },
-    { id: 'stale', label: 'Stale' },
-    { id: 'offline', label: 'Offline' },
-]
+/** The tab is a navigation (push); every filter on it replaces history. */
+const tabSchema = nodesQuerySchema.pick({ tab: true })
 
-/** `this-node` counts as online: it is answering this request. */
-function matchesFilter(
-    presence: NodePresence,
-    filter: PresenceFilter
-): boolean {
-    if (filter === 'all') return true
-    if (filter === 'stale') return presence === 'stale'
-    if (filter === 'offline') return presence === 'offline'
-    return isPresent(presence)
+const TABS = [
+    { id: 'fleet', label: 'Fleet' },
+    { id: 'membership', label: 'Membership' },
+    { id: 'capacity', label: 'Capacity' },
+] as const
+
+type Tab = (typeof TABS)[number]['id']
+
+const TITLES: Record<Tab, string> = {
+    fleet: 'Node fleet',
+    membership: 'Cluster membership',
+    capacity: 'Fleet capacity',
 }
 
 export function NodesSkeleton() {
     return (
         <PageFrame
+            template="list"
             eyebrow="Nodes"
             title="Node fleet"
-            description="Every node registered in the mesh and whether it is actually connected right now. Open a node to see its deployments, network identity and configuration."
+            shape="table"
+            rows={3}
         />
     )
 }
 
 /**
- * Nodes — the fleet view of the mesh.
+ * Nodes — fleet, membership and capacity in one tab set.
  *
- * Presence (online / stale / offline) is derived from live mesh membership and
- * `lastSeenAt` by `nodePresence`, never from the registry's `status`/`healthy`,
- * which only describe the registry row and stay "active" for dead nodes. Engine
- * state comes from the Swarm inventory (`nodeEngineState`), so a stopped node
- * reads Down instead of "registered".
+ * The three tabs answer three different questions over the same registry read:
+ * is the machine present (`fleet`), can the cluster still decide (`membership`),
+ * how much budget is left (`capacity`). Presence, scheduling and risk come from
+ * `_utils/node-status`; the ledger comes from `_utils/capacity`; nothing here
+ * re-derives either.
  */
 export function NodesView() {
-    // ── THE ONE READ THIS PAGE CANNOT PAINT WITHOUT ────────────────────────
-    // `useSuspenseQuery` awaits the promise the server streamed for the same
-    // cache entry, so the shell above renders immediately and this component
-    // suspends until the registry arrives — without a second request.
     const { data: serversData, dataUpdatedAt } = useFleetServersSuspense()
-    // The Swarm inventory is a SIDE read: when it fails, every Engine cell must
-    // read "Unavailable" (null), never a fabricated `unknown`.
     const {
         data: clusterNodes,
         isError: clusterUnavailable,
@@ -96,252 +93,375 @@ export function NodesView() {
     } = useClusterNodes({ includeDown: true })
     const { data: localNode } = useMeshLocalNode()
     const { state: meshEvent, status: streamStatus } = useMeshSseState()
+    const {
+        data: allAllocations,
+        isError: allocationsError,
+        refetch: refetchAllocations,
+    } = useFleetAllocations()
+    const { data: master } = useClusterMaster()
+    const { data: ingress } = useIngress()
+    const { data: pendingAdmissions } = useFleetAdmissionRequests({
+        status: 'pending',
+    })
+    const canJoin = useCan('cluster:join-token:reveal')
+    const canOperate = useCan('node:operate')
     const now = useNow()
-    const [filter, setFilter] = useState<PresenceFilter>('all')
+
+    const [{ tab: rawTab }, setTab] = useSafeQueryParamStatesFromZod(tabSchema, {
+        history: 'push',
+    })
+    const tab: Tab = rawTab
+    const query = useListQuery(nodesQuerySchema, { mode: 'inventory' })
+
     const [addOpen, setAddOpen] = useState(false)
     const [pendingAction, setPendingAction] =
         useState<PendingNodeAction | null>(null)
-    const canManage = useIsPlatformAdmin()
 
     const rows = useMemo<NodeRow[]>(() => {
         const live = liveNodeIds(meshEvent?.nodes ?? [])
         const localId =
             localNode?.nodeId ??
-            meshEvent?.nodes.find((n) => n.local)?.nodeId ??
+            meshEvent?.nodes.find((node) => node.local)?.nodeId ??
             null
-        const engineBySwarmId = new Map(
+        const swarmById = new Map(
             (clusterNodes ?? []).map((node) => [node.nodeId, node])
         )
-        return serversData.items
-            .map((item) => ({
-                node: item,
-                presence: nodePresence(item, now, live, localId),
-            }))
-            .sort(comparePresence)
-            .map(({ node, presence }) => ({
-                nodeId: node.nodeId,
-                displayName: node.displayName,
-                status: node.status,
-                lastSeenAt: node.lastSeenAt,
-                presence,
-                engineState:
-                    clusterNodes === undefined
-                        ? null
-                        : nodeEngineState(
-                              node.swarmNodeId
-                                  ? engineBySwarmId.get(node.swarmNodeId)
-                                  : null
-                          ),
-                lifecycle: (() => {
-                    const swarmNode = node.swarmNodeId
-                        ? engineBySwarmId.get(node.swarmNodeId)
-                        : undefined
-                    return swarmNode
-                        ? {
-                              nodeId: swarmNode.nodeId,
-                              hostname: swarmNode.hostname,
-                              swarmRole: swarmNode.swarmRole,
-                              availability: swarmNode.availability,
-                              isMaster: swarmNode.isMaster,
-                          }
-                        : null
-                })(),
-            }))
-    }, [serversData, clusterNodes, meshEvent, localNode, now])
+        const allocationsByNode = new Map<
+            string,
+            { cpuMillicores: number; memoryMb: number; isEnabled: boolean }[]
+        >()
+        for (const allocation of allAllocations?.items ?? []) {
+            const list = allocationsByNode.get(allocation.serverNodeId) ?? []
+            list.push({
+                cpuMillicores: allocation.cpuMillicores,
+                memoryMb: allocation.memoryMb,
+                isEnabled: allocation.isEnabled,
+            })
+            allocationsByNode.set(allocation.serverNodeId, list)
+        }
 
-    const lifecycleNodes = useMemo(
-        () =>
-            rows
-                .map((row) => row.lifecycle)
-                .filter((node): node is LifecycleNode => node !== null),
-        [rows]
+        return serversData.items.map((item) => {
+            const swarm = item.swarmNodeId
+                ? (swarmById.get(item.swarmNodeId) ?? null)
+                : null
+            const status = nodeStatus({
+                registry: item,
+                engine: swarm
+                    ? {
+                          state: swarm.state,
+                          availability: swarm.availability,
+                      }
+                    : null,
+                now,
+                liveIds: live,
+                localNodeId: localId,
+            })
+            return {
+                nodeId: item.nodeId,
+                displayName: item.displayName,
+                registryStatus: item.status,
+                serverUrl: item.serverUrl,
+                lastSeenAt: item.lastSeenAt,
+                swarmNodeId: item.swarmNodeId ?? null,
+                status,
+                ledger: capacityLedger({
+                    ceiling: {
+                        cpuMillicores: item.maxCpuMillicores,
+                        memoryMb: item.maxMemoryMb,
+                    },
+                    allocations: allocationsByNode.get(item.nodeId) ?? [],
+                }),
+                metrics: reportedMetrics(item.metrics),
+                lifecycle: swarm
+                    ? {
+                          nodeId: swarm.nodeId,
+                          hostname: swarm.hostname,
+                          swarmRole: swarm.swarmRole,
+                          availability: swarm.availability,
+                          isMaster: swarm.isMaster,
+                      }
+                    : null,
+            }
+        })
+    }, [serversData, clusterNodes, meshEvent, localNode, allAllocations, now])
+
+    const allocationsKnown =
+        allAllocations !== undefined && !allocationsError
+    const sorted = sortNodeRows(rows, query.params.sort)
+    const health = useMemo(
+        () => clusterHealth(clusterNodes ?? []),
+        [clusterNodes]
     )
 
-    // No loading/error branch here: the suspense boundary owns the fallback, and a
-    // rejected read throws to the page's error boundary instead of rendering a
-    // second, competing verdict.
+    const liveCount = rows.filter(
+        (row) =>
+            row.status.presence === 'online' ||
+            row.status.presence === 'this-node'
+    ).length
+    const overCommitted = rows.filter((row) => row.ledger.overCommitted).length
+    const noCeiling = rows.filter(
+        (row) =>
+            row.ledger.ceiling.cpuMillicores === null &&
+            row.ledger.ceiling.memoryMb === null
+    ).length
 
-    const staleCount = rows.filter((r) => r.presence === 'stale').length
-    const offlineCount = rows.filter((r) => r.presence === 'offline').length
-    const counts: Record<PresenceFilter, number> = {
-        all: rows.length,
-        online: rows.filter((r) => isPresent(r.presence)).length,
-        stale: staleCount,
-        offline: offlineCount,
+    const narrowest = useMemo(() => {
+        if (!allocationsKnown)
+            return 'the allocation list has not loaded, so headroom is unknown'
+        const withCeiling = rows.filter(
+            (row) =>
+                row.ledger.ceiling.cpuMillicores !== null ||
+                row.ledger.ceiling.memoryMb !== null
+        )
+        if (withCeiling.length === 0) return 'no node has a ceiling yet'
+        const least = withCeiling.reduce((min, row) => {
+            const headroom = (candidate: NodeRow) =>
+                candidate.ledger.headroom.cpuMillicores ??
+                Number.POSITIVE_INFINITY
+            return headroom(row) < headroom(min) ? row : min
+        })
+        const cpu = least.ledger.headroom.cpuMillicores
+        const memory = least.ledger.headroom.memoryMb
+        const room = `${formatCpu(cpu)}${memory === null ? '' : ` · ${formatMemory(memory)}`}`
+        return `${nodeLabel(least)} has the least room: ${room} headroom`
+    }, [allocationsKnown, rows])
+
+    // The ledger sentence belongs on the ledger: the fleet tab states presence,
+    // the capacity tab states headroom (wave-3 37 §3).
+    const description =
+        tab === 'fleet'
+            ? `${formatNumber(liveCount)} live of ${formatNumber(rows.length)} registered`
+            : tab === 'membership'
+              ? 'One roster across the WireGuard mesh, the Swarm and the platform registry.'
+              : !allocationsKnown
+                ? 'The allocation list has not loaded, so committed and headroom are unavailable'
+                : `${formatNumber(overCommitted)} over-committed · ${formatNumber(noCeiling)} without a ceiling · ${narrowest}`
+
+    const membership = useMemo(
+        () =>
+            membershipRows({
+                registry: rows.map((row) => ({
+                    nodeId: row.nodeId,
+                    displayName: row.displayName,
+                    status: row.registryStatus,
+                    lastSeenAt: row.lastSeenAt,
+                    swarmNodeId: row.swarmNodeId,
+                })),
+                swarm: clusterNodes ?? [],
+                mesh: ingress?.mesh.members ?? [],
+            }),
+        [rows, clusterNodes, ingress]
+    )
+
+    const masterRow = master
+        ? (clusterNodes ?? []).find((node) => node.nodeId === master.nodeId)
+        : null
+
+    const [sortKey = '', sortDirection] = query.params.sort.split('.')
+    const sortState = {
+        key: sortKey === '' ? 'risk' : sortKey,
+        dir: sortDirection === 'desc' ? ('desc' as const) : ('asc' as const),
     }
-    const visible = rows.filter((r) => matchesFilter(r.presence, filter))
 
     return (
-        <div className="space-y-5">
-            <PageHeader
-                eyebrow="Nodes"
-                title="Node fleet"
-                description="Every node registered in the mesh and whether it is actually connected right now. Open a node to see its deployments, network identity and configuration."
-                badge={<ScopeLabel scope="mesh" />}
-                actions={
-                    <>
-                        {canManage ? (
-                            <Button
-                                type="button"
-                                size="sm"
-                                onClick={() => {
-                                    setAddOpen(true)
-                                }}
-                            >
-                                <Plus className="mr-1.5 size-4" />
-                                Add node
-                            </Button>
-                        ) : null}
-                        <Freshness dataUpdatedAt={dataUpdatedAt} />
-                    </>
-                }
-            />
+        <PageFrame
+            template="list"
+            eyebrow="Nodes"
+            title={TITLES[tab]}
+            description={description}
+            actions={
+                <>
+                    <Button
+                        type="button"
+                        size="sm"
+                        disabled={!canJoin}
+                        aria-describedby={
+                            canJoin ? undefined : 'add-node-reason'
+                        }
+                        onClick={() => {
+                            setAddOpen(true)
+                        }}
+                    >
+                        <Plus className="mr-1.5 size-4" aria-hidden />
+                        Add node
+                    </Button>
+                    <Freshness dataUpdatedAt={dataUpdatedAt} />
+                    {canJoin ? null : (
+                        <span
+                            id="add-node-reason"
+                            className="text-muted-foreground basis-full text-xs"
+                        >
+                            Adding a node needs the platform administrator
+                            capability.
+                        </span>
+                    )}
+                </>
+            }
+        >
+            <div className="space-y-4">
+                <StreamReconnectBanner status={streamStatus} />
 
-            <StreamReconnectBanner status={streamStatus} />
-
-            {rows.length === 1 ? (
-                <div
-                    role="note"
-                    className="border-border/60 bg-muted/30 flex flex-wrap items-center justify-between gap-2 rounded-lg border px-4 py-3 text-sm"
+                <nav
+                    aria-label="Nodes sections"
+                    className="flex gap-1 border-b"
                 >
-                    <span className="text-muted-foreground">
-                        <span className="text-foreground font-medium">
-                            This fleet has one node.
-                        </span>{' '}
-                        Add a second one before draining or removing this node,
-                        so its tasks have somewhere to move.
-                    </span>
-                    {canManage ? (
-                        <Button
+                    {TABS.map((item) => (
+                        <button
+                            key={item.id}
                             type="button"
-                            size="sm"
-                            variant="outline"
+                            aria-current={tab === item.id ? 'page' : undefined}
+                            className={
+                                tab === item.id
+                                    ? 'text-foreground border-foreground -mb-px border-b-2 px-3 py-2 text-sm font-medium'
+                                    : 'text-muted-foreground hover:text-foreground px-3 py-2 text-sm'
+                            }
                             onClick={() => {
-                                setAddOpen(true)
+                                setTab({ tab: item.id })
                             }}
                         >
-                            <Plus className="mr-1.5 size-4" /> Add a second node
-                        </Button>
-                    ) : null}
-                </div>
-            ) : null}
+                            {item.label}
+                        </button>
+                    ))}
+                </nav>
 
-            {staleCount + offlineCount > 0 ? (
-                <div
-                    role="note"
-                    className="border-border/60 bg-muted/30 flex items-start gap-2 rounded-lg border px-4 py-3 text-sm"
-                >
-                    <Info className="text-muted-foreground mt-0.5 size-4 shrink-0" />
-                    <p className="text-muted-foreground">
-                        {staleCount > 0 ? (
-                            <>
-                                <span className="text-foreground font-medium">
-                                    {staleCount} stale{' '}
-                                    {staleCount === 1 ? 'node' : 'nodes'}.
-                                </span>{' '}
-                                No heartbeat for 5 minutes to 24 hours —
-                                probably restarting or briefly partitioned.
-                            </>
-                        ) : null}
-                        {staleCount > 0 && offlineCount > 0 ? ' ' : null}
-                        {offlineCount > 0 ? (
-                            <>
-                                <span className="text-foreground font-medium">
-                                    {offlineCount} offline{' '}
-                                    {offlineCount === 1 ? 'node' : 'nodes'}.
-                                </span>{' '}
-                                Silent for over 24 hours, revoked, or never
-                                reported — only a row in the registry.
-                            </>
-                        ) : null}{' '}
-                        They stay listed because the registry keeps every node
-                        that ever joined.
-                    </p>
-                </div>
-            ) : null}
+                {clusterUnavailable ? (
+                    <PartialBanner
+                        message="The Swarm inventory did not answer, so engine state and scheduling are unknown."
+                        sources={['Swarm inventory']}
+                        onRetry={() => void refetchCluster()}
+                    />
+                ) : null}
 
-            {clusterUnavailable ? (
-                <p role="status" className="text-status-pending text-sm">
-                    The Swarm inventory could not be loaded, so Engine shows
-                    “Unavailable”.{' '}
-                    <Button
-                        variant="link"
-                        size="sm"
-                        className="h-auto p-0"
-                        onClick={() => void refetchCluster()}
-                    >
-                        Retry
-                    </Button>
-                </p>
-            ) : null}
+                {allocationsError && tab === 'capacity' ? (
+                    <PartialBanner
+                        message="The allocation list did not answer, so committed and headroom cannot be computed."
+                        sources={['Allocations']}
+                        onRetry={() => void refetchAllocations()}
+                    />
+                ) : null}
 
-            <Card>
-                <CardHeader>
-                    <div className="flex flex-wrap items-start justify-between gap-3">
-                        <div className="space-y-1.5">
-                            <CardTitle>Registered nodes</CardTitle>
-                            <CardDescription>
-                                Online first. Presence is live mesh evidence,
-                                Engine is the Docker engine’s own state, and
-                                “Registry” is the node’s record — it stays
-                                “registered” for a dead node.
-                            </CardDescription>
-                        </div>
-                        <div
-                            role="group"
-                            aria-label="Filter nodes by presence"
-                            className="flex gap-1"
-                        >
-                            {FILTERS.map((f) => (
-                                <Button
-                                    key={f.id}
-                                    type="button"
-                                    size="sm"
-                                    variant={
-                                        filter === f.id ? 'secondary' : 'ghost'
-                                    }
-                                    aria-pressed={filter === f.id}
-                                    onClick={() => {
-                                        setFilter(f.id)
-                                    }}
-                                >
-                                    {f.label}
-                                    <Badge
-                                        variant="outline"
-                                        className="ml-1.5 px-1.5 font-normal tabular-nums"
-                                    >
-                                        {counts[f.id]}
-                                    </Badge>
-                                </Button>
-                            ))}
-                        </div>
-                    </div>
-                </CardHeader>
-                <CardContent>
-                    <NodesTable
-                        rows={visible}
-                        totalCount={rows.length}
-                        onClearFilter={() => {
-                            setFilter('all')
+                {tab === 'fleet' ? (
+                    <FleetTab
+                        rows={sorted}
+                        filter={query.params.presence}
+                        onFilter={(presence) => {
+                            query.set({ presence })
                         }}
-                        canManage={canManage}
+                        sort={sortState}
+                        onSortChange={(next) => {
+                            query.set({
+                                sort:
+                                    next.dir === 'desc'
+                                        ? `${next.key}.desc`
+                                        : next.key,
+                            })
+                        }}
+                        canOperate={canOperate}
+                        canJoin={canJoin}
+                        search={query.params.q}
+                        onSearch={(q) => {
+                            query.set({ q })
+                        }}
                         onAddNode={() => {
                             setAddOpen(true)
                         }}
+                        onAction={(row, action) => {
+                            if (row.lifecycle) {
+                                setPendingAction({
+                                    node: row.lifecycle,
+                                    action,
+                                })
+                            }
+                        }}
+                        health={health}
+                        healthKnown={clusterNodes !== undefined && !clusterUnavailable}
+                        allocationsKnown={allocationsKnown}
+                        engineKnown={clusterNodes !== undefined}
+                    />
+                ) : tab === 'membership' ? (
+                    <MembershipTab
+                        rows={membership}
+                        plane={query.params.plane}
+                        onPlane={(plane) => {
+                            query.set({ plane: plane === 'mismatch' ? 'mismatch' : '' })
+                        }}
+                        health={health}
+                        healthKnown={clusterNodes !== undefined && !clusterUnavailable}
+                        engineKnown={clusterNodes !== undefined}
+                        master={
+                            master
+                                ? {
+                                      nodeId: master.nodeId,
+                                      term: master.term,
+                                      electedAt: master.electedAt,
+                                      heartbeatAt: master.heartbeatAt,
+                                  }
+                                : null
+                        }
+                        masterName={
+                            masterRow
+                                ? masterRow.hostname || masterRow.nodeId.slice(0, 12)
+                                : null
+                        }
+                        masterState={master?.state ?? null}
+                        canManage={canOperate}
+                        canJoin={canJoin}
                         onAction={(node, action) => {
                             setPendingAction({ node, action })
                         }}
+                        joinOpen={query.params.join === '1'}
+                        onToggleJoin={() => {
+                            query.set({
+                                join: query.params.join === '1' ? '' : '1',
+                            })
+                        }}
+                        joinPanel={
+                            <AddNodePanel
+                                meshNodeIds={(meshEvent?.nodes ?? []).map(
+                                    (node) => node.nodeId
+                                )}
+                                clusterNodes={(clusterNodes ?? []).map(
+                                    (node) => ({
+                                        nodeId: node.nodeId,
+                                        state: node.state,
+                                    })
+                                )}
+                            />
+                        }
+                        meshError={
+                            ingress?.mesh.available === false
+                                ? (ingress.mesh.lastError ??
+                                  'The node did not answer over the mesh.')
+                                : null
+                        }
                     />
-                </CardContent>
-            </Card>
+                ) : (
+                    <CapacityTab
+                        rows={sorted}
+                        pendingAdmissions={
+                            pendingAdmissions === undefined
+                                ? null
+                                : pendingAdmissions.items.length
+                        }
+                        allocationsKnown={allocationsKnown}
+                    />
+                )}
+
+                {rows.length > 1 && tab === 'fleet' ? (
+                    <p className="text-muted-foreground flex items-start gap-2 text-xs">
+                        <Info className="mt-0.5 size-4 shrink-0" aria-hidden />
+                        The registry keeps every node that ever joined, so a
+                        stale or offline row is evidence, not a list bug.
+                    </p>
+                ) : null}
+            </div>
+
             <AddNodeDialog
                 open={addOpen}
                 onClose={() => {
                     setAddOpen(false)
                 }}
-                meshNodeIds={(meshEvent?.nodes ?? []).map(
-                    (node) => node.nodeId
-                )}
+                meshNodeIds={(meshEvent?.nodes ?? []).map((node) => node.nodeId)}
                 clusterNodes={(clusterNodes ?? []).map((node) => ({
                     nodeId: node.nodeId,
                     state: node.state,
@@ -349,11 +469,17 @@ export function NodesView() {
             />
             <NodeLifecycleDialog
                 pending={pendingAction}
-                allNodes={lifecycleNodes}
+                allNodes={rows
+                    .map((row) => row.lifecycle)
+                    .filter(
+                        (node): node is LifecycleNode => node !== null
+                    )}
+                rows={rows}
+                allocationsKnown={allocationsKnown}
                 onClose={() => {
                     setPendingAction(null)
                 }}
             />
-        </div>
+        </PageFrame>
     )
 }

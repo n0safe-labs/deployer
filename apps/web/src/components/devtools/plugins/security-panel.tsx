@@ -11,15 +11,12 @@ import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import { Separator } from '@n0safe-labs/ui/components/shadcn/separator'
 import { Skeleton } from '@n0safe-labs/ui/components/shadcn/skeleton'
-import {
-    Table,
-    TableBody,
-    TableCell,
-    TableHead,
-    TableHeader,
-    TableRow,
-} from '@n0safe-labs/ui/components/shadcn/table'
 
+import { Time } from '@/components/dashboard/relative-time'
+import {
+    DataTableShell,
+    type DataTableColumn,
+} from '@/components/data-table/DataTableShell'
 import { authClient } from '@/lib/auth'
 
 import { useDevtoolsResource } from '../use-devtools-resource'
@@ -51,24 +48,6 @@ interface Passkey {
     createdAt: Date | string
     deviceType?: string
     backedUp?: boolean
-}
-
-function relativeTime(value: Date | string | null | undefined): string {
-    if (!value) return '—'
-    const date = value instanceof Date ? value : new Date(value)
-    if (Number.isNaN(date.getTime())) return '—'
-
-    const diffMs = date.getTime() - Date.now()
-    const abs = Math.abs(diffMs)
-    const minute = 60_000
-    const hour = 60 * minute
-    const day = 24 * hour
-
-    const fmt = new Intl.RelativeTimeFormat('en', { numeric: 'auto' })
-    if (abs < minute) return fmt.format(Math.round(diffMs / 1000), 'second')
-    if (abs < hour) return fmt.format(Math.round(diffMs / minute), 'minute')
-    if (abs < day) return fmt.format(Math.round(diffMs / hour), 'hour')
-    return fmt.format(Math.round(diffMs / day), 'day')
 }
 
 // ---------------------------------------------------------------------------
@@ -161,6 +140,48 @@ function PasskeysSection() {
 
     const list = passkeys ?? []
 
+    const columns: readonly DataTableColumn<(typeof list)[number]>[] = [
+        {
+            id: 'name',
+            header: 'Name',
+            priority: 1,
+            cell: (pk) => (
+                <span className="font-medium">{pk.name ?? 'Unnamed'}</span>
+            ),
+        },
+        {
+            id: 'type',
+            header: 'Type',
+            priority: 2,
+            cell: (pk) => (
+                <Badge variant="outline">{pk.deviceType ?? 'unknown'}</Badge>
+            ),
+        },
+        {
+            id: 'backed-up',
+            header: 'Backed up',
+            priority: 3,
+            cell: (pk) =>
+                pk.backedUp ? (
+                    <Badge variant="secondary">synced</Badge>
+                ) : (
+                    <span className="text-muted-foreground text-xs">
+                        device-only
+                    </span>
+                ),
+        },
+        {
+            id: 'added',
+            header: 'Added',
+            priority: 4,
+            cell: (pk) => (
+                <span className="text-xs">
+                    <Time iso={pk.createdAt} fallback="—" />
+                </span>
+            ),
+        },
+    ]
+
     return (
         <div className="space-y-2">
             <div className="flex items-center justify-between">
@@ -189,72 +210,36 @@ function PasskeysSection() {
                 </div>
             </div>
 
-            {list.length === 0 ? (
-                <Alert>
-                    <AlertTitle>No passkeys registered</AlertTitle>
-                    <AlertDescription className="text-xs">
-                        Agent Auth requires WebAuthn for mutating capabilities.
-                        Without a passkey, agent write requests fail with{' '}
-                        <code>WEBAUTHN_NOT_ENROLLED</code>.
-                    </AlertDescription>
-                </Alert>
-            ) : (
-                <div className="overflow-hidden rounded-lg border">
-                    <Table>
-                        <TableHeader>
-                            <TableRow>
-                                <TableHead>Name</TableHead>
-                                <TableHead>Type</TableHead>
-                                <TableHead>Backed up</TableHead>
-                                <TableHead>Added</TableHead>
-                                <TableHead />
-                            </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                            {list.map((pk) => (
-                                <TableRow key={pk.id}>
-                                    <TableCell className="font-medium">
-                                        {pk.name ?? 'Unnamed'}
-                                    </TableCell>
-                                    <TableCell>
-                                        <Badge variant="outline">
-                                            {pk.deviceType ?? 'unknown'}
-                                        </Badge>
-                                    </TableCell>
-                                    <TableCell>
-                                        {pk.backedUp ? (
-                                            <Badge variant="secondary">
-                                                synced
-                                            </Badge>
-                                        ) : (
-                                            <span className="text-muted-foreground text-xs">
-                                                device-only
-                                            </span>
-                                        )}
-                                    </TableCell>
-                                    <TableCell className="text-xs">
-                                        {relativeTime(pk.createdAt)}
-                                    </TableCell>
-                                    <TableCell>
-                                        <Button
-                                            size="sm"
-                                            variant="ghost"
-                                            disabled={deleting === pk.id}
-                                            onClick={() =>
-                                                void handleDelete(pk.id)
-                                            }
-                                        >
-                                            {deleting === pk.id
-                                                ? 'Deleting…'
-                                                : 'Delete'}
-                                        </Button>
-                                    </TableCell>
-                                </TableRow>
-                            ))}
-                        </TableBody>
-                    </Table>
-                </div>
-            )}
+            <DataTableShell
+                label="Passkeys"
+                caption="Passkeys registered on this account, with the device type, whether the credential is synced, and when it was added."
+                rows={list}
+                columns={columns}
+                rowKey={(pk) => pk.id}
+                mobileFamily="A"
+                rowActionsHeader={null}
+                empty={
+                    <Alert>
+                        <AlertTitle>No passkeys registered</AlertTitle>
+                        <AlertDescription className="text-xs">
+                            Agent Auth requires WebAuthn for mutating
+                            capabilities. Without a passkey, agent write requests
+                            fail with{' '}
+                            <code>WEBAUTHN_NOT_ENROLLED</code>.
+                        </AlertDescription>
+                    </Alert>
+                }
+                rowActions={(pk) => (
+                    <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={deleting === pk.id}
+                        onClick={() => void handleDelete(pk.id)}
+                    >
+                        {deleting === pk.id ? 'Deleting…' : 'Delete'}
+                    </Button>
+                )}
+            />
         </div>
     )
 }

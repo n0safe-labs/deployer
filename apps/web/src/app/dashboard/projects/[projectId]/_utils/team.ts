@@ -1,7 +1,10 @@
 /** Pure helpers for the project team page. */
 
+import type { ProjectRole } from '@deployer/auth'
+
 interface MemberLike {
     role: string
+    userId?: string
     acceptedAt: string | null
 }
 
@@ -12,10 +15,22 @@ export function memberState(
     return member.acceptedAt ? 'active' : 'pending'
 }
 
+/**
+ * Owners on a project.
+ *
+ * Ownership is `projects.ownerId`, NOT a collaborator row: the owner normally has no
+ * membership row at all, so filtering the list for `role === 'owner'` always answered 0
+ * and the last-owner guard never engaged (`P1-10`). A transfer keeps the new owner's
+ * row as `owner`, so those are counted too — once, not twice.
+ */
 export function countOwners(
-    members: readonly Pick<MemberLike, 'role'>[]
+    ownerId: string | null | undefined,
+    members: readonly Pick<MemberLike, 'role' | 'userId'>[]
 ): number {
-    return members.filter((m) => m.role === 'owner').length
+    const collaboratorOwners = members.filter(
+        (m) => m.role === 'owner' && m.userId !== ownerId
+    ).length
+    return (ownerId ? 1 : 0) + collaboratorOwners
 }
 
 /** The last remaining owner can be neither demoted nor removed. */
@@ -24,6 +39,41 @@ export function isSoleOwner(
     ownerCount: number
 ): boolean {
     return member.role === 'owner' && ownerCount <= 1
+}
+
+/** One row of the team table: a collaborator, or the composed owner row. */
+export interface TeamMember {
+    id: string
+    userId: string
+    role: ProjectRole
+    invitedAt: string
+    acceptedAt: string | null
+}
+
+/**
+ * The owner is not a collaborator row (ownership lives on the project), so the
+ * page composes one from `project.ownerId`. Without it the table omits the only
+ * person who can delete the project. A collaborator row for the same user wins —
+ * never render one person twice.
+ */
+export function withOwnerRow<T extends { userId: string }>(
+    project: { id: string; ownerId: string; createdAt: string },
+    members: readonly T[]
+): readonly (T | TeamMember)[] {
+    const hasOwnerRow = members.some(
+        (member) => member.userId === project.ownerId
+    )
+    if (hasOwnerRow) return members
+    return [
+        {
+            id: `owner:${project.id}`,
+            userId: project.ownerId,
+            role: 'owner',
+            invitedAt: project.createdAt,
+            acceptedAt: project.createdAt,
+        },
+        ...members,
+    ]
 }
 
 /**
@@ -83,7 +133,7 @@ export function inviteRevokeUndo(input: {
         return {
             canUndo: false,
             explanation:
-                'This invite cannot be restored from here — send a new invitation from Invite member.',
+                'This invite cannot be restored from here — send a new invitation from Invite person.',
         }
     if (input.role === 'owner')
         return {
@@ -126,7 +176,7 @@ export function memberSummary(
  * label, never the raw id: an id is not an identity, and showing one leaks an
  * internal handle where a person's name belongs.
  */
-export const FALLBACK_MEMBER_NAME = 'Teammate'
+export const FALLBACK_MEMBER_NAME = 'Unknown person'
 
 export interface MemberProfileLike {
     id: string

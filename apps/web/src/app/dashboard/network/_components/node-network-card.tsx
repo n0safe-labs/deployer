@@ -1,6 +1,6 @@
 'use client'
 
-import { ArrowRight, Waypoints } from 'lucide-react'
+import { Waypoints } from 'lucide-react'
 
 import {
     Card,
@@ -10,13 +10,13 @@ import {
     CardTitle,
 } from '@n0safe-labs/ui/components/shadcn/card'
 
+import { Time } from '@/components/dashboard/relative-time'
 import {
     useIngress,
     useListNodeNetworkConfigs,
 } from '@/domains/reachability/hooks'
-import { AuthDashboardNetworkMesh } from '@/routes'
 
-import { Age, LinkPathBadge, Mono } from './network-copy'
+import { LinkPathBadge, Mono } from './network-copy'
 
 /** Label a node member carries with its platform node id (mirrors `MEMBER_LABEL_NODE_ID`). */
 const NODE_ID_LABEL = 'deployer.node-id'
@@ -40,14 +40,9 @@ export function NodeNetworkCard({ nodeId }: { nodeId: string }) {
     return (
         <Card>
             <CardHeader>
-                <CardTitle className="flex items-center justify-between gap-2">
-                    <span className="flex items-center gap-2">
-                        <Waypoints className="size-4" />
-                        Network
-                    </span>
-                    <AuthDashboardNetworkMesh.Link className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1 text-sm font-normal">
-                        Mesh <ArrowRight className="size-4" />
-                    </AuthDashboardNetworkMesh.Link>
+                <CardTitle className="flex items-center gap-2">
+                    <Waypoints aria-hidden className="size-4" />
+                    Network
                 </CardTitle>
                 <CardDescription>
                     This node in the WireGuard mesh, as the node serving this
@@ -78,7 +73,9 @@ export function NodeNetworkCard({ nodeId }: { nodeId: string }) {
                                 <span className="text-muted-foreground">
                                     Last handshake
                                 </span>
-                                <Age at={member.link.latestHandshakeAt} />
+                                <Time
+                                    iso={member.link.latestHandshakeAt}
+                                />
                             </div>
                         )}
                     </>
@@ -88,7 +85,7 @@ export function NodeNetworkCard({ nodeId }: { nodeId: string }) {
                         Declared public address
                     </span>
                     {publicAddress === null ? (
-                        <span className="text-muted-foreground">none</span>
+                        <span className="text-muted-foreground">—</span>
                     ) : (
                         <Mono>{publicAddress}</Mono>
                     )}

@@ -1,0 +1,106 @@
+'use client'
+
+import { StandardLinkOptions, StandardLinkPlugin } from '@orpc/client/standard'
+
+import { SETUP_CLAIM_HEADER } from '@deployer/bff-contracts'
+
+import type { ClientContext } from '@orpc/client'
+
+/**
+ * The setup claim token, as this tab holds it.
+ *
+ * The installer prints `setup.<host>/?claim=…`. That token proves the caller
+ * received the URL printed on the host's console, and the orchestrator requires
+ * it on every mutating setup procedure. It is adopted ONCE from the URL and kept
+ * in `sessionStorage` — not localStorage: it belongs to this onboarding window,
+ * and a reload (or the wizard's own reconnect) must keep working without the
+ * token going back through the address bar.
+ */
+const STORAGE_KEY = 'deployer.setup.claim'
+
+/** Read `?claim=` from a query string, or `null` when it is not there. */
+export function setupClaimFromQuery(query: string): string | null {
+    const value = new URLSearchParams(query).get('claim')
+    return value === null || value.trim().length === 0 ? null : value.trim()
+}
+
+/**
+ * Remember the claim from the URL, then return the token to use.
+ *
+ * A reload after the first visit has no `?claim=`; `sessionStorage` is what makes
+ * that work. The token is then REMOVED from the address bar: a URL is the thing
+ * people screenshot, bookmark and paste into a chat, and this one is a credential.
+ */
+export function adoptSetupClaim(query: string): string | null {
+    const fromUrl = setupClaimFromQuery(query)
+    if (fromUrl === null) return readSetupClaim()
+
+    try {
+        sessionStorage.setItem(STORAGE_KEY, fromUrl)
+    } catch {
+        // Private mode can refuse writes; the URL's own value is still usable.
+    }
+
+    try {
+        const url = new URL(window.location.href)
+        url.searchParams.delete('claim')
+        window.history.replaceState(
+            null,
+            '',
+            `${url.pathname}${url.search}${url.hash}`
+        )
+    } catch {
+        // No history API: the token stays in the URL. It is still stored.
+    }
+
+    return fromUrl
+}
+
+/** The claim this tab already holds, if any. */
+export function readSetupClaim(): string | null {
+    if (typeof window === 'undefined') return null
+    try {
+        const stored = sessionStorage.getItem(STORAGE_KEY)
+        return stored === null || stored.length === 0 ? null : stored
+    } catch {
+        return null
+    }
+}
+
+/**
+ * Attaches the claim to every call this app makes.
+ *
+ * A LINK PLUGIN rather than a per-call context: the token is needed on
+ * `triggerInitialize`, `probeDatabase`, `joinMesh`, `issueMeshToken` and
+ * `getPreflight`, and the procedure that gains the requirement next is exactly
+ * the one someone would forget. The orchestrator ignores the header where it is
+ * not required, so sending it unconditionally is the cheap correct answer.
+ */
+export class SetupClaimLinkPlugin<
+    T extends ClientContext,
+> implements StandardLinkPlugin<T> {
+    public readonly name = 'setup-claim'
+
+    init(link: StandardLinkOptions<T>): StandardLinkOptions<T> {
+        const transportInterceptors = link.transportInterceptors ?? []
+
+        return {
+            ...link,
+            transportInterceptors: [
+                ...transportInterceptors,
+                async (options) => {
+                    // Server-side render has no `sessionStorage` and makes no
+                    // claim-bearing call: the page's data comes from props.
+                    const claim = readSetupClaim()
+                    if (claim !== null) {
+                        options.request.headers = {
+                            ...options.request.headers,
+                            [SETUP_CLAIM_HEADER]: claim,
+                        }
+                    }
+                    return options.next(options)
+                },
+            ],
+        }
+    }
+}

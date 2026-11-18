@@ -20,6 +20,7 @@ import {
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import { Input } from '@n0safe-labs/ui/components/shadcn/input'
 import { Toggle } from '@n0safe-labs/ui/components/shadcn/toggle'
+import { useSafeQueryParamStatesFromZod } from '@n0safe-labs/use-safe-query-param-states-from-zod'
 
 import type { DockerContainerLogEntry } from '@deployer/contracts-entities'
 
@@ -32,18 +33,22 @@ import {
     useDockerContainerLogsSnapshot,
     useDockerContainerLogsStream,
 } from '@/domains/docker/hooks'
-import { formatDateTime } from '@/lib/format/date'
+import { formatClock } from '@/lib/format/date'
+import { AuthDashboardProjectsProjectIdServicesServiceId } from '@/routes'
+import { useParams } from '@/routes/hooks'
 
 import {
     InlineError,
     SectionHeading,
 } from '../../../../../_components/workload/WorkloadStates'
-import { DeploymentLogsViewer } from '../../deployments/_components/deployment-logs-viewer'
+import { serviceLogsQuerySchema } from '../_models/service-logs-query'
 import {
     latestDeployment,
     preferredContainer,
     serviceOutputState,
 } from '../_utils/service-output'
+
+import { DeploymentLogsViewer } from './deployment-logs-viewer'
 
 import type {
     DeploymentLite,
@@ -79,13 +84,16 @@ export function ServiceOutputTab({
     containersError: unknown
     onRetryContainers: () => void
 }) {
-    const [source, setSource] = useState<'container' | 'deployment'>(
-        'container'
+    const [query, setQuery] = useSafeQueryParamStatesFromZod(
+        serviceLogsQuerySchema,
+        { history: 'replace' }
     )
-    const [selectedContainerId, setSelectedContainerId] = useState<
-        string | null
-    >(null)
-    const [searchTerm, setSearchTerm] = useState('')
+    const source = query.source === 'deployment' ? 'deployment' : 'container'
+    const selectedContainerId = query.container === '' ? null : query.container
+    const searchTerm = query.q
+    const setSource = (next: 'container' | 'deployment') => {
+        setQuery({ source: next })
+    }
     const [isPaused, setIsPaused] = useState(false)
     const [isAutoScroll, setIsAutoScroll] = useState(true)
     const [isWrapEnabled, setIsWrapEnabled] = useState(true)
@@ -94,6 +102,11 @@ export function ServiceOutputTab({
     >(null)
     const [copied, setCopied] = useState(false)
     const viewportRef = useRef<HTMLDivElement | null>(null)
+    const params = useParams(AuthDashboardProjectsProjectIdServicesServiceId)
+    const serviceHref = AuthDashboardProjectsProjectIdServicesServiceId({
+        projectId: params.projectId,
+        serviceId: params.serviceId,
+    })
 
     const runningCount = containers.filter(
         (container) => container.status === 'running'
@@ -152,7 +165,7 @@ export function ServiceOutputTab({
         () =>
             displayed.map(
                 (entry) =>
-                    `${formatDateTime(entry.timestamp)} [${entry.stream}] ${entry.message}`
+                    `${formatClock(entry.timestamp)} [${entry.stream}] ${entry.message}`
             ),
         [displayed]
     )
@@ -180,6 +193,10 @@ export function ServiceOutputTab({
                         icon={ScrollText}
                         title="No deployment yet"
                         description="This service has not been deployed, so there is no build or deploy output to read."
+                        action={{
+                            label: 'Open the service',
+                            href: serviceHref,
+                        }}
                     />
                 )}
             </div>
@@ -246,6 +263,10 @@ export function ServiceOutputTab({
                     icon={ScrollText}
                     title="This service has not been started yet"
                     description="No container exists for it and it has no deployments. Process output appears after the first deploy starts a replica."
+                    action={{
+                        label: 'Open the service',
+                        href: serviceHref,
+                    }}
                 />
             </div>
         )
@@ -294,7 +315,7 @@ export function ServiceOutputTab({
                     id="service-output-replica"
                     value={selectedContainer?.id ?? ''}
                     onChange={(event) => {
-                        setSelectedContainerId(event.target.value || null)
+                        setQuery({ container: event.target.value })
                         setPausedSnapshot(null)
                         setIsPaused(false)
                     }}
@@ -319,11 +340,11 @@ export function ServiceOutputTab({
 
                 <div className="ml-auto flex flex-wrap items-center gap-2">
                     <div className="relative">
-                        <Search className="text-muted-foreground pointer-events-none absolute top-2.5 left-3 h-4 w-4" />
+                        <Search aria-hidden className="text-muted-foreground pointer-events-none absolute top-2.5 left-3 size-4" />
                         <Input
                             value={searchTerm}
                             onChange={(event) => {
-                                setSearchTerm(event.target.value)
+                                setQuery({ q: event.target.value })
                             }}
                             className="border-border/70 bg-background/70 h-9 w-56 pl-9"
                             placeholder="Search output"
@@ -345,9 +366,9 @@ export function ServiceOutputTab({
                         className="h-8 gap-1.5"
                     >
                         {isPaused ? (
-                            <Play className="h-3.5 w-3.5" />
+                            <Play aria-hidden className="size-4" />
                         ) : (
-                            <Pause className="h-3.5 w-3.5" />
+                            <Pause aria-hidden className="size-4" />
                         )}
                         {isPaused ? 'Resume' : 'Pause'}
                     </Toggle>
@@ -367,7 +388,7 @@ export function ServiceOutputTab({
                         onPressedChange={setIsWrapEnabled}
                         className="h-8 gap-1.5"
                     >
-                        <WrapText className="h-3.5 w-3.5" /> Wrap
+                        <WrapText aria-hidden className="size-4" /> Wrap
                     </Toggle>
                     <Button
                         type="button"
@@ -387,9 +408,9 @@ export function ServiceOutputTab({
                         }}
                     >
                         {copied ? (
-                            <Check className="size-3.5" />
+                            <Check aria-hidden className="size-4" />
                         ) : (
-                            <Copy className="size-3.5" />
+                            <Copy aria-hidden className="size-4" />
                         )}
                         {copied ? 'Copied' : 'Copy'}
                     </Button>
@@ -411,17 +432,19 @@ export function ServiceOutputTab({
                             URL.revokeObjectURL(url)
                         }}
                     >
-                        <Download className="size-3.5" /> Download
+                        <Download aria-hidden className="size-4" /> Download
                     </Button>
                 </div>
             </div>
+
+            <p className="text-muted-foreground text-xs">times in UTC</p>
 
             <div
                 ref={viewportRef}
                 role="log"
                 aria-label={`Output of ${selectedContainer?.name ?? 'this service'}`}
                 tabIndex={0}
-                className={`border-border/60 max-h-[60vh] min-h-72 overflow-auto rounded-xl border bg-[#070b14] px-4 py-3 font-mono text-[13px] leading-5 text-slate-200 ${isWrapEnabled ? 'break-words whitespace-pre-wrap' : 'whitespace-pre'}`}
+                className={`border-border/60 max-h-[60dvh] min-h-72 overflow-auto rounded-xl border bg-[#070b14] px-4 py-3 font-mono text-[13px] leading-5 text-slate-200 ${isWrapEnabled ? 'break-words whitespace-pre-wrap' : 'whitespace-pre'}`}
                 onScroll={(event) => {
                     const element = event.currentTarget
                     const atBottom =
@@ -441,7 +464,7 @@ export function ServiceOutputTab({
                             }
                         >
                             <span className="text-slate-400">
-                                [{formatDateTime(entry.timestamp)}]
+                                [{formatClock(entry.timestamp)}]
                             </span>{' '}
                             {entry.stream === 'stderr' ? (
                                 <span className="text-amber-300">[stderr]</span>
@@ -459,7 +482,7 @@ export function ServiceOutputTab({
                     <FilteredEmptyState
                         label="No output line matches the current search."
                         onClear={() => {
-                            setSearchTerm('')
+                            setQuery({ q: '' })
                         }}
                         className="text-slate-300"
                     />

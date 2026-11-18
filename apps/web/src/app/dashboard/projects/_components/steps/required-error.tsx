@@ -14,14 +14,16 @@ export function requiredMessage(
 
 /** Inline "required" error shown next to the field once the operator has left it empty. */
 export function RequiredError({
+    id,
     touched,
     value,
     message,
 }: {
+    id?: string
     touched: boolean
     value: unknown
     message: string
 }) {
     const text = requiredMessage(touched, value, message)
-    return text ? <FieldError>{text}</FieldError> : null
+    return text ? <FieldError id={id}>{text}</FieldError> : null
 }

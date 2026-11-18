@@ -99,7 +99,7 @@ export function StatStripItem({
     return (
         <div className={cn('flex items-center gap-2', className)} title={title}>
             {Icon ? (
-                <Icon className="text-muted-foreground size-3.5 shrink-0" />
+                <Icon aria-hidden className="text-muted-foreground size-4 shrink-0" />
             ) : null}
             <span className="text-muted-foreground text-xs">{label}</span>
             {loading ? (

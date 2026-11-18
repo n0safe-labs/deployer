@@ -19,8 +19,10 @@ export const fleetServer = (over: Record<string, unknown> = {}) => ({
     metrics: {
         cpuUsage: 0.25,
         memoryUsage: 0.5,
-        activeStreams: 1,
-        queueDepth: 0,
+        cpuMillicores: 4000,
+        memoryTotalMb: 8192,
+        memoryUsedMb: 4096,
+        runningContainers: 2,
         reportedAt: minutesAgo(1),
     },
     allocationSummary: { services: 2, cpuMillicores: 1000, memoryMb: 2048 },
@@ -142,6 +144,19 @@ export const fleetFixtures: FixtureMap = {
     // The suspense variant returns the same data; a stub is not a promise, so a
     // view rendered outside a Suspense boundary still sees it synchronously.
     useFleetServersSuspense: { empty: { items: [] }, populated: fleetServers },
+    useFleetMetricsHistory: {
+        empty: { nodeId: NODE_A, windowMinutes: 60, points: [] },
+        populated: {
+            nodeId: NODE_A,
+            windowMinutes: 60,
+            points: [
+                { at: minutesAgo(3), cpuUsage: 0.18, memoryUsage: 0.42 },
+                // A bucket with no sample: the chart breaks its line here.
+                { at: minutesAgo(2), cpuUsage: null, memoryUsage: null },
+                { at: minutesAgo(1), cpuUsage: 0.25, memoryUsage: 0.5 },
+            ],
+        },
+    },
     useFleetAllocations: {
         empty: { items: [] },
         populated: {

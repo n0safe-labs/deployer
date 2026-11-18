@@ -6,7 +6,7 @@
  * React hooks for service management with automatic cache invalidation.
  */
 
-import { useQuery, useMutation } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query'
 
 import { wrapWithInvalidations } from '../shared/helpers'
 import { useStreamedInvalidation } from '../shared/use-streamed-invalidation'
@@ -35,10 +35,14 @@ function isServiceIdUsable(
     return typeof serviceId === 'string' && UUID_RE.test(serviceId)
 }
 
+/** A new filter/page key keeps the rows on screen while the next page lands. */
 export function useServiceList(
     input: Parameters<typeof serviceEndpoints.crud.list.call>[0]
 ) {
-    return useQuery(serviceEndpoints.crud.list.queryOptions({ input }))
+    return useQuery({
+        ...serviceEndpoints.crud.list.queryOptions({ input }),
+        placeholderData: keepPreviousData,
+    })
 }
 
 const SERVICE_STREAM_KEYS: readonly QueryKey[] = [

@@ -1,33 +1,46 @@
-import { Compass, LogIn } from 'lucide-react'
-
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 
-import { AuthSignin, Home } from '@/routes'
+import { PublicShell } from '@/components/public/PublicShell'
+import { getSessionFromCookie } from '@/lib/auth/cookie-session'
+import { AuthDashboard, AuthSignin } from '@/routes'
 
-export default function NotFound() {
+
+import type { Metadata } from 'next'
+
+export const metadata: Metadata = {
+    title: 'Not found',
+    description: 'This address does not exist on this install',
+}
+
+/**
+ * One 404 for both audiences (wave-3/32 §2, AUDIT D7): a signed-in operator is
+ * offered the console, a stranger the sign-in gate. Neither is told to sign in
+ * when they already hold a session, and `Home` — a route that no longer exists —
+ * is gone.
+ */
+export default async function NotFound() {
+    const session = await getSessionFromCookie()
+    const signedIn = session !== null
+
     return (
-        <div className="flex min-h-[60vh] flex-1 flex-col items-center justify-center px-6 py-16 text-center">
-            <div className="bg-muted flex size-14 items-center justify-center rounded-full">
-                <Compass className="text-muted-foreground size-7" aria-hidden />
-            </div>
-            <h1 className="mt-5 text-xl font-semibold tracking-tight">
-                Page not found
-            </h1>
-            <p className="text-muted-foreground mt-1.5 max-w-md text-sm">
-                This address does not exist, or it moved. Check the link, or go
-                back to a page you know.
-            </p>
-            <div className="mt-5 flex flex-wrap justify-center gap-2">
+        <PublicShell
+            eyebrow="Deployer"
+            title="Page not found"
+            description={
+                signedIn
+                    ? 'This address does not exist on this install, or it moved. The console is one click away.'
+                    : 'This address does not exist on this install, or it moved. Sign in to reach the console.'
+            }
+            actions={
                 <Button asChild size="sm">
-                    <AuthSignin.Link>
-                        <LogIn className="size-3.5" />
-                        Sign in
-                    </AuthSignin.Link>
+                    {signedIn ? (
+                        <AuthDashboard.Link>Open the command center</AuthDashboard.Link>
+                    ) : (
+                        <AuthSignin.Link>Sign in</AuthSignin.Link>
+                    )}
                 </Button>
-                <Button asChild size="sm" variant="ghost">
-                    <Home.Link>Home</Home.Link>
-                </Button>
-            </div>
-        </div>
+            }
+            footer="Check the link you followed. A wrong address never changes anything on the host."
+        />
     )
 }

@@ -1,59 +1,57 @@
 import { describe, expect, it } from 'vitest'
 
 import {
-    buildProjectGlance,
-    matchesProjectQuery,
-    sortProjects,
+    PROJECT_PAGE_SIZE,
+    projectDeleteScope,
+    projectListInput,
+    projectListSort,
+    projectRunHref,
 } from '../project-overview'
 
-const p = (id: string, name: string, updatedAt = '2026-10-01T00:00:00Z') => ({
-    id,
-    name,
-    description: null,
-    createdAt: '2026-09-01T00:00:00Z',
-    updatedAt,
-})
-
-describe('project overview helpers', () => {
-    const beta = p('p1', 'beta')
-    const projects = [beta, p('p2', 'alpha', '2026-10-05T00:00:00Z')]
-    const services = [
-        { id: 's1', projectId: 'p1' },
-        { id: 's2', projectId: 'p1', parentId: 's1' },
-        { id: 's3', projectId: 'p2' },
-    ]
-    const deployments = [
-        {
-            id: 'd1',
-            serviceId: 's1',
-            status: 'failed',
-            createdAt: '2026-10-02T00:00:00Z',
-        },
-        {
-            id: 'd2',
-            serviceId: 's2',
-            status: 'success',
-            createdAt: '2026-10-03T00:00:00Z',
-        },
-    ]
-
-    it('counts only top-level services and finds the latest deployment across all services', () => {
-        const g = buildProjectGlance(projects, services, deployments)
-        expect(g.get('p1')?.servicesCount).toBe(1)
-        expect(g.get('p1')?.lastDeployment?.id).toBe('d2')
-        expect(g.get('p2')?.lastDeployment).toBeNull()
+describe('project list helpers', () => {
+    it('maps the URL sort to a field the contract accepts', () => {
+        expect(projectListSort('')).toEqual({ key: 'updatedAt', dir: 'desc' })
+        expect(projectListSort('name')).toEqual({ key: 'name', dir: 'asc' })
+        expect(projectListSort('name.desc')).toEqual({
+            key: 'name',
+            dir: 'desc',
+        })
+        // An unknown key must not reach the API as `sortBy`.
+        expect(projectListSort('lastDeploy')).toEqual({
+            key: 'updatedAt',
+            dir: 'desc',
+        })
     })
 
-    it('sorts', () => {
-        const g = buildProjectGlance(projects, services, deployments)
-        expect(sortProjects(projects, 'name', g)[0]?.name).toBe('alpha')
-        expect(sortProjects(projects, 'updated', g)[0]?.id).toBe('p2')
-        expect(sortProjects(projects, 'lastDeploy', g)[0]?.id).toBe('p1')
+    it('pages the server read and trims the search text', () => {
+        expect(
+            projectListInput({ q: '  shop  ', sort: '', page: 1 }).query
+        ).toEqual({
+            limit: PROJECT_PAGE_SIZE,
+            offset: 0,
+            sortBy: 'updatedAt',
+            sortDirection: 'desc',
+            q: 'shop',
+        })
+        expect(
+            projectListInput({ q: '', sort: 'name', page: 3 }).query.offset
+        ).toBe(2 * PROJECT_PAGE_SIZE)
+        expect(
+            projectListInput({ q: '', sort: '', page: 1 }).query
+        ).not.toHaveProperty('q')
     })
 
-    it('matches name, id and description', () => {
-        expect(matchesProjectQuery(beta, 'BET')).toBe(true)
-        expect(matchesProjectQuery(beta, 'p1')).toBe(true)
-        expect(matchesProjectQuery(beta, 'zzz')).toBe(false)
+    it('addresses a run, not the service that owns it', () => {
+        expect(projectRunHref('d1')).toBe('/dashboard/deployments/d1')
+    })
+
+    it('names a blast radius past any client window', () => {
+        // The old join counted a 100-row window: this project would read 0.
+        expect(
+            projectDeleteScope({ services: 250, environments: 12 })
+        ).toBe('250 services and 12 environments')
+        expect(projectDeleteScope({ services: 1, environments: 1 })).toBe(
+            '1 service and 1 environment'
+        )
     })
 })

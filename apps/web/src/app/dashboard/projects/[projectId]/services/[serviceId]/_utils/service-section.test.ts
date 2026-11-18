@@ -12,6 +12,11 @@ describe('service section from URL segment', () => {
         expect(DEFAULT_SERVICE_SECTION).toBe('overview')
     })
 
+    it('is three tabs; deployments is an outbound link, not a tab', () => {
+        expect(SERVICE_SECTIONS).toEqual(['overview', 'logs', 'configuration'])
+        expect(serviceSectionFromSegment('deployments')).toBe('overview')
+    })
+
     it('keeps every routed section', () => {
         for (const section of SERVICE_SECTIONS) {
             expect(serviceSectionFromSegment(section)).toBe(section)

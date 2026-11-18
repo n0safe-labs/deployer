@@ -4,27 +4,33 @@ import {
     DEFAULT_NODE_TAB,
     isNodeTab,
     NODE_TABS,
-    nodeTabSchema,
+    nodeTabFrom,
 } from './node-tab'
 
 describe('node tab URL param', () => {
-    it('defaults to overview when `tab` is absent', () => {
-        expect(nodeTabSchema.parse({})).toEqual({ tab: 'overview' })
-        expect(DEFAULT_NODE_TAB).toBe('overview')
+    it('defaults to workloads when `tab` is absent', () => {
+        expect(nodeTabFrom(null)).toBe('workloads')
+        expect(nodeTabFrom(undefined)).toBe('workloads')
+        expect(DEFAULT_NODE_TAB).toBe('workloads')
     })
 
     it('keeps every valid tab', () => {
         for (const tab of NODE_TABS) {
-            expect(nodeTabSchema.parse({ tab })).toEqual({ tab })
+            expect(nodeTabFrom(tab)).toBe(tab)
+            expect(isNodeTab(tab)).toBe(true)
         }
     })
 
-    it('rejects unknown tabs so the URL cannot select a missing panel', () => {
-        expect(nodeTabSchema.safeParse({ tab: 'not-a-tab' }).success).toBe(
-            false
-        )
+    it('maps the four removed tabs onto their replacement', () => {
+        expect(nodeTabFrom('overview')).toBe('workloads')
+        expect(nodeTabFrom('deployments')).toBe('workloads')
+        expect(nodeTabFrom('fleet')).toBe('workloads')
+        expect(nodeTabFrom('configuration')).toBe('settings')
+    })
+
+    it('falls back instead of rendering a missing panel', () => {
         expect(isNodeTab('not-a-tab')).toBe(false)
         expect(isNodeTab(undefined)).toBe(false)
-        expect(isNodeTab('fleet')).toBe(true)
+        expect(nodeTabFrom('not-a-tab')).toBe(DEFAULT_NODE_TAB)
     })
 })

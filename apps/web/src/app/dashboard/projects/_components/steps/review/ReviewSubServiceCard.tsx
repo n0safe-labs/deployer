@@ -57,61 +57,61 @@ function factsFor(svc: SubServiceSummary): Fact[] {
         facts.push({
             label: 'Port',
             value: String(port),
-            icon: <Box className="size-3" />,
+            icon: <Box aria-hidden className="size-4" />,
         })
     if (svc.visibility)
         facts.push({
             label: 'Visibility',
             value: svc.visibility === 'public' ? 'Public' : 'Private',
-            icon: <Globe className="size-3" />,
+            icon: <Globe aria-hidden className="size-4" />,
         })
     if (svc.visibility === 'public')
         facts.push({
             label: 'TLS',
             value: describeTls(svc.tls),
-            icon: <Lock className="size-3" />,
+            icon: <Lock aria-hidden className="size-4" />,
         })
     if (svc.customDomains && svc.customDomains.length > 0)
         facts.push({
             label: 'Domains',
             value: svc.customDomains.join(', '),
-            icon: <Globe className="size-3" />,
+            icon: <Globe aria-hidden className="size-4" />,
         })
     if (svc.replicas && svc.replicas > 1)
         facts.push({
             label: 'Replicas',
             value: String(svc.replicas),
-            icon: <Boxes className="size-3" />,
+            icon: <Boxes aria-hidden className="size-4" />,
         })
     if (svc.restart && svc.restart !== 'no')
         facts.push({
-            label: 'Restart',
+            label: 'Restart policy',
             value: svc.restart,
-            icon: <RotateCw className="size-3" />,
+            icon: <RotateCw aria-hidden className="size-4" />,
         })
     if (svc.environment && Object.keys(svc.environment).length > 0)
         facts.push({
-            label: 'Env overrides',
+            label: 'Environment overrides',
             value: String(Object.keys(svc.environment).length),
-            icon: <KeyRound className="size-3" />,
+            icon: <KeyRound aria-hidden className="size-4" />,
         })
     if (svc.volumes && svc.volumes.length > 0)
         facts.push({
             label: 'Volumes',
             value: String(svc.volumes.length),
-            icon: <MemoryStick className="size-3" />,
+            icon: <MemoryStick aria-hidden className="size-4" />,
         })
     if (svc.dependsOn && svc.dependsOn.length > 0)
         facts.push({
             label: 'Depends on',
             value: svc.dependsOn.join(', '),
-            icon: <GitBranch className="size-3" />,
+            icon: <GitBranch aria-hidden className="size-4" />,
         })
     if (svc.healthCheck?.test && svc.healthCheck.test.length > 0)
         facts.push({
             label: 'Health check',
             value: svc.healthCheck.test.join(' '),
-            icon: <GitBranch className="size-3" />,
+            icon: <GitBranch aria-hidden className="size-4" />,
         })
     if (svc.resources?.cpus || svc.resources?.memory)
         facts.push({
@@ -122,7 +122,7 @@ function factsFor(svc: SubServiceSummary): Fact[] {
             ]
                 .filter(Boolean)
                 .join(' / '),
-            icon: <Cpu className="size-3" />,
+            icon: <Cpu aria-hidden className="size-4" />,
         })
     return facts
 }
@@ -147,9 +147,9 @@ export function ReviewSubServiceCard({
                         className="hover:bg-muted/30 flex w-full items-center gap-2 px-3 py-2.5 text-left"
                     >
                         {open ? (
-                            <ChevronDown className="text-muted-foreground size-3.5 shrink-0" />
+                            <ChevronDown aria-hidden className="text-muted-foreground size-4 shrink-0" />
                         ) : (
-                            <ChevronRight className="text-muted-foreground size-3.5 shrink-0" />
+                            <ChevronRight aria-hidden className="text-muted-foreground size-4 shrink-0" />
                         )}
                         <span className="bg-primary/10 text-primary flex size-6 shrink-0 items-center justify-center rounded-md text-xs">
                             {String(index + 1)}

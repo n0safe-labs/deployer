@@ -1,26 +1,8 @@
 'use client'
 
-import { TriangleAlert } from 'lucide-react'
-import { useState } from 'react'
 import { toast } from 'sonner'
 
-import {
-    Alert,
-    AlertDescription,
-    AlertTitle,
-} from '@n0safe-labs/ui/components/shadcn/alert'
-import { Button } from '@n0safe-labs/ui/components/shadcn/button'
-import {
-    Dialog,
-    DialogContent,
-    DialogDescription,
-    DialogFooter,
-    DialogHeader,
-    DialogTitle,
-} from '@n0safe-labs/ui/components/shadcn/dialog'
-import { Input } from '@n0safe-labs/ui/components/shadcn/input'
-import { Label } from '@n0safe-labs/ui/components/shadcn/label'
-
+import { DecisionDialog } from '@/components/forms'
 import {
     useActivateClusterNode,
     useClusterTasks,
@@ -30,16 +12,17 @@ import {
     usePromoteClusterNode,
     useRemoveClusterNode,
 } from '@/domains/cluster/hooks'
-import { useIsPlatformAdmin } from '@/lib/access/platform-role'
-import { getErrorMessage, isDefinedORPCError } from '@/lib/orpc/typed-errors'
+import { useCan } from '@/lib/access/permissions'
 
 import {
     lifecycleConfirmation,
     movingTaskCount,
     refusalReason,
+    type DrainTarget,
     type LifecycleNode,
     type NodeLifecycleAction,
 } from '../_utils/node-lifecycle-guard'
+import { nodeLabel, type NodeRow } from '../_utils/node-row'
 
 export interface PendingNodeAction {
     node: LifecycleNode
@@ -52,7 +35,7 @@ const TITLE: Record<NodeLifecycleAction, string> = {
     activate: 'Activate',
     promote: 'Promote',
     demote: 'Demote',
-    remove: 'Remove',
+    remove: 'Delete',
 }
 
 /**
@@ -64,10 +47,16 @@ const TITLE: Record<NodeLifecycleAction, string> = {
 export function NodeLifecycleDialog({
     pending,
     allNodes,
+    rows,
+    allocationsKnown,
     onClose,
 }: {
     pending: PendingNodeAction | null
     allNodes: readonly LifecycleNode[]
+    /** Every registered node, for the drain destination's headroom. */
+    rows: readonly NodeRow[]
+    /** When the allocation read failed, no destination can be claimed. */
+    allocationsKnown: boolean
     onClose: () => void
 }) {
     if (pending === null) return null
@@ -76,6 +65,8 @@ export function NodeLifecycleDialog({
             key={`${pending.node.nodeId}:${pending.action}`}
             pending={pending}
             allNodes={allNodes}
+            rows={rows}
+            allocationsKnown={allocationsKnown}
             onClose={onClose}
         />
     )
@@ -84,13 +75,17 @@ export function NodeLifecycleDialog({
 function NodeLifecycleDialogBody({
     pending,
     allNodes,
+    rows,
+    allocationsKnown,
     onClose,
 }: {
     pending: PendingNodeAction
     allNodes: readonly LifecycleNode[]
+    rows: readonly NodeRow[]
+    allocationsKnown: boolean
     onClose: () => void
 }) {
-    const canManage = useIsPlatformAdmin()
+    const canManage = useCan('node:operate')
     const drain = useDrainClusterNode()
     const activate = useActivateClusterNode()
     const pause = usePauseClusterNode()
@@ -101,14 +96,25 @@ function NodeLifecycleDialogBody({
         { nodeId: pending.node.nodeId },
         { enabled: canManage }
     )
-    const [typed, setTyped] = useState('')
 
     const moving = movingTaskCount(tasks.data ?? [])
+    // `undefined` means the headroom is unknown (the allocation read failed),
+    // which is not the same as "no node has room": only the second refuses.
+    const drainTargets: DrainTarget[] | undefined = allocationsKnown
+        ? rows
+              .filter((row) => row.swarmNodeId !== pending.node.nodeId)
+              .map((row) => ({
+                  name: nodeLabel(row),
+                  cpuHeadroomMillicores: row.ledger.headroom.cpuMillicores,
+                  memoryHeadroomMb: row.ledger.headroom.memoryMb,
+              }))
+        : undefined
     const confirmation = lifecycleConfirmation(
         pending.action,
         pending.node,
         allNodes,
-        moving
+        moving,
+        drainTargets
     )
     const refusal = refusalReason(
         pending.action,
@@ -117,10 +123,6 @@ function NodeLifecycleDialogBody({
         moving
     )
     const name = pending.node.hostname || pending.node.nodeId.slice(0, 12)
-    const typedMatches = typed.trim() === name
-    const blocked =
-        confirmation.blocked ||
-        (confirmation.requiresTypedName && !typedMatches)
     const isPending =
         drain.isPending ||
         activate.isPending ||
@@ -131,137 +133,69 @@ function NodeLifecycleDialogBody({
 
     const run = async () => {
         const params = { nodeId: pending.node.nodeId }
-        let failedStages: { step: string; detail: string | null }[] = []
-        try {
-            switch (pending.action) {
-                case 'drain':
-                    await drain.mutateAsync({ params })
-                    break
-                case 'pause':
-                    await pause.mutateAsync({ params })
-                    break
-                case 'activate':
-                    await activate.mutateAsync({ params })
-                    break
-                case 'promote':
-                    await promote.mutateAsync({ params })
-                    break
-                case 'demote':
-                    await demote.mutateAsync({ params })
-                    break
-                case 'remove': {
-                    const result = await remove.mutateAsync({
-                        params,
-                        body: {},
-                    })
-                    // The saga reports cleanup it could not finish (mesh revoke,
-                    // row cleanup) instead of failing the removal. Say so.
-                    failedStages = result.stages
-                        .filter((stage) => stage.status === 'failed')
-                        .map((stage) => ({
-                            step: stage.step,
-                            detail: stage.detail,
-                        }))
-                    break
-                }
-            }
-            if (failedStages.length > 0) {
-                toast.warning(`${TITLE[pending.action]} ${name} completed`, {
-                    description: failedStages
-                        .map(
-                            (stage) =>
-                                `${stage.step}: ${stage.detail ?? 'failed'}`
-                        )
-                        .join(' · '),
-                })
-            } else if (pending.action === 'drain' && moving > 0)
-                toast.success(
-                    `Draining ${name}: ${String(moving)} running ${moving === 1 ? 'task is' : 'tasks are'} still moving off it.`
-                )
-            else
-                toast.success(
-                    `${TITLE[pending.action]} ${pending.action === 'promote' || pending.action === 'demote' ? 'applied to ' : 'requested for '}${name}`
-                )
-            onClose()
-        } catch (error) {
-            toast.error(`Could not ${pending.action} ${name}`, {
-                description: isDefinedORPCError(error)
-                    ? getErrorMessage(error)
-                    : error instanceof Error
-                      ? error.message
-                      : 'The API did not answer.',
-            })
+        switch (pending.action) {
+            case 'drain':
+                await drain.mutateAsync({ params })
+                break
+            case 'pause':
+                await pause.mutateAsync({ params })
+                break
+            case 'activate':
+                await activate.mutateAsync({ params })
+                break
+            case 'promote':
+                await promote.mutateAsync({ params })
+                break
+            case 'demote':
+                await demote.mutateAsync({ params })
+                break
+            case 'remove':
+                await remove.mutateAsync({ params, body: {} })
+                break
         }
+        if (pending.action === 'drain' && moving > 0)
+            toast.success(
+                `Draining ${name}: ${String(moving)} running ${moving === 1 ? 'task is' : 'tasks are'} still moving off it.`
+            )
+        else
+            toast.success(
+                `${TITLE[pending.action]} ${pending.action === 'promote' || pending.action === 'demote' ? 'applied to ' : 'requested for '}${name}`
+            )
+        onClose()
     }
 
+    const tasksNote = tasks.isError
+        ? 'The node’s tasks could not be read, so the task count is unknown. The action still uses the API’s own guard.'
+        : tasks.isPending
+          ? 'Reading tasks scheduled on this node…'
+          : null
+
     return (
-        <Dialog
+        <DecisionDialog
             open
             onOpenChange={(open) => {
                 if (!open) onClose()
             }}
-        >
-            <DialogContent>
-                <DialogHeader>
-                    <DialogTitle>{confirmation.title}</DialogTitle>
-                    <DialogDescription>
-                        {confirmation.consequence}
-                    </DialogDescription>
-                </DialogHeader>
-
-                {tasks.isError ? (
-                    <p className="text-muted-foreground text-xs">
-                        The node&apos;s tasks could not be read, so the task
-                        count is unknown. The action still uses the API&apos;s
-                        own guard.
-                    </p>
-                ) : tasks.isPending ? (
-                    <p className="text-muted-foreground text-xs">
-                        Reading tasks scheduled on this node…
-                    </p>
-                ) : null}
-
-                {refusal !== null ? (
-                    <Alert variant="destructive">
-                        <TriangleAlert className="size-4" />
-                        <AlertTitle>Refused</AlertTitle>
-                        <AlertDescription>{refusal}</AlertDescription>
-                    </Alert>
-                ) : null}
-
-                {confirmation.requiresTypedName && !confirmation.blocked ? (
-                    <div className="space-y-2">
-                        <Label htmlFor="node-remove-name">
-                            Type <span className="font-mono">{name}</span> to
-                            confirm
-                        </Label>
-                        <Input
-                            id="node-remove-name"
-                            value={typed}
-                            onChange={(event) => {
-                                setTyped(event.target.value)
-                            }}
-                            autoComplete="off"
-                        />
-                    </div>
-                ) : null}
-
-                <DialogFooter>
-                    <Button type="button" variant="outline" onClick={onClose}>
-                        Cancel
-                    </Button>
-                    <Button
-                        type="button"
-                        variant="destructive"
-                        disabled={blocked || isPending || !canManage}
-                        onClick={() => {
-                            void run()
-                        }}
-                    >
-                        {isPending ? 'Working…' : confirmation.confirmLabel}
-                    </Button>
-                </DialogFooter>
-            </DialogContent>
-        </Dialog>
+            level={confirmation.requiresTypedName ? 'typed' : 'consequence'}
+            title={confirmation.title}
+            objectName={name}
+            confirmLabel={confirmation.confirmLabel}
+            consequence={[
+                confirmation.consequence,
+                pending.action === 'drain' && !allocationsKnown
+                    ? 'The fleet’s allocations could not be read, so destination headroom was not checked.'
+                    : null,
+                tasksNote,
+            ]
+                .filter((part): part is string => part !== null)
+                .join(' ')}
+            blockedReason={
+                canManage
+                    ? refusal
+                    : 'Operating a node needs the node:operate capability.'
+            }
+            pending={isPending}
+            onConfirm={run}
+        />
     )
 }

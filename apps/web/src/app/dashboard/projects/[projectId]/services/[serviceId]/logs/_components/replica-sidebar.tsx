@@ -34,7 +34,7 @@ export function ReplicaSidebar({
         <aside className="border-border/60 bg-card/50 overflow-hidden rounded-2xl border backdrop-blur-xl">
             <div className="border-border/60 border-b px-3 py-3">
                 <div className="relative">
-                    <Search className="text-muted-foreground pointer-events-none absolute top-2.5 left-3 h-4 w-4" />
+                    <Search aria-hidden className="text-muted-foreground pointer-events-none absolute top-2.5 left-3 size-4" />
                     <Input
                         value={searchTerm}
                         onChange={(event) => {
@@ -63,7 +63,7 @@ export function ReplicaSidebar({
                 </div>
             </div>
 
-            <div className="max-h-[60vh] space-y-1 overflow-auto px-2 py-2">
+            <div className="max-h-[60dvh] space-y-1 overflow-auto px-2 py-2 xl:max-h-[60vh]">
                 {visibleReplicaNames.map((replicaName) => {
                     const isSelected = selectedReplicaNames.has(replicaName)
                     return (

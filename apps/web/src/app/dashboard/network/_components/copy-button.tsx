@@ -5,7 +5,15 @@ import { useState } from 'react'
 
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 
-/** Icon-only copy button for ids, addresses and hostnames. */
+type CopyState = 'idle' | 'copied' | 'failed'
+
+/**
+ * Icon-only copy button for ids, addresses and hostnames.
+ *
+ * A denied clipboard is not a success: the control says "Copy failed" until the
+ * next attempt instead of silently doing nothing. (The shared copy primitive
+ * under `components/` replaces this file; until then its behaviour is honest.)
+ */
 export function CopyButton({
     value,
     label = 'Copy',
@@ -13,33 +21,46 @@ export function CopyButton({
     value: string
     label?: string
 }) {
-    const [copied, setCopied] = useState(false)
+    const [state, setState] = useState<CopyState>('idle')
+    const accessibleLabel =
+        state === 'copied'
+            ? 'Copied'
+            : state === 'failed'
+              ? 'Copy failed — clipboard permission denied'
+              : label
+
     return (
         <Button
             type="button"
             variant="ghost"
             size="icon"
             className="size-6 shrink-0"
-            aria-label={copied ? 'Copied' : label}
-            title={copied ? 'Copied' : label}
+            aria-label={accessibleLabel}
+            title={accessibleLabel}
             onClick={() => {
-                void navigator.clipboard
-                    .writeText(value)
-                    .then(() => {
-                        setCopied(true)
+                void navigator.clipboard.writeText(value).then(
+                    () => {
+                        setState('copied')
                         window.setTimeout(() => {
-                            setCopied(false)
+                            setState('idle')
                         }, 1500)
-                    })
-                    .catch(() => {
-                        setCopied(false)
-                    })
+                    },
+                    () => {
+                        setState('failed')
+                    }
+                )
             }}
         >
-            {copied ? (
-                <Check className="size-3.5" />
+            {state === 'copied' ? (
+                <Check aria-hidden className="size-4" />
             ) : (
-                <Copy className="size-3.5" />
+                <Copy aria-hidden
+                    className={
+                        state === 'failed'
+                            ? 'text-destructive size-4'
+                            : 'size-4'
+                    }
+                />
             )}
         </Button>
     )

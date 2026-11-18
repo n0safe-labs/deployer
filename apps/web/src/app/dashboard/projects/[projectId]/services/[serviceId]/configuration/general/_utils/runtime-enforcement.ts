@@ -64,8 +64,7 @@ const FIELD_LABELS: Record<RuntimeFieldId, string> = {
 const FIELD_REASONS: Record<RuntimeFieldId, string> = {
     memory: 'Stored but never copied onto the deployment, so no container memory limit is set from it.',
     cpu: 'Stored but never copied onto the deployment, so no container CPU limit is set from it.',
-    storage:
-        'Stored only; storage policies mount paths and enforce no size quota.',
+    storage: 'Stored only; storage policies mount paths and enforce no size quota.',
     healthCheckPath:
         'Available as the ~##healthCheckPath##~ Traefik variable, but no route template uses it and no probe runs it.',
     healthCheckInterval: 'No consumer in apps/api.',

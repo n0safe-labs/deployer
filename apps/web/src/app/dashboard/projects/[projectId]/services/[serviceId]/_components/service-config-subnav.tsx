@@ -5,7 +5,6 @@ import {
     Puzzle,
     Network,
     KeyRound,
-    Rocket,
 } from 'lucide-react'
 
 import { cn } from '@/lib/utils'
@@ -13,20 +12,19 @@ import {
     AuthDashboardProjectsProjectIdServicesServiceIdConfigurationEnvironment,
     AuthDashboardProjectsProjectIdServicesServiceIdConfigurationGeneral,
     AuthDashboardProjectsProjectIdServicesServiceIdConfigurationNetwork,
-    AuthDashboardProjectsProjectIdServicesServiceIdConfigurationPreview,
     AuthDashboardProjectsProjectIdServicesServiceIdConfigurationProvider,
 } from '@/routes'
 
 const sectionRoute = [
     {
         key: 'general',
-        name: 'General',
+        name: 'Runtime',
         icon: SlidersHorizontal,
         Route: AuthDashboardProjectsProjectIdServicesServiceIdConfigurationGeneral,
     },
     {
         key: 'provider',
-        name: 'Source & build',
+        name: 'Build',
         icon: Puzzle,
         Route: AuthDashboardProjectsProjectIdServicesServiceIdConfigurationProvider,
     },
@@ -38,15 +36,9 @@ const sectionRoute = [
     },
     {
         key: 'network',
-        name: 'Network & domains',
+        name: 'Network',
         icon: Network,
         Route: AuthDashboardProjectsProjectIdServicesServiceIdConfigurationNetwork,
-    },
-    {
-        key: 'preview',
-        name: 'Previews',
-        icon: Rocket,
-        Route: AuthDashboardProjectsProjectIdServicesServiceIdConfigurationPreview,
     },
 ] as const
 
@@ -64,10 +56,7 @@ export function ServiceConfigSubNav({
     active,
 }: ServiceConfigSubNavProps) {
     return (
-        <nav
-            aria-label="Service configuration"
-            className="border-border/60 bg-card/30 flex items-center gap-1 overflow-x-auto rounded-xl border p-1.5"
-        >
+        <nav className="border-border/60 bg-card/30 flex items-center gap-1 overflow-x-auto rounded-xl border p-1.5">
             {sectionRoute.map(({ key, name, icon: Icon, Route }) => {
                 const isActive = active === key
                 return (
@@ -75,7 +64,6 @@ export function ServiceConfigSubNav({
                         key={key}
                         projectId={projectId}
                         serviceId={serviceId}
-                        aria-current={isActive ? 'page' : undefined}
                         className={cn(
                             'flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors',
                             isActive
@@ -83,7 +71,7 @@ export function ServiceConfigSubNav({
                                 : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'
                         )}
                     >
-                        <Icon className="size-3.5" />
+                        <Icon aria-hidden className="size-4" />
                         {name}
                     </Route.Link>
                 )

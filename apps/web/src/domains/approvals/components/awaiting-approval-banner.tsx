@@ -9,7 +9,7 @@ import {
 } from '@n0safe-labs/ui/components/shadcn/alert'
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 
-import { AuthDashboardSettingsApprovals } from '@/routes'
+import { AuthDashboardOperations } from '@/routes'
 
 /**
  * The awaiting-approval banner (WEB-045).
@@ -29,7 +29,7 @@ export function AwaitingApprovalBanner({
     if (count === 0) return null
     return (
         <Alert>
-            <ShieldAlert className="size-4" />
+            <ShieldAlert aria-hidden className="size-4" />
             <AlertTitle>
                 {count} action{count === 1 ? '' : 's'} waiting for a second
                 person
@@ -41,9 +41,9 @@ export function AwaitingApprovalBanner({
                         : 'You can see the queue, but deciding needs approval:approve.'}
                 </p>
                 <Button asChild size="sm" variant="outline">
-                    <AuthDashboardSettingsApprovals.Link>
+                    <AuthDashboardOperations.Link>
                         Review requests
-                    </AuthDashboardSettingsApprovals.Link>
+                    </AuthDashboardOperations.Link>
                 </Button>
             </AlertDescription>
         </Alert>

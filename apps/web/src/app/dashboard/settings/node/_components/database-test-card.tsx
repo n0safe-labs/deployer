@@ -50,7 +50,7 @@ export function DatabaseTestCard() {
         <Card>
             <CardHeader>
                 <CardTitle className="flex items-center gap-2">
-                    <Database className="text-primary size-5" /> Test a database
+                    <Database aria-hidden className="text-primary size-5" /> Test a database
                     URL
                 </CardTitle>
                 <CardDescription>
@@ -94,9 +94,15 @@ export function DatabaseTestCard() {
                     >
                         <div className="flex items-center gap-2">
                             {result.connected ? (
-                                <CheckCircle2 className="size-4 text-green-500" />
+                                <CheckCircle2
+                                    aria-hidden
+                                    className="text-status-live size-4"
+                                />
                             ) : (
-                                <XCircle className="size-4 text-red-500" />
+                                <XCircle
+                                    aria-hidden
+                                    className="text-status-danger size-4"
+                                />
                             )}
                             <p
                                 className={`text-sm font-semibold ${result.connected ? 'text-green-700 dark:text-green-400' : 'text-red-700 dark:text-red-400'}`}

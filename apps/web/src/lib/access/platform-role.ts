@@ -4,11 +4,8 @@ import type { PlatformRole } from '@deployer/auth'
 
 import { useSession } from '@/lib/auth'
 
-import {
-    isPlatformAdminRole,
-    isPlatformRole,
-    isPlatformRoleAtLeast,
-} from './platform-role.rules'
+import { useCan } from './permissions'
+import { isPlatformRole } from './platform-role.rules'
 
 /**
  * Platform-role HOOKS — the React side of the policy in `platform-role.rules.ts`.
@@ -21,6 +18,14 @@ import {
  * comment. That is the same shape of duplication that produced the
  * `admin`/`developer` bug on the service side: a policy restated per call site,
  * where one copy drifts and the others silently disagree.
+ *
+ * ── CURRENT STATE ──────────────────────────────────────────────────────────
+ * The capability gate is `./permissions.ts` (`useCan`). This module keeps only
+ * `usePlatformRoleValue` (the role NAME, for labels) and `useIsPlatformAdmin`,
+ * which now delegates to `useCan('settings:manage')` so a custom role holding
+ * the capability is not denied. `useCanManageNetwork` and `usePlatformRole`
+ * were deleted; the audit's `28-permission-gates.md` §6 keeps the exit criterion
+ * (`grep` for the two names returns 0 outside this folder).
  *
  * ── WHAT THIS IS NOT ───────────────────────────────────────────────────────
  * It is NOT the authorization boundary. The API enforces the real rule on every
@@ -42,43 +47,18 @@ export function usePlatformRoleValue(): PlatformRole | null {
     return isPlatformRole(role) ? role : null
 }
 
-/** Is the signed-in user a platform administrator? */
+/**
+ * DEPRECATED — a role name is not access. Ask for the capability the control needs:
+ * `useCan('settings:manage')` for platform administration, `useCan('node:operate')` for
+ * a node control, `useCan('dns.provider:write')` for a network one. This export stays
+ * only so the eight remaining call sites keep compiling while wave 2 replaces them; it
+ * delegates to the capability set, so it already answers for a custom role. Not tagged
+ * `@deprecated` because that turns every not-yet-migrated page into a lint error.
+ *
+ * `useCanManageNetwork` and `usePlatformRole` were deleted: both had zero call sites.
+ */
 export function useIsPlatformAdmin(): boolean {
-    return isPlatformAdminRole(usePlatformRoleValue())
-}
-
-/**
- * Changing how the stack is reached, or who is in the mesh, is a platform-admin act.
- *
- * Kept as a named hook rather than folded into `useIsPlatformAdmin` at the call
- * sites: the NAME is what documents why a given control is gated, and the two
- * answering the same question today is a coincidence a reader should not have to
- * infer from `=== 'admin' || === 'superAdmin'` at each site.
- */
-export function useCanManageNetwork(): boolean {
-    return useIsPlatformAdmin()
-}
-
-/**
- * Programmatic access to the platform role.
- *
- * `hasRole`/`isAtLeast` take a ROLE rather than a hardcoded name, so a call site
- * cannot introduce a role string the platform does not define.
- */
-export function usePlatformRole(): {
-    role: PlatformRole | null
-    hasRole: (roles: readonly PlatformRole[]) => boolean
-    isAtLeast: (minimum: PlatformRole) => boolean
-    isAdmin: boolean
-} {
-    const role = usePlatformRoleValue()
-    return {
-        role,
-        hasRole: (roles) => role !== null && roles.includes(role),
-        isAtLeast: (minimum) =>
-            role !== null && isPlatformRoleAtLeast(role, minimum),
-        isAdmin: isPlatformAdminRole(role),
-    }
+    return useCan('settings:manage')
 }
 
 /** Re-exported so a caller needs one import for both the rules and the hooks. */

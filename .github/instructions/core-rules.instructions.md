@@ -823,7 +823,7 @@ When changing a contract or its consumer, work in this order:
 
 Run this checklist mentally (or write it down for non-trivial changes):
 
-- [ ] **Does the code compile and lint?** `bun check --no-script` (and `bun lint` while iterating) — never raw `eslint` or `tsc`. Zero errors.
+- [ ] **Does the code compile and lint?** `bun check` (the root `check` script: compile → lint → test → type-check) — never raw `eslint` or `tsc`. Zero errors.
 - [ ] **Do the tests pass?** `bun --bun run test` for unit, `bun --bun run test:e2e` for e2e (when applicable).
 - [ ] **Did I introduce type assertions?** `grep -rn "as unknown as\|as Record<string" apps/ packages/`. Should be **zero** in new code.
 - [ ] **Did I introduce `@ts-ignore` or `@ts-expect-error`?** `grep -rn "@ts-ignore\|@ts-expect-error" apps/ packages/`. Should be **zero**.
@@ -1002,6 +1002,10 @@ This makes it easy for the user to make the call.
 ---
 
 ## 🔴 MCP-First Workflow
+
+> The MCP repo manager (`packages/mcp-repo-manager`) is **not in this tree**. Use the
+> file equivalents (`AGENTS.md` chain, workspace `package.json`, `rg`, `git`) and the
+> Bun scripts below; skip the `repo://…` resources and the MCP-only tools.
 
 **Before any change**, load repo context via MCP:
 

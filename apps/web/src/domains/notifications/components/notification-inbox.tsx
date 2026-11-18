@@ -12,16 +12,14 @@ import {
     PopoverTrigger,
 } from '@n0safe-labs/ui/components/shadcn/popover'
 
-import { AuthDashboardSettingsNotifications } from '@/routes'
+import { AuthDashboardOperationsDelivery } from '@/routes'
 
 /**
- * The header bell (WEB-076), mounted by the notifications page.
+ * The header bell (WEB-076), exported for the shell owner to mount.
  *
- * An inbox needs a read the API does not have: delivery attempts are recorded
- * (`notification_deliveries`) but no procedure exposes them, so there is no
- * unread count to show. The bell therefore renders an honest empty panel and
- * never a fabricated number. It is exported for the shell owner to mount in the
- * global header; see the roadmap for the contract gap (`OBS-025`/`WEB-076`).
+ * The attention inbox (`orpc.attention`) owns unread alerts; this bell is not
+ * wired to it yet, so it shows no count rather than a fabricated one. Delivery
+ * configuration is a real surface and is linked below.
  */
 export function NotificationInbox() {
     return (
@@ -32,30 +30,30 @@ export function NotificationInbox() {
                     size="icon"
                     aria-label="Notifications"
                 >
-                    <Bell className="size-4" />
+                    <Bell aria-hidden className="size-4" />
                 </Button>
             </PopoverTrigger>
             <PopoverContent align="end" className="w-80">
                 <PopoverHeader>
                     <PopoverTitle className="flex items-center gap-2">
-                        <BellOff className="size-4" />
-                        No inbox yet
+                        <BellOff aria-hidden className="size-4" />
+                        Not wired yet
                     </PopoverTitle>
                     <PopoverDescription>
-                        The API records each delivery attempt but exposes no
-                        read procedure, so unread alerts cannot be listed here.
-                        That is a backend gap, not an empty mailbox.
+                        Unread alerts belong to the attention inbox, which this
+                        bell does not read. It shows no count rather than an
+                        invented one.
                     </PopoverDescription>
                 </PopoverHeader>
                 <p className="text-muted-foreground text-xs">
-                    What does exist: channel configuration and a real test send
-                    under Settings → Notifications.
+                    Delivery channels and a real test send are under Operations
+                    → Delivery.
                 </p>
                 <Button asChild size="sm" variant="outline">
-                    <AuthDashboardSettingsNotifications.Link>
-                        <KeyRound className="mr-1.5 size-3.5" />
-                        Notification settings
-                    </AuthDashboardSettingsNotifications.Link>
+                    <AuthDashboardOperationsDelivery.Link>
+                        <KeyRound aria-hidden className="mr-1.5 size-4" />
+                        Delivery
+                    </AuthDashboardOperationsDelivery.Link>
                 </Button>
             </PopoverContent>
         </Popover>

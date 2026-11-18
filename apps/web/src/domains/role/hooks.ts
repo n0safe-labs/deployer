@@ -1,6 +1,8 @@
 'use client'
 
-import { useQuery } from '@tanstack/react-query'
+import { useQueries, useQuery } from '@tanstack/react-query'
+
+import { toUserFilter, userEndpoints } from '@/domains/user/endpoints'
 
 import { roleEndpoints } from './endpoints'
 
@@ -41,4 +43,32 @@ export function usePlatformRoles(): {
 } {
     const query = useRoles('platform')
     return { roles: query.data?.data ?? [], isLoading: query.isLoading }
+}
+
+/**
+ * How many accounts hold each of `names`.
+ *
+ * The API refuses to delete a role while anyone holds it, so the blast radius is
+ * read from the same `user.count` the server uses — one count per role, never a
+ * derived or placeholder number. `undefined` means "not counted" (still loading,
+ * or the caller lacks `user:list`), which the UI renders as unknown, not as zero.
+ */
+export function useRoleHolderCounts(
+    names: readonly string[],
+    options: { enabled?: boolean } = {}
+): { counts: Record<string, number | undefined>; isLoading: boolean } {
+    const queries = useQueries({
+        queries: names.map((name) => ({
+            ...userEndpoints.count.queryOptions({
+                input: { query: { filter: toUserFilter({ role: name }) } },
+            }),
+            enabled: options.enabled ?? true,
+        })),
+    })
+    return {
+        counts: Object.fromEntries(
+            names.map((name, index) => [name, queries[index]?.data?.count])
+        ),
+        isLoading: queries.some((query) => query.isLoading),
+    }
 }

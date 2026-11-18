@@ -44,7 +44,7 @@ export function ScopedSectionNav({
                             ),
                             children: (
                                 <>
-                                    <Icon className="size-4" />
+                                    <Icon aria-hidden className="size-4" />
                                     {item.title}
                                 </>
                             ),

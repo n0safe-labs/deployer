@@ -74,5 +74,7 @@ export async function signInWithEmail(input: {
 export const pages = {
     signIn: '/auth/signin',
     signOut: '/auth/logout',
-    error: '/auth/error',
+    // No `/auth/error` page: Better Auth appends `?error=CODE`, which the sign-in
+    // page renders. One hop, no middleware rule in the path.
+    error: '/auth/signin',
 } as const

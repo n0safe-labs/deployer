@@ -1,3 +1,4 @@
+import { ContentReserve } from '@/components/dashboard/Skeletons'
 import { dnsProviderEndpoints } from '@/domains/dns-providers/endpoints'
 import { domainEndpoints } from '@/domains/domain/endpoints'
 import { serviceEndpoints } from '@/domains/service/endpoints'
@@ -23,12 +24,20 @@ export default AuthDashboardProjectsProjectIdServicesServiceIdConfigurationNetwo
     page(
         {
             cache: { staleTime: 10_000, gcTime: 5 * 60_000 },
+            fallback: (
+                <ContentReserve shape="form" label="Loading network…" />
+            ),
             loader: async ({ queryClient, props }) => {
                 const { projectId, serviceId } = props.params
                 // The client owns the error: a failed prefetch must not fail the
                 // render — the page's own error state shows it.
                 await prefetchAll(queryClient, [
                     serviceEndpoints.network.get.queryOptions({
+                        input: { params: { id: serviceId } },
+                    }),
+                    // The port lives on the service row (Network → Reach), so the
+                    // form seeds from the same read the view's `useService()` uses.
+                    serviceEndpoints.crud.findById.queryOptions({
                         input: { params: { id: serviceId } },
                     }),
                     dnsProviderEndpoints.list.queryOptions({

@@ -1,11 +1,8 @@
-import { PageFrame } from '@/components/dashboard'
+import { PageBody } from '@/components/dashboard/PageBody'
+import { ContentReserve } from '@/components/dashboard/Skeletons'
+import { attentionEndpoints } from '@/domains/attention/endpoints'
 import { clusterEndpoints } from '@/domains/cluster/endpoints'
 import { deploymentEndpoints } from '@/domains/deployment/endpoints'
-import { fleetEndpoints } from '@/domains/fleet/endpoints'
-import { githubAppEndpoints } from '@/domains/github-apps/endpoints'
-import { projectEndpoints } from '@/domains/project/endpoints'
-import { reachabilityEndpoints } from '@/domains/reachability/endpoints'
-import { serviceEndpoints } from '@/domains/service/endpoints'
 import { page } from '@/lib/server/loader'
 import { prefetchAll } from '@/lib/server/query'
 import { AuthDashboard } from '@/routes'
@@ -15,58 +12,47 @@ import { DashboardOverviewView } from './dashboard-view'
 import type { Metadata } from 'next'
 
 /**
- * Dashboard overview.
+ * Command center.
  *
- * The command center reads the platform from several directions at once: the
- * cluster snapshot and its nodes, pending admissions, recent deployments, the
- * services the deployment rows name, the ingress/edge state, and — for the
- * onboarding checklist — whether a Git host is connected. Every one of those is
- * prefetched with the input its hook uses, so the verdict, vitals and lists
- * paint on the first frame.
+ * Two reads block the first frame — the fleet (the verdict) and the open queue —
+ * because they are what the band's level word and the queue paint. Everything
+ * else (the cluster snapshot, the five newest deployments, ingress, the engine
+ * snapshot, the first-run ticks) is a region that loads behind its own reserve,
+ * so an unread one never blocks the level word.
  *
- * The live metrics stream and the cluster/node SSE streams are left to the
- * client: they are long-lived subscriptions, not first-paint reads.
- *
- * The page reads no session: the greeting is gone and every control that needs
- * a role reads it itself.
+ * The fallback paints no page header: the state band is the first content, and a
+ * header above it is exactly the 78 px of chrome the audit deleted.
  */
 export default AuthDashboard.Route(
     page(
         {
             fallback: (
-                <PageFrame
-                    eyebrow="Overview"
-                    title="Command center"
-                    description="The state of the platform, what needs you, and where to go next."
-                />
+                <PageBody width="standard">
+                    <h1 className="sr-only">Command center</h1>
+                    <div aria-busy="true" aria-label="Reading platform state…">
+                        <ContentReserve shape="detail" count={2} />
+                    </div>
+                </PageBody>
             ),
             loader: async ({ queryClient }) => {
-                // The client owns the error: a failed prefetch must not fail the
-                // render — each card shows its own error state.
+                // Two BLOCKING reads, one budget word each (`wave-4/40` §3):
+                // the verdict (fleet) and the queue (what needs you). Everything
+                // else is a region — it hydrates when its own prefetch lands and
+                // never holds the first frame.
                 await prefetchAll(queryClient, [
-                    clusterEndpoints.getSnapshot.queryOptions({
-                        input: {},
+                    attentionEndpoints.list.queryOptions({
+                        input: { query: { state: 'open' } },
                     }),
                     clusterEndpoints.listNodes.queryOptions({
                         input: { includeDown: true },
                     }),
-                    fleetEndpoints.listAdmissionRequests.queryOptions({
-                        input: { query: { status: 'pending' } },
-                    }),
+                ])
+                // A failed prefetch must not fail the render: each region carries
+                // its own error state and the band reports the source as unread.
+                void prefetchAll(queryClient, [
+                    clusterEndpoints.getSnapshot.queryOptions({ input: {} }),
                     deploymentEndpoints.list.queryOptions({
-                        input: { query: { limit: 50, offset: 0 } },
-                    }),
-                    projectEndpoints.list.queryOptions({
-                        input: { query: { limit: 100, offset: 0 } },
-                    }),
-                    serviceEndpoints.crud.list.queryOptions({
-                        input: { query: { limit: 100, offset: 0 } },
-                    }),
-                    reachabilityEndpoints.getIngress.queryOptions({
-                        input: {},
-                    }),
-                    githubAppEndpoints.list.queryOptions({
-                        input: {},
+                        input: { query: { limit: 5, offset: 0 } },
                     }),
                 ])
             },
@@ -76,6 +62,6 @@ export default AuthDashboard.Route(
 )
 
 export const metadata: Metadata = {
-    title: 'Dashboard',
-    description: 'Platform overview at a glance',
+    title: 'Command center',
+    description: 'The state of the platform, what needs you, and where to go next.',
 }

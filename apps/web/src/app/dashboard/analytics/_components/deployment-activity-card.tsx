@@ -1,166 +1,280 @@
 'use client'
 
-import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from 'recharts'
+import dynamic from 'next/dynamic'
 
-import { Button } from '@n0safe-labs/ui/components/shadcn/button'
+import { EmptyState } from '@/components/dashboard'
+import { MARKER_AXIS_WIDTH } from '@/components/dashboard/chart-geometry'
+import { ContentReserve } from '@/components/dashboard/Skeletons'
 import {
-    Card,
-    CardContent,
-    CardDescription,
-    CardHeader,
-    CardTitle,
-} from '@n0safe-labs/ui/components/shadcn/card'
+    statusLabel,
+    statusToneClasses,
+    statusToneFrom,
+} from '@/components/dashboard/status'
+import type {
+    CompareMode,
+    Granularity,
+    TimeRange,
+} from '@/domains/analytics/types'
+import { formatNumber } from '@/lib/format'
+import { formatAbsolute } from '@/lib/format/time'
+import { cn } from '@/lib/utils'
+import { AuthDashboardDeployments, AuthDashboardProjects } from '@/routes'
+
 import {
-    ChartContainer,
-    ChartLegend,
-    ChartLegendContent,
-    ChartTooltip,
-    ChartTooltipContent,
-    type ChartConfig,
-} from '@n0safe-labs/ui/components/shadcn/chart'
+    planRunMarkers,
+    type RunMarker,
+    type RunMarkerSource,
+} from '../_utils/markers'
+import { bucketLabel, bucketMs } from '../_utils/range'
+import { readingOf } from '../_utils/reading'
 
-import { AuthDashboardProjects } from '@/routes'
+import { RegionBody } from './region-body'
 
-import { selectAnalyticsCardState } from '../_utils/history-state'
+import type {
+    ChartRow,
+    ChartSeries,
+} from '@/components/dashboard/chart-frame'
 
-import { CardBody, DataSourceBadge, NotRecordedNotice } from './card-states'
-import { LiveStreamStatus } from './live-stream'
+/**
+ * `recharts` is this chunk, not the analytics page's: the reading sentence, the
+ * empty state and the run lane paint from data the page already has, and the
+ * plot swaps into a reserve of its own height (`wave-4/40` §5 feature 4).
+ *
+ * `ssr: false` is correct here — the page is client-only (the streams are the
+ * reads), and the server has no data point to render anyway.
+ */
+const ChartFrame = dynamic(
+    () =>
+        import('@/components/dashboard/chart-frame').then(
+            (mod) => mod.ChartFrame
+        ),
+    {
+        ssr: false,
+        loading: () => (
+            <ContentReserve
+                shape="detail"
+                count={1}
+                label="Loading the deployment chart…"
+            />
+        ),
+    }
+)
 
-import type { LiveQueryState } from '../_utils/history-state'
 
-const config = {
-    deployments: { label: 'Deployments', color: 'var(--chart-1)' },
-    rollbacks: { label: 'Rollbacks', color: 'var(--chart-4)' },
-} satisfies ChartConfig
+/**
+ * Series tones come from the status family, not `--chart-*`: a rollback is a
+ * failure and has one colour everywhere else in the console. The legend carries
+ * the unit ("Deployments (runs)") so no number renders without one.
+ */
+const SERIES: readonly ChartSeries[] = [
+    { key: 'deployments', label: 'Deployments', tone: 'live' },
+    { key: 'rollbacks', label: 'Rollbacks', tone: 'danger' },
+]
 
-export interface DeploymentBucket {
-    label: string
-    deployments: number
-    rollbacks: number
+/** Runs the API actually recorded per bucket (zero is a count, not a gap here). */
+interface DeploymentBucketRow {
+    timestamp: string | Date
+    deploymentsCount: number
+    rollbackCount: number
 }
 
+const plural = (n: number, one: string, many: string): string =>
+    `${formatNumber(n)} ${n === 1 ? one : many}`
+
+/**
+ * The runs behind the spikes, on the plot's own x-scale.
+ *
+ * One tick per run inside the window, toned by the run's OUTCOME, and each tick
+ * is a real link — the lane is no longer decorative, so a failed run is both
+ * visible and one press from its record. `xPercent` is measured against the
+ * payload's bucket window (not the browser clock), and the lane is inset by
+ * `MARKER_AXIS_WIDTH` so a tick lands on its bar rather than under the Y axis.
+ */
+function RunLane({ markers }: { markers: RunMarker[] }) {
+    return (
+        <div className="mt-1 hidden md:block">
+            <div
+                className="bg-muted/40 relative h-4 rounded-sm"
+                data-testid="run-lane"
+                // ChartFrame insets its plot by the Y axis; the lane copies it.
+                style={{ marginLeft: MARKER_AXIS_WIDTH }}
+            >
+                {markers.map((marker) => {
+                    const name = `${marker.serviceName} · ${statusLabel(marker.status)} · ${formatAbsolute(marker.at)}`
+                    return (
+                        <AuthDashboardDeployments.Link
+                            key={marker.id}
+                            search={{ deploymentId: marker.id }}
+                            aria-label={name}
+                            title={name}
+                            className={cn(
+                                'focus-visible:ring-ring absolute top-0 h-4 w-1 -translate-x-1/2 rounded-sm focus-visible:ring-2 focus-visible:outline-none',
+                                statusToneClasses[statusToneFrom(marker.status)]
+                            )}
+                            style={{ left: `${String(marker.xPercent)}%` }}
+                        />
+                    )
+                })}
+            </div>
+            <p className="text-muted-foreground mt-1 text-xs">
+                {plural(markers.length, 'run', 'runs')} marked under the axis,
+                toned by outcome. Each tick opens its run.
+            </p>
+        </div>
+    )
+}
+
+/** Top five keys plus "Other", stated in runs so the split has a unit. */
+function BreakdownList({
+    rows,
+    dimension,
+}: {
+    rows: readonly {
+        key: string
+        deployments: number
+        rollbacks: number
+        other: boolean
+    }[]
+    dimension: 'service' | 'project'
+}) {
+    return (
+        <dl className="border-border/60 mt-3 flex flex-wrap gap-x-4 gap-y-1 border-t pt-2 text-xs">
+            <dt className="text-muted-foreground">
+                Deployments per {dimension}
+            </dt>
+            {rows.map((row) => (
+                <dd key={row.key} className={row.other ? 'italic' : undefined}>
+                    <span className="font-medium">{row.key}</span>{' '}
+                    <span className="text-muted-foreground tabular-nums">
+                        {plural(row.deployments, 'run', 'runs')}
+                        {row.rollbacks > 0
+                            ? ` · ${plural(row.rollbacks, 'rollback', 'rollbacks')}`
+                            : ''}
+                    </span>
+                </dd>
+            ))}
+        </dl>
+    )
+}
+
+/**
+ * The chart, the run lane, and the optional split. The reading sentence lives
+ * in `../_utils/reading` so its arithmetic has one tested owner.
+ */
 export function DeploymentActivityCard({
     buckets,
-    source,
+    granularity,
+    range,
     rangeLabel,
+    bucketWords,
+    runs,
+    compare,
+    previousRuns,
+    breakdown,
+    breakdownDimension,
     loading,
     error,
-    stream,
     onRetry,
+    onWiden,
 }: {
-    buckets: DeploymentBucket[]
-    source: string | undefined
+    buckets: readonly DeploymentBucketRow[]
+    granularity: Granularity
+    range: TimeRange
     rangeLabel: string
+    /** e.g. "one hour" — the bucket size stated in words, not implied. */
+    bucketWords: string
+    runs: readonly RunMarkerSource[]
+    compare: CompareMode
+    /** Runs in the preceding equal-length window; absent when not asked for. */
+    previousRuns: number | undefined
+    /** Top five keys + "Other"; empty when no dimension was chosen. */
+    breakdown: readonly {
+        key: string
+        deployments: number
+        rollbacks: number
+        other: boolean
+    }[]
+    breakdownDimension: 'service' | 'project' | undefined
     loading: boolean
     error: boolean
-    stream: LiveQueryState
     onRetry: () => void
+    /** Absent when the range is already the widest, so the empty state links out. */
+    onWiden: (() => void) | undefined
 }) {
-    const total = buckets.reduce((s, b) => s + b.deployments, 0)
-    const rollbacks = buckets.reduce((s, b) => s + b.rollbacks, 0)
-    const state = selectAnalyticsCardState({
-        loading,
-        error,
-        dataSource: source,
-        hasData: total > 0 || rollbacks > 0,
-    })
-    const notRecorded = state === 'not-recorded'
+    const total = buckets.reduce((sum, b) => sum + b.deploymentsCount, 0)
+    const rollbacks = buckets.reduce((sum, b) => sum + b.rollbackCount, 0)
+
+    const first = buckets[0]?.timestamp
+    const start = first === undefined ? Number.NaN : new Date(first).getTime()
+    const window = Number.isFinite(start)
+        ? { start, end: start + buckets.length * bucketMs(granularity) }
+        : undefined
+    const markers =
+        window === undefined ? [] : planRunMarkers(runs, window)
+
+    const rows: ChartRow[] = buckets.map((bucket) => ({
+        label: bucketLabel(bucket.timestamp, granularity, range),
+        values: {
+            deployments: bucket.deploymentsCount,
+            rollbacks: bucket.rollbackCount,
+        },
+    }))
+
     return (
-        <Card>
-            <CardHeader className="flex flex-row items-start justify-between gap-3 pb-2">
-                <div>
-                    <CardTitle className="text-base">
-                        Deployment activity
-                    </CardTitle>
-                    <CardDescription>
-                        Deployments and rollbacks per time bucket · {rangeLabel}{' '}
-                        · times in UTC
-                    </CardDescription>
-                </div>
-                <DataSourceBadge source={source} />
-            </CardHeader>
-            <CardContent>
-                <CardBody
-                    loading={state === 'loading'}
-                    error={state === 'error'}
-                    onRetry={onRetry}
-                    empty={state === 'empty' || notRecorded}
-                    height="h-64"
-                    emptyText={
-                        notRecorded ? (
-                            <NotRecordedNotice willAppear="deployment and rollback counts appear per bucket for the range you pick." />
-                        ) : (
-                            'No deployments were recorded in this range. Deploy a service, or pick a longer range.'
-                        )
-                    }
-                    emptyAction={
-                        notRecorded ? undefined : (
-                            <Button asChild size="sm" variant="outline">
-                                <AuthDashboardProjects.Link>
-                                    Go to projects
-                                </AuthDashboardProjects.Link>
-                            </Button>
-                        )
-                    }
-                >
-                    <ChartContainer
-                        config={config}
-                        className="h-64 w-full"
-                        role="img"
-                        aria-label={`Bar chart: ${String(total)} deployments and ${String(rollbacks)} rollbacks over ${rangeLabel}. The same numbers are in the table below for screen readers.`}
-                    >
-                        <BarChart data={buckets} accessibilityLayer>
-                            <CartesianGrid
-                                strokeDasharray="3 3"
-                                opacity={0.3}
-                                vertical={false}
+        <section aria-label="Deployment activity">
+            <RegionBody
+                loading={loading}
+                error={error}
+                onRetry={onRetry}
+                errorTitle="Deployment activity could not be loaded"
+                label="Loading deployment activity…"
+                rows={2}
+            >
+                {total === 0 && rollbacks === 0 ? (
+                    <EmptyState
+                        title="Nothing was recorded in this range"
+                        reason={`The platform recorded no deployment runs in the ${rangeLabel.toLowerCase()}.`}
+                        action={
+                            onWiden === undefined
+                                ? {
+                                      label: 'Go to projects',
+                                      href: AuthDashboardProjects(),
+                                  }
+                                : { label: 'Widen the range', onClick: onWiden }
+                        }
+                    />
+                ) : (
+                    <>
+                        <ChartFrame
+                            title="Deployment activity"
+                            reading={readingOf({
+                                total,
+                                rollbacks,
+                                runs,
+                                compare,
+                                previousRuns,
+                                rangeLabel,
+                                bucketWords,
+                            })}
+                            unit="runs"
+                            axisNote="times in UTC"
+                            kind="count"
+                            data={rows}
+                            series={SERIES}
+                            shape="bar"
+                        />
+                        {markers.length > 0 ? (
+                            <RunLane markers={markers} />
+                        ) : null}
+                        {breakdownDimension === undefined ? null : (
+                            <BreakdownList
+                                rows={breakdown}
+                                dimension={breakdownDimension}
                             />
-                            <XAxis
-                                dataKey="label"
-                                tick={{ fontSize: 12 }}
-                                interval="preserveStartEnd"
-                            />
-                            <YAxis
-                                tick={{ fontSize: 12 }}
-                                allowDecimals={false}
-                                width={32}
-                            />
-                            <ChartTooltip content={<ChartTooltipContent />} />
-                            <ChartLegend content={<ChartLegendContent />} />
-                            <Bar
-                                dataKey="deployments"
-                                fill="var(--color-deployments)"
-                                radius={[2, 2, 0, 0]}
-                            />
-                            <Bar
-                                dataKey="rollbacks"
-                                fill="var(--color-rollbacks)"
-                                radius={[2, 2, 0, 0]}
-                            />
-                        </BarChart>
-                    </ChartContainer>
-                    <table className="sr-only">
-                        <caption>Deployments and rollbacks per bucket</caption>
-                        <thead>
-                            <tr>
-                                <th scope="col">Bucket</th>
-                                <th scope="col">Deployments</th>
-                                <th scope="col">Rollbacks</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {buckets.map((b) => (
-                                <tr key={b.label}>
-                                    <th scope="row">{b.label}</th>
-                                    <td>{b.deployments}</td>
-                                    <td>{b.rollbacks}</td>
-                                </tr>
-                            ))}
-                        </tbody>
-                    </table>
-                </CardBody>
-                <LiveStreamStatus query={stream} staleAfterMs={130_000} />
-            </CardContent>
-        </Card>
+                        )}
+                    </>
+                )}
+            </RegionBody>
+        </section>
     )
 }

@@ -1,4 +1,10 @@
-import type { DeploymentEnvironment } from '@deployer/contracts-common'
+import {
+    DEPLOYMENT_ENVIRONMENT_VALUES,
+    DEPLOYMENT_STATUS_VALUES,
+    type DeploymentEnvironment,
+    type DeploymentStatus,
+    type ServiceLifecycle,
+} from '@deployer/contracts-common'
 
 /**
  * Service-header evidence.
@@ -23,6 +29,19 @@ export interface HeaderDeployment {
 
 const RUNNING = new Set(['pending', 'queued', 'building', 'deploying'])
 const SUCCESS = new Set(['success'])
+const KNOWN_STATUS = new Set<string>(DEPLOYMENT_STATUS_VALUES)
+
+/**
+ * The contract token for a run status string. The API only sends the enum, but a
+ * row read through a loose field must not be handed to `Status` unchecked.
+ */
+export function deploymentStatusOf(
+    value: string | null | undefined
+): DeploymentStatus | null {
+    return value !== null && value !== undefined && KNOWN_STATUS.has(value)
+        ? (value as DeploymentStatus)
+        : null
+}
 
 function at(value: string | Date | null | undefined): number {
     if (value === null || value === undefined) return Number.NEGATIVE_INFINITY
@@ -80,21 +99,6 @@ export function latestSuccessful<T extends HeaderDeployment>(
 }
 
 /**
- * The newest run failed but an older success still serves traffic. `null` when
- * the newest run did not fail, or when no earlier success exists to fall back to.
- */
-export function failedButServing<T extends HeaderDeployment>(
-    rows: readonly T[]
-): { failed: T; serving: T } | null {
-    const newest = newestDeployment(rows)
-    if (newest?.status !== 'failed') return null
-    const serving = latestSuccessful(
-        rows.filter((row) => at(row.createdAt) < at(newest.createdAt))
-    )
-    return serving === null ? null : { failed: newest, serving }
-}
-
-/**
  * What the header rollback would do: replace the newest successful run with the
  * successful run immediately before it. `null` means there is nothing to restore.
  */
@@ -139,17 +143,6 @@ export function commitLabel(row: HeaderDeployment | null): string | null {
     return typeof sha === 'string' && sha.length > 0 ? sha.slice(0, 7) : null
 }
 
-/**
- * The header chip while a run is in flight: the commit, its environment and who
- * started it. `null` when nothing is running, so the chip never claims progress.
- */
-export function deployingChip(row: HeaderDeployment | null): string | null {
-    if (row === null || !isRunningDeployment(row)) return null
-    const commit = commitLabel(row) ?? row.id.slice(0, 8)
-    const actor = row.triggeredBy ? `by ${row.triggeredBy}` : 'by system'
-    return `Deploying ${commit} (${row.environment ?? 'unknown'}, ${actor})`
-}
-
 export interface ReplicaInput {
     health?: string | null
     status?: string | null
@@ -180,13 +173,29 @@ export function summarizeReplicas(
     return { total: rows.length, healthy, unhealthy }
 }
 
+/**
+ * The service's lifecycle lamp, from the replicas the node actually reports.
+ * `null` means "no replica visible", never "stopped": the absence of a container
+ * on THIS node is not evidence that the service is down.
+ */
+export function replicaState(summary: ReplicaSummary): ServiceLifecycle | null {
+    if (summary.total === 0) return null
+    if (summary.unhealthy > 0) return 'degraded'
+    if (summary.healthy === summary.total) return 'running'
+    return summary.healthy > 0 ? 'degraded' : 'starting'
+}
+
+/** A service×environment link, as the project read returns it. */
+export interface ServiceEnvironmentLink {
+    serviceId?: string
+    environmentId?: string
+    environmentName?: string
+    isEnabled?: boolean
+}
+
 /** Enabled environment names for one service, in link order. */
 export function enabledServiceEnvironments(
-    links: readonly {
-        serviceId?: string
-        environmentName?: string
-        isEnabled?: boolean
-    }[],
+    links: readonly ServiceEnvironmentLink[],
     serviceId: string
 ): string[] {
     const names = links
@@ -200,30 +209,67 @@ export function enabledServiceEnvironments(
 }
 
 export interface DeployTarget {
-    /** The contract's environment value, or `null` when this selection cannot be represented. */
+    /** The project environment row to send as `environmentId` (authoritative). */
+    environmentId: string | null
+    /** The legacy name to send when the environment has no row in the links. */
     environment: DeploymentEnvironment | null
-    /** Why Deploy is disabled; `null` when `environment` is set. */
+    /** What the button and the toast call the target; `null` when there is none. */
+    name: string | null
+    /** Why Deploy is disabled; `null` when the selection is a target. */
     blockedReason: string | null
 }
+
+const noTarget = (blockedReason: string): DeployTarget => ({
+    environmentId: null,
+    environment: null,
+    name: null,
+    blockedReason,
+})
 
 /**
  * Resolve the environment switcher value into a trigger target.
  *
- * DEPLOY-007: any project environment name (`qa`, `feature-x`, …) is a valid
- * trigger target — the API resolves it against the project and refuses an
- * unknown one with a typed error. `all` is not an environment, so it returns no
- * target instead of silently picking one.
+ * The target is the environment ROW the switcher names, matched in the service's
+ * own links, so `qa` deploys to `qa` instead of being refused (or, worse, mapped to
+ * `production`). `all`, and a name the project does not have, name no target and
+ * say why; nothing is ever substituted. When the links do not carry a row (no
+ * project data yet) a canonical name still goes out as the legacy enum.
  */
-export function resolveDeployTarget(selectedEnv: string): DeployTarget {
+export function resolveDeployTarget(
+    selectedEnv: string,
+    links: readonly ServiceEnvironmentLink[] = [],
+    serviceId?: string
+): DeployTarget {
     const name = selectedEnv.trim()
     if (name === '' || name === 'all') {
+        return noTarget('Select one environment to deploy to.')
+    }
+    const link = links.find(
+        (candidate) =>
+            candidate.environmentName === name &&
+            typeof candidate.environmentId === 'string' &&
+            (serviceId === undefined || candidate.serviceId === serviceId)
+    )
+    if (link !== undefined) {
+        if (link.isEnabled === false) {
+            return noTarget(
+                `“${name}” is not enabled for this service. Enable it in Environments to deploy to it.`
+            )
+        }
         return {
+            environmentId: link.environmentId ?? null,
             environment: null,
-            blockedReason: 'Select one environment to deploy to.',
+            name,
+            blockedReason: null,
         }
     }
-    return {
-        environment: name,
-        blockedReason: null,
+    if ((DEPLOYMENT_ENVIRONMENT_VALUES as readonly string[]).includes(name)) {
+        return {
+            environmentId: null,
+            environment: name as DeploymentEnvironment,
+            name,
+            blockedReason: null,
+        }
     }
+    return noTarget(`“${name}” is not an environment of this project.`)
 }

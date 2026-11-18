@@ -93,7 +93,7 @@ export function OrchestratorFields({
                     <Field>
                         <FieldLabel>
                             Compose file{' '}
-                            <span className="text-destructive">*</span>
+                            <span aria-hidden="true" className="text-destructive">*</span><span className="sr-only">(required)</span>
                         </FieldLabel>
                         {candidates.length > 1 ? (
                             <div className="flex items-center gap-2">
@@ -112,7 +112,7 @@ export function OrchestratorFields({
                                     />
                                 </div>
                                 {redetecting && (
-                                    <Loader2 className="text-muted-foreground size-3.5 shrink-0 animate-spin" />
+                                    <Loader2 aria-hidden className="text-muted-foreground size-4 shrink-0 animate-spin" />
                                 )}
                             </div>
                         ) : (
@@ -269,9 +269,9 @@ export function OrchestratorFields({
                         size="sm"
                         className="text-muted-foreground h-6 gap-1 px-1 text-xs"
                     >
-                        <Sparkles className="text-primary size-3" /> How
+                        <Sparkles aria-hidden className="text-primary size-4" /> How
                         sub-services relate to this service
-                        <ChevronDown className="size-3" />
+                        <ChevronDown aria-hidden className="size-4" />
                     </Button>
                 </CollapsibleTrigger>
                 <CollapsibleContent className="text-muted-foreground text-xs">

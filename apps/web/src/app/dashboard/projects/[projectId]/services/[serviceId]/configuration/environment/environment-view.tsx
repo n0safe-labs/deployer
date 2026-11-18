@@ -1,39 +1,25 @@
 'use client'
 
 import {
-    Save,
-    Plus,
-    X,
-    Globe,
-    KeyRound,
-    Rocket,
-    LayoutTemplate,
     Eye,
     EyeOff,
-    CircleAlert,
+    Globe,
+    KeyRound,
+    LayoutTemplate,
+    Plus,
+    Rocket,
+    X,
 } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
+import { z } from 'zod'
 
-import { ENV_NAMES, type EnvName } from '@deployer/contracts-common'
-import {
-    Alert,
-    AlertDescription,
-    AlertTitle,
-} from '@n0safe-labs/ui/components/shadcn/alert'
 import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
-import {
-    Card,
-    CardContent,
-    CardDescription,
-    CardHeader,
-    CardTitle,
-} from '@n0safe-labs/ui/components/shadcn/card'
 import { Input } from '@n0safe-labs/ui/components/shadcn/input'
+import { Switch } from '@n0safe-labs/ui/components/shadcn/switch'
+import { useSafeQueryParamStatesFromZod } from '@n0safe-labs/use-safe-query-param-states-from-zod'
 
-import { RelativeTime } from '@/app/dashboard/_components/relative-time'
-import { InlineError } from '@/app/dashboard/projects/_components/workload/WorkloadStates'
 import { SECRET_COPY } from '@/app/dashboard/projects/_utils/deploy-action-copy'
 import {
     isLikelySecretKey,
@@ -43,9 +29,12 @@ import {
     PAUSED_ENVIRONMENT,
     isEnvironmentPaused,
 } from '@/app/dashboard/projects/_utils/environment-deployability'
-import { environmentIdsForService } from '@/app/dashboard/projects/_utils/environment-link'
-import { ProjectViewerNote } from '@/components/auth/RequireProjectPermission'
-import { EnvironmentBadge, PageSkeleton } from '@/components/dashboard'
+import { EnvironmentBadge } from '@/components/dashboard'
+import { PageError } from '@/components/dashboard/PageStates'
+import { Time } from '@/components/dashboard/relative-time'
+import { ContentReserve } from '@/components/dashboard/Skeletons'
+import { FormSaveBar, useDirtyGuard } from '@/components/forms'
+import { useReportServiceConfigDirty } from '@/domains/deployment/config-dirty'
 import {
     useProjectVariableTemplates,
     useProjectEnvironments,
@@ -60,23 +49,48 @@ import {
     getErrorMessage,
 } from '@/lib/orpc/typed-errors'
 import {
-    AuthDashboardProjectsProjectIdConfigurationEnvironmentsEnvironmentId,
+    AuthDashboardDeployments,
+    AuthDashboardProjectsProjectIdEnvironments,
+    AuthDashboardProjectsProjectIdEnvironmentsEnvironmentId,
     AuthDashboardProjectsProjectIdServicesServiceIdConfigurationEnvironment,
-    AuthDashboardProjectsProjectIdServicesServiceIdDeployments,
 } from '@/routes'
 import { useParams } from '@/routes/hooks'
 
 import { ServiceConfigSubNav } from '../../_components/service-config-subnav'
+import { ConfigurationReadOnlyNote } from '../_components/configuration-read-only-note'
+import { EffectTag } from '../general/_utils/effect'
+
 import { EnvEditorToolbar } from './_components/env-editor-toolbar'
-import { ResolvedEnvironmentsCard } from './_components/resolved-environments-card'
 
 type ServiceData = NonNullable<ReturnType<typeof useService>['data']>
+type ProjectEnvironment = NonNullable<
+    ReturnType<typeof useProjectEnvironments>['data']
+>['environments'][number]
+type Template = NonNullable<
+    ReturnType<typeof useProjectVariableTemplates>['data']
+>['templates'][number]
 
 /** Seed the editable rows from the stored map. */
 function storedVars(service: ServiceData): EnvEntry[] {
     return Object.entries(service.environmentVariables ?? {}).map(
         ([key, value]) => ({ key, value })
     )
+}
+
+/** Same rule as the `.env` parser, so an import cannot create a key the row rejects. */
+const KEY_RE = /^[A-Za-z_][A-Za-z0-9_]*$/
+
+/**
+ * The key search is view state, not form state: `?q=` survives a reload and a
+ * pasted link (wave-4/22 row 13). Only the query lives in the URL; the rows
+ * being edited never do.
+ */
+const editorQuerySchema = z.object({ q: z.string().default('') })
+
+interface VariablesValues {
+    /** Membership by environment id, because environments are project-defined. */
+    enabledIds: string[]
+    vars: EnvEntry[]
 }
 
 export function DashboardServiceConfigurationEnvironmentView() {
@@ -86,19 +100,16 @@ export function DashboardServiceConfigurationEnvironmentView() {
     const query = useService(serviceId)
 
     if (query.isLoading)
-        return (
-            <PageSkeleton
-                blocks={3}
-                withStrip={false}
-                header={false}
-                label="Loading service environment"
-            />
-        )
+        return <ContentReserve shape="form" label="Loading service variables" />
     if (query.error)
         return (
-            <InlineError
+            <PageError
+                register="blocked"
                 title="Could not load the service"
-                error={query.error}
+                message={getErrorMessage(
+                    query.error,
+                    UNKNOWN_ORPC_ERROR_MESSAGE
+                )}
                 onRetry={() => {
                     void query.refetch()
                 }}
@@ -106,14 +117,15 @@ export function DashboardServiceConfigurationEnvironmentView() {
         )
     if (!query.data)
         return (
-            <InlineError
+            <PageError
+                register="blocked"
                 title="Service not found"
-                error={new Error('This service does not exist or was deleted.')}
+                message="This service does not exist or was deleted."
             />
         )
     // Keyed so the variable list seeds once per service and a refetch never overwrites edits.
     return (
-        <EnvironmentForm
+        <VariablesForm
             key={query.data.id}
             projectId={projectId}
             serviceId={serviceId}
@@ -122,7 +134,7 @@ export function DashboardServiceConfigurationEnvironmentView() {
     )
 }
 
-function EnvironmentForm({
+function VariablesForm({
     projectId,
     serviceId,
     service,
@@ -132,147 +144,204 @@ function EnvironmentForm({
     service: ServiceData
 }) {
     const { data: templatesData } = useProjectVariableTemplates(projectId)
-    const { data: envLinksData } = useProjectServiceEnvironmentLinks(projectId)
-    const { data: projectEnvsData } = useProjectEnvironments(projectId)
+    // Membership lives on the link rows and the environments are project-defined,
+    // so both reads decide the baseline: never seed "everything off".
+    const links = useProjectServiceEnvironmentLinks(projectId)
+    const environments = useProjectEnvironments(projectId)
+
+    if (links.isLoading || environments.isLoading)
+        return <ContentReserve shape="form" label="Loading service variables" />
+    if (links.error || environments.error)
+        return (
+            <PageError
+                register="blocked"
+                title="Could not load environment membership"
+                message={getErrorMessage(
+                    links.error ?? environments.error,
+                    UNKNOWN_ORPC_ERROR_MESSAGE
+                )}
+                onRetry={() => {
+                    void links.refetch()
+                    void environments.refetch()
+                }}
+            />
+        )
+
+    const enabledIds = new Set(
+        (links.data?.links ?? [])
+            .filter((link) => link.serviceId === serviceId && link.isEnabled)
+            .map((link) => link.environmentId)
+    )
+
+    return (
+        <VariablesEditor
+            key={service.id}
+            projectId={projectId}
+            serviceId={serviceId}
+            service={service}
+            templates={templatesData?.templates ?? []}
+            environments={environments.data?.environments ?? []}
+            enabledIds={enabledIds}
+        />
+    )
+}
+
+function VariablesEditor({
+    projectId,
+    serviceId,
+    service,
+    templates,
+    environments,
+    enabledIds,
+}: {
+    projectId: string
+    serviceId: string
+    service: ServiceData
+    templates: Template[]
+    environments: ProjectEnvironment[]
+    enabledIds: ReadonlySet<string>
+}) {
     const upsertServiceEnvironmentLink = useUpsertServiceEnvironmentLink()
     const updateService = useUpdateService()
     const canUpdate = useProjectCan(projectId, 'service:update')
 
-    const [editing, setEditing] = useState(false)
-    const [editEnabledEnvs, setEditEnabledEnvs] = useState<EnvName[]>([])
-    const [vars, setVars] = useState<EnvEntry[]>(() => storedVars(service))
-    // `secret_environment_variables` is the API's mask list: those values never
-    // leave the server, and the page must send it back or a key it marked secret
-    // stops being masked.
-    const [secretKeys, setSecretKeys] = useState<string[]>(
-        () => service.secretEnvironmentVariables ?? []
+    // The committed snapshot: recomputed on refetch, so a successful save becomes
+    // the new baseline without a remount.
+    const baseline = useMemo<VariablesValues>(
+        () => ({ enabledIds: [...enabledIds], vars: storedVars(service) }),
+        [enabledIds, service]
     )
-    const secretKeySet = useMemo(() => new Set(secretKeys), [secretKeys])
+    const [values, setValues] = useState(baseline)
     const [revealedKeys, setRevealedKeys] = useState<Set<string>>(new Set())
-    const [revealAll, setRevealAll] = useState(false)
-    const [query, setQuery] = useState('')
-
-    const templates = useMemo(
-        () => templatesData?.templates ?? [],
-        [templatesData]
+    const [{ q: query }, setEditorQuery] = useSafeQueryParamStatesFromZod(
+        editorQuerySchema,
+        { history: 'replace' }
     )
+    const setQuery = (value: string) => {
+        setEditorQuery({ q: value })
+    }
+    const [submitError, setSubmitError] = useState<string | null>(null)
+    const { dirtyCount } = useDirtyGuard(baseline, values)
+    // The deploy confirm reads this: a dirty buffer ships the SAVED config.
+    useReportServiceConfigDirty(serviceId, dirtyCount)
 
-    /**
-     * Enabled environments come from the `service_environments` link rows — the
-     * only place membership is actually persisted. The service entity has no
-     * `enabledEnvironments` field, so the previous `?? ENV_NAMES` fallback read a
-     * phantom property and answered "all four" for every service regardless of
-     * configuration (and the save sent that same phantom key, which Zod stripped).
-     */
-    const envIdByName = useMemo(
-        () => environmentIdsForService(envLinksData?.links, serviceId),
-        [envLinksData, serviceId]
-    )
-
-    /** Pause flag by environment name: paused envs keep their card, lose Deploy. */
-    const envByName = useMemo(
-        () =>
-            new Map(
-                (projectEnvsData?.environments ?? []).map((env) => [
-                    env.name,
-                    env,
-                ])
-            ),
-        [projectEnvsData]
-    )
-
-    const enabledEnvs = useMemo<EnvName[]>(() => {
-        const enabled = new Set<EnvName>()
-        for (const link of envLinksData?.links ?? []) {
-            if (link.serviceId !== serviceId || !link.isEnabled) continue
-            if (
-                (ENV_NAMES as readonly string[]).includes(link.environmentName)
-            ) {
-                enabled.add(link.environmentName as EnvName)
-            }
+    const keyErrors = useMemo(() => {
+        const errors = new Map<number, string>()
+        const counts = new Map<string, number>()
+        for (const { key } of values.vars) {
+            const trimmed = key.trim()
+            if (!trimmed) continue
+            counts.set(trimmed, (counts.get(trimmed) ?? 0) + 1)
         }
-        return ENV_NAMES.filter((env) => enabled.has(env))
-    }, [envLinksData, serviceId])
+        values.vars.forEach((entry, index) => {
+            const key = entry.key.trim()
+            if (!key) {
+                if (entry.value.trim())
+                    errors.set(index, 'Key is required for a value.')
+                return
+            }
+            if (!KEY_RE.test(key))
+                errors.set(
+                    index,
+                    'Use letters, digits and underscores; start with a letter or _.'
+                )
+            if ((counts.get(key) ?? 0) > 1)
+                errors.set(index, 'Duplicate key: only one value can be saved.')
+        })
+        return errors
+    }, [values.vars])
 
     const handleSave = async () => {
+        setSubmitError(null)
+        if (keyErrors.size > 0) return
+
+        const envVars: Record<string, string> = {}
+        for (const v of values.vars) {
+            if (v.key.trim()) envVars[v.key.trim()] = v.value
+        }
+
+        const membership = environments.filter(
+            (environment) =>
+                baseline.enabledIds.includes(environment.id) !==
+                values.enabledIds.includes(environment.id)
+        )
+
+        let varsSaved = false
         try {
-            const envVars: Record<string, string> = {}
-            for (const v of vars) {
-                if (v.key.trim()) envVars[v.key.trim()] = v.value
-            }
-
-            // Membership is persisted on the link rows, not on the service.
-            await Promise.all(
-                ENV_NAMES.map(async (env) => {
-                    const environmentId = envIdByName.get(env)
-                    if (!environmentId) return
-                    const shouldBeEnabled = editEnabledEnvs.includes(env)
-                    const currentlyEnabled = enabledEnvs.includes(env)
-                    if (shouldBeEnabled === currentlyEnabled) return
-                    await upsertServiceEnvironmentLink.mutateAsync({
-                        params: { id: projectId },
-                        body: {
-                            serviceId,
-                            environmentId,
-                            isEnabled: shouldBeEnabled,
-                        },
-                    })
-                })
-            )
-
+            // Variables first: if the second write fails, the first one's success
+            // is what the error says, and the membership stays dirty for a retry.
             await updateService.mutateAsync({
                 id: serviceId,
                 environmentVariables: envVars,
-                // The API normalises this to keys that exist; sending the live
-                // list is what keeps newly-marked keys masked and old ones not.
-                secretEnvironmentVariables: Object.keys(envVars).filter((key) =>
-                    secretKeySet.has(key)
-                ),
             })
+            varsSaved = true
+            for (const environment of membership) {
+                await upsertServiceEnvironmentLink.mutateAsync({
+                    params: { id: projectId },
+                    body: {
+                        serviceId,
+                        environmentId: environment.id,
+                        isEnabled: values.enabledIds.includes(environment.id),
+                    },
+                })
+            }
             toast.success(SECRET_COPY.savedTitle, {
                 description: SECRET_COPY.savedDescription,
             })
-            setEditing(false)
         } catch (err) {
-            toast.error('Failed to save', {
-                description: isDefinedORPCError(err)
-                    ? getErrorMessage(err, 'Unknown error')
-                    : UNKNOWN_ORPC_ERROR_MESSAGE,
-            })
+            const message = isDefinedORPCError(err)
+                ? getErrorMessage(err, 'Unknown error')
+                : UNKNOWN_ORPC_ERROR_MESSAGE
+            setSubmitError(
+                varsSaved
+                    ? `Variables were saved, but environment membership was not: ${message}`
+                    : `Nothing was saved: ${message}`
+            )
         }
     }
 
-    /** Discard restores both membership and variable edits — one form, one reset. */
-    const discard = () => {
-        setEditing(false)
-        setEditEnabledEnvs([...enabledEnvs])
-        setVars(storedVars(service))
-        setSecretKeys(service.secretEnvironmentVariables ?? [])
-    }
-
-    const applyTemplate = (template: (typeof templates)[number]) => {
-        setVars((prev) => {
-            const map = new Map(prev.map((v) => [v.key, v.value]))
+    const applyTemplate = (template: Template) => {
+        setValues((prev) => {
+            const map = new Map(prev.vars.map((v) => [v.key, v.value]))
             for (const tv of template.variables) {
                 if (tv.key.trim()) map.set(tv.key.trim(), tv.defaultValue ?? '')
             }
-            return [...map.entries()].map(([key, value]) => ({ key, value }))
+            return {
+                ...prev,
+                vars: [...map.entries()].map(([key, value]) => ({
+                    key,
+                    value,
+                })),
+            }
         })
-        if (!editing) setEditing(true)
-        toast.success('Template variables applied')
     }
 
     const needle = query.trim().toLowerCase()
     const visibleVars = needle
-        ? vars
+        ? values.vars
               .map((entry, index) => ({ entry, index }))
               .filter(({ entry }) => entry.key.toLowerCase().includes(needle))
-        : vars.map((entry, index) => ({ entry, index }))
+        : values.vars.map((entry, index) => ({ entry, index }))
 
-    const toggleRevealAll = () => {
-        const next = !revealAll
-        setRevealAll(next)
-        setRevealedKeys(next ? new Set(vars.map((v) => v.key)) : new Set())
+    // Filename scope: one env name when a single target is enabled, otherwise
+    // say it applies to every enabled target. Values are still shared.
+    const enabledNames = environments
+        .filter((environment) => values.enabledIds.includes(environment.id))
+        .map((environment) => environment.name.replace(/[^a-z0-9-]+/gi, '-'))
+    const envScope =
+        enabledNames.length === 1
+            ? (enabledNames[0] ?? 'no-env')
+            : enabledNames.length === 0
+              ? 'no-env'
+              : 'all-envs'
+
+    const toggleReveal = (entry: EnvEntry) => {
+        setRevealedKeys((prev) => {
+            const next = new Set(prev)
+            if (next.has(entry.key)) next.delete(entry.key)
+            else if (entry.key) next.add(entry.key)
+            return next
+        })
     }
 
     return (
@@ -283,165 +352,89 @@ function EnvironmentForm({
                 active="environment"
             />
 
-            {canUpdate ? null : <ProjectViewerNote />}
+            {canUpdate ? null : <ConfigurationReadOnlyNote />}
 
-            {/* One save for membership + variables; Discard resets both. */}
+            {/* A disabled fieldset is the native way to make every input read-only. */}
             <fieldset disabled={!canUpdate} className="min-w-0 space-y-6">
-                {/* ── Environment cards ── */}
-                <Card className="border-border/60 bg-card/40 backdrop-blur-xl">
-                    <CardHeader className="flex flex-row items-center justify-between">
-                        <div>
-                            <CardTitle className="flex items-center gap-2 text-sm">
-                                <Globe className="text-muted-foreground size-4" />{' '}
-                                Environments
-                            </CardTitle>
-                            <CardDescription className="text-xs">
-                                Deploy targets with per-env config links.
-                            </CardDescription>
-                        </div>
-                        {editing ? (
-                            <Button
-                                variant="outline"
-                                size="sm"
-                                onClick={discard}
+                <section className="border-border/60 space-y-3 border-t pt-5">
+                    <div className="space-y-1">
+                        <h2 className="flex items-center gap-2 text-sm font-medium">
+                            <Globe aria-hidden className="text-muted-foreground size-4" />{' '}
+                            Membership <EffectTag effect="now" />
+                        </h2>
+                        <p className="text-muted-foreground max-w-prose text-sm">
+                            Which project environments deploy this service.
+                            Membership is a link row, read by the deploy path as
+                            soon as it is saved.
+                        </p>
+                    </div>
+                    {environments.length === 0 ? (
+                        <p className="text-muted-foreground text-sm">
+                            This project has no environments yet.{' '}
+                            <AuthDashboardProjectsProjectIdEnvironments.Link
+                                projectId={projectId}
+                                className="text-foreground underline underline-offset-2"
                             >
-                                Cancel
-                            </Button>
-                        ) : (
-                            <Button
-                                size="sm"
-                                variant="outline"
-                                disabled={!canUpdate}
-                                onClick={() => {
-                                    setEditing(true)
-                                    setEditEnabledEnvs([...enabledEnvs])
-                                }}
-                                title={
-                                    canUpdate
-                                        ? undefined
-                                        : 'Requires the service:update permission'
-                                }
-                            >
-                                Edit
-                            </Button>
-                        )}
-                    </CardHeader>
-                    <CardContent>
-                        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                            {ENV_NAMES.map((env) => {
-                                const environmentId = envIdByName.get(env)
-                                const paused = isEnvironmentPaused(
-                                    envByName.get(env)
+                                Create one
+                            </AuthDashboardProjectsProjectIdEnvironments.Link>{' '}
+                            and it appears here.
+                        </p>
+                    ) : (
+                        <div className="divide-border/60 border-border/60 divide-y rounded-xl border">
+                            {environments.map((environment) => {
+                                const paused = isEnvironmentPaused(environment)
+                                const enabled = values.enabledIds.includes(
+                                    environment.id
                                 )
-                                const enabled = (
-                                    editing ? editEnabledEnvs : enabledEnvs
-                                ).includes(env)
                                 return (
                                     <div
-                                        key={env}
-                                        className={`bg-background/40 rounded-lg border p-3 transition-opacity ${enabled ? '' : 'opacity-50'}`}
+                                        key={environment.id}
+                                        className="flex flex-wrap items-center gap-3 px-3 py-2"
                                     >
-                                        <div className="flex items-center justify-between gap-2">
+                                        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
                                             <EnvironmentBadge
-                                                environment={env}
+                                                environment={environment.name}
                                             />
-                                            <span className="flex items-center gap-1.5">
-                                                {paused ? (
-                                                    <Badge
-                                                        variant="secondary"
-                                                        className="text-[10px]"
-                                                        title={
-                                                            PAUSED_ENVIRONMENT.reason
-                                                        }
-                                                    >
-                                                        {
-                                                            PAUSED_ENVIRONMENT.badge
-                                                        }
-                                                    </Badge>
-                                                ) : null}
-                                                {editing ? (
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => {
-                                                            setEditEnabledEnvs(
-                                                                (prev) =>
-                                                                    prev.includes(
-                                                                        env
-                                                                    )
-                                                                        ? prev.filter(
-                                                                              (
-                                                                                  e
-                                                                              ) =>
-                                                                                  e !==
-                                                                                  env
-                                                                          )
-                                                                        : [
-                                                                              ...prev,
-                                                                              env,
-                                                                          ]
-                                                            )
-                                                        }}
-                                                        className={`rounded-md px-2 py-0.5 text-xs font-medium ${enabled ? 'bg-primary/10 text-primary' : 'bg-muted text-muted-foreground'}`}
-                                                    >
-                                                        {enabled ? 'On' : 'Off'}
-                                                    </button>
-                                                ) : (
-                                                    <Badge
-                                                        variant={
-                                                            enabled
-                                                                ? 'default'
-                                                                : 'outline'
-                                                        }
-                                                        className="text-xs"
-                                                    >
-                                                        {enabled
-                                                            ? 'enabled'
-                                                            : 'disabled'}
-                                                    </Badge>
-                                                )}
-                                            </span>
+                                            <Badge
+                                                variant="outline"
+                                                className="text-[10px]"
+                                            >
+                                                {environment.kind}
+                                            </Badge>
+                                            {paused ? (
+                                                <Badge
+                                                    variant="secondary"
+                                                    className="text-[10px]"
+                                                >
+                                                    {PAUSED_ENVIRONMENT.badge}
+                                                </Badge>
+                                            ) : null}
                                         </div>
-                                        <div className="mt-2 flex flex-wrap gap-1.5">
-                                            {environmentId ? (
-                                                <Button
-                                                    asChild
-                                                    size="sm"
-                                                    variant="ghost"
-                                                    className="h-6 gap-1 px-1.5 text-xs"
+                                        <div className="flex flex-wrap items-center gap-1">
+                                            <Button
+                                                asChild
+                                                size="sm"
+                                                variant="ghost"
+                                                className="h-6 gap-1 px-1.5 text-xs"
+                                            >
+                                                <AuthDashboardProjectsProjectIdEnvironmentsEnvironmentId.Link
+                                                    projectId={projectId}
+                                                    environmentId={
+                                                        environment.id
+                                                    }
                                                 >
-                                                    <AuthDashboardProjectsProjectIdConfigurationEnvironmentsEnvironmentId.Link
-                                                        projectId={projectId}
-                                                        environmentId={
-                                                            environmentId
-                                                        }
-                                                    >
-                                                        <KeyRound className="size-3" />{' '}
-                                                        Config
-                                                    </AuthDashboardProjectsProjectIdConfigurationEnvironmentsEnvironmentId.Link>
-                                                </Button>
-                                            ) : (
-                                                <Button
-                                                    size="sm"
-                                                    variant="ghost"
-                                                    className="h-6 gap-1 px-1.5 text-xs"
-                                                    disabled
-                                                    title="This service has no environment row to configure"
-                                                >
-                                                    <KeyRound className="size-3" />{' '}
+                                                    <KeyRound aria-hidden className="size-4" />{' '}
                                                     Config
-                                                </Button>
-                                            )}
+                                                </AuthDashboardProjectsProjectIdEnvironmentsEnvironmentId.Link>
+                                            </Button>
                                             {paused ? (
                                                 <Button
                                                     size="sm"
                                                     variant="ghost"
                                                     className="h-6 gap-1 px-1.5 text-xs"
                                                     disabled
-                                                    title={
-                                                        PAUSED_ENVIRONMENT.reason
-                                                    }
                                                 >
-                                                    <Rocket className="size-3" />{' '}
+                                                    <Rocket aria-hidden className="size-4" />{' '}
                                                     Deploy
                                                 </Button>
                                             ) : (
@@ -451,213 +444,178 @@ function EnvironmentForm({
                                                     variant="ghost"
                                                     className="h-6 gap-1 px-1.5 text-xs"
                                                 >
-                                                    <AuthDashboardProjectsProjectIdServicesServiceIdDeployments.Link
-                                                        projectId={projectId}
-                                                        serviceId={serviceId}
+                                                    <AuthDashboardDeployments.Link
+                                                        search={{
+                                                            service: serviceId,
+                                                        }}
                                                     >
-                                                        <Rocket className="size-3" />{' '}
+                                                        <Rocket aria-hidden className="size-4" />{' '}
                                                         Deploy
-                                                    </AuthDashboardProjectsProjectIdServicesServiceIdDeployments.Link>
+                                                    </AuthDashboardDeployments.Link>
                                                 </Button>
                                             )}
+                                            <Switch
+                                                checked={enabled}
+                                                onCheckedChange={(checked) => {
+                                                    setValues((prev) => ({
+                                                        ...prev,
+                                                        enabledIds: checked
+                                                            ? [
+                                                                  ...prev.enabledIds,
+                                                                  environment.id,
+                                                              ]
+                                                            : prev.enabledIds.filter(
+                                                                  (id) =>
+                                                                      id !==
+                                                                      environment.id
+                                                              ),
+                                                    }))
+                                                }}
+                                                aria-label={`${environment.name}: deploy this service`}
+                                            />
                                         </div>
                                     </div>
                                 )
                             })}
                         </div>
-                    </CardContent>
-                </Card>
+                    )}
+                    {environments.some((environment) =>
+                        isEnvironmentPaused(environment)
+                    ) ? (
+                        <p className="text-muted-foreground text-xs">
+                            {PAUSED_ENVIRONMENT.reason}
+                        </p>
+                    ) : null}
+                </section>
 
-                {/* ── Variable templates ── */}
-                {templates.length > 0 && (
-                    <Card className="border-border/60 bg-card/40 backdrop-blur-xl">
-                        <CardHeader>
-                            <CardTitle className="flex items-center gap-2 text-sm">
-                                <LayoutTemplate className="text-muted-foreground size-4" />{' '}
+                {templates.length > 0 ? (
+                    <section className="border-border/60 space-y-3 border-t pt-5">
+                        <div className="space-y-1">
+                            <h2 className="flex items-center gap-2 text-sm font-medium">
+                                <LayoutTemplate aria-hidden className="text-muted-foreground size-4" />{' '}
                                 Variable templates
-                            </CardTitle>
-                            <CardDescription className="text-xs">
-                                Apply a variable template to this service. These
-                                templates are global: they are shared by every
-                                project until the API stores an owner.
-                            </CardDescription>
-                        </CardHeader>
-                        <CardContent>
-                            <div className="flex flex-wrap gap-1.5">
-                                {templates.map((t) => (
-                                    <Button
-                                        key={t.id}
-                                        size="sm"
-                                        variant="outline"
-                                        className="gap-1 text-xs"
-                                        onClick={() => {
-                                            applyTemplate(t)
-                                        }}
-                                    >
-                                        <LayoutTemplate className="size-3" />{' '}
-                                        {t.name}
-                                    </Button>
-                                ))}
-                            </div>
-                        </CardContent>
-                    </Card>
-                )}
-
-                {/* ── Environment variables ── */}
-                <Card className="border-border/60 bg-card/40 backdrop-blur-xl">
-                    <CardHeader>
-                        <CardTitle className="flex items-center gap-2 text-sm">
-                            <KeyRound className="text-muted-foreground size-4" />{' '}
-                            Environment variables
-                        </CardTitle>
-                        <CardDescription className="text-xs">
-                            The service layer: injected into every enabled
-                            environment unless that environment (or a dependency
-                            link) overrides the key. Stored encrypted at rest;
-                            keys the API marks secret come back masked as{' '}
-                            <code className="font-mono">***</code> and are
-                            replaced only when you type a new value.{' '}
-                            {SECRET_COPY.lastChanged}{' '}
-                            <RelativeTime value={service.updatedAt} />.
-                        </CardDescription>
-                    </CardHeader>
-                    <CardContent className="space-y-3">
-                        <Alert>
-                            <CircleAlert className="size-4" />
-                            <AlertTitle>
-                                Two different layers live here
-                            </AlertTitle>
-                            <AlertDescription className="space-y-1 text-xs">
-                                <p>
-                                    The rows above are the{' '}
-                                    <strong>service</strong> layer: one value
-                                    shared by every environment. Per-environment
-                                    values (and dependency links) live in each
-                                    environment's page and win over this layer —
-                                    see “Resolved per environment” below.
-                                </p>
-                                <p>
-                                    The column is encrypted at rest (PROJ-020).
-                                    Keys included in{' '}
-                                    <code className="font-mono">
-                                        secretEnvironmentVariables
-                                    </code>{' '}
-                                    are masked on read, and saving the mask
-                                    keeps the stored value — type a new value to
-                                    replace it.
-                                </p>
-                            </AlertDescription>
-                        </Alert>
-
-                        <EnvEditorToolbar
-                            entries={vars}
-                            query={query}
-                            onQueryChange={setQuery}
-                            revealAll={revealAll}
-                            onToggleRevealAll={toggleRevealAll}
-                            onApplyImport={(next, counts) => {
-                                setVars(next)
-                                if (!editing) setEditing(true)
-                                toast.success('Variables staged from .env', {
-                                    description: `${String(counts.added)} new, ${String(counts.changed)} changed, ${String(counts.unchanged)} unchanged. Save to apply.`,
-                                })
-                            }}
-                        />
-
-                        {vars.length === 0 && (
-                            <p className="text-muted-foreground text-sm">
-                                No environment variables defined.
+                            </h2>
+                            <p className="text-muted-foreground max-w-prose text-sm">
+                                Stages a template&apos;s keys in this draft;
+                                Save applies them. Templates are global — they
+                                are shared by every project until the API stores
+                                an owner.
                             </p>
-                        )}
-                        {vars.length > 0 && visibleVars.length === 0 && (
-                            <p className="text-muted-foreground text-sm">
-                                No keys match “{query}”.{' '}
-                                <button
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                            {templates.map((t) => (
+                                <Button
+                                    key={t.id}
                                     type="button"
-                                    className="underline underline-offset-2"
+                                    size="sm"
+                                    variant="outline"
+                                    className="gap-1 text-xs"
                                     onClick={() => {
-                                        setQuery('')
+                                        applyTemplate(t)
                                     }}
                                 >
-                                    Clear the search
-                                </button>
-                                .
-                            </p>
-                        )}
-                        {/* Duplicate-key warning (last one wins on save) */}
-                        {(() => {
-                            const keys = vars
-                                .map((v) => v.key.trim())
-                                .filter(Boolean)
-                            const dupes = [
-                                ...new Set(
-                                    keys.filter((k, i) => keys.indexOf(k) !== i)
-                                ),
-                            ]
-                            if (dupes.length === 0) return null
-                            return (
-                                <p className="text-xs text-amber-600 dark:text-amber-400">
-                                    Duplicate variable keys: {dupes.join(', ')}{' '}
-                                    — the last value wins on save.
-                                </p>
-                            )
-                        })()}
-                        {visibleVars.map(({ entry, index: i }) => {
-                            const revealed =
-                                revealAll || revealedKeys.has(entry.key)
-                            const isSecret = secretKeySet.has(entry.key)
-                            const looksSecret = isLikelySecretKey(entry.key)
-                            const masked = entry.value === '***'
-                            return (
-                                <div
-                                    key={i}
-                                    className="flex items-center gap-1.5"
-                                >
+                                    <LayoutTemplate aria-hidden className="size-4" /> Stage{' '}
+                                    {t.name}
+                                </Button>
+                            ))}
+                        </div>
+                    </section>
+                ) : null}
+
+                <section className="border-border/60 space-y-3 border-t pt-5">
+                    <div className="space-y-1">
+                        <h2 className="flex items-center gap-2 text-sm font-medium">
+                            <KeyRound aria-hidden className="text-muted-foreground size-4" />{' '}
+                            Variables
+                        </h2>
+                        <p className="text-muted-foreground max-w-prose text-sm">
+                            One value per key, injected into every environment
+                            this service is enabled in — the API has no
+                            per-environment layer, secret type or version
+                            history yet. It returns values in clear on read, so
+                            masking here is display only.{' '}
+                            {SECRET_COPY.lastChanged}{' '}
+                            <Time iso={service.updatedAt} />.
+                        </p>
+                    </div>
+
+                    <EnvEditorToolbar
+                        entries={values.vars}
+                        visibleEntries={visibleVars.map(({ entry }) => entry)}
+                        query={query}
+                        onQueryChange={setQuery}
+                        route={`projects/${projectId}/services/${serviceId}/configuration/environment`}
+                        filename={`service-env-${projectId.slice(0, 8)}-${envScope}`}
+                        onApplyImport={(next, counts) => {
+                            setValues((prev) => ({ ...prev, vars: next }))
+                            toast.success('Variables staged from .env', {
+                                description: `${String(counts.added)} new, ${String(counts.changed)} changed, ${String(counts.unchanged)} unchanged. Save to apply.`,
+                            })
+                        }}
+                    />
+
+                    {values.vars.length === 0 && (
+                        <p className="text-muted-foreground text-sm">
+                            No environment variables defined.
+                        </p>
+                    )}
+                    {values.vars.length > 0 && visibleVars.length === 0 && (
+                        <p className="text-muted-foreground text-sm">
+                            No keys match “{query}”.{' '}
+                            <button
+                                type="button"
+                                className="underline underline-offset-2"
+                                onClick={() => {
+                                    setQuery('')
+                                }}
+                            >
+                                Clear the search
+                            </button>
+                            .
+                        </p>
+                    )}
+                    {visibleVars.map(({ entry, index: i }) => {
+                        const revealed = revealedKeys.has(entry.key)
+                        const likelySecret = isLikelySecretKey(entry.key)
+                        const shownError = keyErrors.get(i)
+                        return (
+                            <div key={i} className="space-y-1">
+                                <div className="flex items-center gap-1.5">
                                     <Input
                                         value={entry.key}
                                         onChange={(e) => {
-                                            const nv = [...vars]
-                                            if (nv[i]) {
-                                                nv[i] = {
-                                                    ...nv[i],
-                                                    key: e.target.value,
+                                            setValues((prev) => {
+                                                const vars = [...prev.vars]
+                                                if (vars[i]) {
+                                                    vars[i] = {
+                                                        ...vars[i],
+                                                        key: e.target.value,
+                                                    }
                                                 }
-                                                setVars(nv)
-                                            }
+                                                return { ...prev, vars }
+                                            })
                                         }}
                                         placeholder="DATABASE_URL"
                                         autoComplete="off"
                                         className="h-8 w-64 font-mono text-xs"
                                         aria-label="Variable key"
+                                        aria-invalid={
+                                            shownError ? true : undefined
+                                        }
+                                        aria-describedby={
+                                            shownError
+                                                ? `var-key-${String(i)}-error`
+                                                : undefined
+                                        }
                                     />
-                                    {isSecret || looksSecret ? (
-                                        <Button
-                                            type="button"
+                                    {likelySecret ? (
+                                        <Badge
                                             variant="outline"
-                                            size="sm"
-                                            className="h-7 shrink-0 px-1.5 text-[10px]"
-                                            aria-pressed={isSecret}
-                                            title={
-                                                isSecret
-                                                    ? 'The API masks this value on read. Click to stop masking it.'
-                                                    : 'The name looks secret, but the API stores it readable. Click to mark it secret.'
-                                            }
-                                            onClick={() => {
-                                                setSecretKeys((prev) =>
-                                                    prev.includes(entry.key)
-                                                        ? prev.filter(
-                                                              (key) =>
-                                                                  key !==
-                                                                  entry.key
-                                                          )
-                                                        : [...prev, entry.key]
-                                                )
-                                            }}
+                                            className="shrink-0 text-[10px]"
+                                            title="Name looks like a secret. The API has no secret type yet (PROJ-021), so this only hides it in the page."
                                         >
-                                            {isSecret
-                                                ? 'secret'
-                                                : 'mark secret?'}
-                                        </Button>
+                                            secret?
+                                        </Badge>
                                     ) : null}
                                     <span className="text-muted-foreground">
                                         =
@@ -668,20 +626,18 @@ function EnvironmentForm({
                                         autoComplete="off"
                                         spellCheck={false}
                                         onChange={(e) => {
-                                            const nv = [...vars]
-                                            if (nv[i]) {
-                                                nv[i] = {
-                                                    ...nv[i],
-                                                    value: e.target.value,
+                                            setValues((prev) => {
+                                                const vars = [...prev.vars]
+                                                if (vars[i]) {
+                                                    vars[i] = {
+                                                        ...vars[i],
+                                                        value: e.target.value,
+                                                    }
                                                 }
-                                                setVars(nv)
-                                            }
+                                                return { ...prev, vars }
+                                            })
                                         }}
-                                        placeholder={
-                                            masked
-                                                ? 'stored secret — type to replace'
-                                                : 'value'
-                                        }
+                                        placeholder="value"
                                         className="h-8 flex-1 font-mono text-xs"
                                         aria-label={`Value for ${entry.key || 'variable'}`}
                                     />
@@ -691,35 +647,8 @@ function EnvironmentForm({
                                         size="icon"
                                         className="size-7 shrink-0"
                                         onClick={() => {
-                                            if (revealAll) {
-                                                setRevealAll(false)
-                                                setRevealedKeys(
-                                                    new Set(
-                                                        vars
-                                                            .map((v) => v.key)
-                                                            .filter(
-                                                                (key) =>
-                                                                    key !==
-                                                                    entry.key
-                                                            )
-                                                    )
-                                                )
-                                                return
-                                            }
-                                            setRevealedKeys((prev) => {
-                                                const next = new Set(prev)
-                                                if (revealed)
-                                                    next.delete(entry.key)
-                                                else if (entry.key)
-                                                    next.add(entry.key)
-                                                return next
-                                            })
+                                            toggleReveal(entry)
                                         }}
-                                        title={
-                                            revealed
-                                                ? 'Hide value'
-                                                : 'Reveal value'
-                                        }
                                         aria-label={
                                             revealed
                                                 ? 'Hide value'
@@ -727,9 +656,9 @@ function EnvironmentForm({
                                         }
                                     >
                                         {revealed ? (
-                                            <EyeOff className="size-3.5" />
+                                            <EyeOff aria-hidden className="size-4" />
                                         ) : (
-                                            <Eye className="size-3.5" />
+                                            <Eye aria-hidden className="size-4" />
                                         )}
                                     </Button>
                                     <Button
@@ -738,61 +667,76 @@ function EnvironmentForm({
                                         size="icon"
                                         className="size-7 shrink-0"
                                         onClick={() => {
-                                            setVars(
-                                                vars.filter(
+                                            setValues((prev) => ({
+                                                ...prev,
+                                                vars: prev.vars.filter(
                                                     (_, idx) => idx !== i
-                                                )
-                                            )
+                                                ),
+                                            }))
                                         }}
-                                        aria-label="Remove variable"
+                                        aria-label="Delete variable"
                                     >
-                                        <X className="size-3.5" />
+                                        <X aria-hidden className="size-4" />
                                     </Button>
                                 </div>
-                            )
-                        })}
-                        <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            className="h-7 w-fit gap-1 text-xs"
-                            onClick={() => {
-                                setVars([...vars, { key: '', value: '' }])
-                            }}
-                        >
-                            <Plus className="size-3" /> Add variable
-                        </Button>
-                    </CardContent>
-                </Card>
+                                {shownError ? (
+                                    <p
+                                        id={`var-key-${String(i)}-error`}
+                                        className="text-destructive text-xs"
+                                    >
+                                        {shownError}
+                                    </p>
+                                ) : null}
+                            </div>
+                        )
+                    })}
+                    <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="h-7 w-fit gap-1 text-xs"
+                        onClick={() => {
+                            setValues((prev) => ({
+                                ...prev,
+                                vars: [...prev.vars, { key: '', value: '' }],
+                            }))
+                        }}
+                    >
+                        <Plus aria-hidden className="size-4" /> Add variable
+                    </Button>
+                </section>
             </fieldset>
 
-            <ResolvedEnvironmentsCard
-                projectId={projectId}
-                serviceId={serviceId}
-            />
+            {submitError ? (
+                <PageError
+                    register="blocked"
+                    title="Could not finish the save"
+                    message={submitError}
+                />
+            ) : null}
 
-            <div className="bg-background/80 supports-[backdrop-filter]:bg-background/60 sticky bottom-4 z-10 flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3 backdrop-blur">
-                <p className="text-muted-foreground text-xs">
-                    {canUpdate
-                        ? 'Saves environment membership and variables in one change.'
-                        : 'Saving requires the service:update permission.'}
-                </p>
-                <Button
-                    size="sm"
-                    onClick={() => {
+            {canUpdate ? (
+                <FormSaveBar
+                    dirtyCount={dirtyCount}
+                    onSave={() => {
                         void handleSave()
                     }}
-                    disabled={updateService.isPending || !canUpdate}
-                    title={
-                        canUpdate
-                            ? undefined
-                            : 'Requires the service:update permission'
+                    onDiscard={() => {
+                        setValues(baseline)
+                        setSubmitError(null)
+                    }}
+                    pending={
+                        updateService.isPending ||
+                        upsertServiceEnvironmentLink.isPending
                     }
-                >
-                    <Save className="mr-1.5 size-3.5" />{' '}
-                    {updateService.isPending ? 'Saving…' : 'Save'}
-                </Button>
-            </div>
+                    disabledReason={
+                        keyErrors.size > 0
+                            ? 'Fix the highlighted variable keys before saving.'
+                            : undefined
+                    }
+                    saveLabel="Save variables"
+                />
+            ) : null}
         </div>
     )
 }

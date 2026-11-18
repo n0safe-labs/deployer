@@ -8,6 +8,8 @@
  * ITSELF, which is what makes the upgrade one member at a time.
  */
 
+import { z } from 'zod'
+
 import {
     AGENT_UPGRADE_FAILED_LABEL,
     agentVersionOf,
@@ -20,6 +22,9 @@ import {
 
 /** The replicated setting an operator writes to change the agent build the whole mesh should run. */
 export const AGENT_IMAGE_SETTING = 'agent.image'
+
+/** The stored setting is one image reference; a blank value is not a build and reads as unset. */
+export const agentImageSettingSchema = z.string().trim().min(1)
 
 /** What one member says about its agent: its platform id, the build it runs, and how far it is through a replacement. */
 export type AgentMember = {

@@ -1,6 +1,5 @@
-import { deploymentEndpoints } from '@/domains/deployment/endpoints'
+import { ContentReserve } from '@/components/dashboard/Skeletons'
 import { projectEndpoints } from '@/domains/project/endpoints'
-import { serviceEndpoints } from '@/domains/service/endpoints'
 import { hydratePrivateCached } from '@/lib/server/cache'
 import { page } from '@/lib/server/loader'
 import { prefetch } from '@/lib/server/query'
@@ -12,28 +11,35 @@ import { DashboardProjectOverviewView } from './overview-view'
 /**
  * Project overview.
  *
- * Four caller-scoped reads make the first paint: the project itself, its
- * services, its environments and its latest deployments. Each is prefetched
- * with the same `queryOptions({ input })` the view's hooks use — the service
- * window is filtered to this project by the API, so a busy workspace cannot
- * push this project's rows out of the page.
+ * Two reads block the first paint, both for the shell above the view: the project
+ * (identity, `_count`, latest run) and its environments (the `(paused)` marker in
+ * the fact line). The view's own two blocks — the service list and the run window
+ * — load behind their reserves, so the title and fact line are on screen before
+ * they answer (AUDIT §4.10: overview ≤2 blocking reads).
+ *
+ * The project read is private-cached because the layout and every child page read
+ * the same record in this request; a shared `'use cache'` cannot, since the oRPC
+ * link awaits `cookies()`.
  *
  * Under `cacheComponents` the page is dynamic by default, so the loader runs per
  * request; only the CLIENT cache is fresh.
  */
-
 export default AuthDashboardProjectsProjectId.Route(
     page(
         {
             cache: { staleTime: 10_000, gcTime: 5 * 60_000 },
+            fallback: (
+                <ContentReserve
+                    shape="detail"
+                    count={2}
+                    label="Loading project…"
+                />
+            ),
             loader: async ({ queryClient, props }) => {
                 const projectId = props.params.projectId
                 // The client owns the error: a failed prefetch must not fail the
-                // render — the page's own error state shows it.
+                // render — the shell's own error state shows it.
                 await Promise.all([
-                    // Private-cached: the layout and the child pages read the
-                    // same project in this request, and a shared `'use cache'`
-                    // cannot (the oRPC link awaits cookies()).
                     hydratePrivateCached(
                         queryClient,
                         projectEndpoints.findById.queryOptions({
@@ -43,42 +49,8 @@ export default AuthDashboardProjectsProjectId.Route(
                     ),
                     prefetch(
                         queryClient,
-                        serviceEndpoints.crud.list.queryOptions({
-                            input: {
-                                query: {
-                                    filter: {
-                                        projectId: {
-                                            operator: 'eq',
-                                            value: projectId,
-                                        },
-                                    },
-                                    limit: 100,
-                                    offset: 0,
-                                },
-                            },
-                        })
-                    ),
-                    prefetch(
-                        queryClient,
                         projectEndpoints.listEnvironments.queryOptions({
                             input: { params: { id: projectId }, query: {} },
-                        })
-                    ),
-                    prefetch(
-                        queryClient,
-                        deploymentEndpoints.list.queryOptions({
-                            input: {
-                                query: {
-                                    filter: {
-                                        projectId: {
-                                            operator: 'eq',
-                                            value: projectId,
-                                        },
-                                    },
-                                    limit: 50,
-                                    offset: 0,
-                                },
-                            },
                         })
                     ),
                 ])

@@ -629,7 +629,7 @@ function PopupCloseButton({ onClick }: { onClick: () => void }) {
             aria-label="Close popup"
             className="focus-visible:ring-ring hover:bg-muted text-foreground absolute top-1 right-1 z-10 inline-flex size-5 cursor-pointer items-center justify-center rounded-sm transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-inset"
         >
-            <X className="size-3.5" />
+            <X aria-hidden className="size-4" />
         </button>
     )
 }
@@ -945,10 +945,10 @@ function MapControls({
             {showZoom && (
                 <ControlGroup>
                     <ControlButton onClick={handleZoomIn} label="Zoom in">
-                        <Plus className="size-4" />
+                        <Plus aria-hidden className="size-4" />
                     </ControlButton>
                     <ControlButton onClick={handleZoomOut} label="Zoom out">
-                        <Minus className="size-4" />
+                        <Minus aria-hidden className="size-4" />
                     </ControlButton>
                 </ControlGroup>
             )}
@@ -965,9 +965,9 @@ function MapControls({
                         disabled={waitingForLocation}
                     >
                         {waitingForLocation ? (
-                            <Loader2 className="size-4 animate-spin" />
+                            <Loader2 aria-hidden className="size-4 animate-spin" />
                         ) : (
-                            <Locate className="size-4" />
+                            <Locate aria-hidden className="size-4" />
                         )}
                     </ControlButton>
                 </ControlGroup>
@@ -978,7 +978,7 @@ function MapControls({
                         onClick={handleFullscreen}
                         label="Toggle fullscreen"
                     >
-                        <Maximize className="size-4" />
+                        <Maximize aria-hidden className="size-4" />
                     </ControlButton>
                 </ControlGroup>
             )}

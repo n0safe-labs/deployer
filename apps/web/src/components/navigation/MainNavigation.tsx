@@ -6,6 +6,7 @@ import React, { Suspense } from 'react'
 
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 
+import { BrandLockup } from '@/components/brand/BrandMark'
 import { useSession } from '@/lib/auth'
 import { Home, AuthSignin, AuthDashboard } from '@/routes'
 
@@ -42,11 +43,8 @@ const MainNavigation: React.FC = () => {
         <nav className="bg-background/95 supports-backdrop-filter:bg-background/60 sticky top-0 z-50 flex w-full justify-center border-b backdrop-blur">
             <div className="container flex h-14 items-center justify-between">
                 <div className="flex items-center space-x-4">
-                    <Home.Link className="flex items-center space-x-2">
-                        <div className="bg-primary text-primary-foreground flex h-8 w-8 items-center justify-center rounded-md">
-                            <HomeIcon className="h-4 w-4" />
-                        </div>
-                        <span className="font-bold">Deployer</span>
+                    <Home.Link className="flex items-center">
+                        <BrandLockup />
                     </Home.Link>
                 </div>
 
@@ -57,7 +55,7 @@ const MainNavigation: React.FC = () => {
                             size="sm"
                             className="flex items-center space-x-2"
                         >
-                            <HomeIcon className="h-4 w-4" />
+                            <HomeIcon aria-hidden className="size-4" />
                             <span>Home</span>
                         </Button>
                     </Home.Link>
@@ -76,7 +74,7 @@ const MainNavigation: React.FC = () => {
                                 size="sm"
                                 className="flex items-center space-x-2"
                             >
-                                <Server className="h-4 w-4" />
+                                <Server aria-hidden className="size-4" />
                                 <span>Docs</span>
                             </Button>
                         </a>
@@ -114,8 +112,8 @@ function DashboardNavLink({
                 size="sm"
                 className="flex items-center space-x-2"
             >
-                <LayoutDashboard className="h-4 w-4" />
-                <span>Dashboard</span>
+                <LayoutDashboard aria-hidden className="size-4" />
+                <span>Command center</span>
             </Button>
         </AuthDashboard.Link>
     )

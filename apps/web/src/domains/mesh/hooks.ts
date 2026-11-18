@@ -97,9 +97,12 @@ export function useMeshMembershipSnapshot(options?: { enabled?: boolean }) {
     })
 }
 
-export function useCreateMeshJoinToken() {
-    return useMutation(meshEndpoints.issueJoinToken.mutationOptions({}))
-}
+
+/**
+ * Tokens this node issued, newest first. Polled: a token's status flips to
+ * `expired` on the clock, with no write to trigger an invalidation.
+ */
+
 
 export function useLookupMeshResource() {
     return useMutation(meshEndpoints.lookupResource.mutationOptions({}))

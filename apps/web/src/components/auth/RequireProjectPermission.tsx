@@ -41,7 +41,7 @@ export function RequireProjectPermission({
 export function ProjectViewerNote({ className }: { className?: string }) {
     return (
         <Alert className={className}>
-            <ShieldAlert className="size-4" />
+            <ShieldAlert aria-hidden className="size-4" />
             <AlertDescription>
                 You are a viewer on this project. Deploy, rollback, delete, exec
                 and shell actions are hidden; ask a project owner for a write

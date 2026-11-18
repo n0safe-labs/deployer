@@ -1,16 +1,16 @@
 'use client'
 
-import { usePathname } from 'next/navigation'
 
 import {
+    AuthDashboardDocker,
     AuthDashboardDockerActivity,
     AuthDashboardDockerContainers,
     AuthDashboardDockerImages,
     AuthDashboardDockerLogs,
-    AuthDashboardDockerNetworks,
-    AuthDashboardDockerShell,
-    AuthDashboardDockerVolumes,
+    AuthDashboardDockerStorage,
 } from '@/routes'
+
+import { useUrlPathname } from '@/components/dashboard/use-url-pathname'
 
 import { DockerPageHeader } from './docker-page-header'
 
@@ -41,28 +41,16 @@ const HEADERS: readonly HeaderCopy[] = [
             "Images stored on this node's engine. Removing an image frees disk space but containers using it keep running until recreated.",
     },
     {
-        href: AuthDashboardDockerNetworks(),
-        title: 'Networks',
+        href: AuthDashboardDockerStorage(),
+        title: 'Storage',
         description:
-            'Docker networks on this node and the containers attached to them. Mesh (WireGuard) networking is under Network.',
-    },
-    {
-        href: AuthDashboardDockerVolumes(),
-        title: 'Volumes',
-        description:
-            'Persistent volumes on this node. Removing a volume permanently deletes the data it holds.',
+            'Docker networks and the containers attached to them, and the persistent volumes on this node. Mesh (WireGuard) networking is under Network; removing a volume deletes the data it holds.',
     },
     {
         href: AuthDashboardDockerActivity(),
-        title: 'Engine activity',
+        title: 'Activity',
         description:
             'Live feed of what the Docker engine on this node is doing: containers starting, dying, images pulled, networks created.',
-    },
-    {
-        href: AuthDashboardDockerShell(),
-        title: 'Container shell',
-        description:
-            "An interactive shell inside a container on this node. Commands run with that container's privileges.",
     },
 ]
 
@@ -72,8 +60,13 @@ const OVERVIEW: Omit<HeaderCopy, 'href'> = {
         "Containers, images, networks and volumes on this node's Docker engine. This is the engine-level view: swarm services are in Cluster and application deployments are in Projects.",
 }
 
+const OVERVIEW_HREF = AuthDashboardDocker()
+
 export function DockerSectionHeader() {
-    const pathname = usePathname()
+    const pathname = useUrlPathname()
+    // The landing owns its own header (static `h1`, real actions); rendering one
+    // here as well would put two `h1`s on the page.
+    if (pathname === OVERVIEW_HREF) return null
     const match = HEADERS.find(
         (h) => pathname === h.href || pathname.startsWith(`${h.href}/`)
     )

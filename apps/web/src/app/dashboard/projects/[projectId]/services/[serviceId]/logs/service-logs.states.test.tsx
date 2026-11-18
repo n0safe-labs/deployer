@@ -78,12 +78,6 @@ describe('Service logs — Output tab', () => {
         scenario.data = {
             useDockerContainerList: emptyPage(),
             useDockerDeploymentList: emptyPage(),
-            // The view reads the service's deployments through the domain hook;
-            // the global docker list is not what decides "never deployed".
-            useDeploymentList: {
-                data: [],
-                meta: { total: 0, limit: 100, offset: 0 },
-            },
         }
 
         renderLogs()
@@ -159,7 +153,7 @@ describe('Service logs — Events tab', () => {
         }
 
         renderLogs()
-        fireEvent.click(screen.getByRole('tab', { name: 'Events' }))
+        fireEvent.click(screen.getByRole('tab', { name: 'Activity' }))
 
         expect(
             screen.getByText(/not the process output of your containers/i)

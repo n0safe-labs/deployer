@@ -12,8 +12,7 @@ import type { ReactNode } from 'react'
 // section name.
 export const metadata: Metadata = {
     title: 'Project',
-    description:
-        'Services, environments, domains and deployments for this project',
+    description: 'Services, deployments and environments for this project',
 }
 
 /**

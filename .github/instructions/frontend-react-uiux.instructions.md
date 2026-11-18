@@ -7,24 +7,27 @@ description: "React/Next.js patterns and UI/UX standards for web surfaces"
 
 ### App Router Conventions
 
-- **Routes**: `apps/web/src/app/<feature>/page.tsx` co-located with `page.info.ts`.
+- **Routes**: `apps/web/src/app/<feature>/page.tsx` co-located with `route.info.ts`.
 - **Layouts**: `apps/web/src/app/<feature>/layout.tsx` for shared chrome.
-- **Loading**: `loading.tsx` (Suspense boundary).
-- **Error**: `error.tsx` (Error boundary).
+- **Loading**: `page({ fallback })` under PPR — the root `loading.tsx` returns `null`
+  by design (see `docs/architecture/17-console-contracts.md` §3).
+- **Error**: `error.tsx` (Error boundary) + `PageError` inside a surviving frame.
 - **Declarative routing**: never raw `href` strings, never `fetch()`. Use `import { X } from "@/routes"` then `<X.Link>` or `X.fetch()`. **Regenerate routes after any change**: `bun --bun run web -- dr:build`.
 
-### Feature-Local Structure (mandatory for non-trivial routes)
+### Feature-Local Structure (when a route needs it)
 
 ```text
 app/<feature>/
   _models/        — Zod schemas + inferred types (e.g. xxx-input.schema.ts)
   _hooks/         — local hooks (page-level)
   _components/    — local components
-  _data-table/    — columns.tsx, filter-config.ts
   _utils/         — pure helpers
 ```
 
-Filters in `_data-table/filter-config.ts`, columns in `_data-table/columns.tsx`, schemas in `_models/`.
+Column definitions live in the route's `_components/`; schemas in `_models/`. List
+filters are **not** local: they live in the URL grammar (`useListQuery` +
+`FilterBar`). A `_data-table/` folder only exists where a feature genuinely needs
+one.
 
 ### Information Presentation
 
@@ -46,8 +49,12 @@ Filters in `_data-table/filter-config.ts`, columns in `_data-table/columns.tsx`,
 
 ### State Management
 
-- **URL state** (filters, pagination, sort): use `useSafeQueryStatesFromZod` from `@n0safe-labs/use-safe-query-param-states-from-zod`. Schema in `_models/`.
-- **Local state**: `useState`.
+- **URL state** (filters, pagination, sort): for a **list**, `useListQuery` from
+  `@/lib/query` — the one grammar, the one owner (filters replace history,
+  `page`/`view` push). For a non-list route key, `useSafeQueryParamStatesFromZod`
+  from `@n0safe-labs/use-safe-query-param-states-from-zod`, declared in
+  `route.info.ts` and modelled in `_models/`.
+- **Local state**: `useState` — but never a filter, a tab or a selection (all URL).
 - **Global state**: Zustand stores in `src/state/`.
 - **Server state**: React Query via `useQuery` / `useMutation` from ORPC contracts. Never fetch manually.
 
@@ -85,28 +92,31 @@ const data = await ApiAuth.fetch({ input: { ... } })
 - **Skip links**: a "Skip to main content" link at the top of every page.
 - **Screen reader testing**: use VoiceOver (macOS), NVDA (Windows), or Orca (Linux) to test critical flows at least once.
 
-### Loading States (Three Patterns)
+### Loading States
 
-| Pattern | Use when | Example |
-|---------|----------|---------|
-| **Skeleton** | Loading content that has a known shape (cards, rows, lists) | `<Skeleton className="h-4 w-32" />` |
-| **Spinner** | Loading content with unknown duration (button action, save) | `<Loader2 className="animate-spin" />` |
-| **Optimistic** | Mutation with very high success rate (toggle, like) | Update UI immediately, roll back on error |
+| State | Owner | Contract |
+|---|---|---|
+| First load | `page({ fallback })` + `DeferredLoading` | `PageFrame` shape, painted after 180 ms — a faster read swaps in with no flash |
+| Refetch / filter change | `PendingRegion` | keeps the rows it replaces, sets `data-pending`, dims — no skeleton |
+| Button action | the control itself | disabled while pending, label says what is happening ("Saving…") |
 
-**Every async operation must have a visible loading state.** A button that says "Save" must say "Saving..." or show a spinner while in flight.
+A reserve must have the real shape (`contentShape`: `table`/`cards`/`detail`/`form`/`lines`),
+never `h-96`. Never a spinner or a page skeleton for a list read.
 
-### Error States (Three Patterns)
+### Error States
 
-| Pattern | Use when | Example |
-|---------|----------|---------|
-| **Inline** | Form field validation | `<p className="text-destructive">Email is required</p>` |
-| **Toast** | Background action failure (save, fetch) | `toast.error("Failed to save", { description: getErrorMessage(error) })` |
-| **Page-level** | Page can't render at all | `<ErrorPage error={error} />` with retry button |
+| Surface | Owner | Contract |
+|---|---|---|
+| Form field | `FormField` (`error`) | inline, `aria-invalid` + `aria-describedby`, not toast-only |
+| Mutation failure | toast after the mutation settles | one toast, an id, deduped; a rejected confirm stays in its dialog |
+| Page read | `PageError` `register="page"` | the frame survives, one `role="alert"`, retry refetches in place (filters kept) |
+| Region inside a working page | `PageError` `register="blocked"`, `PartialBanner`, `StaleMarker` | does not own the alert; stale rows stay visible and marked |
+| Missing capability | the denied sentence + request-access | never a control that will be refused |
 
-**Every error must be informative.** "Something went wrong" is not acceptable. Include:
-- What went wrong (human-readable)
-- What the user can do (retry, contact support, check their input)
-- An error reference ID for support
+Copy comes from `lib/orpc/failure.ts` (reads/writes) and
+`lib/orpc/typed-errors.ts` (mutation payloads). Never render `error.message` for
+an unknown error, never two alerts on one surface, and a 409/429 says what
+changed or how long to wait.
 
 ### ORPC Typed Error Handling (mandatory)
 
@@ -141,15 +151,20 @@ Rules:
 - NEVER guess messages from `error.message` for non-ORPC errors — an unknown
   (network / 500) error must render the fallback, not "undefined".
 
-### Empty States (Three Patterns)
+### Empty States
 
-| Pattern | Use when | Example |
-|---------|----------|---------|
-| **First-time** | User just signed up, no data yet | Big illustration + "Get started" CTA |
-| **Filtered** | User filtered, no results | "No containers match these filters" + "Clear filters" button |
-| **After delete** | User deleted the last item | "No containers" + "Add a container" button |
+One `EmptyState`: one sentence (what would be here) + one scope clause + one
+action that can change the outcome, or none plus a docs link.
 
-**Every list needs an empty state.** A blank screen is not an empty state.
+| Variant | Use when |
+|---|---|
+| `zero` | nothing exists yet and the operator can act |
+| `filtered` (`FilteredEmptyState`) | filters hide every row — always offers "Clear filters" |
+| `first-run` | `installStage` is incomplete; the next step, not a "welcome" |
+| `denied` | the capability is missing; says what to request |
+
+No illustration, no inert "nothing here" (`EmptyState` without an action or docs
+link is a defect).
 
 ### Form UX
 
@@ -158,8 +173,10 @@ Rules:
 - **Validation timing**: validate on blur, not on every keystroke. Re-validate on submit. Show success state after a correct value.
 - **Submit button state**: disabled while submitting, shows spinner, says "Saving..." or similar.
 - **Preserve on error**: don't clear the form on submit failure. The user must not lose their input.
-- **Enter submits**: `<form onSubmit>` not `<div onClick>`. Enter key in a field submits the form.
-- **Required fields**: mark with `*` and a screen-reader-friendly `aria-required="true"`.
+- **Enter submits**: `<form onSubmit>` not `<div onClick>`. Enter key in a field submits the form — never advances a wizard step that deploys.
+- **Required fields**: `FormField required` prints the word "Required" and sets `aria-required`; a bare `*` is not a label.
+- **Dialogs are decisions**: `DecisionDialog` (`none`/`consequence`/`typed`), Cancel first, pending blocks close. A form goes in `FormSheet`, never a modal.
+- **Save contract**: one `FormSaveBar` per section, dirty count, leave guard (`useDirtyGuard`).
 
 ### Responsive Design (Mobile-First)
 
@@ -194,9 +211,16 @@ Rules:
 
 ### Focus Management
 
-- **After a dialog closes**, return focus to the trigger button.
-- **After navigation**, focus the main heading or the first interactive element.
+- **After a dialog closes**, return focus to the trigger button. A decision dialog focuses Cancel on open.
+- **After navigation**, focus the main heading (`RouteFocus` does this; the skip link is `#main-content`).
 - **Don't trap focus** outside a dialog unintentionally.
-- **`tabindex={0}` only when needed** (rare, for custom widgets). Most elements don't need it.
+- **A list is one tab stop**: the region takes focus and `j`/`k` move the cursor (`useListCursor`), not N row tab stops.
+
+### Console contracts (the rest of the rules)
+
+`docs/architecture/17-console-contracts.md` holds the operating contract for
+`PageFrame`, `DataTableShell` (window/selection/cursor), `DecisionDialog`/
+`FormSheet`, `useListQuery`, capability gates, node metric history and focus/panes.
+`apps/web/UI-PRINCIPLES.md` is the review bar.
 
 ---

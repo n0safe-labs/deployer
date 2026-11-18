@@ -1260,7 +1260,7 @@ function UserSelector({
                     {value
                         ? frameworks.find((f) => f.value === value)?.label
                         : 'Select user...'}
-                    <ChevronsUpDownIcon className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+                    <ChevronsUpDownIcon aria-hidden className="ml-2 size-4 shrink-0 opacity-50" />
                 </Button>
             </PopoverTrigger>
             <PopoverContent className="_devtool-user-popover w-75 p-0">
@@ -1297,9 +1297,9 @@ function UserSelector({
                                             void onSelect(currentValue)
                                         }}
                                     >
-                                        <CheckIcon
+                                        <CheckIcon aria-hidden
                                             className={
-                                                'mr-2 h-4 w-4 ' +
+                                                'mr-2 size-4 ' +
                                                 (value === framework.value
                                                     ? 'opacity-100'
                                                     : 'opacity-0')

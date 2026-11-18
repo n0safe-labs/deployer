@@ -1,187 +1,178 @@
 'use client'
 
-import { ArrowRight, Server } from 'lucide-react'
+import Link from 'next/link'
 
-import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
-import {
-    Table,
-    TableBody,
-    TableCell,
-    TableHead,
-    TableHeader,
-    TableRow,
-} from '@n0safe-labs/ui/components/shadcn/table'
-
-import { EmptyState, FilteredEmptyState } from '@/components/dashboard'
-import { cn } from '@/lib/utils'
+import { Time } from '@/components/dashboard/relative-time'
+import { DataTableShell } from '@/components/data-table/DataTableShell'
+import type { DataTableSort } from '@/components/data-table/DataTableShell'
 import { AuthDashboardNodesNodeId } from '@/routes'
 
 import { CopyButton } from '../../network/_components/copy-button'
-import { Age } from '../../network/_components/network-copy'
+import { nodeLabel, type NodeRow } from '../_utils/node-row'
 
-import { EngineBadge } from './engine-badge'
+import { CapacityMeter } from './capacity-meter'
 import { NodeActionsMenu } from './node-actions-menu'
-import { PresenceBadge } from './presence-badge'
+import { NodeStatusCell } from './node-status-cell'
 
-import type {
-    LifecycleNode,
-    NodeLifecycleAction,
-} from '../_utils/node-lifecycle-guard'
-import type { NodeEngineState } from '../_utils/node-engine-state'
-import type { NodePresence } from '../_utils/node-presence'
 
-export interface NodeRow {
-    nodeId: string
-    displayName: string | null
-    status: string
-    lastSeenAt: string | null
-    presence: NodePresence
-    /** Null when the Swarm inventory read is pending or failed: not the same as "unknown". */
-    engineState: NodeEngineState | null
-    /** The Swarm node behind this registry row, when the engine knows one. */
-    lifecycle: LifecycleNode | null
-}
+import type { NodeLifecycleAction } from '../_utils/node-lifecycle-guard'
+import type { ReactNode } from 'react'
 
-export function nodeLabel(row: {
-    displayName: string | null
-    nodeId: string
-}): string {
-    return row.displayName === null || row.displayName === ''
-        ? row.nodeId.slice(0, 8)
-        : row.displayName
-}
-
-/** Registry status other than `active` is worth saying; `active` only means "not revoked". */
-function RegistryStatus({ status }: { status: string }) {
-    if (status === 'active')
-        return <span className="text-muted-foreground text-xs">registered</span>
-    return (
-        <Badge variant="outline" className="font-normal">
-            {status}
-        </Badge>
-    )
-}
-
+/**
+ * The fleet table: Node · Status · Capacity · Seen · ⋯.
+ *
+ * Five columns, no "Registry", no duplicate "Open": the name is the one link per
+ * row. Status is the single state word from `node-status`; the registry row's
+ * own status never gets a second badge here.
+ */
 export function NodesTable({
     rows,
-    totalCount,
+    sort,
+    onSortChange,
     onClearFilter,
-    onAddNode,
+    filtered,
+    empty,
     onAction,
     canManage,
+    allocationsKnown,
+    engineKnown,
 }: {
     rows: readonly NodeRow[]
-    totalCount: number
+    sort: DataTableSort
+    onSortChange: (next: DataTableSort) => void
     onClearFilter: () => void
-    onAddNode: () => void
-    onAction: (node: LifecycleNode, action: NodeLifecycleAction) => void
+    filtered: boolean
+    empty: ReactNode
+    onAction: (row: NodeRow, action: NodeLifecycleAction) => void
     canManage: boolean
+    allocationsKnown: boolean
+    /** False while the Swarm inventory is still arriving. */
+    engineKnown: boolean
 }) {
-    if (totalCount === 0) {
-        return (
-            <EmptyState
-                icon={Server}
-                title="No nodes registered yet"
-                description="A node appears here once it joins the mesh. Add one with a single-use join token, or use a join path from Network → Mesh."
-                action={{
-                    label: 'Add a node',
-                    onClick: onAddNode,
-                }}
-            />
-        )
-    }
-    if (rows.length === 0) {
-        return (
-            <FilteredEmptyState
-                label="No node matches the selected filter."
-                onClear={onClearFilter}
-            />
-        )
-    }
     return (
-        <Table aria-label="Registered nodes">
-            <TableHeader>
-                <TableRow>
-                    <TableHead>Node</TableHead>
-                    <TableHead>Presence</TableHead>
-                    <TableHead>Engine</TableHead>
-                    <TableHead>Registry</TableHead>
-                    <TableHead>Last seen</TableHead>
-                    <TableHead className="text-right">Open</TableHead>
-                    <TableHead className="text-right">Actions</TableHead>
-                </TableRow>
-            </TableHeader>
-            <TableBody>
-                {rows.map((row) => {
-                    return (
-                        <TableRow
-                            key={row.nodeId}
-                            className={cn(
-                                row.presence === 'offline' && 'opacity-60'
-                            )}
-                        >
-                            <TableCell>
-                                <div className="flex flex-col gap-0.5">
-                                    <AuthDashboardNodesNodeId.Link
-                                        nodeId={row.nodeId}
-                                        className="font-medium hover:underline"
+        <DataTableShell
+            label="Node fleet"
+            caption={`${String(rows.length)} ${rows.length === 1 ? 'node' : 'nodes'}, most at risk first`}
+            rows={rows}
+            rowKey={(row) => row.nodeId}
+            rowHref={(row) =>
+                AuthDashboardNodesNodeId({ nodeId: row.nodeId })
+            }
+            stickyHeader
+            mobileFamily="A"
+            sort={sort}
+            onSortChange={onSortChange}
+            empty={empty}
+            filtered={{ active: filtered, onClear: onClearFilter }}
+            rowActions={(row) =>
+                !engineKnown ? (
+                    <span className="text-muted-foreground text-xs">
+                        Reading Swarm…
+                    </span>
+                ) : row.lifecycle === null ? (
+                    <span className="text-muted-foreground text-xs">
+                        No Swarm node
+                    </span>
+                ) : (
+                    <NodeActionsMenu
+                        node={row.lifecycle}
+                        onAction={(_node, action) => {
+                            onAction(row, action)
+                        }}
+                        disabled={!canManage}
+                    />
+                )
+            }
+            columns={[
+                {
+                    id: 'node',
+                    header: 'Node',
+                    priority: 1,
+                    sortKey: 'node',
+                    cell: (row) => (
+                        <div className="flex min-w-0 flex-col gap-0.5">
+                            <Link
+                                href={AuthDashboardNodesNodeId({
+                                    nodeId: row.nodeId,
+                                })}
+                                className="text-foreground max-w-56 truncate font-medium underline-offset-4 hover:underline"
+                            >
+                                {nodeLabel(row)}
+                            </Link>
+                            <span className="text-muted-foreground inline-flex items-center gap-1 font-mono text-xs">
+                                {row.nodeId.slice(0, 8)}
+                                <CopyButton
+                                    value={row.nodeId}
+                                    label={`Copy node id ${row.nodeId}`}
+                                />
+                            </span>
+                        </div>
+                    ),
+                },
+                {
+                    id: 'status',
+                    header: 'Status',
+                    priority: 2,
+                    sortKey: 'risk',
+                    cell: (row) => (
+                        <NodeStatusCell
+                            status={row.status}
+                            lastSeenAt={row.lastSeenAt}
+                        />
+                    ),
+                },
+                {
+                    id: 'capacity',
+                    header: 'Capacity',
+                    priority: 3,
+                    sortKey: 'headroom',
+                    cell: (row) => {
+                        if (!allocationsKnown)
+                            return (
+                                <span className="text-muted-foreground text-xs">
+                                    Allocation read failed
+                                </span>
+                            )
+                        const noCeiling =
+                            row.ledger.ceiling.cpuMillicores === null &&
+                            row.ledger.ceiling.memoryMb === null
+                        return (
+                            <div className="space-y-1 text-sm">
+                                <CapacityMeter
+                                    ledger={row.ledger}
+                                    metrics={row.metrics}
+                                />
+                                {noCeiling ? (
+                                    <Link
+                                        href={`${AuthDashboardNodesNodeId({ nodeId: row.nodeId })}?tab=capacity`}
+                                        className="text-muted-foreground hover:text-foreground text-xs underline underline-offset-4"
                                     >
-                                        {nodeLabel(row)}
-                                    </AuthDashboardNodesNodeId.Link>
-                                    <span className="text-muted-foreground inline-flex items-center gap-1 font-mono text-xs">
-                                        {row.nodeId.slice(0, 8)}
-                                        <CopyButton
-                                            value={row.nodeId}
-                                            label={`Copy node id ${row.nodeId}`}
-                                        />
-                                    </span>
-                                </div>
-                            </TableCell>
-                            <TableCell>
-                                <PresenceBadge presence={row.presence} />
-                            </TableCell>
-                            <TableCell>
-                                <EngineBadge state={row.engineState} />
-                            </TableCell>
-                            <TableCell>
-                                <RegistryStatus status={row.status} />
-                            </TableCell>
-                            <TableCell className="text-muted-foreground text-sm">
-                                {row.presence === 'this-node' ? (
-                                    'now'
-                                ) : (
-                                    <Age at={row.lastSeenAt} />
-                                )}
-                            </TableCell>
-                            <TableCell className="text-right">
-                                <AuthDashboardNodesNodeId.Link
-                                    nodeId={row.nodeId}
-                                    className="text-primary inline-flex items-center gap-1 text-sm font-medium hover:underline"
-                                    aria-label={`Open ${nodeLabel(row)}`}
-                                >
-                                    Open <ArrowRight className="size-3.5" />
-                                </AuthDashboardNodesNodeId.Link>
-                            </TableCell>
-                            <TableCell className="text-right">
-                                {row.lifecycle === null ? (
-                                    <span
-                                        className="text-muted-foreground text-xs"
-                                        title="This registry row has no Swarm node, so Swarm lifecycle actions do not apply."
-                                    >
-                                        not in Swarm
-                                    </span>
-                                ) : (
-                                    <NodeActionsMenu
-                                        node={row.lifecycle}
-                                        onAction={onAction}
-                                        disabled={!canManage}
-                                    />
-                                )}
-                            </TableCell>
-                        </TableRow>
-                    )
-                })}
-            </TableBody>
-        </Table>
+                                        Set a ceiling
+                                    </Link>
+                                ) : null}
+                            </div>
+                        )
+                    },
+                },
+                {
+                    id: 'seen',
+                    header: 'Seen',
+                    priority: 4,
+                    sortKey: 'seen',
+                    nowrap: true,
+                    cell: (row) =>
+                        row.status.presence === 'this-node' ? (
+                            <span className="text-muted-foreground text-sm">
+                                now
+                            </span>
+                        ) : (
+                            <Time
+                                iso={row.lastSeenAt}
+                                className="text-muted-foreground text-sm"
+                            />
+                        ),
+                },
+            ]}
+        />
     )
 }

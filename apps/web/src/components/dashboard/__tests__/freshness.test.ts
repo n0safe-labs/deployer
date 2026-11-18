@@ -16,15 +16,16 @@ describe('formatTimeAgo', () => {
         expect(formatTimeAgo(NOW - 4_000, NOW)).toBe('just now')
     })
 
-    it('counts seconds, minutes, hours and days', () => {
-        expect(formatTimeAgo(NOW - 12_000, NOW)).toBe('12 s ago')
+    it('counts minutes, hours and days', () => {
+        expect(formatTimeAgo(NOW - 50_000, NOW)).toBe('just now')
+        expect(formatTimeAgo(NOW - 60_000, NOW)).toBe('1 min ago')
         expect(formatTimeAgo(NOW - 3 * 60_000, NOW)).toBe('3 min ago')
         expect(formatTimeAgo(NOW - 2 * 3_600_000, NOW)).toBe('2 h ago')
         expect(formatTimeAgo(NOW - 4 * 86_400_000, NOW)).toBe('4 d ago')
     })
 
-    it('does not render a negative age when the clock skews', () => {
-        expect(formatTimeAgo(NOW + 5_000, NOW)).toBe('just now')
+    it('renders a small future skew as a countdown, not a negative age', () => {
+        expect(formatTimeAgo(NOW + 5_000, NOW)).toBe('in 5s')
     })
 })
 

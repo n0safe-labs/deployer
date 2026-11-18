@@ -2,22 +2,42 @@
 
 import { useQuery, useMutation } from '@tanstack/react-query'
 
+import { wrapWithInvalidations } from '@/domains/shared/helpers'
+
 import { githubAppEndpoints } from './endpoints'
+import { githubAppInvalidations } from './invalidations'
+
+const enhancedGithubApps = wrapWithInvalidations(
+    githubAppEndpoints,
+    githubAppInvalidations
+)
 
 export function useGitHubApps() {
     return useQuery(githubAppEndpoints.list.queryOptions({ input: {} }))
 }
 
 export function useCreateGitHubApp() {
-    return useMutation(githubAppEndpoints.create.mutationOptions())
+    return useMutation(
+        githubAppEndpoints.create.mutationOptions({
+            onSuccess: enhancedGithubApps.create.withInvalidationOnSuccess(),
+        })
+    )
 }
 
 export function useUpdateGitHubApp() {
-    return useMutation(githubAppEndpoints.update.mutationOptions())
+    return useMutation(
+        githubAppEndpoints.update.mutationOptions({
+            onSuccess: enhancedGithubApps.update.withInvalidationOnSuccess(),
+        })
+    )
 }
 
 export function useDeleteGitHubApp() {
-    return useMutation(githubAppEndpoints.delete.mutationOptions())
+    return useMutation(
+        githubAppEndpoints.delete.mutationOptions({
+            onSuccess: enhancedGithubApps.delete.withInvalidationOnSuccess(),
+        })
+    )
 }
 
 export function useGitHubOAuthInit() {
@@ -75,16 +95,31 @@ export function useGitHubManifestInit() {
 }
 
 export function useGitHubManifestCallback() {
-    return useMutation(githubAppEndpoints.manifestCallback.mutationOptions())
+    return useMutation(
+        githubAppEndpoints.manifestCallback.mutationOptions({
+            onSuccess:
+                enhancedGithubApps.manifestCallback.withInvalidationOnSuccess(),
+        })
+    )
 }
 
 /** Persist the installation id after the user installs the GitHub App. */
 export function useGitHubInstallCallback() {
-    return useMutation(githubAppEndpoints.installCallback.mutationOptions())
+    return useMutation(
+        githubAppEndpoints.installCallback.mutationOptions({
+            onSuccess:
+                enhancedGithubApps.installCallback.withInvalidationOnSuccess(),
+        })
+    )
 }
 
 export function useGitHubCreateFromPat() {
-    return useMutation(githubAppEndpoints.createFromPat.mutationOptions())
+    return useMutation(
+        githubAppEndpoints.createFromPat.mutationOptions({
+            onSuccess:
+                enhancedGithubApps.createFromPat.withInvalidationOnSuccess(),
+        })
+    )
 }
 
 /** DEPLOY-097: the project's GitHub deployment rules, highest priority first. */

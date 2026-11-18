@@ -6,7 +6,7 @@ import { useState } from 'react'
 import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 
-import { ConfirmDialog } from '../ConfirmDialog'
+import { DecisionDialog } from '@/components/forms'
 
 import { resolveFullUrl, sslLabel } from './domain-url'
 
@@ -46,7 +46,7 @@ export function DomainEntryRow({
                         variant={sslEnabled ? 'outline' : 'secondary'}
                         className="gap-1"
                     >
-                        <ShieldCheck className="size-3" aria-hidden />{' '}
+                        <ShieldCheck className="size-4" aria-hidden />{' '}
                         {sslLabel(sslEnabled, sslProvider)}
                     </Badge>
                 </div>
@@ -68,18 +68,19 @@ export function DomainEntryRow({
                 title="Remove domain"
                 aria-label={`Remove ${url}`}
             >
-                <Trash2 className="size-4" />
+                <Trash2 aria-hidden className="size-4" />
             </Button>
             {confirmOpen ? (
-                <ConfirmDialog
+                <DecisionDialog
+                    level="consequence"
+                    open
+                    onOpenChange={(open) => {
+                        if (!open) setConfirmOpen(false)
+                    }}
                     title="Remove this domain from the service?"
                     objectName={url}
                     consequence="stops routing to this service. DNS records already created at your provider are not deleted."
                     confirmLabel="Remove domain"
-                    pending={false}
-                    onClose={() => {
-                        setConfirmOpen(false)
-                    }}
                     onConfirm={() => {
                         setConfirmOpen(false)
                         onRemove()

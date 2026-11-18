@@ -84,7 +84,7 @@ export function ChangePasswordCard() {
         <Card>
             <CardHeader>
                 <CardTitle className="flex items-center gap-2">
-                    <KeyRound className="size-4" />
+                    <KeyRound aria-hidden className="size-4" />
                     Password
                 </CardTitle>
                 <CardDescription>
@@ -177,7 +177,7 @@ export function ChangePasswordCard() {
 
                     {changed && incomplete ? (
                         <Alert>
-                            <CheckCircle className="size-4" />
+                            <CheckCircle aria-hidden className="size-4" />
                             <AlertTitle>Password changed</AlertTitle>
                             <AlertDescription>
                                 Use the new password the next time you sign in.

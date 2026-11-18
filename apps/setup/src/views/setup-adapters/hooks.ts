@@ -22,12 +22,14 @@ import type {
 import { isSetupRunFinished } from '@deployer/ui/components/setup/progress-tasks'
 
 import { getErrorMessage } from '@/views/lib/errors'
+import { saveSetupDraft } from '@/views/lib/draft'
 import { setupEndpoints } from '@/views/setup-adapters/endpoints'
 
 const setupKeys = {
     all: ['setup'] as const,
     state: () => [...setupKeys.all, 'state'] as const,
     nodeStatus: () => [...setupKeys.all, 'nodeStatus'] as const,
+    preflight: () => [...setupKeys.all, 'preflight'] as const,
     mesh: () => [...setupKeys.all, 'mesh'] as const,
     destination: () => [...setupKeys.all, 'destination'] as const,
 }
@@ -51,6 +53,22 @@ export function useNodeStatus(options?: { enabled?: boolean }) {
         enabled: options?.enabled ?? true,
         staleTime: 30_000,
         gcTime: 120_000,
+    })
+}
+
+/**
+ * The welcome screen's preflight list.
+ *
+ * Read-only: `ready: false` is data for the screen, not an error state. The
+ * claim token travels in the link plugin's header (`views/lib/claim.ts`), so the
+ * request carries it without every caller having to remember.
+ */
+export function useSetupPreflight() {
+    return useQuery({
+        queryKey: setupKeys.preflight(),
+        queryFn: () => setupEndpoints.getPreflight.call({}),
+        staleTime: 15_000,
+        gcTime: 60_000,
     })
 }
 
@@ -102,8 +120,13 @@ export function useTriggerInitialize() {
     const queryClient = useQueryClient()
 
     return useMutation({
-        mutationFn: (input: SetupInitializeInput) =>
-            setupEndpoints.triggerInitialize.call(input),
+        mutationFn: (input: SetupInitializeInput) => {
+            // Non-secret draft FIRST, before the request can fail: an operator
+            // whose trigger was refused (403 claim, 409 configured) reloads into
+            // the same answers instead of retyping them.
+            saveSetupDraft(input)
+            return setupEndpoints.triggerInitialize.call(input)
+        },
         onSuccess: () => {
             void queryClient.invalidateQueries({ queryKey: setupKeys.state() })
             void queryClient.invalidateQueries({

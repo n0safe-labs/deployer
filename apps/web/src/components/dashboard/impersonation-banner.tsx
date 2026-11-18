@@ -60,7 +60,7 @@ export function ImpersonationBanner() {
     return (
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-500/40 bg-amber-500/10 px-4 py-2 text-sm">
             <div className="flex items-center gap-2">
-                <ShieldAlert className="size-4 text-amber-600" />
+                <ShieldAlert aria-hidden className="text-status-pending size-4" />
                 <span>
                     You are impersonating <strong>{label}</strong>.{' '}
                     {writable ? (
@@ -87,7 +87,7 @@ export function ImpersonationBanner() {
                     onClick={() => void stop()}
                     disabled={stopping}
                 >
-                    <X className="size-4" />
+                    <X aria-hidden className="size-4" />
                     {stopping ? 'Stopping…' : 'Stop impersonating'}
                 </Button>
             </div>

@@ -16,6 +16,8 @@ import queryString from 'query-string'
 import React from 'react'
 import { z } from 'zod'
 
+import { coerceSearchParams } from './coerce-search'
+
 import type {} from '@deployer/declarative-routing/types'
 import type {
     Session,
@@ -326,7 +328,15 @@ export function createPage<
         const rawParams = hasParams ? await props.params : {}
         const rawSearchParams = hasSearch ? await props.searchParams : {}
         const params = schemas.params.parse(rawParams)
-        const searchParams = schemas.search.parse(rawSearchParams)
+        const searchParams = schemas.search.parse(
+            coerceSearchParams(
+                schemas.search,
+                rawSearchParams as Record<
+                    string,
+                    string | string[] | undefined
+                >
+            )
+        )
         const route = createServerRouteHelpers(params, searchParams, runtime)
         const additionalProps = extractAdditionalProps(props)
 

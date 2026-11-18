@@ -36,7 +36,7 @@ export function EnvironmentSelector({
     if (isLoading) {
         return (
             <div className="text-muted-foreground flex items-center gap-2 text-sm">
-                <Loader2 className="size-4 animate-spin" />
+                <Loader2 aria-hidden className="size-4 animate-spin" />
                 Loading environments...
             </div>
         )

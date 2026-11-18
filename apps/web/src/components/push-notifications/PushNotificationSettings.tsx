@@ -2,7 +2,6 @@
 
 import { Bell, BellOff, Send } from 'lucide-react'
 import { useState, useEffect, useCallback, useSyncExternalStore } from 'react'
-import { toast } from 'sonner'
 
 import { logger } from '@n0safe-labs/logger'
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
@@ -14,8 +13,13 @@ import {
     CardTitle,
 } from '@n0safe-labs/ui/components/shadcn/card'
 
+import { Time } from '@/components/dashboard/relative-time'
 import { usePushActions, usePushNotifications } from '@/domains/push/hooks'
-import { usePushNotificationSupport } from '@/domains/push/utils'
+import {
+    ensurePushWorker,
+    usePushNotificationSupport,
+} from '@/domains/push/utils'
+import { notify } from '@/lib/notify'
 
 // Helper to convert VAPID key from base64 to Uint8Array
 function urlBase64ToUint8Array(base64String: string): Uint8Array {
@@ -83,6 +87,13 @@ export function PushNotificationSettings() {
 
     const isGranted = permission === 'granted'
 
+    // Register the worker before anyone subscribes: a push with no worker has
+    // nowhere to land, and the browser cannot show it.
+    useEffect(() => {
+        if (!isSupported) return
+        void ensurePushWorker()
+    }, [isSupported])
+
     // Subscription state
     const [isSubscribed, setIsSubscribed] = useState(false)
     const [currentSubscription, setCurrentSubscription] =
@@ -124,21 +135,25 @@ export function PushNotificationSettings() {
     // Subscribe action
     const subscribe = useCallback(async () => {
         if (!isSupported) {
-            toast.error('Push notifications are not supported in your browser')
+            notify.failed('Push notifications are not supported in your browser')
             return
         }
 
         try {
             const permissionResult = await Notification.requestPermission()
             if (permissionResult !== 'granted') {
-                toast.error('Notification permission denied')
+                notify.failed(
+                    'Push permission denied',
+                    'The browser refused the notification permission.'
+                )
                 return
             }
 
-            const registration =
-                await navigator.serviceWorker.getRegistration('/')
-            if (!registration) {
-                throw new Error('Service worker not registered')
+            const registration = await ensurePushWorker()
+            if (registration === null) {
+                throw new Error(
+                    'The push service worker could not be registered'
+                )
             }
             await navigator.serviceWorker.ready
 
@@ -168,7 +183,10 @@ export function PushNotificationSettings() {
             setIsSubscribed(true)
         } catch (error) {
             logger.error('Failed to subscribe', { error })
-            toast.error('Failed to subscribe to notifications')
+            notify.failed(
+                'Failed to subscribe to notifications',
+                error instanceof Error ? error.message : undefined
+            )
         }
     }, [isSupported, push.publicKey, actions.subscribe])
 
@@ -186,7 +204,10 @@ export function PushNotificationSettings() {
             setIsSubscribed(false)
         } catch (error) {
             logger.error('Failed to unsubscribe', { error })
-            toast.error('Failed to unsubscribe from notifications')
+            notify.failed(
+                'Failed to unsubscribe from notifications',
+                error instanceof Error ? error.message : undefined
+            )
         }
     }, [currentSubscription, actions.unsubscribe])
 
@@ -223,7 +244,7 @@ export function PushNotificationSettings() {
         <Card>
             <CardHeader>
                 <CardTitle className="flex items-center gap-2">
-                    <Bell className="h-5 w-5" />
+                    <Bell aria-hidden className="size-5" />
                     Push Notifications
                 </CardTitle>
                 <CardDescription>
@@ -275,12 +296,12 @@ export function PushNotificationSettings() {
                                 'Loading...'
                             ) : isSubscribed ? (
                                 <>
-                                    <BellOff className="mr-2 h-4 w-4" />
+                                    <BellOff aria-hidden className="mr-2 size-4" />
                                     Disable Notifications
                                 </>
                             ) : (
                                 <>
-                                    <Bell className="mr-2 h-4 w-4" />
+                                    <Bell aria-hidden className="mr-2 size-4" />
                                     Enable Notifications
                                 </>
                             )}
@@ -322,9 +343,7 @@ export function PushNotificationSettings() {
                                             className="text-muted-foreground text-sm"
                                         >
                                             {device.deviceName} - Last used:{' '}
-                                            {new Date(
-                                                device.lastUsed
-                                            ).toLocaleDateString()}
+                                            <Time iso={device.lastUsed} />
                                         </li>
                                     ))}
                                 </ul>
@@ -353,7 +372,7 @@ export function PushNotificationSettings() {
                                 'Sending...'
                             ) : (
                                 <>
-                                    <Send className="mr-2 h-4 w-4" />
+                                    <Send aria-hidden className="mr-2 size-4" />
                                     Send Test
                                 </>
                             )}

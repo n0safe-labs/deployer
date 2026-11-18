@@ -9,14 +9,20 @@ import {
     useDockerLiveImages,
 } from '@/domains/docker/use-docker-live'
 
-import { imageRef, toContainerRow } from '../_utils/container-rows'
+import { useContainerLiveMetrics } from '../../_hooks/use-container-live-metrics'
+import {
+    applyLiveMetrics,
+    imageRef,
+    toContainerRow,
+} from '../_utils/container-rows'
 
 import type { ContainerRow } from '../_models/container-list.model'
 
 /**
- * Live container inventory for this node: SSE-driven store reconciled every minute,
- * projected to table rows. Projection runs on a deferred value so a burst of stream
- * events never blocks interaction.
+ * Live container inventory for this node: SSE-driven store reconciled from the
+ * engine, projected to table rows, with the metrics writer's latest reading
+ * overlaid on the rows that have one. Projection runs on a deferred value so a
+ * burst of stream events never blocks interaction.
  */
 export function useContainersData(): {
     rows: ContainerRow[]
@@ -26,11 +32,14 @@ export function useContainersData(): {
     hasError: boolean
     /** The reason the engine could not be read (null while healthy). */
     error: Error | null
+    /** When the last successful snapshot landed (null before the first). */
+    lastSyncedAt: Date | null
     isRefreshing: boolean
     refetch: () => Promise<void>
 } {
     const live = useDockerLiveContainers({ debounceMs: 200 })
     const images = useDockerLiveImages({ debounceMs: 500 })
+    const metrics = useContainerLiveMetrics()
     const [isRefreshing, setIsRefreshing] = useState(false)
 
     const deferredContainers = useDeferredValue(live.data)
@@ -40,10 +49,13 @@ export function useContainersData(): {
         const refs = new Map(
             deferredImages.map((image) => [image.id, imageRef(image)])
         )
-        return deferredContainers.map((container) =>
-            toContainerRow(container, refs)
+        return applyLiveMetrics(
+            deferredContainers.map((container) =>
+                toContainerRow(container, refs)
+            ),
+            metrics.byContainerId
         )
-    }, [deferredContainers, deferredImages])
+    }, [deferredContainers, deferredImages, metrics.byContainerId])
 
     const { refetch: refetchContainers } = live
     const { refetch: refetchImages } = images
@@ -65,6 +77,7 @@ export function useContainersData(): {
             live.status !== 'error',
         hasError: live.status === 'error',
         error: live.error,
+        lastSyncedAt: live.lastSyncedAt,
         isRefreshing,
         refetch,
     }

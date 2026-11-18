@@ -136,6 +136,7 @@
         "@deployer/auth": "*",
         "@deployer/bff-contracts": "*",
         "@deployer/contracts-entities": "*",
+        "@deployer/docker": "*",
         "@deployer/env": "*",
         "@deployer/environment": "*",
         "@deployer/fleet-contracts": "*",

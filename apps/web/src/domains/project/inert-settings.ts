@@ -16,6 +16,8 @@ export const NOT_ENFORCED_LABEL = 'Not enforced yet'
 export type InertSettingId =
     | 'deployment.deploymentTimeout'
     | 'deployment.enableRollback'
+    | 'deployment.autoCleanupDays'
+    | 'deployment.maxPreviewEnvironments'
     | 'deployment.requireApprovalForProduction'
     | 'security.enableBasicAuth'
     | 'security.ipWhitelist'
@@ -49,6 +51,14 @@ export const INERT_SETTINGS: Record<
     'deployment.enableRollback': {
         label: 'Enable rollback',
         reason: 'Stored only: rollback availability comes from the deployment history, not this flag.',
+    },
+    'deployment.autoCleanupDays': {
+        label: 'Auto cleanup',
+        reason: 'Stored only: no sweep reads this window; runs are pruned by the retention policy.',
+    },
+    'deployment.maxPreviewEnvironments': {
+        label: 'Max preview environments',
+        reason: 'Stored only: nothing enforces a cap on preview environments yet.',
     },
     'deployment.requireApprovalForProduction': {
         label: 'Require approval for production',

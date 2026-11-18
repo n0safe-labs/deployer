@@ -294,9 +294,9 @@ export function AddDomainEntryForm({
                     disabled={!selected || disabled === true || checking}
                 >
                     {checking ? (
-                        <Loader2 className="mr-1 size-4 animate-spin motion-reduce:animate-none" />
+                        <Loader2 aria-hidden className="mr-1 size-4 animate-spin motion-reduce:animate-none" />
                     ) : (
-                        <Plus className="mr-1 size-4" />
+                        <Plus aria-hidden className="mr-1 size-4" />
                     )}
                     Add domain
                 </Button>

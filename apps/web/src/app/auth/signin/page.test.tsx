@@ -9,66 +9,6 @@ const mocks = vi.hoisted(() => ({
     useSetupState: vi.fn(),
 }))
 
-vi.mock('@n0safe-labs/ui/components/shadcn/button', () => ({
-    Button: ({
-        children,
-        ...props
-    }: React.ButtonHTMLAttributes<HTMLButtonElement>) => (
-        <button {...props}>{children}</button>
-    ),
-}))
-
-vi.mock('@n0safe-labs/ui/components/shadcn/input', () => ({
-    Input: (props: React.InputHTMLAttributes<HTMLInputElement>) => (
-        <input {...props} />
-    ),
-}))
-
-vi.mock('@n0safe-labs/ui/components/shadcn/card', () => ({
-    Card: ({ children }: { children: React.ReactNode }) => (
-        <div>{children}</div>
-    ),
-    CardHeader: ({ children }: { children: React.ReactNode }) => (
-        <div>{children}</div>
-    ),
-    CardTitle: ({ children }: { children: React.ReactNode }) => (
-        <h1>{children}</h1>
-    ),
-    CardDescription: ({ children }: { children: React.ReactNode }) => (
-        <p>{children}</p>
-    ),
-    CardContent: ({ children }: { children: React.ReactNode }) => (
-        <div>{children}</div>
-    ),
-}))
-
-vi.mock('@n0safe-labs/ui/components/shadcn/alert', () => ({
-    Alert: ({ children }: { children: React.ReactNode }) => (
-        <div>{children}</div>
-    ),
-    AlertDescription: ({ children }: { children: React.ReactNode }) => (
-        <div>{children}</div>
-    ),
-}))
-
-vi.mock('@n0safe-labs/ui/components/shadcn/label', () => ({
-    Label: ({
-        children,
-        ...props
-    }: React.LabelHTMLAttributes<HTMLLabelElement>) => (
-        <label {...props}>{children}</label>
-    ),
-}))
-
-vi.mock('@n0safe-labs/ui/components/atomics/atoms/Icon', () => ({
-    Spinner: () => <span>spinner</span>,
-    AlertCircle: () => <span>alert</span>,
-}))
-
-vi.mock('@/lib/timing', () => ({
-    PageTimingLogger: () => null,
-}))
-
 vi.mock('@/actions/redirect', () => ({
     default: mocks.redirectAction,
 }))
@@ -78,11 +18,16 @@ vi.mock('@/lib/auth', () => ({
         signIn: {
             email: mocks.signInEmail,
         },
+        isLastUsedLoginMethod: () => false,
     },
 }))
 
 vi.mock('@/domains/setup/hooks', () => ({
     useSetupState: mocks.useSetupState,
+}))
+
+vi.mock('@/lib/timing', () => ({
+    PageTimingLogger: () => null,
 }))
 
 vi.mock('next/navigation', () => ({
@@ -94,147 +39,83 @@ vi.mock('next/navigation', () => ({
         forward: vi.fn(),
         refresh: vi.fn(),
     }),
-    useSearchParams: () => new URLSearchParams(window.location.search),
 }))
 
+const routeLink =
+    (href: string) =>
+    ({ children, ...props }: { children?: React.ReactNode }) => (
+        <a href={href} {...props}>
+            {children}
+        </a>
+    )
+
 vi.mock('@/routes', () => ({
-    Setup: Object.assign(
-        vi.fn(
-            (
-                _params: unknown = {},
-                search: Record<string, string | undefined> = {}
-            ) => {
-                const qs = new URLSearchParams()
-                if (search.redirectTo) qs.set('redirectTo', search.redirectTo)
-                const query = qs.toString()
-                return query ? `/setup?${query}` : '/setup'
-            }
-        ),
-        {
-            Link: ({ children }: { children: React.ReactNode }) => (
-                <a href="/setup">{children}</a>
-            ),
-        }
+    AuthReset: Object.assign(vi.fn(() => '/auth/reset'), {
+        Link: routeLink('/auth/reset'),
+    }),
+    AuthChallenge: vi.fn(
+        (_params: unknown = {}, search?: { returnTo?: string }) =>
+            search?.returnTo
+                ? `/auth/challenge?returnTo=${encodeURIComponent(search.returnTo)}`
+                : '/auth/challenge'
     ),
-    AuthSignup: Object.assign(
-        vi.fn(() => '/auth/signup'),
-        {
-            Link: ({ children }: { children: React.ReactNode }) => (
-                <a href="/auth/signup">{children}</a>
-            ),
-        }
-    ),
-    AuthForgotPassword: Object.assign(
-        vi.fn(() => '/auth/forgot-password'),
-        {
-            Link: ({ children }: { children: React.ReactNode }) => (
-                <a href="/auth/forgot-password">{children}</a>
-            ),
-        }
-    ),
-    AuthSignin: Object.assign(
-        vi.fn(
-            (
-                _params: unknown = {},
-                search: Record<string, string | undefined> = {}
-            ) => {
-                const qs = new URLSearchParams()
-                if (search.redirectTo) qs.set('redirectTo', search.redirectTo)
-                if (search.callbackUrl)
-                    qs.set('callbackUrl', search.callbackUrl)
-                const query = qs.toString()
-                return query ? `/auth/signin?${query}` : '/auth/signin'
-            }
-        ),
-        {
-            Route: (
-                component: (props: {
-                    searchParams: { redirectTo?: string; callbackUrl?: string }
-                }) => React.ReactElement
-            ) => component,
-        }
-    ),
+    AuthSignin: Object.assign(vi.fn(() => '/auth/signin'), {
+        Link: routeLink('/auth/signin'),
+    }),
 }))
 
 import SignInPage from './page'
-const SignInPageLoose = SignInPage as unknown as React.ComponentType<{
-    params?: Record<string, never>
-    searchParams: { redirectTo?: string; callbackUrl?: string }
-}>
+
+function seedUrl(search = '') {
+    window.history.replaceState(null, '', `/auth/signin${search}`)
+}
 
 describe('SignIn page', () => {
     beforeEach(() => {
         vi.clearAllMocks()
         mocks.redirectAction.mockResolvedValue(undefined)
-    })
-
-    it('redirects to the same-origin setup route with redirectTo when setup is required', async () => {
-        mocks.useSetupState.mockReturnValue({
-            data: { needsSetup: true },
-            isLoading: false,
-        })
-
-        // The page reads ?redirectTo from the URL — seed it like a real navigation.
-        window.history.replaceState(
-            null,
-            '',
-            '/auth/signin?redirectTo=%2Fdashboard%2Fservices'
-        )
-
-        render(
-            <SignInPageLoose
-                params={{}}
-                searchParams={{ redirectTo: '/dashboard/services' }}
-            />
-        )
-
-        await waitFor(() => {
-            // Setup is a SAME-DEPLOYMENT route (the web app serves its own /setup via
-            // the shared wizard), so this is a relative, same-origin navigation. It
-            // must NOT be an absolute URL: building one previously leaked the private
-            // Docker hostname into the browser (ERR_NAME_NOT_RESOLVED).
-            expect(mocks.replace).toHaveBeenCalledWith(
-                '/setup?redirectTo=%2Fdashboard%2Fservices'
-            )
-            const target = String(mocks.replace.mock.calls.at(-1)?.[0])
-            expect(target.startsWith('/')).toBe(true)
-            expect(target).not.toContain('nextjs-nestjs')
-        })
-
-        expect(screen.getByText('Redirecting to setup...')).toBeInTheDocument()
-    })
-
-    it('redirects to redirectTo after successful signin', async () => {
         mocks.useSetupState.mockReturnValue({
             data: { needsSetup: false },
             isLoading: false,
         })
-        mocks.signInEmail.mockResolvedValue({ data: { user: { id: 'u1' } } })
+        seedUrl()
+    })
 
-        // The page reads ?redirectTo from the URL at submit time — seed it like a real navigation.
-        window.history.replaceState(
-            null,
-            '',
-            '/auth/signin?redirectTo=%2Fdashboard%2Fservices'
-        )
-
-        render(
-            <SignInPageLoose
-                params={{}}
-                searchParams={{ redirectTo: '/dashboard/services' }}
-            />
-        )
-
+    function fillAndSubmit() {
         fireEvent.change(screen.getByLabelText(/email address/i), {
             target: { value: 'admin@admin.com' },
         })
-        fireEvent.change(screen.getByLabelText(/^password$/i), {
+        fireEvent.change(screen.getByLabelText(/^password/i), {
             target: { value: 'adminadmin' },
         })
+        fireEvent.click(screen.getByRole('button', { name: /^sign in$/i }))
+    }
 
-        fireEvent.click(
-            screen.getByRole('button', { name: /sign in with email/i })
-        )
+    it('redirects to the same-origin setup route with the return target', async () => {
+        mocks.useSetupState.mockReturnValue({
+            data: { needsSetup: true },
+            isLoading: false,
+        })
+        seedUrl('?returnTo=%2Fdashboard%2Fservices')
+
+        render(<SignInPage />)
+
+        await waitFor(() => {
+            expect(mocks.replace).toHaveBeenCalledWith(
+                '/setup?redirectTo=%2Fdashboard%2Fservices'
+            )
+            expect(String(mocks.replace.mock.calls.at(-1)?.[0])).not.toContain(
+                'nextjs-nestjs'
+            )
+        })
+    })
+
+    it('redirects to returnTo after a successful sign-in', async () => {
+        mocks.signInEmail.mockResolvedValue({ data: { user: { id: 'u1' } } })
+        seedUrl('?returnTo=%2Fdashboard%2Fservices')
+
+        render(<SignInPage />)
+        fillAndSubmit()
 
         await waitFor(() => {
             expect(mocks.redirectAction).toHaveBeenCalledWith(
@@ -243,86 +124,61 @@ describe('SignIn page', () => {
         })
     })
 
-    it('shows a field error once the invalid email field is touched', async () => {
-        mocks.useSetupState.mockReturnValue({
-            data: { needsSetup: false },
-            isLoading: false,
-        })
-
-        render(<SignInPageLoose params={{}} searchParams={{}} />)
-
-        const emailInput = screen.getByLabelText(/email address/i)
-        fireEvent.change(emailInput, { target: { value: 'not-an-email' } })
-        // TanStack Form only validates touched fields — touch happens on blur,
-        // mirroring a user leaving the field.
-        fireEvent.blur(emailInput)
-
-        await waitFor(() => {
-            expect(screen.getByRole('alert')).toHaveTextContent(
-                /please enter a valid email address/i
-            )
-        })
-        expect(mocks.signInEmail).not.toHaveBeenCalled()
-    })
-
-    it('surfaces API errors instead of failing silently', async () => {
-        mocks.useSetupState.mockReturnValue({
-            data: { needsSetup: false },
-            isLoading: false,
-        })
+    it('moves a second-factor account to the challenge route with returnTo', async () => {
         mocks.signInEmail.mockResolvedValue({
-            error: { message: 'Invalid email or password' },
+            data: { twoFactorRedirect: true },
         })
+        seedUrl('?returnTo=%2Fdashboard%2Fservices')
 
-        render(<SignInPageLoose params={{}} searchParams={{}} />)
-
-        fireEvent.change(screen.getByLabelText(/email address/i), {
-            target: { value: 'admin@admin.com' },
-        })
-        fireEvent.change(screen.getByLabelText(/^password$/i), {
-            target: { value: 'adminadmin' },
-        })
-        fireEvent.click(
-            screen.getByRole('button', { name: /sign in with email/i })
-        )
+        render(<SignInPage />)
+        fillAndSubmit()
 
         await waitFor(() => {
-            expect(
-                screen.getByText('Invalid email or password')
-            ).toBeInTheDocument()
+            expect(mocks.replace).toHaveBeenCalledWith(
+                '/auth/challenge?returnTo=%2Fdashboard%2Fservices'
+            )
         })
         expect(mocks.redirectAction).not.toHaveBeenCalled()
     })
 
-    it('recovers when the auth request rejects (network failure)', async () => {
-        mocks.useSetupState.mockReturnValue({
-            data: { needsSetup: false },
-            isLoading: false,
+    it('renders a provider error code through the one copy table', async () => {
+        seedUrl('?error=TOO_MANY_REQUESTS')
+
+        render(<SignInPage />)
+
+        await waitFor(() => {
+            expect(screen.getByRole('alert')).toHaveTextContent(
+                /too many attempts/i
+            )
         })
+    })
+
+    it('shows the field error once the invalid email field is touched', async () => {
+        render(<SignInPage />)
+
+        const emailInput = screen.getByLabelText(/email address/i)
+        fireEvent.change(emailInput, { target: { value: 'not-an-email' } })
+        fireEvent.blur(emailInput)
+
+        await waitFor(() => {
+            expect(screen.getByText(/valid email address/i)).toBeInTheDocument()
+        })
+        expect(mocks.signInEmail).not.toHaveBeenCalled()
+    })
+
+    it('recovers when the auth request rejects (network failure)', async () => {
         mocks.signInEmail.mockRejectedValue(new Error('Network unreachable'))
 
-        render(<SignInPageLoose params={{}} searchParams={{}} />)
-
-        fireEvent.change(screen.getByLabelText(/email address/i), {
-            target: { value: 'admin@admin.com' },
-        })
-        fireEvent.change(screen.getByLabelText(/^password$/i), {
-            target: { value: 'adminadmin' },
-        })
-
-        const submit = screen.getByRole('button', {
-            name: /sign in with email/i,
-        })
-        fireEvent.click(submit)
+        render(<SignInPage />)
+        fillAndSubmit()
 
         await waitFor(() => {
-            expect(screen.getByText('Network unreachable')).toBeInTheDocument()
+            expect(screen.getByRole('alert')).toHaveTextContent(
+                /server did not answer/i
+            )
         })
-
-        // Regression guard: the button must be re-enabled (previously it stayed
-        // disabled forever because isLoading was never reset on throw).
-        await waitFor(() => {
-            expect(submit).not.toBeDisabled()
-        })
+        expect(
+            screen.getByRole('button', { name: /^sign in$/i })
+        ).not.toBeDisabled()
     })
 })

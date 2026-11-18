@@ -1,27 +1,19 @@
 'use client'
 
-import { ArrowDown, ArrowUp, ArrowUpDown } from 'lucide-react'
+import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
 
-import type { DockerContainer } from '@deployer/contracts-entities'
-import { Checkbox } from '@n0safe-labs/ui/components/shadcn/checkbox'
+import { EnvironmentBadge } from '@/components/dashboard'
+import { Time } from '@/components/dashboard/relative-time'
 import {
-    Table,
-    TableBody,
-    TableCell,
-    TableHead,
-    TableHeader,
-    TableRow,
-} from '@n0safe-labs/ui/components/shadcn/table'
+    DataTableShell,
+    type DataTableColumn,
+    type DataTableSelection,
+    type DataTableSort,
+} from '@/components/data-table/DataTableShell'
+import { formatPercent } from '@/lib/format'
+import { AuthDashboardDockerContainersContainerId } from '@/routes'
 
-import { EnvironmentBadge, FilteredEmptyState } from '@/components/dashboard'
-import { cn } from '@/lib/utils'
-
-import { DockerContainerDetailModalTrigger } from '../../_components/container-detail-modal'
-import { DockerCopyableId } from '../../_components/docker-copy-button'
-import { DockerImageDetailModalTrigger } from '../../_components/docker-image-detail-modal'
-import { DockerRelativeTime } from '../../_components/docker-relative-time'
-import { shortId } from '../../_utils/format'
-import { CONTAINER_COLUMNS, type ContainerColumn } from '../columns'
+import { isContainerSortKey } from '../_models/container-list.model'
 
 import { ContainerRowActions } from './container-row-actions'
 import { ContainerStatusCell } from './container-status-cell'
@@ -31,248 +23,203 @@ import type {
     ContainerRow,
     ContainerSortKey,
 } from '../_models/container-list.model'
+import type { ReactNode } from 'react'
 
-const COLUMN_COUNT = CONTAINER_COLUMNS.length + 2
+const UNKNOWN_RESOURCES =
+    'No CPU or memory reading for this container: the engine reported none, or it is not running.'
+const RESOURCES_SOURCE =
+    'CPU share · memory share, from the engine metrics stream. Tinted above 80%.'
 
-function SortableHead({
-    column,
-    sortBy,
-    sortDirection,
-    onSort,
-}: {
-    column: ContainerColumn
-    sortBy: ContainerSortKey
-    sortDirection: 'asc' | 'desc'
-    onSort: (key: ContainerSortKey) => void
-}) {
-    const { sortKey } = column
-    if (!sortKey)
+function ResourcesCell({ row }: { row: ContainerRow }) {
+    if (row.cpuPercent === null && row.memoryPercent === null)
         return (
-            <TableHead className={column.className}>{column.label}</TableHead>
+            <span className="text-muted-foreground" title={UNKNOWN_RESOURCES}>
+                —
+            </span>
         )
-    const active = sortBy === sortKey
-    const Icon = !active
-        ? ArrowUpDown
-        : sortDirection === 'asc'
-          ? ArrowUp
-          : ArrowDown
+    const hot = (row.cpuPercent ?? 0) >= 80 || (row.memoryPercent ?? 0) >= 80
     return (
-        <TableHead
-            className={column.className}
-            aria-sort={
-                active
-                    ? sortDirection === 'asc'
-                        ? 'ascending'
-                        : 'descending'
-                    : 'none'
-            }
+        <span
+            className={hot ? 'text-destructive tabular-nums' : 'tabular-nums'}
+            title={RESOURCES_SOURCE}
         >
-            <button
-                type="button"
-                className={cn(
-                    'hover:text-foreground focus-visible:ring-ring/60 inline-flex items-center gap-1 rounded-sm focus-visible:ring-2 focus-visible:outline-none',
-                    active ? 'text-foreground' : 'text-muted-foreground'
-                )}
-                onClick={() => {
-                    onSort(sortKey)
-                }}
-            >
-                {column.label}
-                <Icon className="size-3" aria-hidden />
-            </button>
-        </TableHead>
+            {formatPercent(row.cpuPercent, { scale: 'percent' })} ·{' '}
+            {formatPercent(row.memoryPercent, { scale: 'percent' })}
+        </span>
     )
 }
 
 /**
- * The containers table: sticky header, sortable columns, row selection, and status/ids/ports
- * rendered the way the rest of Node engine does (badge, monospace + copy, relative time).
- * It scrolls inside its own container, never the page.
+ * The containers table: five data columns and one action cell, delegated to
+ * `DataTableShell` (caption, `aria-sort`, sticky head, selection, pager, card
+ * projection below `md`). Sorted by attention through the URL — an unhealthy
+ * row leads a more recently updated healthy one.
  */
 export function ContainersTable({
     rows,
-    entityById,
     selectedIds,
-    sortBy,
-    sortDirection,
+    sort,
+    isLoading,
+    isFetching,
+    error,
+    onRetry,
+    empty,
+    filtered,
+    page,
+    pageSize,
+    total,
     actionsDisabled,
-    onSort,
-    onToggleRow,
-    onToggleAll,
-    onStateChange,
+    onSelectionChange,
+    onSortChange,
+    onPageChange,
     onAction,
-    onClearFilters,
 }: {
     rows: readonly ContainerRow[]
-    entityById: ReadonlyMap<string, DockerContainer>
     selectedIds: ReadonlySet<string>
-    sortBy: ContainerSortKey
-    sortDirection: 'asc' | 'desc'
+    sort: DataTableSort
+    isLoading: boolean
+    isFetching: boolean
+    error?: unknown
+    onRetry: () => void
+    empty: ReactNode
+    filtered: { active: boolean; onClear: () => void }
+    page: number
+    pageSize: number
+    total: number
     actionsDisabled: boolean
-    onSort: (key: ContainerSortKey) => void
-    onToggleRow: (id: string, selected: boolean) => void
-    onToggleAll: (selected: boolean) => void
-    onStateChange: () => void
+    onSelectionChange: (next: ReadonlySet<string>) => void
+    onSortChange: (key: ContainerSortKey, direction: 'asc' | 'desc') => void
+    onPageChange: (page: number) => void
     onAction: (action: ContainerAction, rows: ContainerRow[]) => void
-    onClearFilters: () => void
 }) {
-    const selectedOnPage = rows.filter((row) => selectedIds.has(row.id)).length
-    const allSelected = rows.length > 0 && selectedOnPage === rows.length
+    const columns: readonly DataTableColumn<ContainerRow>[] = [
+        {
+            id: 'container',
+            header: 'Container',
+            priority: 1,
+            sortKey: 'attention',
+            cell: (row) => (
+                <div className="space-y-0.5">
+                    <AuthDashboardDockerContainersContainerId.Link
+                        containerId={row.id}
+                        search={{ tab: 'overview' }}
+                        className="font-medium hover:underline"
+                    >
+                        {row.name}
+                    </AuthDashboardDockerContainersContainerId.Link>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                        {row.restartCount > 0 ? (
+                            <Badge
+                                variant="outline"
+                                className="tabular-nums"
+                                title={`Restarted ${String(row.restartCount)} times`}
+                            >
+                                ×{row.restartCount}
+                            </Badge>
+                        ) : null}
+                        {row.environment ? (
+                            <EnvironmentBadge environment={row.environment} />
+                        ) : null}
+                        <Badge variant="outline">
+                            {row.managedBy === 'deployment_service'
+                                ? 'Managed'
+                                : 'Unmanaged'}
+                        </Badge>
+                    </div>
+                </div>
+            ),
+        },
+        {
+            id: 'image',
+            header: 'Image',
+            priority: 2,
+            cell: (row) => (
+                <div className="space-y-0.5">
+                    <p className="font-mono text-xs break-all">{row.image}</p>
+                    {row.ports.length > 0 ? (
+                        <ul className="text-muted-foreground font-mono text-xs">
+                            {row.ports.map((port) => (
+                                <li key={port}>{port}</li>
+                            ))}
+                        </ul>
+                    ) : (
+                        <p className="text-muted-foreground text-xs">
+                            No published ports
+                        </p>
+                    )}
+                </div>
+            ),
+        },
+        {
+            id: 'state',
+            header: 'State',
+            priority: 3,
+            sortKey: 'state',
+            cell: (row) => <ContainerStatusCell row={row} />,
+        },
+        {
+            id: 'resources',
+            header: 'Resources',
+            priority: 4,
+            align: 'end',
+            sortKey: 'resources',
+            cell: (row) => <ResourcesCell row={row} />,
+        },
+        {
+            id: 'age',
+            header: 'Age',
+            priority: 5,
+            align: 'end',
+            sortKey: 'age',
+            cell: (row) => <Time iso={row.updatedAt} />,
+        },
+    ]
+
+    const selection: DataTableSelection<ContainerRow> = {
+        selected: selectedIds,
+        onChange: onSelectionChange,
+        rowLabel: (row) => row.name,
+    }
 
     return (
-        <Table
+        <DataTableShell
+            label="Containers on this node"
+            caption={`Containers on this node, ${String(total)} matching`}
+            rows={rows}
+            columns={columns}
+            rowKey={(row) => row.id}
+            rowHref={(row) =>
+                AuthDashboardDockerContainersContainerId({
+                    containerId: row.id,
+                })
+            }
+            sort={sort}
+            onSortChange={(next) => {
+                if (isContainerSortKey(next.key))
+                    onSortChange(next.key, next.dir)
+            }}
+            selection={selection}
+            pager={{
+                page,
+                pageSize,
+                total,
+                onPageChange,
+            }}
+            mobileFamily="A"
+            isLoading={isLoading}
+            isFetching={isFetching}
+            error={error}
+            onRetry={onRetry}
+            empty={empty}
+            filtered={filtered}
+            rowActions={(row) => (
+                <ContainerRowActions
+                    row={row}
+                    onAction={onAction}
+                    disabled={actionsDisabled}
+                />
+            )}
             stickyHeader
-            containerClassName="max-h-[65vh]"
-            aria-label="Containers on this node"
-        >
-            <TableHeader>
-                <TableRow>
-                    <TableHead className="w-10">
-                        <Checkbox
-                            aria-label="Select all containers on this page"
-                            checked={
-                                allSelected
-                                    ? true
-                                    : selectedOnPage > 0
-                                      ? 'indeterminate'
-                                      : false
-                            }
-                            onCheckedChange={(checked) => {
-                                onToggleAll(checked === true)
-                            }}
-                        />
-                    </TableHead>
-                    {CONTAINER_COLUMNS.map((column) => (
-                        <SortableHead
-                            key={column.id}
-                            column={column}
-                            sortBy={sortBy}
-                            sortDirection={sortDirection}
-                            onSort={onSort}
-                        />
-                    ))}
-                    <TableHead className="text-right">Actions</TableHead>
-                </TableRow>
-            </TableHeader>
-            <TableBody>
-                {rows.length === 0 ? (
-                    <TableRow>
-                        <TableCell colSpan={COLUMN_COUNT}>
-                            <FilteredEmptyState
-                                label="No containers match these filters."
-                                onClear={onClearFilters}
-                            />
-                        </TableCell>
-                    </TableRow>
-                ) : null}
-                {rows.map((row) => {
-                    const entity = entityById.get(row.id)
-                    return (
-                        <TableRow
-                            key={row.id}
-                            data-state={
-                                selectedIds.has(row.id) ? 'selected' : undefined
-                            }
-                        >
-                            <TableCell>
-                                <Checkbox
-                                    aria-label={`Select ${row.name}`}
-                                    checked={selectedIds.has(row.id)}
-                                    onCheckedChange={(checked) => {
-                                        onToggleRow(row.id, checked === true)
-                                    }}
-                                />
-                            </TableCell>
-                            <TableCell>
-                                <div className="space-y-0.5">
-                                    <DockerContainerDetailModalTrigger
-                                        id={row.id}
-                                        container={entity}
-                                        onContainerStateChange={onStateChange}
-                                    >
-                                        <span className="font-medium">
-                                            {row.name}
-                                        </span>
-                                    </DockerContainerDetailModalTrigger>
-                                    <div>
-                                        <DockerCopyableId
-                                            value={row.id}
-                                            short={shortId(row.id, 12)}
-                                            label="container ID"
-                                        />
-                                    </div>
-                                </div>
-                            </TableCell>
-                            <TableCell>
-                                <span className="font-mono text-xs break-all">
-                                    {row.imageId ? (
-                                        <DockerImageDetailModalTrigger
-                                            id={row.imageId}
-                                        >
-                                            {row.image}
-                                        </DockerImageDetailModalTrigger>
-                                    ) : (
-                                        row.image
-                                    )}
-                                </span>
-                            </TableCell>
-                            <TableCell>
-                                <ContainerStatusCell row={row} />
-                            </TableCell>
-                            <TableCell>
-                                {row.ports.length === 0 ? (
-                                    <span className="text-muted-foreground">
-                                        None
-                                    </span>
-                                ) : (
-                                    <ul className="space-y-0.5">
-                                        {row.ports.map((port) => (
-                                            <li
-                                                key={port}
-                                                className="font-mono text-xs"
-                                            >
-                                                {port}
-                                            </li>
-                                        ))}
-                                    </ul>
-                                )}
-                            </TableCell>
-                            <TableCell>
-                                {row.environment ? (
-                                    <EnvironmentBadge
-                                        environment={row.environment}
-                                    />
-                                ) : (
-                                    <span className="text-muted-foreground">
-                                        —
-                                    </span>
-                                )}
-                            </TableCell>
-                            <TableCell>
-                                <DockerCopyableId
-                                    value={row.serviceId}
-                                    short={shortId(row.serviceId, 8)}
-                                    label="service ID"
-                                />
-                            </TableCell>
-                            <TableCell className="text-muted-foreground text-right">
-                                <DockerRelativeTime value={row.updatedAt} />
-                            </TableCell>
-                            <TableCell>
-                                <div className="flex justify-end">
-                                    <ContainerRowActions
-                                        row={row}
-                                        entity={entity}
-                                        onStateChange={onStateChange}
-                                        onAction={onAction}
-                                        disabled={actionsDisabled}
-                                    />
-                                </div>
-                            </TableCell>
-                        </TableRow>
-                    )
-                })}
-            </TableBody>
-        </Table>
+        />
     )
 }

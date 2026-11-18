@@ -21,7 +21,7 @@ const SignOutButton = () => {
                 variant="outline"
                 className="flex items-center space-x-2"
             >
-                <LogOut className="h-4 w-4" />
+                <LogOut aria-hidden className="size-4" />
                 <span>Sign Out</span>
             </Button>
         </form>

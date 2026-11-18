@@ -1,5 +1,6 @@
-import type { DockerRuntimeActivityEntity } from '@deployer/contracts-entities'
 import { isRecord } from '@n0safe-labs/type-guards'
+
+import type { DockerRuntimeActivityEntity } from '@deployer/contracts-entities'
 
 /** Best human name for the resource an event is about. */
 export function resolveResourceName(
@@ -22,20 +23,6 @@ export function resolveResourceName(
             return candidate
     }
     return activity.source
-}
-
-export function resolveContainerId(
-    activity: DockerRuntimeActivityEntity
-): string | undefined {
-    const payload = isRecord(activity.payload) ? activity.payload : {}
-    const candidate =
-        typeof payload.containerId === 'string'
-            ? payload.containerId
-            : activity.source === 'container' &&
-                typeof activity.actorId === 'string'
-              ? activity.actorId
-              : undefined
-    return candidate && candidate.trim().length > 0 ? candidate : undefined
 }
 
 /**

@@ -12,10 +12,9 @@ export interface BreadcrumbConfig {
  * or the trail cannot be read back against the rail.
  */
 export const pathLabels: Record<string, string> = {
-    // Kept as "Dashboard": `buildBreadcrumbs` tests (outside this task's files)
-    // assert it, and the trail's root is also the Home affordance. The rail
-    // calls the same route "Command center".
-    dashboard: 'Dashboard',
+    // The rail's label for the same route (`sections.ts` HOME_ROWS). One name
+    // for the landing page: D1 of 30-naming-glossary.
+    dashboard: 'Command center',
     deployments: 'Deployments',
     // `/dashboard/admin/providers/*` keeps its URL (GitHub callbacks are registered
     // against it) but reads as part of Settings.
@@ -26,11 +25,11 @@ export const pathLabels: Record<string, string> = {
     gitlab: 'GitLab',
     'docker-hub': 'Docker Hub',
     'google-dns': 'Google Cloud DNS',
-    users: 'Users & access',
+    users: 'Access',
     account: 'Account',
     audit: 'Audit log',
     node: 'This node',
-    capacity: 'Capacity & admissions',
+    capacity: 'Capacity',
     diagnostics: 'Peer diagnostics',
     settings: 'Settings',
     projects: 'Projects',
@@ -41,10 +40,10 @@ export const pathLabels: Record<string, string> = {
     images: 'Images',
     volumes: 'Volumes',
     networks: 'Networks',
-    activity: 'Events',
-    events: 'Events',
+    activity: 'Activity',
+    events: 'Activity',
     network: 'Network',
-    ingress: 'Ingress & edge',
+    ingress: 'Lanes',
     mesh: 'Mesh',
     dns: 'DNS',
     domains: 'Domains',

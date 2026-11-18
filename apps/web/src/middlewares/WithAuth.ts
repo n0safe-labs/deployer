@@ -36,8 +36,15 @@ const manageRegexpAndChildren = /^\/manage(\/.*)?$/
  * The server is the boundary — every mutation checks the role itself — so this is UX: a viewer who follows a stale link
  * should see "not for you" instead of a page whose every button fails. It is enforced here because the role is read from
  * the same verified session the page would use.
+ *
+ * The paths are the ones that EXIST and carry a platform-wide permission (`settings:manage`,
+ * `platform.secret:read`). `/settings/users` and `/settings/roles` used to be listed here and had no page at that address
+ * (`/dashboard/settings/...` did); both are deleted in favour of `/settings/access`, which wave 2 gates on the capability
+ * itself. A matcher for a path nobody serves is a gate that protects nothing.
  */
-const ADMIN_ONLY_PATHS: readonly RegExp[] = [/^\/settings\/users(\/.*)?$/]
+const ADMIN_ONLY_PATHS: readonly RegExp[] = [
+    /^\/dashboard\/settings\/(node|secrets)(\/.*)?$/,
+]
 
 /** What the gate decided for one request. */
 export type AuthGateDecision = 'allow' | 'signin' | 'forbidden'
@@ -179,13 +186,9 @@ export const matcher: Matcher = [
                     dashboardRegexpAndChildren,
                     manageRegexpAndChildren,
                     '/settings',
-                    '/settings/users',
-                    '/profile',
                     // The device-authorisation page: approving a CLI login requires a real, signed-in user, and a
                     // signed-out visitor must be sent to sign-in rather than to a page that cannot act.
                     '/device',
-                    // The account page reads the current user; signed out it can only render an empty shell.
-                    '/auth/me',
                 ],
             },
         ],

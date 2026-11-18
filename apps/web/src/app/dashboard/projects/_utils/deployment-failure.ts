@@ -33,8 +33,8 @@ const STAGE_PHRASES: Record<string, string> = {
     health_check: 'while checking the container health',
     health: 'while checking the container health',
     deploy: 'while deploying the container',
-    verify: 'while verifying the release',
-    active: 'while activating the release',
+    verify: 'while verifying the run',
+    active: 'while activating the run',
 }
 
 function stagePhrase(raw: string): string {
