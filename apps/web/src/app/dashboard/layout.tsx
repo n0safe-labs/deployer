@@ -8,10 +8,13 @@ import { AttentionBell } from '@/app/dashboard/operations/_components/attention-
 import {
     SearchTrigger,
     HeaderLiveStatus,
-    CommandPalette,
-    KeyboardShortcutsProvider,
 } from '@/components/dashboard'
 import { DashboardBreadcrumbsLive } from '@/components/dashboard/DashboardBreadcrumbsLive'
+import {
+    CommandPaletteLive,
+    KeyboardShortcutsLive,
+    RouteFocusLive,
+} from '@/components/dashboard/ShellLayersLive'
 import { DashboardSidebarLive } from '@/components/dashboard/DashboardSidebarLive'
 import {
     FocusModeHide,
@@ -20,7 +23,6 @@ import {
 import { ImpersonationBanner } from '@/components/dashboard/impersonation-banner'
 import { NodeScopePicker } from '@/components/dashboard/node-scope-picker'
 import { PageAnnouncer } from '@/components/dashboard/PageAnnouncer'
-import { RouteFocus } from '@/components/dashboard/RouteFocus'
 import { CopyViewStatus } from '@/components/dashboard/view-link'
 import { QueryErrorBoundary } from '@/components/error'
 import { NodeScopeProvider } from '@/domains/node/node-context'
@@ -140,10 +142,12 @@ export default function DashboardLayout({
                             </main>
                         </div>
 
-                        {/* Global operator layers: ⌘K palette + keyboard navigation */}
-                        <RouteFocus />
-                        <CommandPalette />
-                        <KeyboardShortcutsProvider />
+                        {/* Global operator layers: ⌘K palette + keyboard navigation.
+                        Mounted after hydration for the same reason as the rail:
+                        they read URL data above the boundary SidebarProvider allows. */}
+                        <RouteFocusLive />
+                        <CommandPaletteLive />
+                        <KeyboardShortcutsLive />
                         <CopyViewStatus />
                     </FocusModeScope>
                 </PageAnnouncer>

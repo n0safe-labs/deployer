@@ -1,7 +1,8 @@
 'use client'
 
-import { usePathname } from 'next/navigation'
 import { useEffect, useRef } from 'react'
+
+import { useUrlPathname } from './use-url-pathname'
 
 import { cn } from '@n0safe-labs/ui/lib/utils'
 
@@ -41,7 +42,7 @@ export function SectionNav({
     label: string
     items: readonly SectionNavItem[]
 }) {
-    const pathname = usePathname()
+    const pathname = useUrlPathname()
     const navRef = useRef<HTMLElement | null>(null)
 
     /**

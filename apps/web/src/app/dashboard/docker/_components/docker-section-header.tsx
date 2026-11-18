@@ -1,6 +1,5 @@
 'use client'
 
-import { usePathname } from 'next/navigation'
 
 import {
     AuthDashboardDocker,
@@ -10,6 +9,8 @@ import {
     AuthDashboardDockerLogs,
     AuthDashboardDockerStorage,
 } from '@/routes'
+
+import { useUrlPathname } from '@/components/dashboard/use-url-pathname'
 
 import { DockerPageHeader } from './docker-page-header'
 
@@ -62,7 +63,7 @@ const OVERVIEW: Omit<HeaderCopy, 'href'> = {
 const OVERVIEW_HREF = AuthDashboardDocker()
 
 export function DockerSectionHeader() {
-    const pathname = usePathname()
+    const pathname = useUrlPathname()
     // The landing owns its own header (static `h1`, real actions); rendering one
     // here as well would put two `h1`s on the page.
     if (pathname === OVERVIEW_HREF) return null

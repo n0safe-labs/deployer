@@ -1,8 +1,9 @@
 'use client'
 
 import { Check, Copy, MonitorSmartphone } from 'lucide-react'
-import { usePathname } from 'next/navigation'
 import { useState } from 'react'
+
+import { useUrlPathname } from './use-url-pathname'
 
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 
@@ -67,7 +68,7 @@ export function RequiresDesktop({
 }
 
 function RefusalCard({ escape }: { escape?: ReactNode }) {
-    const pathname = usePathname()
+    const pathname = useUrlPathname()
     const [copied, setCopied] = useState(false)
 
     /**
