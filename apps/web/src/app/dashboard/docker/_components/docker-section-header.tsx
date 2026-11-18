@@ -3,6 +3,7 @@
 import { usePathname } from 'next/navigation'
 
 import {
+    AuthDashboardDocker,
     AuthDashboardDockerActivity,
     AuthDashboardDockerContainers,
     AuthDashboardDockerImages,
@@ -58,8 +59,13 @@ const OVERVIEW: Omit<HeaderCopy, 'href'> = {
         "Containers, images, networks and volumes on this node's Docker engine. This is the engine-level view: swarm services are in Cluster and application deployments are in Projects.",
 }
 
+const OVERVIEW_HREF = AuthDashboardDocker()
+
 export function DockerSectionHeader() {
     const pathname = usePathname()
+    // The landing owns its own header (static `h1`, real actions); rendering one
+    // here as well would put two `h1`s on the page.
+    if (pathname === OVERVIEW_HREF) return null
     const match = HEADERS.find(
         (h) => pathname === h.href || pathname.startsWith(`${h.href}/`)
     )

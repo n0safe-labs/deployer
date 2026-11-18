@@ -119,7 +119,7 @@ export function SidebarProjectTree({ pathname }: { pathname: string }) {
             <div className="flex items-center justify-between gap-2 px-2 pt-3 pb-1">
                 <AuthDashboardProjects.Link
                     title={`All ${String(total)} projects`}
-                    className="text-sidebar-foreground/70 hover:text-sidebar-foreground truncate text-xs font-medium"
+                    className="text-sidebar-foreground/70 hover:text-sidebar-foreground inline-flex max-md:min-h-11 max-md:items-center truncate text-xs font-medium"
                 >
                     Projects
                     {total > 0 ? ` (${String(total)})` : ''}
@@ -127,7 +127,7 @@ export function SidebarProjectTree({ pathname }: { pathname: string }) {
                 <AuthDashboardProjects.Link
                     aria-label="New project"
                     title="New project — opens the Projects page"
-                    className="text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-sidebar-ring inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs focus-visible:ring-2 focus-visible:outline-none"
+                    className="text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-sidebar-ring inline-flex min-h-8 items-center gap-1 rounded-md px-1.5 py-0.5 text-xs focus-visible:ring-2 focus-visible:outline-none max-md:min-h-11"
                 >
                     <Plus className="size-3.5" aria-hidden />
                     New
@@ -141,7 +141,7 @@ export function SidebarProjectTree({ pathname }: { pathname: string }) {
                     {[0, 1, 2].map((i) => (
                         <div
                             key={i}
-                            className="bg-sidebar-accent/60 h-7 w-full animate-pulse rounded-md"
+                            className="bg-sidebar-accent/60 h-7 w-full rounded-md max-md:h-11"
                         />
                     ))}
                 </div>
@@ -178,7 +178,7 @@ export function SidebarProjectTree({ pathname }: { pathname: string }) {
                                         <SidebarMenuSubButton
                                             asChild
                                             isActive={pathname === href}
-                                            className="min-w-0 flex-1"
+                                            className="min-w-0 flex-1 max-md:min-h-11"
                                         >
                                             <Link
                                                 href={href}
@@ -193,7 +193,7 @@ export function SidebarProjectTree({ pathname }: { pathname: string }) {
                                             <button
                                                 type="button"
                                                 aria-label={`Toggle services of ${project.name}`}
-                                                className="text-sidebar-foreground/70 hover:bg-sidebar-accent focus-visible:ring-sidebar-ring flex size-6 shrink-0 items-center justify-center rounded-md focus-visible:ring-2 focus-visible:outline-none"
+                                                className="text-sidebar-foreground/70 hover:bg-sidebar-accent focus-visible:ring-sidebar-ring flex size-11 shrink-0 items-center justify-center rounded-md focus-visible:ring-2 focus-visible:outline-none md:size-6"
                                             >
                                                 <ChevronRight
                                                     className="size-3.5 transition-transform group-data-[state=open]/sub:rotate-90"
@@ -229,6 +229,7 @@ export function SidebarProjectTree({ pathname }: { pathname: string }) {
                                                                     pathname ===
                                                                     svcHref
                                                                 }
+                                                                className="max-md:min-h-11"
                                                             >
                                                                 <Link
                                                                     href={

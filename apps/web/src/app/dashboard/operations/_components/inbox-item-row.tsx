@@ -15,58 +15,60 @@ import {
 
 import type { AttentionItem } from '@deployer/bff-contracts'
 
-import { StatusDot } from '@/components/dashboard'
+import { Time } from '@/components/dashboard/relative-time'
+import { cn } from '@/lib/utils'
 
-import { RelativeTime } from '@/components/dashboard/relative-time'
 import { INBOX_KIND_LABELS } from '../_models/inbox-view'
-
-/** Where each kind is actually closed; approvals open the decision dialog instead. */
-const ACTION_LABEL: Record<AttentionItem['kind'], string> = {
-    approval: 'Review',
-    admission: 'Open nodes',
-    deployment: 'Open deployments',
-    node: 'Open node',
-    edge: 'Open network',
-    mesh: 'Open network',
-}
+import { splitDetail } from '../_utils/inbox-detail'
+import { inboxAction } from '../_utils/inbox-hrefs'
 
 const SNOOZE_HOURS = [1, 4, 24] as const
 
 /**
- * One inbox row: severity, title, evidence, owner/age, and the control that
- * closes or quiets it.
+ * One inbox row: severity gutter, the sentence, its evidence, and the control
+ * that closes or quiets it.
  *
- * Blocking rows get no quiet menu — the server refuses them (32:151-153), so the
- * UI never offers an action it knows will fail.
+ * ── WHY THE GUTTER, NOT A DOT ──────────────────────────────────────────────
+ * The row's severity is a 2 px rule on its leading edge, so it reads down the
+ * list without a coloured glyph per line (one lamp per surface, REWORK §1).
+ * The dot survives only where it is the sole label.
+ *
+ * ── WHY A BLOCKING ROW HAS NO QUIET MENU ───────────────────────────────────
+ * The server refuses to snooze or dismiss a blocking row (409, acceptance 5),
+ * so the UI never offers an action it knows will fail.
  */
 export function InboxItemRow({
     item,
     canAct,
     quietable,
     busy,
-    onReview,
+    onOpenSheet,
     onSnooze,
     onDismiss,
 }: {
     item: AttentionItem
-    /** Resolved from the session: `owner.capability` held by this account. */
+    /** Resolved from the session: this account holds `owner.capability`. */
     canAct: boolean
     /** Only the open view offers snooze/dismiss. */
     quietable: boolean
     busy: boolean
-    onReview: (item: AttentionItem) => void
+    onOpenSheet: (item: AttentionItem) => void
     onSnooze: (item: AttentionItem, hours: number) => void
     onDismiss: (item: AttentionItem) => void
 }) {
     const blocking = item.severity === 'blocking'
+    const action = inboxAction(item)
+    const missing = `Needs ${item.owner.capability}`
+
     return (
-        <li className="flex flex-wrap items-start gap-x-3 gap-y-2 px-4 py-3">
-            <StatusDot
-                tone={blocking ? 'danger' : 'pending'}
-                className="mt-1.5"
-                label={blocking ? 'Blocking' : 'Action needed'}
-            />
-            <div className="min-w-0 flex-1">
+        <li
+            data-severity={item.severity}
+            className={cn(
+                'flex flex-wrap items-start gap-x-3 gap-y-2 border-l-2 py-3 pr-1 pl-3',
+                blocking ? 'border-status-danger' : 'border-status-pending'
+            )}
+        >
+            <div className="min-w-0 flex-1 space-y-1">
                 <div className="flex flex-wrap items-center gap-2">
                     <p className="text-sm font-medium">{item.title}</p>
                     {item.seenAt === null ? (
@@ -74,52 +76,60 @@ export function InboxItemRow({
                     ) : null}
                     {item.snoozedUntil === null ? null : (
                         <Badge variant="outline">
-                            Snoozed until{' '}
-                            <RelativeTime value={item.snoozedUntil} />
+                            Snoozed, returns <Time iso={item.snoozedUntil} />
                         </Badge>
                     )}
                 </div>
-                <p className="text-muted-foreground mt-0.5 text-xs leading-relaxed text-pretty">
-                    {item.detail}
+                <p className="text-muted-foreground text-xs leading-relaxed text-pretty">
+                    {splitDetail(item.detail).map((part, index) =>
+                        part.kind === 'time' ? (
+                            <Time key={index} iso={part.iso} />
+                        ) : (
+                            <span key={index}>{part.text}</span>
+                        )
+                    )}
                 </p>
-                <p className="text-muted-foreground mt-1 flex flex-wrap items-center gap-x-1.5 text-xs">
-                    <span>
-                        {canAct
-                            ? 'You can close this'
-                            : `Needs ${item.owner.capability}`}
-                    </span>
-                    <span aria-hidden>·</span>
+                <p className="text-muted-foreground flex flex-wrap items-center gap-x-1.5 text-xs">
                     <span>{INBOX_KIND_LABELS[item.kind]}</span>
                     <span aria-hidden>·</span>
                     <span>
-                        first seen <RelativeTime value={item.createdAt} />
+                        first seen <Time iso={item.createdAt} />
                     </span>
-                    {blocking ? (
-                        <>
-                            <span aria-hidden>·</span>
-                            <span>cannot be snoozed or dismissed</span>
-                        </>
-                    ) : null}
+                    <span aria-hidden>·</span>
+                    <span className={canAct ? undefined : 'text-status-pending'}>
+                        {canAct ? 'You can close this' : missing}
+                    </span>
                 </p>
             </div>
             <div className="ml-auto flex shrink-0 items-center gap-1.5 self-center">
-                {item.kind === 'approval' ? (
+                {action.kind === 'sheet' ? (
                     <Button
                         size="sm"
                         variant="outline"
+                        disabled={!canAct}
+                        title={canAct ? undefined : missing}
                         onClick={() => {
-                            onReview(item)
+                            onOpenSheet(item)
                         }}
                     >
-                        {ACTION_LABEL[item.kind]}
-                        <ArrowUpRight className="size-3.5" />
+                        {action.verb}
+                        <ArrowUpRight className="size-3.5" aria-hidden />
+                    </Button>
+                ) : canAct ? (
+                    <Button asChild size="sm" variant="outline">
+                        <Link href={action.href}>
+                            {action.verb}
+                            <ArrowUpRight className="size-3.5" aria-hidden />
+                        </Link>
                     </Button>
                 ) : (
-                    <Button asChild size="sm" variant="outline">
-                        <Link href={item.href}>
-                            {ACTION_LABEL[item.kind]}
-                            <ArrowUpRight className="size-3.5" />
-                        </Link>
+                    <Button
+                        size="sm"
+                        variant="outline"
+                        disabled
+                        title={missing}
+                    >
+                        {action.verb}
                     </Button>
                 )}
                 {quietable && !blocking ? (
@@ -131,7 +141,7 @@ export function InboxItemRow({
                                 aria-label={`Snooze or dismiss: ${item.title}`}
                                 disabled={busy}
                             >
-                                <MoreHorizontal />
+                                <MoreHorizontal aria-hidden />
                             </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end">
@@ -143,9 +153,9 @@ export function InboxItemRow({
                                         onSnooze(item, hours)
                                     }}
                                 >
-                                    <Clock />
+                                    <Clock aria-hidden />
                                     Snooze{' '}
-                                    {hours === 24 ? '1 day' : `${hours} h`}
+                                    {hours === 24 ? '1 day' : `${String(hours)} h`}
                                 </DropdownMenuItem>
                             ))}
                             <DropdownMenuSeparator />
@@ -156,7 +166,7 @@ export function InboxItemRow({
                                     onDismiss(item)
                                 }}
                             >
-                                <X />
+                                <X aria-hidden />
                                 Dismiss until it changes
                             </DropdownMenuItem>
                         </DropdownMenuContent>

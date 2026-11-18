@@ -27,7 +27,7 @@ import { DockerContainerDetailModalTrigger } from './container-detail-modal'
 import { DockerCopyButton } from './docker-copy-button'
 import { DockerKeyValueGrid } from './docker-key-value-grid'
 import { DockerDetailLoadingState } from './docker-loading-states'
-import { RelativeTime } from '@/components/dashboard/relative-time'
+import { Time } from '@/components/dashboard/relative-time'
 
 type VolumeTab = 'overview' | 'usage' | 'labels'
 
@@ -161,16 +161,16 @@ export function DockerVolumeDetailModalTrigger({
                                         {
                                             key: 'Created',
                                             value: (
-                                                <RelativeTime
-                                                    value={detail.createdAt}
+                                                <Time
+                                                    iso={detail.createdAt}
                                                 />
                                             ),
                                         },
                                         {
                                             key: 'Updated',
                                             value: (
-                                                <RelativeTime
-                                                    value={detail.updatedAt}
+                                                <Time
+                                                    iso={detail.updatedAt}
                                                 />
                                             ),
                                         },

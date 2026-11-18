@@ -1,6 +1,6 @@
 'use client'
 
-import { Download, Eye, EyeOff, Search, Upload } from 'lucide-react'
+import { Download, Search, Upload } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
 
@@ -30,9 +30,9 @@ import {
 import { downloadText, exportEnvRows, type EnvExport } from '@/lib/export'
 
 /**
- * The bulk half of the env editor (WEB-053): search, reveal-all, `.env` paste and
- * export. The page owns the entries; this only parses and reports the change it
- * would make.
+ * The bulk half of the env editor (WEB-053): search, `.env` paste and export.
+ * The page owns the entries; this only parses and reports the change it would
+ * make. Per-row reveal lives on the page, so there is no "reveal all".
  *
  * Export never reaches past `visibleEntries` and never writes a secret value:
  * keys the mask policy flags render empty behind a comment, whatever the screen
@@ -44,8 +44,6 @@ export function EnvEditorToolbar({
     visibleEntries,
     query,
     onQueryChange,
-    revealAll,
-    onToggleRevealAll,
     onApplyImport,
     route,
     filename,
@@ -55,8 +53,6 @@ export function EnvEditorToolbar({
     visibleEntries: readonly EnvEntry[]
     query: string
     onQueryChange: (value: string) => void
-    revealAll: boolean
-    onToggleRevealAll: () => void
     onApplyImport: (entries: EnvEntry[], counts: ImportCounts) => void
     /** Route or surface the export came from, written into the header. */
     route: string
@@ -116,20 +112,6 @@ export function EnvEditorToolbar({
                     className="h-8 pl-7 text-xs"
                 />
             </div>
-            <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                className="h-8 gap-1 text-xs"
-                onClick={onToggleRevealAll}
-            >
-                {revealAll ? (
-                    <EyeOff className="size-3.5" />
-                ) : (
-                    <Eye className="size-3.5" />
-                )}
-                {revealAll ? 'Hide all' : 'Reveal all'}
-            </Button>
             <Button
                 type="button"
                 size="sm"

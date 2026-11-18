@@ -78,4 +78,9 @@ describe('mergeActivities', () => {
         ).toEqual(['2', '1'])
         expect(mergeActivities([a, b], [], 1).map((x) => x.id)).toEqual(['2'])
     })
+    it('follows the requested direction', () => {
+        expect(
+            mergeActivities([b], [a], 10, 'asc').map((x) => x.id)
+        ).toEqual(['1', '2'])
+    })
 })

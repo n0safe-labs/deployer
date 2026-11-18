@@ -3,13 +3,13 @@
 import { Fingerprint } from 'lucide-react'
 import * as React from 'react'
 
-import { Spinner } from '@n0safe-labs/ui/components/atomics/atoms/Icon'
 import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 
 import { authClient } from '@/lib/auth'
 
-import { getPostSignInTarget } from '../_utils/url'
+import { readErrorCode } from '../../_utils/copy'
+import { getPostSignInTarget } from '../../_utils/url'
 
 function subscribeNoop(): () => void {
     return () => undefined
@@ -22,6 +22,11 @@ function readIsLastUsed(method: string): boolean {
         // The helper is absent when the plugin is not registered.
         return false
     }
+}
+
+/** A dismissed OS prompt is not a failure and needs no alert. */
+function isCancellation(message: string | undefined): boolean {
+    return /cancel|abort|not allowed/i.test(message ?? '')
 }
 
 /**
@@ -46,71 +51,71 @@ export function LastUsedBadge({ method }: { method: string }) {
 }
 
 /**
- * Passkey sign-in: use this device's fingerprint, face or security key instead
- * of typing a password. Only works for accounts that already registered a
- * passkey (Account settings → Security), and only renders when the passkey
- * client plugin is registered.
+ * Passkey sign-in, offered FIRST and using conditional UI.
+ *
+ * With `autoFill: true` the browser lists only the passkeys that actually
+ * exist for this site in the email field's autofill; an account without one
+ * never meets a control that fails. The button is the explicit path for
+ * browsers that do not surface the autofill entry.
  */
-export function PasskeySignInButton() {
+export function PasskeySignInButton({
+    onError,
+}: {
+    onError: (code: string) => void
+}) {
     const hasPasskeyPlugin =
         typeof (authClient as { passkey?: unknown }).passkey !== 'undefined'
     const [busy, setBusy] = React.useState(false)
-    const [error, setError] = React.useState<string | null>(null)
+    const conditionalStarted = React.useRef(false)
+
+    React.useEffect(() => {
+        if (!hasPasskeyPlugin || conditionalStarted.current) return
+        conditionalStarted.current = true
+        void authClient.signIn
+            .passkey({ autoFill: true })
+            .then((result) => {
+                if (result.error) return
+                window.location.assign(getPostSignInTarget())
+            })
+            .catch(() => undefined)
+    }, [hasPasskeyPlugin])
 
     if (!hasPasskeyPlugin) return null
 
-    const fail = (message: string) => {
-        // A cancelled prompt is the common case and needs no alarm.
-        if (!/cancel|abort|not allowed/i.test(message)) setError(message)
-    }
-
     const handleClick = async () => {
         setBusy(true)
-        setError(null)
         try {
             const result = await authClient.signIn.passkey({ autoFill: false })
             if (result.error) {
-                fail(result.error.message ?? 'Passkey sign-in failed')
+                if (!isCancellation(result.error.message)) {
+                    onError(readErrorCode(result.error))
+                }
                 return
             }
-            // Full reload: the session cookie changed, so cached user-scoped data is stale.
-            window.location.href = getPostSignInTarget()
-        } catch (err) {
-            fail(err instanceof Error ? err.message : 'Passkey sign-in failed')
+            // Full reload: the session cookie changed, so cached user-scoped
+            // data from the previous session must not render.
+            window.location.assign(getPostSignInTarget())
+        } catch (error) {
+            if (!isCancellation(error instanceof Error ? error.message : '')) {
+                onError('UNKNOWN')
+            }
         } finally {
             setBusy(false)
         }
     }
 
     return (
-        <div className="space-y-2">
-            <Button
-                type="button"
-                variant="outline"
-                className="h-12 w-full text-base"
-                disabled={busy}
-                onClick={() => void handleClick()}
-            >
-                {busy ? (
-                    <Spinner />
-                ) : (
-                    <Fingerprint className="size-4" aria-hidden />
-                )}
-                <span className="ml-2">Sign in with a passkey</span>
-                <LastUsedBadge method="passkey" />
-            </Button>
-            <p className="text-muted-foreground text-center text-sm">
-                Use this device&apos;s fingerprint, face or security key — no
-                password. Needs a passkey saved in your account settings first.
-            </p>
-            {error ? (
-                <p
-                    role="alert"
-                    className="text-destructive text-sm font-medium"
-                >
-                    {error}
-                </p>
-            ) : null}
-        </div>
+        <Button
+            type="button"
+            className="h-12 w-full text-base"
+            disabled={busy}
+            onClick={() => void handleClick()}
+        >
+            {busy ? null : <Fingerprint className="size-4" aria-hidden />}
+            <span className={busy ? undefined : 'ml-2'}>
+                {busy ? 'Waiting for this device…' : 'Continue with a passkey'}
+            </span>
+            <LastUsedBadge method="passkey" />
+        </Button>
     )
 }

@@ -1,11 +1,17 @@
 /**
- * The Docker engine's own state for a node, distinct from the registry row and
- * from mesh presence. Only the Swarm inventory reports it (`state` + `drain`
- * availability), so an unjoined node honestly reads "unknown".
- *
- * Precedence: down > drained > active. `unknown` only when there is no data.
+ * @deprecated Compatibility module for the node workspace's in-flight rewrite
+ * (agent 06). The scheduling derivation lives in `./node-status`; this file only
+ * keeps the old name compiling. `paused` is its own value now — it never folds
+ * into `drained`.
  */
-export type NodeEngineState = 'active' | 'drained' | 'down' | 'unknown'
+import { nodeScheduling } from './node-status'
+
+export type NodeEngineState =
+    | 'active'
+    | 'drained'
+    | 'paused'
+    | 'down'
+    | 'unknown'
 
 export interface EngineNodeFacts {
     state?: 'active' | 'down'
@@ -17,10 +23,9 @@ export function nodeEngineState(
 ): NodeEngineState {
     if (node == null) return 'unknown'
     if (node.state === 'down') return 'down'
-    // `pause` also stops scheduling new tasks; the UI has no separate "paused" state.
-    if (node.availability === 'drain' || node.availability === 'pause')
-        return 'drained'
-    if (node.state === undefined && node.availability === undefined)
-        return 'unknown'
-    return 'active'
+    const scheduling = nodeScheduling(node)
+    if (scheduling === 'schedulable') return 'active'
+    if (scheduling === 'paused') return 'paused'
+    if (scheduling === 'drained') return 'drained'
+    return 'unknown'
 }

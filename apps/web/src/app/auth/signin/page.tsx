@@ -1,62 +1,45 @@
 'use client'
 
-// Using typed routing: replace raw next/link with declarative routes
-
-import { useForm } from '@tanstack/react-form'
-import { Rocket } from 'lucide-react'
 import { useRouter } from 'next/navigation'
-import React, { Suspense } from 'react'
+import * as React from 'react'
 
-import {
-    AlertCircle,
-    Spinner,
-} from '@n0safe-labs/ui/components/atomics/atoms/Icon'
-import {
-    Alert,
-    AlertDescription,
-} from '@n0safe-labs/ui/components/shadcn/alert'
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
-import {
-    Card,
-    CardContent,
-    CardDescription,
-    CardHeader,
-} from '@n0safe-labs/ui/components/shadcn/card'
+import { Checkbox } from '@n0safe-labs/ui/components/shadcn/checkbox'
 import { Input } from '@n0safe-labs/ui/components/shadcn/input'
-import { Label } from '@n0safe-labs/ui/components/shadcn/label'
 
 import redirect from '@/actions/redirect'
+import { Form, FormField } from '@/components/forms'
 import { useSetupState } from '@/domains/setup/hooks'
 import { authClient } from '@/lib/auth'
-import { getErrorMessage } from '@/lib/orpc/typed-errors'
 import { setupDestinationUrl } from '@/lib/setup-url'
 import { PageTimingLogger } from '@/lib/timing'
+import { AuthChallenge, AuthReset } from '@/routes'
 
+import { AuthAlert } from '../_components/auth-alert'
+import { AuthDoor, AuthOr } from '../_components/auth-door'
 import { PasswordInput } from '../_components/password-input'
+import { demoCredentialsEnabled } from '../_utils/dev-only'
 import {
-    demoCredentialsEnabled,
-    signInErrorHint,
-} from '../_utils/dev-only'
+    clearUrlSearchParam,
+    getPostSignInTarget,
+    readRequestedReturnTarget,
+    useRequestedReturnTarget,
+    useUrlError,
+} from '../_utils/url'
+import {
+    emailProblem,
+    requiredPasswordProblem,
+} from '../_utils/validate'
 
 import { DevDemoCredentials } from './_components/dev-demo-credentials'
-import {
-    PasskeySignInButton,
-    LastUsedBadge,
-} from './_components/passkey-button'
-import { getPostSignInTarget, readUrlSearchParam } from './_utils/url'
-import { loginSchema } from './schema'
+import { PasskeySignInButton } from './_components/passkey-button'
 
 /** Demo credentials need their own explicit opt-in (WEB-024). */
 const SHOW_DEMO_CREDENTIALS = demoCredentialsEnabled()
 
 /**
- * SetupGate — deferred leaf that redirects to /setup on fresh installs.
- *
- * Reads searchParams + setup state (URL/request data) which suspend during
- * prerendering. Isolated here so the sign-in form itself stays in the static
- * shell. Renders nothing once setup is done (the common case); while a
- * redirect is pending it covers the viewport with the same centered spinner
- * the page used to swap itself for.
+ * Fresh installs have no account yet, so the door hands over to setup. A
+ * deferred leaf: the form itself stays in the static shell.
  */
 function SetupGate() {
     const router = useRouter()
@@ -64,438 +47,192 @@ function SetupGate() {
 
     React.useEffect(() => {
         if (setupStatus?.needsSetup) {
-            // Setup is a SAME-DEPLOYMENT route now (the web app serves its own
-            // /setup via the shared wizard), so this is a normal same-origin
-            // navigation — not a cross-origin jump to the API.
             router.replace(
                 setupDestinationUrl({
-                    redirectTo:
-                        readUrlSearchParam('redirectTo') ??
-                        readUrlSearchParam('callbackUrl'),
+                    redirectTo: readRequestedReturnTarget(),
                 })
             )
         }
     }, [setupStatus, router])
 
     if (!setupStatus?.needsSetup) return null
-
     return (
-        <div className="bg-background/80 fixed inset-0 z-50 flex items-center justify-center">
-            <div className="text-muted-foreground flex items-center gap-2 text-sm">
-                <Spinner /> Redirecting to setup...
-            </div>
-        </div>
+        <p className="text-muted-foreground text-sm" role="status">
+            Redirecting to setup…
+        </p>
     )
 }
 
 /**
- * Sign In page.
+ * Sign in — the door.
  *
- * Exported as a PLAIN component rather than `AuthSignin.Route(...)`.
+ * Passkey first (conditional UI), then email and password. The second factor
+ * lives at `/auth/challenge`: when Better Auth answers `twoFactorRedirect` this
+ * page navigates there with the same `returnTo`, so a refresh or a phone that
+ * locked mid-flow resumes instead of dropping back to the password form.
  *
- * `Route` wraps the page in `createPage`, which does `await props.searchParams`
- * before rendering. On a route with no dynamic segments that await is pure
- * overhead, and with Cache Components it is a request-time read: the whole page
- * ends up inside a single Suspense hole, so `signin.html` shipped as an empty
- * shell (no form, no heading) and hydration had to fill in everything.
- *
- * Returning the component directly keeps the form in the static shell. The one
- * place that genuinely needs the query string (the setup gate) reads it without
- * a suspending hook — see `readUrlSearchParam` above.
+ * `?error=CODE` is read after mount (it lives in `window.location`, which SSR
+ * does not have) and rendered through the one copy table.
  */
 export default function SignInPage() {
-    // ─── Hooks (must always be called in the same order — no early return before) ───
-    const [authError, setAuthError] = React.useState<{
-        message: string
-        code?: string
-        status?: number
-    } | null>(null)
-    /**
-     * `/auth/error` is deleted: a failed sign-in lands here as `?error=CODE`.
-     * Read it after mount — the code lives in `window.location`, which SSR does
-     * not have, so reading it during render would split the static shell.
-     */
-    React.useEffect(() => {
-        const code = readUrlSearchParam('error')
-        if (code === undefined) return
-        setAuthError({
-            message: signInErrorHint({ code }) ?? 'Sign-in failed.',
-            code,
-        })
-    }, [])
-    /**
-     * Set when the password was accepted but a second factor is required.
-     *
-     * Better Auth answers `twoFactorRedirect: true` instead of a session; without this branch the page redirected to the
-     * dashboard, which bounced the user back to sign-in — a permanent loop for anyone who had enabled 2FA.
-     */
-    const [challenge, setChallenge] = React.useState(false)
-    const [code, setCode] = React.useState('')
-    const [useBackupCode, setUseBackupCode] = React.useState(false)
-    const [verifying, setVerifying] = React.useState(false)
+    const router = useRouter()
+    const [email, setEmail] = React.useState('')
+    const [password, setPassword] = React.useState('')
+    const [remember, setRemember] = React.useState(true)
+    const [pending, setPending] = React.useState(false)
+    const [alert, setAlert] = React.useState<string | null>(null)
 
-    const form = useForm({
-        defaultValues: {
-            email: '',
-            password: '',
-        },
-        // Native TanStack Form validation: the zod schema runs as fields
-        // change AND again on submit; issues land in each field's
-        // `meta.errors`. No manual safeParse / parallel error state needed.
-        validators: {
-            onChange: loginSchema,
-        },
-        onSubmit: async ({ value }) => {
-            setAuthError(null)
+    // Derived from the URL through an external store: `undefined` on the server
+    // and on the first client pass, so both renders agree.
+    const returnTo = useRequestedReturnTarget()
+    const urlError = useUrlError()
+    const shownAlert = alert ?? urlError
 
-            try {
-                const res = await authClient.signIn.email({
-                    email: value.email,
-                    password: value.password,
-                })
-
-                if (res.error) {
-                    const failure = res.error as {
-                        message?: string
-                        code?: string
-                        status?: number
-                    }
-                    setAuthError({
-                        message: failure.message ?? 'Authentication failed',
-                        code: failure.code,
-                        status: failure.status,
-                    })
-                    return
-                }
-
-                // No session yet: the account has a second factor.
-                if (
-                    (res.data as { twoFactorRedirect?: boolean } | null)
-                        ?.twoFactorRedirect === true
-                ) {
-                    setChallenge(true)
-                    return
-                }
-
-                void redirect(getPostSignInTarget())
-            } catch (error) {
-                // Network failure / unreachable API. Without this catch the
-                // rejection was unhandled and `isSubmitting` stayed true,
-                // leaving the submit button disabled forever.
-                setAuthError({
-                    message: getErrorMessage(
-                        error,
-                        'Unable to reach the authentication service'
-                    ),
-                    code: 'NETWORK',
-                })
-            }
-        },
-    })
-
-    const submitCode = async () => {
-        setAuthError(null)
-        setVerifying(true)
+    const submit = async () => {
+        clearUrlSearchParam('error')
+        if (
+            emailProblem(email) !== null ||
+            requiredPasswordProblem(password) !== null
+        ) {
+            return
+        }
+        setAlert(null)
+        setPending(true)
         try {
-            const result = useBackupCode
-                ? await authClient.twoFactor.verifyBackupCode({ code })
-                : await authClient.twoFactor.verifyTotp({ code })
+            const result = await authClient.signIn.email({
+                email: email.trim(),
+                password,
+                rememberMe: remember,
+            })
 
             if (result.error) {
-                setAuthError({
-                    message:
-                        result.error.message ?? 'That code was not accepted',
-                    code: (result.error as { code?: string }).code,
-                })
+                setAlert(result.error.code ?? 'UNKNOWN')
                 return
             }
 
-            void redirect(getPostSignInTarget())
-        } catch (error) {
-            setAuthError({
-                message: getErrorMessage(
-                    error,
-                    'Unable to reach the authentication service'
-                ),
-                code: 'NETWORK',
-            })
+            // No session: the account proved its password and still owes the
+            // second factor. The route owns that state, not this component.
+            if (
+                'twoFactorRedirect' in result.data &&
+                result.data.twoFactorRedirect === true
+            ) {
+                router.replace(
+                    AuthChallenge({}, { returnTo: readRequestedReturnTarget() })
+                )
+                return
+            }
+
+            await redirect(getPostSignInTarget())
+        } catch {
+            setAlert('NETWORK')
         } finally {
-            setVerifying(false)
+            setPending(false)
         }
     }
 
     return (
-        <div className="flex flex-1 items-center justify-center">
-            <Suspense fallback={null}>
+        <AuthDoor
+            eyebrow="Sign in"
+            title="Deployer"
+            description={
+                returnTo
+                    ? `Sign in to continue to ${returnTo}`
+                    : 'Sign in to manage the projects, services and nodes on this server.'
+            }
+            footer={
+                <>
+                    <p>
+                        No account? An administrator of this server creates
+                        one.
+                    </p>
+                    <p>
+                        Locked out? An administrator can issue a temporary
+                        password.
+                    </p>
+                </>
+            }
+        >
+            <React.Suspense fallback={null}>
                 <SetupGate />
-            </Suspense>
-            <div className="w-full max-w-md space-y-6">
-                <Card>
-                    <CardHeader className="space-y-4 text-center">
-                        <div className="flex justify-center">
-                            <div className="bg-primary/10 rounded-full p-3">
-                                <Rocket
-                                    className="text-primary h-8 w-8"
-                                    aria-hidden
-                                />
-                            </div>
-                        </div>
-                        <div>
-                            <h1 className="text-2xl font-bold">
-                                Sign in to Deployer
-                            </h1>
-                            <CardDescription className="text-base">
-                                Use your account to manage the projects,
-                                services and nodes deployed on this server.
-                            </CardDescription>
-                        </div>
-                    </CardHeader>
-                    <CardContent>
-                        {challenge ? (
-                            <form
-                                onSubmit={(e) => {
-                                    e.preventDefault()
-                                    e.stopPropagation()
-                                    void submitCode()
-                                }}
-                                className="space-y-6"
-                            >
-                                <div className="space-y-4">
-                                    <p className="text-muted-foreground text-sm">
-                                        {useBackupCode
-                                            ? 'Enter one of the backup codes you saved when you enrolled.'
-                                            : 'Enter the 6-digit code from your authenticator app.'}
-                                    </p>
-                                    <div className="space-y-2">
-                                        <Label htmlFor="two-factor-code">
-                                            {useBackupCode
-                                                ? 'Backup code'
-                                                : 'Authentication code'}
-                                        </Label>
-                                        <Input
-                                            id="two-factor-code"
-                                            autoFocus
-                                            autoComplete="one-time-code"
-                                            inputMode={
-                                                useBackupCode
-                                                    ? 'text'
-                                                    : 'numeric'
-                                            }
-                                            className="h-12"
-                                            value={code}
-                                            onChange={(event) => {
-                                                setCode(event.target.value)
-                                            }}
-                                        />
-                                    </div>
+            </React.Suspense>
 
-                                    {authError && (
-                                        <Alert variant="destructive">
-                                            <AlertCircle className="h-4 w-4" />
-                                            <AlertDescription>
-                                                {authError.message}
-                                            </AlertDescription>
-                                        </Alert>
-                                    )}
+            <PasskeySignInButton onError={setAlert} />
 
-                                    <Button
-                                        type="submit"
-                                        className="h-12 w-full text-base"
-                                        disabled={
-                                            verifying || code.length === 0
-                                        }
-                                    >
-                                        {verifying && <Spinner />}
-                                        {verifying ? 'Checking…' : 'Verify'}
-                                    </Button>
-                                    <Button
-                                        type="button"
-                                        variant="ghost"
-                                        className="w-full"
-                                        onClick={() => {
-                                            setUseBackupCode(!useBackupCode)
-                                            setCode('')
-                                        }}
-                                    >
-                                        {useBackupCode
-                                            ? 'Use an authenticator code'
-                                            : 'Use a backup code'}
-                                    </Button>
-                                </div>
-                            </form>
-                        ) : (
-                            <form
-                                onSubmit={(e) => {
-                                    e.preventDefault()
-                                    e.stopPropagation()
-                                    void form.handleSubmit()
-                                }}
-                                className="space-y-6"
-                            >
-                                <div className="space-y-4">
-                                    <form.Field name="email">
-                                        {(field) => (
-                                            <div className="space-y-2">
-                                                <Label htmlFor="email">
-                                                    Email address
-                                                </Label>
-                                                <Input
-                                                    placeholder="you@example.com"
-                                                    id="email"
-                                                    autoFocus
-                                                    type="email"
-                                                    className="h-12"
-                                                    autoComplete="username"
-                                                    value={field.state.value}
-                                                    onBlur={field.handleBlur}
-                                                    onChange={(event) => {
-                                                        field.handleChange(
-                                                            event.target.value
-                                                        )
-                                                    }}
-                                                    aria-invalid={
-                                                        field.state.meta.errors
-                                                            .length > 0
-                                                    }
-                                                    aria-describedby={
-                                                        field.state.meta.errors
-                                                            .length > 0
-                                                            ? 'email-error'
-                                                            : undefined
-                                                    }
-                                                />
-                                                {/* Gate on isTouched: a blur on one field re-validates
-                                                the whole form-level schema, so untouched siblings
-                                                must not surface their errors yet. */}
-                                                {field.state.meta.isTouched &&
-                                                    field.state.meta.errors
-                                                        .length > 0 && (
-                                                        <p
-                                                            id="email-error"
-                                                            role="alert"
-                                                            className="text-destructive text-sm font-medium"
-                                                        >
-                                                            {
-                                                                field.state.meta
-                                                                    .errors[0]
-                                                                    ?.message
-                                                            }
-                                                        </p>
-                                                    )}
-                                            </div>
-                                        )}
-                                    </form.Field>
+            <AuthOr />
 
-                                    {/* Password recovery is `/auth/reset` (wave 2);
-                                        `/auth/forgot-password` is deleted, so no
-                                        link until that route exists. */}
+            <Form
+                onSubmit={() => void submit()}
+                pending={pending}
+                className="space-y-5"
+            >
+                <FormField
+                    label="Email address"
+                    required
+                    validate={(value) =>
+                        value === ''
+                            ? 'Enter your email address.'
+                            : emailProblem(value)
+                    }
+                >
+                    <Input
+                        type="email"
+                        autoComplete="username webauthn"
+                        autoFocus
+                        placeholder="you@example.com"
+                        className="h-11"
+                        value={email}
+                        onChange={(event) => {
+                            setEmail(event.target.value)
+                        }}
+                    />
+                </FormField>
 
-                                    <form.Field name="password">
-                                        {(field) => (
-                                            <div className="space-y-2">
-                                                <Label htmlFor="password">
-                                                    Password
-                                                </Label>
-                                                <PasswordInput
-                                                    id="password"
-                                                    className="h-12"
-                                                    autoComplete="current-password"
-                                                    value={field.state.value}
-                                                    onBlur={field.handleBlur}
-                                                    onChange={(event) => {
-                                                        field.handleChange(
-                                                            event.target.value
-                                                        )
-                                                    }}
-                                                    aria-invalid={
-                                                        field.state.meta.errors
-                                                            .length > 0
-                                                    }
-                                                    aria-describedby={
-                                                        field.state.meta.errors
-                                                            .length > 0
-                                                            ? 'password-error'
-                                                            : undefined
-                                                    }
-                                                />
-                                                {field.state.meta.isTouched &&
-                                                    field.state.meta.errors
-                                                        .length > 0 && (
-                                                        <p
-                                                            id="password-error"
-                                                            role="alert"
-                                                            className="text-destructive text-sm font-medium"
-                                                        >
-                                                            {
-                                                                field.state.meta
-                                                                    .errors[0]
-                                                                    ?.message
-                                                            }
-                                                        </p>
-                                                    )}
-                                            </div>
-                                        )}
-                                    </form.Field>
+                <div className="space-y-1.5">
+                    <FormField
+                        label="Password"
+                        required
+                        validate={requiredPasswordProblem}
+                    >
+                        <PasswordInput
+                            autoComplete="current-password"
+                            className="h-11"
+                            value={password}
+                            onChange={(event) => {
+                                setPassword(event.target.value)
+                            }}
+                        />
+                    </FormField>
+                    <p className="text-right text-xs">
+                        <AuthReset.Link className="text-muted-foreground hover:text-foreground underline-offset-2 hover:underline">
+                            Forgot password?
+                        </AuthReset.Link>
+                    </p>
+                </div>
 
-                                    {authError && (
-                                        <Alert variant="destructive">
-                                            <AlertCircle className="h-4 w-4" />
-                                            <AlertDescription>
-                                                <p>{authError.message}</p>
-                                                {signInErrorHint(authError) ? (
-                                                    <p className="mt-1">
-                                                        {signInErrorHint(
-                                                            authError
-                                                        )}
-                                                    </p>
-                                                ) : null}
-                                            </AlertDescription>
-                                        </Alert>
-                                    )}
+                <label className="flex items-center gap-2 text-[13px]">
+                    <Checkbox
+                        checked={remember}
+                        onCheckedChange={(checked) => {
+                            setRemember(checked === true)
+                        }}
+                    />
+                    Stay signed in on this device — 30 days
+                </label>
 
-                                    {/* Form-native submit state — replaces manual isLoading */}
-                                    <form.Subscribe
-                                        selector={(state) => ({
-                                            canSubmit: state.canSubmit,
-                                            isSubmitting: state.isSubmitting,
-                                        })}
-                                    >
-                                        {({ canSubmit, isSubmitting }) => (
-                                            <Button
-                                                disabled={!canSubmit}
-                                                type="submit"
-                                                className="h-12 w-full text-base"
-                                            >
-                                                {isSubmitting && <Spinner />}
-                                                {isSubmitting
-                                                    ? 'Signing in…'
-                                                    : 'Sign in with email'}
-                                                <LastUsedBadge method="email" />
-                                            </Button>
-                                        )}
-                                    </form.Subscribe>
-                                </div>
+                <AuthAlert code={shownAlert} />
 
-                                {/* Passkey sign-in. Rendered as an alternative rather than
-                                the default: a user without an enrolled passkey would
-                                otherwise meet a button that only shows a browser error. */}
-                                <PasskeySignInButton />
+                <Button
+                    type="submit"
+                    className="h-12 w-full text-base"
+                    disabled={pending}
+                >
+                    {pending ? 'Signing in…' : 'Sign in'}
+                </Button>
 
-                                {SHOW_DEMO_CREDENTIALS ? (
-                                    <DevDemoCredentials />
-                                ) : null}
-                            </form>
-                        )}
-                    </CardContent>
-                </Card>
-                <p className="text-muted-foreground text-center text-sm">
-                    Accounts are created by an administrator of this server. Ask
-                    yours for an invitation.
-                </p>
+                {SHOW_DEMO_CREDENTIALS ? <DevDemoCredentials /> : null}
+            </Form>
 
-                {/* Timing Logger */}
-                <PageTimingLogger pageName="Sign In" />
-            </div>
-        </div>
+            <PageTimingLogger pageName="Sign In" />
+        </AuthDoor>
     )
 }

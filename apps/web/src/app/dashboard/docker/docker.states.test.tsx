@@ -6,8 +6,7 @@ import { ContainersView } from './containers/containers-view'
 import { DockerView } from './docker-view'
 import { ImagesView } from './images/images-view'
 import { DockerLogsView } from './logs/logs-view'
-import { DockerNetworksView } from './storage/networks-view'
-import { DockerVolumesView } from './storage/volumes-view'
+import { DockerStorageView } from './storage/storage-view'
 
 describePageStates('Docker overview', {
     page: () => <DockerView />,
@@ -25,13 +24,9 @@ describePageStates('Docker images', {
     statesHandledByBoundary:
         'the image inventory suspends: page.tsx owns the fallback and the error boundary',
 })
-describePageStates('Docker networks', {
-    page: () => <DockerNetworksView />,
-    empty: { action: /refresh|create/i },
-})
-describePageStates('Docker volumes', {
-    page: () => <DockerVolumesView />,
-    empty: { action: /refresh|create/i },
+describePageStates('Docker storage', {
+    page: () => <DockerStorageView />,
+    empty: { action: /refresh|export/i },
 })
 describePageStates('Docker logs', {
     page: () => <DockerLogsView />,

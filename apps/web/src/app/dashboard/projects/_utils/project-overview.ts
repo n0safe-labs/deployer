@@ -2,7 +2,7 @@ import z from 'zod/v4'
 
 import type { projectWithStatsSchema } from '@deployer/contracts-entities'
 
-import { toTime } from './workload'
+import { parseSort } from '@/lib/query/grammar'
 
 /**
  * A project as the list returns it: the row already carries its server-computed
@@ -10,52 +10,69 @@ import { toTime } from './workload'
  */
 export type ProjectRow = z.infer<typeof projectWithStatsSchema>
 
-export type ProjectSortKey = 'updated' | 'name' | 'created' | 'lastDeploy'
+/** Rows per request. The contract's default is 20 and its ceiling 100. */
+export const PROJECT_PAGE_SIZE = 20
 
-export function sortProjects(
-    projects: readonly ProjectRow[],
-    key: ProjectSortKey
-): ProjectRow[] {
-    const copy = [...projects]
-    copy.sort((a, b) => {
-        if (key === 'name') return a.name.localeCompare(b.name)
-        if (key === 'created')
-            return (toTime(b.createdAt) ?? 0) - (toTime(a.createdAt) ?? 0)
-        if (key === 'lastDeploy') {
-            return (
-                (toTime(b.latestDeployment?.createdAt) ?? 0) -
-                (toTime(a.latestDeployment?.createdAt) ?? 0)
-            )
-        }
-        return (toTime(b.updatedAt) ?? 0) - (toTime(a.updatedAt) ?? 0)
-    })
-    return copy
-}
+/**
+ * The sort fields the API accepts (`withSorting` in the list contract). The URL
+ * grammar carries one key: `updatedAt.desc`, `name`, …
+ */
+export const PROJECT_SORT_FIELDS = {
+    name: 'name',
+    updatedAt: 'updatedAt',
+    createdAt: 'createdAt',
+} as const
 
-export function matchesProjectQuery(
-    project: Pick<ProjectRow, 'id' | 'name' | 'description'>,
-    query: string
-): boolean {
-    const q = query.trim().toLowerCase()
-    if (!q) return true
-    return (
-        project.name.toLowerCase().includes(q) ||
-        project.id.toLowerCase().includes(q) ||
-        (project.description ?? '').toLowerCase().includes(q)
-    )
+export type ProjectSortField = keyof typeof PROJECT_SORT_FIELDS
+
+/** `updatedAt.desc` — newest change first, the API's own default. */
+export const PROJECT_SORT_DEFAULT = 'updatedAt.desc'
+
+/**
+ * `?sort=` → the API's `sortBy`/`sortDirection`. An unknown key falls back to
+ * the default instead of sending a field the contract would reject.
+ */
+export function projectListSort(sort: string): {
+    key: ProjectSortField
+    dir: 'asc' | 'desc'
+} {
+    const parsed = parseSort(sort)
+    const key =
+        parsed !== null && parsed.key in PROJECT_SORT_FIELDS
+            ? (parsed.key as ProjectSortField)
+            : 'updatedAt'
+    return { key, dir: parsed?.direction ?? 'desc' }
 }
 
 /**
- * Deleting a project is the OWNER's alone — the API allows no other role and no
- * platform capability (`project.entity.ts` `assertCanDelete`). The row's
- * `ownerId` is the same payload that names its counts, so the dialog can refuse
- * before the operator types the name.
+ * The one mapping from URL state to the list contract, used by the server
+ * loader and the client hook so both build the same query key.
  */
-export function canDeleteProject(
-    project: Pick<ProjectRow, 'ownerId'>,
-    userId: string | null
-): boolean {
-    return userId !== null && project.ownerId === userId
+export function projectListInput({
+    q,
+    sort,
+    page,
+}: {
+    q: string
+    sort: string
+    page: number
+}) {
+    const order = projectListSort(sort)
+    const text = q.trim()
+    return {
+        query: {
+            limit: PROJECT_PAGE_SIZE,
+            offset: (Math.max(1, page) - 1) * PROJECT_PAGE_SIZE,
+            sortBy: PROJECT_SORT_FIELDS[order.key],
+            sortDirection: order.dir,
+            ...(text === '' ? {} : { q: text }),
+        },
+    }
+}
+
+/** A run has an address (wave-3 §2.2); the row links to it, not to the service. */
+export function projectRunHref(deploymentId: string): string {
+    return `/dashboard/deployments/${deploymentId}`
 }
 
 /**

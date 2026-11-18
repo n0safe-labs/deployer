@@ -1,6 +1,6 @@
 'use client'
 
-import { Rocket } from 'lucide-react'
+import { Rocket, X } from 'lucide-react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { useEffect } from 'react'
@@ -62,6 +62,7 @@ export function RailRow({
                 asChild
                 isActive={active}
                 tooltip={destination.label}
+                className="max-md:h-11"
             >
                 <Link
                     href={destination.href}
@@ -125,13 +126,41 @@ export function SidebarBrand() {
     )
 }
 
+/**
+ * The phone rail's close control.
+ *
+ * The vendored sheet hides its own close button (`[&>button]:hidden`), so the
+ * rail had no way out except picking a destination. This is that way out, at
+ * 44 px, and it only exists where the rail is a sheet.
+ */
+function MobileCloseRow() {
+    const { setOpenMobile } = useSidebar()
+    return (
+        <div className="flex items-center justify-between px-2 pt-2 md:hidden">
+            <span className="text-muted-foreground text-xs font-medium">
+                Menu
+            </span>
+            <button
+                type="button"
+                aria-label="Close navigation"
+                onClick={() => {
+                    setOpenMobile(false)
+                }}
+                className="text-sidebar-foreground/70 hover:bg-sidebar-accent focus-visible:ring-sidebar-ring inline-flex size-11 items-center justify-center rounded-md focus-visible:ring-2 focus-visible:outline-none"
+            >
+                <X className="size-5" aria-hidden />
+            </button>
+        </div>
+    )
+}
+
 /** The group label: a link to the group's landing page. */
 export function SectionLabel({ section }: { section: Section }) {
     return (
         <SidebarGroupLabel asChild>
             <Link
                 href={section.landing}
-                className="hover:text-sidebar-foreground"
+                className="hover:text-sidebar-foreground max-md:min-h-11"
             >
                 <section.icon className="mr-1 size-3.5" aria-hidden />
                 {section.label}
@@ -210,6 +239,7 @@ function DashboardSidebarInner({ pathname }: { pathname: string }) {
 
     return (
         <Sidebar collapsible="icon">
+            <MobileCloseRow />
             <SidebarBrand />
 
             <SidebarContent>

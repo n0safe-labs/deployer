@@ -30,7 +30,7 @@ export function SharedDaemonNotice({
     const input = useMemo(
         () => ({
             query:
-                ownership === 'all'
+                ownership === ''
                     ? BASE_QUERY
                     : {
                           ...BASE_QUERY,
@@ -48,7 +48,7 @@ export function SharedDaemonNotice({
     if (!diagnostics?.hasSharedDaemonAcrossNodes) return null
 
     return (
-        <Alert role="status" className="rounded-none border-x-0 border-t-0">
+        <Alert className="rounded-none border-x-0 border-t-0">
             <TriangleAlert />
             <AlertTitle>Several nodes share one Docker engine</AlertTitle>
             <AlertDescription className="space-y-1">

@@ -1,17 +1,8 @@
 'use client'
 
-import { Hash, Boxes, CalendarClock, HeartPulse } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
 
-import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
-import {
-    Card,
-    CardContent,
-    CardDescription,
-    CardHeader,
-    CardTitle,
-} from '@n0safe-labs/ui/components/shadcn/card'
 import { Input } from '@n0safe-labs/ui/components/shadcn/input'
 import {
     Select,
@@ -22,9 +13,9 @@ import {
 } from '@n0safe-labs/ui/components/shadcn/select'
 import { Textarea } from '@n0safe-labs/ui/components/shadcn/textarea'
 
-import { SERVICE_TYPES } from '@deployer/contracts-common'
+import { SERVICE_TYPES, serviceTypeSchema } from '@deployer/contracts-common'
 
-import { InlineError } from '@/app/dashboard/projects/_components/workload/WorkloadStates'
+import { PageError } from '@/components/dashboard/PageStates'
 import { ContentReserve } from '@/components/dashboard/Skeletons'
 import { FormField, FormSaveBar, useDirtyGuard } from '@/components/forms'
 import { useReportServiceConfigDirty } from '@/domains/deployment/config-dirty'
@@ -41,35 +32,20 @@ import { useParams } from '@/routes/hooks'
 import { ServiceConfigSubNav } from '../../_components/service-config-subnav'
 import { ConfigurationReadOnlyNote } from '../_components/configuration-read-only-note'
 
+import { EffectLabel } from './_utils/effect'
 import {
     isRetentionFlag,
     retentionPayload,
     seedRetention,
 } from './_utils/retention'
-import {
-    NOT_ENFORCED_LABEL,
-    runtimeFieldRow,
-} from './_utils/runtime-enforcement'
+import { runtimeFieldRow } from './_utils/runtime-enforcement'
 
+import type { ConfigEffect } from './_utils/effect'
 import type { RetentionFlag } from './_utils/retention'
 import type { RuntimeFieldId } from './_utils/runtime-enforcement'
+import type { ReactNode } from 'react'
 
 type ServiceData = NonNullable<ReturnType<typeof useService>['data']>
-
-/** A stored-but-inert field: the badge never appears on an enforced one. */
-function EnforcementBadge({ field }: { field: RuntimeFieldId }) {
-    const row = runtimeFieldRow(field)
-    if (row.enforced) return null
-    return (
-        <Badge
-            variant="outline"
-            className="shrink-0 text-[10px] font-normal"
-            title={row.reason}
-        >
-            {NOT_ENFORCED_LABEL}
-        </Badge>
-    )
-}
 
 function numberOrNull(value: string): number | null {
     const trimmed = value.trim()
@@ -78,12 +54,14 @@ function numberOrNull(value: string): number | null {
     return Number.isFinite(parsed) ? parsed : null
 }
 
-/** The page's whole edit buffer: one object, so dirty counting is one diff. */
-interface GeneralValues {
+/**
+ * The page's whole edit buffer: one object, so dirty counting is one diff.
+ * The container port is NOT here — it belongs to Network → Reach (§4.13).
+ */
+interface RuntimeValues {
     name: string
     description: string
     type: string
-    port: string
     memory: string
     cpu: string
     storage: string
@@ -96,13 +74,12 @@ interface GeneralValues {
     maxDeployments: string
 }
 
-function seed(service: ServiceData): GeneralValues {
+function seed(service: ServiceData): RuntimeValues {
     const retention = seedRetention(service.deploymentRetention)
     return {
         name: service.name,
         description: service.description ?? '',
         type: service.type,
-        port: service.port === null ? '' : String(service.port),
         memory: service.resourceLimits?.memory ?? '',
         cpu: service.resourceLimits?.cpu ?? '',
         storage: service.resourceLimits?.storage ?? '',
@@ -133,14 +110,11 @@ function wholeNumber(
     return undefined
 }
 
-function validate(values: GeneralValues) {
-    const errors: Partial<Record<keyof GeneralValues, string>> = {}
+function validate(values: RuntimeValues) {
+    const errors: Partial<Record<keyof RuntimeValues, string>> = {}
     if (!values.name.trim()) errors.name = 'Name is required.'
-    if (values.port.trim()) {
-        const port = Number(values.port)
-        if (!Number.isInteger(port) || port < 1 || port > 65535)
-            errors.port = 'Port must be a whole number between 1 and 65535.'
-    }
+    if (!serviceTypeSchema.safeParse(values.type.trim()).success)
+        errors.type = `Choose one of ${SERVICE_TYPES.join(', ')}.`
     if (
         values.healthCheckPath.trim() &&
         !values.healthCheckPath.trim().startsWith('/')
@@ -150,6 +124,15 @@ function validate(values: GeneralValues) {
     if (interval) errors.healthCheckInterval = interval
     const timeout = wholeNumber(values.healthCheckTimeout, 1, 'Timeout')
     if (timeout) errors.healthCheckTimeout = timeout
+    // A probe can never answer inside a window longer than its interval.
+    if (
+        !interval &&
+        !timeout &&
+        values.healthCheckInterval.trim() &&
+        values.healthCheckTimeout.trim() &&
+        Number(values.healthCheckTimeout) >= Number(values.healthCheckInterval)
+    )
+        errors.healthCheckTimeout = 'Timeout must be shorter than the interval.'
     const retries = wholeNumber(values.healthCheckRetries, 0, 'Retries')
     if (retries) errors.healthCheckRetries = retries
     const maxDeployments = wholeNumber(values.maxDeployments, 1, 'Retention')
@@ -173,6 +156,34 @@ function Presets({ id, options }: { id: string; options: readonly string[] }) {
     )
 }
 
+/** A stored field's effect comes from the one enforcement registry. */
+function runtimeEffect(field: RuntimeFieldId): ConfigEffect {
+    return runtimeFieldRow(field).enforced ? 'now' : 'inert'
+}
+
+/** One hairline section: title, one sentence, then rows. */
+function Section({
+    title,
+    description,
+    children,
+}: {
+    title: string
+    description: string
+    children: ReactNode
+}) {
+    return (
+        <section className="border-border/60 space-y-3 border-t pt-5">
+            <div className="space-y-1">
+                <h2 className="text-sm font-medium">{title}</h2>
+                <p className="text-muted-foreground max-w-prose text-sm">
+                    {description}
+                </p>
+            </div>
+            <div className="space-y-4">{children}</div>
+        </section>
+    )
+}
+
 export function DashboardServiceConfigurationGeneralView() {
     const { projectId, serviceId } = useParams(
         AuthDashboardProjectsProjectIdServicesServiceIdConfigurationGeneral
@@ -188,9 +199,13 @@ export function DashboardServiceConfigurationGeneralView() {
         )
     if (query.error)
         return (
-            <InlineError
+            <PageError
+                register="blocked"
                 title="Could not load the service"
-                error={query.error}
+                message={getErrorMessage(
+                    query.error,
+                    UNKNOWN_ORPC_ERROR_MESSAGE
+                )}
                 onRetry={() => {
                     void query.refetch()
                 }}
@@ -198,14 +213,15 @@ export function DashboardServiceConfigurationGeneralView() {
         )
     if (!query.data)
         return (
-            <InlineError
+            <PageError
+                register="blocked"
                 title="Service not found"
-                error={new Error('This service does not exist or was deleted.')}
+                message="This service does not exist or was deleted."
             />
         )
     // Keyed so the form seeds once per service; a refetch never overwrites what is being typed.
     return (
-        <GeneralForm
+        <RuntimeForm
             key={query.data.id}
             projectId={projectId}
             serviceId={serviceId}
@@ -214,7 +230,7 @@ export function DashboardServiceConfigurationGeneralView() {
     )
 }
 
-function GeneralForm({
+function RuntimeForm({
     projectId,
     serviceId,
     service,
@@ -238,12 +254,12 @@ function GeneralForm({
 
     const errors = validate(values)
     const errorCount = Object.keys(errors).length
-    const errorFor = (key: keyof GeneralValues) =>
+    const errorFor = (key: keyof RuntimeValues) =>
         attempted ? errors[key] : undefined
 
-    function setField<K extends keyof GeneralValues>(
+    function setField<K extends keyof RuntimeValues>(
         key: K,
-        value: GeneralValues[K]
+        value: RuntimeValues[K]
     ) {
         setValues((prev) => ({ ...prev, [key]: value }))
     }
@@ -257,18 +273,23 @@ function GeneralForm({
             keepArtifacts: values.keepArtifacts,
             autoCleanup: values.autoCleanup,
         })
+        const limits = {
+            memory: values.memory.trim() || undefined,
+            cpu: values.cpu.trim() || undefined,
+            storage: values.storage.trim() || undefined,
+        }
+        const hasLimits = Object.values(limits).some(Boolean)
+        const type = serviceTypeSchema.safeParse(values.type.trim())
+        if (!type.success) return
         try {
             await updateService.mutateAsync({
                 id: serviceId,
-                name: values.name.trim() || undefined,
-                description: values.description.trim() || undefined,
-                type: (values.type.trim() || undefined) as never,
-                port: values.port.trim() ? Number(values.port) : undefined,
-                resourceLimits: {
-                    memory: values.memory.trim() || undefined,
-                    cpu: values.cpu.trim() || undefined,
-                    storage: values.storage.trim() || undefined,
-                },
+                name: values.name.trim(),
+                // `null` clears; `undefined` would leave the old text in place.
+                description: values.description.trim() || null,
+                type: type.data,
+                // The whole object replaces the stored one, so all three keys go.
+                resourceLimits: hasLimits ? limits : null,
                 healthCheckPath: values.healthCheckPath.trim() || null,
                 healthCheckInterval: numberOrNull(values.healthCheckInterval),
                 healthCheckTimeout: numberOrNull(values.healthCheckTimeout),
@@ -279,7 +300,7 @@ function GeneralForm({
                     ? {}
                     : { deploymentRetention: retention }),
             })
-            toast.success('Service configuration saved')
+            toast.success('Runtime configuration saved')
         } catch (err) {
             setSubmitError(
                 isDefinedORPCError(err)
@@ -301,340 +322,337 @@ function GeneralForm({
 
             {/* A disabled fieldset is the native way to make every input read-only. */}
             <fieldset disabled={!canUpdate} className="min-w-0 space-y-6">
-                {/* ── Identity ── */}
-                <Card className="border-border/60 bg-card/40 backdrop-blur-xl">
-                    <CardHeader>
-                        <CardTitle className="flex items-center gap-2 text-sm">
-                            <Hash className="text-muted-foreground size-4" />{' '}
-                            Identity
-                        </CardTitle>
-                        <CardDescription className="text-xs">
-                            Name, description and service type.
-                        </CardDescription>
-                    </CardHeader>
-                    <CardContent className="space-y-4">
-                        <FormField label="Name" error={errorFor('name')}>
+                <Section
+                    title="Identity"
+                    description="The name is read by every route label; the type is read when the next run is built; the description is display-only."
+                >
+                    <FormField
+                        label={<EffectLabel effect="now">Name</EffectLabel>}
+                        error={errorFor('name')}
+                        required
+                    >
+                        <Input
+                            value={values.name}
+                            onChange={(e) => {
+                                setField('name', e.target.value)
+                            }}
+                            placeholder="my-service"
+                        />
+                    </FormField>
+                    <FormField
+                        label={
+                            <EffectLabel effect="inert">
+                                Description
+                            </EffectLabel>
+                        }
+                        hint="Shown on the service pages. Cleared by emptying the field."
+                    >
+                        <Textarea
+                            value={values.description}
+                            onChange={(e) => {
+                                setField('description', e.target.value)
+                            }}
+                            placeholder="What does this service do?"
+                            className="min-h-20 resize-y"
+                        />
+                    </FormField>
+                    <FormField
+                        label={
+                            <EffectLabel effect="next-deploy">Type</EffectLabel>
+                        }
+                        hint="Read when the next run is built; it chooses the runner."
+                        error={errorFor('type')}
+                        required
+                    >
+                        <Select
+                            value={values.type}
+                            onValueChange={(value) => {
+                                setField('type', value)
+                            }}
+                        >
+                            <SelectTrigger>
+                                <SelectValue placeholder="Choose a type…" />
+                            </SelectTrigger>
+                            <SelectContent>
+                                {(SERVICE_TYPES.some(
+                                    (type) => type === values.type
+                                )
+                                    ? SERVICE_TYPES
+                                    : [values.type, ...SERVICE_TYPES]
+                                ).map((type) => (
+                                    <SelectItem key={type} value={type}>
+                                        {type}
+                                    </SelectItem>
+                                ))}
+                            </SelectContent>
+                        </Select>
+                    </FormField>
+                </Section>
+
+                <Section
+                    title="Limits"
+                    description="Stored on the service; no runner copies them onto the container yet, so they are shown as inert."
+                >
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                        <FormField
+                            label={
+                                <EffectLabel effect={runtimeEffect('memory')}>
+                                    Memory
+                                </EffectLabel>
+                            }
+                            hint="e.g. 512m, 1g. No limit when empty."
+                        >
                             <Input
-                                value={values.name}
+                                list="runtime-memory-presets"
+                                value={values.memory}
                                 onChange={(e) => {
-                                    setField('name', e.target.value)
+                                    setField('memory', e.target.value)
                                 }}
-                                placeholder="my-service"
+                                placeholder="No limit"
                             />
                         </FormField>
-                        <FormField label="Description">
-                            <Textarea
-                                value={values.description}
+                        <FormField
+                            label={
+                                <EffectLabel effect={runtimeEffect('cpu')}>
+                                    CPU
+                                </EffectLabel>
+                            }
+                            hint="Cores, e.g. 0.5, 2. No limit when empty."
+                        >
+                            <Input
+                                list="runtime-cpu-presets"
+                                value={values.cpu}
                                 onChange={(e) => {
-                                    setField('description', e.target.value)
+                                    setField('cpu', e.target.value)
                                 }}
-                                placeholder="What does this service do?"
-                                className="min-h-20 resize-y"
+                                placeholder="No limit"
                             />
                         </FormField>
-                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                            <FormField
-                                label="Type"
-                                help="How this service is deployed (application / compose / sub-services / …)."
-                            >
-                                <Input
-                                    list="general-service-types"
-                                    value={values.type}
-                                    onChange={(e) => {
-                                        setField('type', e.target.value)
-                                    }}
-                                    placeholder="application"
-                                />
-                            </FormField>
-                            <FormField
-                                label="Container port"
-                                error={errorFor('port')}
-                            >
-                                <Input
-                                    type="number"
-                                    value={values.port}
-                                    onChange={(e) => {
-                                        setField('port', e.target.value)
-                                    }}
-                                    placeholder="3000"
-                                />
-                            </FormField>
-                        </div>
-                        <Presets
-                            id="general-service-types"
-                            options={SERVICE_TYPES}
-                        />
-                    </CardContent>
-                </Card>
+                        <FormField
+                            label={
+                                <EffectLabel effect={runtimeEffect('storage')}>
+                                    Storage
+                                </EffectLabel>
+                            }
+                            hint="Volume size, e.g. 10g. Storage policies enforce no quota today."
+                        >
+                            <Input
+                                list="runtime-storage-presets"
+                                value={values.storage}
+                                onChange={(e) => {
+                                    setField('storage', e.target.value)
+                                }}
+                                placeholder="No limit"
+                            />
+                        </FormField>
+                    </div>
+                    <Presets
+                        id="runtime-memory-presets"
+                        options={MEMORY_OPTIONS}
+                    />
+                    <Presets id="runtime-cpu-presets" options={CPU_OPTIONS} />
+                    <Presets
+                        id="runtime-storage-presets"
+                        options={STORAGE_OPTIONS}
+                    />
+                </Section>
 
-                {/* ── Resources ── */}
-                <Card className="border-border/60 bg-card/40 backdrop-blur-xl">
-                    <CardHeader>
-                        <CardTitle className="flex items-center gap-2 text-sm">
-                            <Boxes className="text-muted-foreground size-4" />{' '}
-                            Resources
-                        </CardTitle>
-                        <CardDescription className="text-xs">
-                            CPU, memory and storage limits. Stored on the
-                            service; no runner applies them to the container
-                            yet.
-                        </CardDescription>
-                    </CardHeader>
-                    <CardContent>
-                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-                            <div className="space-y-2">
-                                <FormField label="Memory">
-                                    <Input
-                                        list="general-memory-presets"
-                                        value={values.memory}
-                                        onChange={(e) => {
-                                            setField('memory', e.target.value)
-                                        }}
-                                        placeholder="No limit"
-                                    />
-                                </FormField>
-                                <EnforcementBadge field="memory" />
-                            </div>
-                            <div className="space-y-2">
-                                <FormField label="CPU">
-                                    <Input
-                                        list="general-cpu-presets"
-                                        value={values.cpu}
-                                        onChange={(e) => {
-                                            setField('cpu', e.target.value)
-                                        }}
-                                        placeholder="No limit"
-                                    />
-                                </FormField>
-                                <EnforcementBadge field="cpu" />
-                            </div>
-                            <div className="space-y-2">
-                                <FormField label="Storage">
-                                    <Input
-                                        list="general-storage-presets"
-                                        value={values.storage}
-                                        onChange={(e) => {
-                                            setField('storage', e.target.value)
-                                        }}
-                                        placeholder="No limit"
-                                    />
-                                </FormField>
-                                <EnforcementBadge field="storage" />
-                            </div>
-                        </div>
-                        <Presets
-                            id="general-memory-presets"
-                            options={MEMORY_OPTIONS}
-                        />
-                        <Presets
-                            id="general-cpu-presets"
-                            options={CPU_OPTIONS}
-                        />
-                        <Presets
-                            id="general-storage-presets"
-                            options={STORAGE_OPTIONS}
-                        />
-                    </CardContent>
-                </Card>
+                <Section
+                    title="Health"
+                    description="Path and probe timings stored on the service. No probe runs them yet; the run page reports the URL the run recorded."
+                >
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                        <FormField
+                            label={
+                                <EffectLabel
+                                    effect={runtimeEffect('healthCheckPath')}
+                                >
+                                    Path
+                                </EffectLabel>
+                            }
+                            hint="Relative to the container port."
+                            error={errorFor('healthCheckPath')}
+                        >
+                            <Input
+                                value={values.healthCheckPath}
+                                onChange={(e) => {
+                                    setField('healthCheckPath', e.target.value)
+                                }}
+                                placeholder="/health"
+                            />
+                        </FormField>
+                        <FormField
+                            label={
+                                <EffectLabel
+                                    effect={runtimeEffect(
+                                        'healthCheckInterval'
+                                    )}
+                                >
+                                    Interval (seconds)
+                                </EffectLabel>
+                            }
+                            error={errorFor('healthCheckInterval')}
+                        >
+                            <Input
+                                type="number"
+                                min={1}
+                                value={values.healthCheckInterval}
+                                onChange={(e) => {
+                                    setField(
+                                        'healthCheckInterval',
+                                        e.target.value
+                                    )
+                                }}
+                                placeholder="30"
+                            />
+                        </FormField>
+                        <FormField
+                            label={
+                                <EffectLabel
+                                    effect={runtimeEffect('healthCheckTimeout')}
+                                >
+                                    Timeout (seconds)
+                                </EffectLabel>
+                            }
+                            error={errorFor('healthCheckTimeout')}
+                        >
+                            <Input
+                                type="number"
+                                min={1}
+                                value={values.healthCheckTimeout}
+                                onChange={(e) => {
+                                    setField(
+                                        'healthCheckTimeout',
+                                        e.target.value
+                                    )
+                                }}
+                                placeholder="10"
+                            />
+                        </FormField>
+                        <FormField
+                            label={
+                                <EffectLabel
+                                    effect={runtimeEffect('healthCheckRetries')}
+                                >
+                                    Retries
+                                </EffectLabel>
+                            }
+                            error={errorFor('healthCheckRetries')}
+                        >
+                            <Input
+                                type="number"
+                                min={0}
+                                value={values.healthCheckRetries}
+                                onChange={(e) => {
+                                    setField(
+                                        'healthCheckRetries',
+                                        e.target.value
+                                    )
+                                }}
+                                placeholder="3"
+                            />
+                        </FormField>
+                    </div>
+                </Section>
 
-                {/* ── Health check ── */}
-                <Card className="border-border/60 bg-card/40 backdrop-blur-xl">
-                    <CardHeader>
-                        <CardTitle className="flex items-center gap-2 text-sm">
-                            <HeartPulse className="text-muted-foreground size-4" />{' '}
-                            Health check
-                        </CardTitle>
-                        <CardDescription className="text-xs">
-                            Path and probe timings stored on the service. The
-                            deployment page reports the probe URL the run
-                            recorded, not these values.
-                        </CardDescription>
-                    </CardHeader>
-                    <CardContent>
-                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                            <div className="space-y-2">
-                                <FormField
-                                    label="Path"
-                                    help="Relative to the container port."
-                                    error={errorFor('healthCheckPath')}
-                                >
-                                    <Input
-                                        value={values.healthCheckPath}
-                                        onChange={(e) => {
-                                            setField(
-                                                'healthCheckPath',
-                                                e.target.value
-                                            )
-                                        }}
-                                        placeholder="/health"
-                                    />
-                                </FormField>
-                                <EnforcementBadge field="healthCheckPath" />
-                            </div>
-                            <div className="space-y-2">
-                                <FormField
-                                    label="Interval (seconds)"
-                                    error={errorFor('healthCheckInterval')}
-                                >
-                                    <Input
-                                        type="number"
-                                        min={1}
-                                        value={values.healthCheckInterval}
-                                        onChange={(e) => {
-                                            setField(
-                                                'healthCheckInterval',
-                                                e.target.value
-                                            )
-                                        }}
-                                        placeholder="30"
-                                    />
-                                </FormField>
-                                <EnforcementBadge field="healthCheckInterval" />
-                            </div>
-                            <div className="space-y-2">
-                                <FormField
-                                    label="Timeout (seconds)"
-                                    error={errorFor('healthCheckTimeout')}
-                                >
-                                    <Input
-                                        type="number"
-                                        min={1}
-                                        value={values.healthCheckTimeout}
-                                        onChange={(e) => {
-                                            setField(
-                                                'healthCheckTimeout',
-                                                e.target.value
-                                            )
-                                        }}
-                                        placeholder="10"
-                                    />
-                                </FormField>
-                                <EnforcementBadge field="healthCheckTimeout" />
-                            </div>
-                            <div className="space-y-2">
-                                <FormField
-                                    label="Retries"
-                                    error={errorFor('healthCheckRetries')}
-                                >
-                                    <Input
-                                        type="number"
-                                        min={0}
-                                        value={values.healthCheckRetries}
-                                        onChange={(e) => {
-                                            setField(
-                                                'healthCheckRetries',
-                                                e.target.value
-                                            )
-                                        }}
-                                        placeholder="3"
-                                    />
-                                </FormField>
-                                <EnforcementBadge field="healthCheckRetries" />
-                            </div>
-                        </div>
-                    </CardContent>
-                </Card>
-
-                {/* ── Retention ── */}
-                <Card className="border-border/60 bg-card/40 backdrop-blur-xl">
-                    <CardHeader>
-                        <CardTitle className="flex items-center gap-2 text-sm">
-                            <CalendarClock className="text-muted-foreground size-4" />{' '}
-                            Deployment retention
-                        </CardTitle>
-                        <CardDescription className="text-xs">
-                            Deployments to keep and auto-cleanup.
-                        </CardDescription>
-                    </CardHeader>
-                    <CardContent>
-                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-                            <FormField
-                                label="Max successful deployments"
-                                error={errorFor('maxDeployments')}
+                <Section
+                    title="Retention"
+                    description="A sweep keeps the newest N successful runs and prunes every older terminal run — failed and cancelled included. A run that is still live is never pruned; the sweep re-evaluates on a timer, not on the next deploy."
+                >
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                        <FormField
+                            label={
+                                <EffectLabel effect="now">
+                                    Successful runs to keep
+                                </EffectLabel>
+                            }
+                            hint="Default is 5. Empty means the default."
+                            error={errorFor('maxDeployments')}
+                        >
+                            <Input
+                                list="runtime-retention-presets"
+                                value={values.maxDeployments}
+                                onChange={(e) => {
+                                    setField('maxDeployments', e.target.value)
+                                }}
+                                placeholder="Default (5)"
+                            />
+                        </FormField>
+                        <FormField
+                            label={
+                                <EffectLabel effect="now">
+                                    Keep artifacts
+                                </EffectLabel>
+                            }
+                            hint="When a run is pruned, keep its image for rollback. Default keeps images."
+                        >
+                            <Select
+                                value={values.keepArtifacts}
+                                onValueChange={(value) => {
+                                    if (isRetentionFlag(value))
+                                        setField('keepArtifacts', value)
+                                }}
                             >
-                                <Input
-                                    list="general-retention-presets"
-                                    value={values.maxDeployments}
-                                    onChange={(e) => {
-                                        setField(
-                                            'maxDeployments',
-                                            e.target.value
-                                        )
-                                    }}
-                                    placeholder="Not set"
-                                />
-                            </FormField>
-                            <FormField
-                                label="Keep artifacts"
-                                help="Default keeps images for rollback. Off deletes them with the run."
+                                <SelectTrigger>
+                                    <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    <SelectItem value="unset">
+                                        Default (keep images)
+                                    </SelectItem>
+                                    <SelectItem value="on">
+                                        Keep images
+                                    </SelectItem>
+                                    <SelectItem value="off">
+                                        Delete with the run
+                                    </SelectItem>
+                                </SelectContent>
+                            </Select>
+                        </FormField>
+                        <FormField
+                            label={
+                                <EffectLabel effect="now">
+                                    Auto cleanup
+                                </EffectLabel>
+                            }
+                            hint="Default sweeps and keeps the newest 5. Off prunes nothing at all."
+                        >
+                            <Select
+                                value={values.autoCleanup}
+                                onValueChange={(value) => {
+                                    if (isRetentionFlag(value))
+                                        setField('autoCleanup', value)
+                                }}
                             >
-                                <Select
-                                    value={values.keepArtifacts}
-                                    onValueChange={(value) => {
-                                        if (isRetentionFlag(value))
-                                            setField('keepArtifacts', value)
-                                    }}
-                                >
-                                    <SelectTrigger>
-                                        <SelectValue />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        <SelectItem value="unset">
-                                            Default (keep images)
-                                        </SelectItem>
-                                        <SelectItem value="on">
-                                            Keep images
-                                        </SelectItem>
-                                        <SelectItem value="off">
-                                            Delete with the run
-                                        </SelectItem>
-                                    </SelectContent>
-                                </Select>
-                            </FormField>
-                            <FormField
-                                label="Auto cleanup"
-                                help="Default sweeps and keeps the newest 5 successful runs."
-                            >
-                                <Select
-                                    value={values.autoCleanup}
-                                    onValueChange={(value) => {
-                                        if (isRetentionFlag(value))
-                                            setField('autoCleanup', value)
-                                    }}
-                                >
-                                    <SelectTrigger>
-                                        <SelectValue />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        <SelectItem value="unset">
-                                            Default (keep 5)
-                                        </SelectItem>
-                                        <SelectItem value="on">
-                                            Clean up old runs
-                                        </SelectItem>
-                                        <SelectItem value="off">
-                                            Never clean up
-                                        </SelectItem>
-                                    </SelectContent>
-                                </Select>
-                            </FormField>
-                        </div>
-                        <Presets
-                            id="general-retention-presets"
-                            options={MAX_DEPLOYMENTS_OPTIONS}
-                        />
-                    </CardContent>
-                </Card>
+                                <SelectTrigger>
+                                    <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    <SelectItem value="unset">
+                                        Default (keep 5)
+                                    </SelectItem>
+                                    <SelectItem value="on">
+                                        Clean up old runs
+                                    </SelectItem>
+                                    <SelectItem value="off">
+                                        Never clean up
+                                    </SelectItem>
+                                </SelectContent>
+                            </Select>
+                        </FormField>
+                    </div>
+                    <Presets
+                        id="runtime-retention-presets"
+                        options={MAX_DEPLOYMENTS_OPTIONS}
+                    />
+                </Section>
             </fieldset>
 
-            <p className="text-muted-foreground text-xs">
-                Changes apply on the next deploy.
-            </p>
-
             {submitError ? (
-                <InlineError
+                <PageError
+                    register="blocked"
                     title="Could not save"
-                    error={new Error(submitError)}
+                    message={submitError}
                 />
             ) : null}
 
@@ -655,7 +673,7 @@ function GeneralForm({
                             ? 'Fix the highlighted fields before saving.'
                             : undefined
                     }
-                    saveLabel="Save general"
+                    saveLabel="Save runtime"
                 />
             ) : null}
         </div>

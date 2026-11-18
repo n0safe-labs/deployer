@@ -35,7 +35,9 @@ describePageStates('Settings account', {
     page: () => {
         return <SettingsAccount session={sessionFor('admin').data} />
     },
-    empty: { action: /add|create|save|enable|register/i },
+    // Identity and preference only: the credential lists moved to
+    // `account/security` and `account/sessions`, so there is no empty list here.
+    empty: { action: /download|delete|save/i },
 })
 
 describePageStates('Settings this node', {

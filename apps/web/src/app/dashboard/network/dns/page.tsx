@@ -1,47 +1,47 @@
 import { PageFrame } from '@/components/dashboard'
+import { dnsProviderEndpoints } from '@/domains/dns-providers/endpoints'
 import { reachabilityEndpoints } from '@/domains/reachability/endpoints'
 import { page } from '@/lib/server/loader'
-import { prefetch } from '@/lib/server/query'
+import { prefetchAll } from '@/lib/server/query'
 import { AuthDashboardNetworkDns } from '@/routes'
 
 import { NetworkDnsView } from './dns-view'
 
 /**
- * Network DNS.
+ * Network DNS — one owner for the records the lanes need and the accounts that
+ * can write them.
  *
- * The ingress snapshot is this page's only read: prefetching it on the server
- * means the operator sees the real records instead of a skeleton, and the
- * client's `useIngress()` repaints from the hydrated cache (same query options,
- * same key).
+ * Two reads are prefetched with the same inputs the client hooks use: the
+ * ingress snapshot (lane records, edge state) and the DNS provider list (the
+ * account roster). A failed prefetch is removed from the cache so the client
+ * retries it and the page shows one region error instead of a blank screen.
  *
  * Authenticated, per-node data: under `cacheComponents` the page is dynamic by
  * default, so the loader runs per request; only the CLIENT cache is fresh.
  */
-
 export default AuthDashboardNetworkDns.Route(
-    page(
+    page<typeof AuthDashboardNetworkDns.$Infer.Props>(
         {
             cache: { staleTime: 10_000, gcTime: 5 * 60_000 },
             fallback: (
                 <PageFrame
+                    template="list"
                     eyebrow="Network"
                     title="DNS"
-                    description="Records the lanes need, converged through whichever DNS provider account owns each zone. A record no provider can write is listed as manual, with exactly what to create."
+                    description="The records the lanes need, and the provider accounts that can write them. Zone records are edited here; a record no account can write is listed as manual, with exactly what to create."
+                    shape="table"
+                    rows={6}
                 />
             ),
             loader: async ({ queryClient }) => {
-                // The client owns the error: a failed prefetch must not fail the
-                // render — the page's own error boundary shows it.
-                await prefetch(
-                    queryClient,
+                await prefetchAll(queryClient, [
                     reachabilityEndpoints.getIngress.queryOptions({
                         input: {},
-                    })
-                )
+                    }),
+                    dnsProviderEndpoints.list.queryOptions({ input: {} }),
+                ])
             },
         },
-        (_props: typeof AuthDashboardNetworkDns.$Infer.Props) => (
-            <NetworkDnsView />
-        )
+        () => <NetworkDnsView />
     )
 )

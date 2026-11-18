@@ -3,11 +3,13 @@ import { describe, expect, it } from 'vitest'
 import {
     cancellableDeployment,
     commitLabel,
+    deploymentStatusOf,
     enabledServiceEnvironments,
     filterByEnvironment,
     isRunningDeployment,
     latestSuccessful,
     newestDeployment,
+    replicaState,
     rollbackFrom,
     rollbackPair,
     summarizeReplicas,
@@ -94,5 +96,24 @@ describe('service header evidence', () => {
                 's1'
             )
         ).toEqual(['production', 'staging'])
+    })
+
+    it('reads the lamp from replicas, and never calls an unseen replica stopped', () => {
+        expect(replicaState({ total: 0, healthy: 0, unhealthy: 0 })).toBeNull()
+        expect(replicaState({ total: 3, healthy: 3, unhealthy: 0 })).toBe(
+            'running'
+        )
+        expect(replicaState({ total: 3, healthy: 2, unhealthy: 1 })).toBe(
+            'degraded'
+        )
+        expect(replicaState({ total: 2, healthy: 0, unhealthy: 0 })).toBe(
+            'starting'
+        )
+    })
+
+    it('accepts only contract run statuses for the header lamp', () => {
+        expect(deploymentStatusOf('success')).toBe('success')
+        expect(deploymentStatusOf('active')).toBeNull()
+        expect(deploymentStatusOf(undefined)).toBeNull()
     })
 })

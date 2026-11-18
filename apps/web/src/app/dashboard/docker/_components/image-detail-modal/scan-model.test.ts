@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest'
 
 import type { DockerVulnerabilityEntry } from '@deployer/contracts-entities'
 
-import { parsePullLayerActivity } from './pull-layer-model'
 import {
     buildLayerRiskById,
     filterAndSortVulnerabilities,
@@ -23,17 +22,6 @@ function vuln(
 }
 
 describe('scan-model', () => {
-    it('parses a pull layer line and strips ansi', () => {
-        expect(
-            parsePullLayerActivity('\u001b[0m1a2b3c: Downloading 42%')
-        ).toMatchObject({
-            layerId: '1a2b3c',
-            status: 'downloading',
-            progress: 42,
-        })
-        expect(parsePullLayerActivity('not a layer line')).toBeNull()
-    })
-
     it('counts severities', () => {
         const counts = summarizeSeverity([
             vuln({ id: 'a', severity: 'high' }),

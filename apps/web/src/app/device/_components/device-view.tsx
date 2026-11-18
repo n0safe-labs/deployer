@@ -10,36 +10,23 @@
  * 2. **Agent capability approval** (`agentAuth({ deviceAuthorizationPage })`)
  *    — an agent requests capabilities; this page grants or denies them.
  *
- * The plugin renders neither, which is why this exists. Approval is deliberate:
- * a code alone must not be enough, so the user is shown WHAT is being approved
- * before the request is sent.
- *
- * The code lives in the URL (`?user_code=ABCD-1234`) so a CLI can print a link
- * that pre-fills the field — the user never retypes it.
+ * Approval is deliberate: a code alone must not be enough, so the user is shown
+ * WHAT is being approved before the request is sent. The code lives in the URL
+ * (`?user_code=ABCD-1234`) so a CLI can print a link that pre-fills the field.
  */
 
-import { KeyRound, Loader2, ShieldCheck, TriangleAlert } from 'lucide-react'
+import { TriangleAlert } from 'lucide-react'
 import * as React from 'react'
-import { toast } from 'sonner'
 
-import {
-    Alert,
-    AlertDescription,
-    AlertTitle,
-} from '@n0safe-labs/ui/components/shadcn/alert'
-import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
-import {
-    Card,
-    CardContent,
-    CardDescription,
-    CardHeader,
-} from '@n0safe-labs/ui/components/shadcn/card'
 import { Input } from '@n0safe-labs/ui/components/shadcn/input'
-import { Label } from '@n0safe-labs/ui/components/shadcn/label'
 import { Skeleton } from '@n0safe-labs/ui/components/shadcn/skeleton'
 
+import { useLinkToken } from '@/app/auth/_utils/link-token'
+import { Form, FormField } from '@/components/forms'
+import { PublicShell } from '@/components/public/PublicShell'
 import { authClient } from '@/lib/auth'
+import { AuthDashboard, AuthSignin } from '@/routes'
 
 type Outcome =
     | { kind: 'idle' }
@@ -75,36 +62,49 @@ function normaliseUserCode(value: string): string {
 }
 
 /**
- * Read the pre-filled code from the URL.
- *
- * Uses `window.location.search` rather than `useSearchParams()`: the latter
- * reads URL data, which suspends during prerendering in a Client Component and
- * makes Next.js report `CLIENT_HOOK_DYNAMIC` for this route. The code is only
- * ever needed once, to seed `useState`, and this page is interactive from the
- * first client render — so a lazy initializer on the client is equivalent and
- * keeps the route fully static. The same pattern is used by the sign-in form
- * (`app/auth/signin/page.tsx`), which reads the post-sign-in target this way.
+ * The one exit for every terminal state. Settings → Sessions is the durable
+ * home of an approved device, but that route does not exist yet, so the link
+ * says where it actually goes (wave-3/32 §3.5): the console.
  */
-function readInitialUserCode(): string {
-    if (typeof window === 'undefined') return ''
-    return normaliseUserCode(
-        new URLSearchParams(window.location.search).get('user_code') ?? ''
+function Terminal({
+    title,
+    children,
+}: {
+    title: string
+    children: React.ReactNode
+}) {
+    return (
+        <div className="space-y-4">
+            <p className="text-sm font-medium">{title}</p>
+            <p className="text-muted-foreground text-sm">{children}</p>
+            <Button asChild size="sm" variant="outline">
+                <AuthDashboard.Link>
+                    Back to the command center
+                </AuthDashboard.Link>
+            </Button>
+        </div>
     )
 }
 
-/**
- * The form itself.
- */
 function DeviceApprovalForm() {
-    const [userCode, setUserCode] = React.useState(readInitialUserCode)
+    // The code arrives in the URL once; the shared hook reads it after mount
+    // and strips it from the address bar (AUDIT D1). It is derived, not copied
+    // into state, so the link resolving never cascades a second render.
+    const link = useLinkToken('user_code')
+    const [typedCode, setTypedCode] = React.useState<string | null>(null)
+    const userCode =
+        typedCode ??
+        (link.state === 'token' ? normaliseUserCode(link.token) : '')
+
     const [busy, setBusy] = React.useState(false)
     const [outcome, setOutcome] = React.useState<Outcome>({ kind: 'idle' })
     /**
      * What the code would grant, fetched before approval (`AUTH-068`).
      *
-     * A code alone must never be enough: the plugin's `GET /device` returns the requesting client and the exact scopes
-     * for the authenticated owner, so the page can show them and ask again. Cleared when the code changes, so a review
-     * can never approve a different request.
+     * A code alone must never be enough: the plugin's `GET /device` returns the
+     * requesting client and the exact scopes for the authenticated owner, so the
+     * page can show them and ask again. Cleared when the code changes, so a
+     * review can never approve a different request.
      */
     const [review, setReview] = React.useState<{
         clientId: string | null
@@ -146,10 +146,13 @@ function DeviceApprovalForm() {
         return true
     }
 
-    const submit = async (approve: boolean) => {
+    const submit = async (approve: boolean): Promise<void> => {
         const code = userCode.trim()
         if (!code) {
-            toast.error('Enter the code shown on your device')
+            setOutcome({
+                kind: 'error',
+                message: 'Enter the code shown on your device.',
+            })
             return
         }
 
@@ -206,26 +209,18 @@ function DeviceApprovalForm() {
 
     if (outcome.kind === 'approved') {
         return (
-            <Alert>
-                <ShieldCheck className="size-4" />
-                <AlertTitle>Approved</AlertTitle>
-                <AlertDescription>
-                    {outcome.detail ??
-                        'You can close this page. The device will finish signing in on its own.'}
-                </AlertDescription>
-            </Alert>
+            <Terminal title="Approved">
+                {outcome.detail ??
+                    'You can close this page. The device will finish signing in on its own.'}
+            </Terminal>
         )
     }
 
     if (outcome.kind === 'denied') {
         return (
-            <Alert>
-                <TriangleAlert className="size-4" />
-                <AlertTitle>Denied</AlertTitle>
-                <AlertDescription>
-                    The request was rejected. Nothing was granted.
-                </AlertDescription>
-            </Alert>
+            <Terminal title="Denied">
+                The request was rejected. Nothing was granted.
+            </Terminal>
         )
     }
 
@@ -236,45 +231,44 @@ function DeviceApprovalForm() {
             : 'An unnamed client')
 
     return (
-        <div className="space-y-4">
-            {outcome.kind === 'error' && (
-                <Alert variant="destructive">
-                    <TriangleAlert className="size-4" />
-                    <AlertTitle>Could not complete the request</AlertTitle>
-                    <AlertDescription>{outcome.message}</AlertDescription>
-                </Alert>
-            )}
+        <Form
+            onSubmit={() => void submit(true)}
+            pending={busy}
+            className="space-y-4"
+        >
+            {outcome.kind === 'error' ? (
+                <p className="text-destructive text-sm" role="alert">
+                    {outcome.message}
+                </p>
+            ) : null}
 
-            <div className="space-y-2">
-                <Label htmlFor="user-code">Device code</Label>
+            <FormField
+                label="Device code"
+                hint="Shown on the device that requested access."
+                required
+            >
                 <Input
-                    id="user-code"
                     value={userCode}
                     autoComplete="off"
                     spellCheck={false}
                     placeholder="ABCD-1234"
                     className="font-mono tracking-widest uppercase"
                     onChange={(e) => {
-                        setUserCode(normaliseUserCode(e.target.value))
+                        setTypedCode(normaliseUserCode(e.target.value))
                         setReview(null)
                     }}
-                    onKeyDown={(e) => {
-                        if (e.key === 'Enter') void submit(true)
-                    }}
                 />
-                <p className="text-muted-foreground text-xs">
-                    Shown on the device that requested access.
-                </p>
-            </div>
+            </FormField>
 
             {review !== null && (
-                <div className="rounded-md border p-3 text-sm">
+                <div className="border-border/60 rounded-xl border p-3 text-sm">
                     <p className="font-medium">{clientLabel}</p>
-                    {review.clientName !== null && review.clientId !== null && (
-                        <p className="text-muted-foreground mt-0.5 font-mono text-xs break-all">
-                            client {review.clientId.slice(0, 8)}…
-                        </p>
-                    )}
+                    {review.clientName !== null &&
+                        review.clientId !== null && (
+                            <p className="text-muted-foreground mt-0.5 font-mono text-xs break-all">
+                                client {review.clientId.slice(0, 8)}…
+                            </p>
+                        )}
                     <p className="mt-2 font-medium">Permissions</p>
                     {review.scopes.length === 0 ? (
                         <p className="text-muted-foreground mt-1 text-xs">
@@ -293,13 +287,15 @@ function DeviceApprovalForm() {
             )}
 
             <div className="flex gap-2">
-                <Button disabled={busy} onClick={() => void submit(true)}>
-                    {busy && <Loader2 className="size-4 animate-spin" />}
-                    <span className="ml-2">
-                        {review === null ? 'Review request' : 'Approve device'}
-                    </span>
+                <Button type="submit" disabled={busy}>
+                    {busy
+                        ? 'Checking…'
+                        : review === null
+                          ? 'Review request'
+                          : 'Approve device'}
                 </Button>
                 <Button
+                    type="button"
                     variant="outline"
                     disabled={busy}
                     onClick={() => void submit(false)}
@@ -307,74 +303,71 @@ function DeviceApprovalForm() {
                     Deny
                 </Button>
             </div>
+        </Form>
+    )
+}
+
+/** The single exit while there is no session to approve anything as. */
+function SignedOut() {
+    return (
+        <div className="space-y-3">
+            <p className="flex items-center gap-2 text-sm font-medium">
+                <TriangleAlert
+                    className="text-status-pending size-4"
+                    aria-hidden
+                />
+                Not signed in
+            </p>
+            <p className="text-muted-foreground text-sm">
+                Sign in first, then reopen this page with the device code.
+            </p>
+            <Button asChild size="sm" variant="outline">
+                <AuthSignin.Link>Sign in</AuthSignin.Link>
+            </Button>
         </div>
     )
 }
 
-function DevicePage() {
+/** Who this approval acts as. */
+function ActingAs({ name, email }: { name: string; email: string }) {
     return (
-        <main
-            id="main-content"
-            tabIndex={-1}
-            className="flex min-h-dvh items-center justify-center p-6"
-        >
-            <Card className="w-full max-w-md">
-                <CardHeader>
-                    <h1 className="flex items-center gap-2 text-sm font-medium">
-                        <KeyRound className="size-5" />
-                        Approve device access
-                    </h1>
-                    <CardDescription>
-                        Confirm the code shown on your device or tool. Approving
-                        signs it in as you — only do this if you started the
-                        request.
-                    </CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-4">
-                    {/* A user code is short and human-typed; showing the session's
-                        identity here is what lets a person notice it is the wrong
-                        account before approving. */}
-                    <CurrentIdentity />
-                    <DeviceApprovalForm />
-                </CardContent>
-            </Card>
-        </main>
-    )
-}
-
-/** Who this approval would act as. */
-function CurrentIdentity() {
-    const { data: session, isPending } = authClient.useSession()
-
-    if (isPending) {
-        return <Skeleton className="h-10 w-full" />
-    }
-
-    if (!session?.user) {
-        return (
-            <Alert variant="destructive">
-                <TriangleAlert className="size-4" />
-                <AlertTitle>Not signed in</AlertTitle>
-                <AlertDescription>
-                    Sign in first, then reopen this page with the device code.
-                </AlertDescription>
-            </Alert>
-        )
-    }
-
-    return (
-        <div className="bg-muted/40 flex items-center justify-between rounded-lg border px-3 py-2">
+        <div className="border-border/60 flex items-center justify-between gap-3 rounded-xl border px-3 py-2">
             <div className="min-w-0">
-                <div className="truncate text-sm font-medium">
-                    {session.user.name}
-                </div>
+                <div className="truncate text-sm font-medium">{name}</div>
                 <div className="text-muted-foreground truncate text-xs">
-                    {session.user.email}
+                    {email}
                 </div>
             </div>
-            <Badge variant="outline">acting as</Badge>
+            <span className="text-muted-foreground font-mono text-xs">
+                acting as
+            </span>
         </div>
     )
 }
 
-export { DevicePage as DeviceView }
+export function DeviceView() {
+    const { data: session, isPending } = authClient.useSession()
+
+    return (
+        <PublicShell
+            eyebrow="Deployer · Device access"
+            title="Approve device access"
+            description="Confirm the code shown on your device or tool. Approving signs it in as you — only do this if you started the request."
+            footer="Approval is per request. Any device you approve can act as this account until you end its session."
+        >
+            {isPending ? (
+                <Skeleton className="h-10 w-full" />
+            ) : !session?.user ? (
+                <SignedOut />
+            ) : (
+                <>
+                    <ActingAs
+                        name={session.user.name}
+                        email={session.user.email}
+                    />
+                    <DeviceApprovalForm />
+                </>
+            )}
+        </PublicShell>
+    )
+}

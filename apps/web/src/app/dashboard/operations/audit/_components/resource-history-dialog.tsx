@@ -1,6 +1,7 @@
 'use client'
 
-import { History, ShieldAlert } from 'lucide-react'
+import { useQuery } from '@tanstack/react-query'
+import { History } from 'lucide-react'
 
 import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
@@ -13,21 +14,24 @@ import {
 } from '@n0safe-labs/ui/components/shadcn/dialog'
 import { Skeleton } from '@n0safe-labs/ui/components/shadcn/skeleton'
 
-import { useAuditEvents } from '@/domains/audit/hooks'
+import { auditEndpoints } from '@/domains/audit/endpoints'
 import { auditSentence } from '@/domains/audit/sentence'
+import { formatDateTime } from '@/lib/format/date'
 import { getErrorMessage } from '@/lib/orpc/typed-errors'
 
 import { auditActor } from '../_utils/audit-actor'
 
 import { AuditActorCell } from './audit-actor-cell'
 
+/** One read: the newest 20 events that name this target, plus the server's count. */
+const HISTORY_LIMIT = 20
+
 /**
  * One resource's history (WEB-079).
  *
  * The audit read filters by `targetId`, which is the same join a per-service or
- * per-project History tab needs — this dialog is that read behind a row action,
- * so the projects owner can mount the same query as a tab without a new
- * contract.
+ * per-project History tab needs. The dialog is opened by `?history=<id>`, so a
+ * decision trail is linkable and survives a reload.
  */
 export function ResourceHistoryDialog({
     targetId,
@@ -38,30 +42,34 @@ export function ResourceHistoryDialog({
     open: boolean
     onOpenChange: (open: boolean) => void
 }) {
-    const query = useAuditEvents(
-        { targetId: targetId ?? undefined, limit: 20 },
-        { enabled: open && targetId !== null }
-    )
-    const rows = query.data?.pages.flatMap((page) => page.data) ?? []
+    const query = useQuery({
+        ...auditEndpoints.list.queryOptions({
+            input: { query: { targetId: targetId ?? '', limit: HISTORY_LIMIT } },
+        }),
+        enabled: open && targetId !== null,
+        staleTime: 15_000,
+    })
+    const rows = query.data?.data ?? []
+    const total = query.data?.meta.total ?? 0
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
             <DialogContent className="max-w-3xl">
                 <DialogHeader>
                     <DialogTitle className="flex items-center gap-2">
-                        <History className="size-4" />
+                        <History className="size-4" aria-hidden />
                         History
                     </DialogTitle>
                     <DialogDescription>
-                        Every recorded event that names this resource as its
-                        target, newest first. Values are never shown.
-                        {targetId === null ? ' This row has no target id.' : ''}
+                        Every recorded event that names{' '}
+                        <span className="font-mono">{targetId ?? '—'}</span> as
+                        its target, newest first. Values are redacted before
+                        rendering.
                     </DialogDescription>
                 </DialogHeader>
 
                 {targetId === null ? (
-                    <p className="text-muted-foreground flex items-center gap-2 text-sm">
-                        <ShieldAlert className="size-4" />
+                    <p className="text-muted-foreground text-sm">
                         The event carries no target, so there is nothing to join
                         on.
                     </p>
@@ -76,13 +84,13 @@ export function ResourceHistoryDialog({
                             size="sm"
                             onClick={() => void query.refetch()}
                         >
-                            Retry
+                            Try again
                         </Button>
                     </div>
-                ) : query.isLoading ? (
+                ) : query.isPending ? (
                     <div className="space-y-2">
                         {Array.from({ length: 4 }, (_, index) => (
-                            <Skeleton key={index} className="h-8 w-full" />
+                            <Skeleton key={index} className="h-10 w-full" />
                         ))}
                     </div>
                 ) : rows.length === 0 ? (
@@ -90,45 +98,49 @@ export function ResourceHistoryDialog({
                         No recorded event names this resource.
                     </p>
                 ) : (
-                    <ol className="max-h-96 space-y-2 overflow-y-auto pr-1">
-                        {rows.map((row) => (
-                            <li
-                                key={row.id}
-                                className="rounded-md border px-3 py-2 text-sm"
-                            >
-                                <div className="flex flex-wrap items-center gap-2">
-                                    <Badge variant="outline" className="font-mono">
-                                        {row.action}
-                                    </Badge>
-                                    <span className="text-muted-foreground text-xs">
-                                        {row.createdAt.toLocaleString()}
-                                    </span>
-                                    <AuditActorCell actor={auditActor(row)} />
-                                </div>
-                                <p className="mt-1">
-                                    {auditSentence({
-                                        action: row.action,
-                                        targetId: row.targetId,
-                                        actor:
-                                            row.actorId ??
-                                            'an unauthenticated caller',
-                                    })}
-                                </p>
-                            </li>
-                        ))}
-                    </ol>
+                    <>
+                        <ol className="max-h-96 space-y-2 overflow-y-auto pr-1">
+                            {rows.map((row) => (
+                                <li
+                                    key={row.id}
+                                    className="rounded-md border px-3 py-2 text-sm"
+                                >
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        <time
+                                            dateTime={row.createdAt.toISOString()}
+                                            className="text-muted-foreground font-mono text-xs whitespace-nowrap"
+                                        >
+                                            {formatDateTime(row.createdAt)}
+                                        </time>
+                                        <Badge
+                                            variant="outline"
+                                            className="font-mono text-xs"
+                                        >
+                                            {row.action}
+                                        </Badge>
+                                        <AuditActorCell
+                                            actor={auditActor(row)}
+                                        />
+                                    </div>
+                                    <p className="mt-1">
+                                        {auditSentence({
+                                            action: row.action,
+                                            targetId: row.targetId,
+                                            actor:
+                                                row.actorId ??
+                                                'an unauthenticated caller',
+                                        })}
+                                    </p>
+                                </li>
+                            ))}
+                        </ol>
+                        {total > rows.length ? (
+                            <p className="text-muted-foreground text-xs">
+                                Newest {rows.length} of {total} events shown.
+                            </p>
+                        ) : null}
+                    </>
                 )}
-
-                {query.hasNextPage ? (
-                    <Button
-                        variant="outline"
-                        size="sm"
-                        disabled={query.isFetchingNextPage}
-                        onClick={() => void query.fetchNextPage()}
-                    >
-                        Load older events
-                    </Button>
-                ) : null}
             </DialogContent>
         </Dialog>
     )

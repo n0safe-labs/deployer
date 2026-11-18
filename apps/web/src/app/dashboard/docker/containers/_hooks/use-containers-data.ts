@@ -26,6 +26,8 @@ export function useContainersData(): {
     hasError: boolean
     /** The reason the engine could not be read (null while healthy). */
     error: Error | null
+    /** When the last successful snapshot landed (null before the first). */
+    lastSyncedAt: Date | null
     isRefreshing: boolean
     refetch: () => Promise<void>
 } {
@@ -65,6 +67,7 @@ export function useContainersData(): {
             live.status !== 'error',
         hasError: live.status === 'error',
         error: live.error,
+        lastSyncedAt: live.lastSyncedAt,
         isRefreshing,
         refetch,
     }

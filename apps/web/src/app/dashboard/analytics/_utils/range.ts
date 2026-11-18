@@ -4,6 +4,17 @@ import type {
     TimeRange,
 } from '@/domains/analytics/types'
 
+export const TIME_RANGES = [
+    '1h',
+    '6h',
+    '12h',
+    '1d',
+    '3d',
+    '7d',
+    '30d',
+    '90d',
+] as const satisfies readonly TimeRange[]
+
 export const TIME_RANGE_LABELS: Record<TimeRange, string> = {
     '1h': 'Last hour',
     '6h': 'Last 6 hours',
@@ -39,9 +50,14 @@ const BUCKET_MS: Record<Granularity, number> = {
 /** The API caps a series at 200 buckets. */
 const MAX_BUCKETS = 200
 
-/** Start of the range, for placing a run on the activity chart's axis. */
-export function windowStart(range: TimeRange, now: number): number {
-    return now - WINDOW_MS[range]
+/** Length of one bucket; the plot window is the bucket count × this. */
+export function bucketMs(granularity: Granularity): number {
+    return BUCKET_MS[granularity]
+}
+
+/** The next wider range, so an empty chart can offer "widen the range". */
+export function widerRange(range: TimeRange): TimeRange | undefined {
+    return TIME_RANGES[TIME_RANGES.indexOf(range) + 1]
 }
 
 /** Granularities that give 2..200 buckets for a range; `day` is always the fallback. */

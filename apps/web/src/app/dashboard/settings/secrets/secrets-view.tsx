@@ -49,6 +49,17 @@ import { collectSecretReferences } from '@/domains/secrets/references'
 import { useServiceList } from '@/domains/service/hooks'
 import { useCan } from '@/lib/access/permissions'
 import { getErrorMessage } from '@/lib/orpc/typed-errors'
+import { AuthDashboardSettingsAccountSecurity } from '@/routes'
+
+/** The step-up confirmation the two secret mutations require, linked instead of named. */
+function StepUpLink() {
+    const Link = AuthDashboardSettingsAccountSecurity.Link
+    return (
+        <Link className="underline underline-offset-2">
+            verify on the security page
+        </Link>
+    )
+}
 
 type Status = 'current' | 'stale' | 'missing'
 
@@ -178,16 +189,21 @@ function SettingsSecretsPage() {
                         </Button>
                     ) : undefined
                 }
-                badge={
-                    inventory === undefined ? undefined : (
-                        <Badge
-                            variant={behind === 0 ? 'secondary' : 'destructive'}
-                        >
-                            {behind === 0
-                                ? 'All nodes agree'
-                                : `${String(behind)} to check`}
-                        </Badge>
-                    )
+                chips={
+                    inventory === undefined
+                        ? undefined
+                        : [
+                              <Badge
+                                  key="agreement"
+                                  variant={
+                                      behind === 0 ? 'secondary' : 'destructive'
+                                  }
+                              >
+                                  {behind === 0
+                                      ? 'All nodes agree'
+                                      : `${String(behind)} to check`}
+                              </Badge>,
+                          ]
                 }
             />
 
@@ -367,8 +383,10 @@ function SettingsSecretsPage() {
                         ) : null}
                         <DialogDescription>
                             {confirming?.kind === 'retire'
-                                ? 'Values sealed under this generation, and sessions and claims signed with it, stop being accepted on every node. Do this only once every node holds the current generation and the stored credentials have been resealed. A passkey verification in the last five minutes is required (Settings → Account).'
-                                : 'A new generation becomes current and every node takes it in on its next round. The current one stays accepted, so nothing is cut off. Better Auth picks it up at its next restart. A passkey verification in the last five minutes is required (Settings → Account).'}
+                                ? 'Values sealed under this generation, and sessions and claims signed with it, stop being accepted on every node. Do this only once every node holds the current generation and the stored credentials have been resealed.'
+                                : 'A new generation becomes current and every node takes it in on its next round. The current one stays accepted, so nothing is cut off. Better Auth picks it up at its next restart.'}{' '}
+                            A passkey verification in the last five minutes is
+                            required: <StepUpLink />.
                         </DialogDescription>
                     </DialogHeader>
                     <DialogFooter>

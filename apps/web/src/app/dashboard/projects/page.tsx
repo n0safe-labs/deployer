@@ -3,6 +3,10 @@ import { page } from '@/lib/server/loader'
 import { prefetchAll } from '@/lib/server/query'
 import { AuthDashboardProjects } from '@/routes'
 
+import {
+    PROJECT_SORT_DEFAULT,
+    projectListInput,
+} from './_utils/project-overview'
 import { DashboardProjectsView, ProjectsSkeleton } from './projects-view'
 
 /**
@@ -11,6 +15,10 @@ import { DashboardProjectsView, ProjectsSkeleton } from './projects-view'
  * One read builds the whole first paint: every row carries its server-computed
  * `_count` and `latestDeployment`, so there is no second services or deployments
  * window to prefetch (or to disagree with the row).
+ *
+ * The prefetch is the unfiltered first page — the exact key the view asks for on
+ * a first visit. `q`, `sort` and `page` live in the URL; the view refetches when
+ * they move, and the loader does not need to (and cannot) read them here.
  *
  * Authenticated, caller-scoped data: under `cacheComponents` the page is dynamic by
  * default, so the loader runs per request; only the CLIENT cache is fresh.
@@ -24,7 +32,11 @@ export default AuthDashboardProjects.Route(
             loader: ({ queryClient }) => {
                 void prefetchAll(queryClient, [
                     projectEndpoints.list.queryOptions({
-                        input: { query: { limit: 100, offset: 0 } },
+                        input: projectListInput({
+                            q: '',
+                            sort: PROJECT_SORT_DEFAULT,
+                            page: 1,
+                        }),
                     }),
                 ])
             },

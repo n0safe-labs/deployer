@@ -6,7 +6,7 @@ import type { ReactNode } from 'react'
 // Next.js forbids a `metadata` export from a `'use client'` file.
 export const metadata = pageMetadata(
     'Services',
-    'Health and lifecycle status across all services'
+    'Every service, its switch and its latest deployment'
 )
 
 export default function ServicesLayout({ children }: { children: ReactNode }) {

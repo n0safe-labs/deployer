@@ -1,38 +1,51 @@
 import { PageFrame } from '@/components/dashboard'
+import { projectEndpoints } from '@/domains/project/endpoints'
 import { serviceEndpoints } from '@/domains/service/endpoints'
 import { page } from '@/lib/server/loader'
-import { prefetch } from '@/lib/server/query'
+import { prefetchAll } from '@/lib/server/query'
 import { AuthDashboardServices } from '@/routes'
 
-import { SERVICES_INPUT, ServicesView } from './services-view'
+import {
+    PROJECT_OPTIONS_INPUT,
+    defaultServicesListInput,
+} from './_models/services-list'
+import { ServicesView } from './services-view'
 
 /**
  * Services list.
  *
- * The whole page gates on the service list — skeleton until it lands — so that
- * one read is prefetched, with the same input the view's `useServiceList` uses.
- * The project names and latest deployments only fill in columns and keep their
- * own loading states.
+ * One owner for both entry points: `/services` and the deleted
+ * `/projects/[p]/services` (308 here with `?project=`). The frame paints before
+ * a single row arrives, and the two reads the view opens with — one page of
+ * services and the project filter's options — are prefetched with the exact
+ * input its hooks use.
+ *
+ * The loader can only prefetch the unfiltered page (the validated props do not
+ * carry the URL's filters), so a filtered first paint resolves client-side; the
+ * default paint is the one that must not flash.
  */
 export default AuthDashboardServices.Route(
     page(
         {
             fallback: (
                 <PageFrame
+                    template="list"
                     eyebrow="Workloads"
                     title="Services"
-                    description="Every service of every project, with whether it is switched on and how its latest deployment went. Open one to deploy, configure or read its logs."
+                    shape="table"
                 />
             ),
             loader: async ({ queryClient }) => {
                 // The client owns the error: a failed prefetch must not fail the
-                // render — the page's own error state shows it.
-                await prefetch(
-                    queryClient,
+                // render — the table's own error state shows it.
+                await prefetchAll(queryClient, [
                     serviceEndpoints.crud.list.queryOptions({
-                        input: SERVICES_INPUT,
-                    })
-                )
+                        input: defaultServicesListInput(),
+                    }),
+                    projectEndpoints.list.queryOptions({
+                        input: PROJECT_OPTIONS_INPUT,
+                    }),
+                ])
             },
         },
         (_props: typeof AuthDashboardServices.$Infer.Props) => <ServicesView />

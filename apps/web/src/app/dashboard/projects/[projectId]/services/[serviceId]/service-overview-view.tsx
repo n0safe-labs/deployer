@@ -1,117 +1,140 @@
 'use client'
 
-import { ArrowLeft, ArrowRight, Activity, GitBranch } from 'lucide-react'
-import { useMemo } from 'react'
+import { ArrowRight, GitBranch, Scale } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import { toast } from 'sonner'
 
 import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
-import {
-    Card,
-    CardContent,
-    CardDescription,
-    CardHeader,
-    CardTitle,
-} from '@n0safe-labs/ui/components/shadcn/card'
-import { Skeleton } from '@n0safe-labs/ui/components/shadcn/skeleton'
+import { Input } from '@n0safe-labs/ui/components/shadcn/input'
 
-import { ENV_NAMES } from '@deployer/contracts-common'
+import type { DockerContainer } from '@deployer/contracts-entities'
 
-import { StatusBadge } from '@/components/dashboard'
-import { EmptyState } from '@/components/dashboard'
-import { PageSkeleton } from '@/components/dashboard/Skeletons'
-import { useDeploymentList } from '@/domains/deployment/hooks'
+import { EmptyState } from '@/components/dashboard/EmptyState'
+import { PageBody } from '@/components/dashboard/PageBody'
+import { PartialBanner } from '@/components/dashboard/PageStates'
+import { Time } from '@/components/dashboard/relative-time'
+import { Status } from '@/components/dashboard/status/Status'
 import {
-    useProject,
-    useProjectServiceEnvironmentLinks,
-} from '@/domains/project/hooks'
-import { useIngress } from '@/domains/reachability/hooks'
+    DataTableShell,
+    type DataTableColumn,
+} from '@/components/data-table/DataTableShell'
+import { Form } from '@/components/forms/form'
+import { FormField } from '@/components/forms/form-field'
+import { FormSheet } from '@/components/forms/form-sheet'
+import { useDeploymentList, useScaleService } from '@/domains/deployment/hooks'
+import { useDockerContainerList } from '@/domains/docker/hooks'
 import { useService, useServiceDependencies } from '@/domains/service/hooks'
+import { useProjectCan } from '@/lib/access/project-permissions'
+import { formatNumber } from '@/lib/format/number'
+import { formatPercent } from '@/lib/format/percent'
+import {
+    getErrorMessage,
+    isDefinedORPCError,
+    UNKNOWN_ORPC_ERROR_MESSAGE,
+} from '@/lib/orpc/typed-errors'
 import {
     AuthDashboardDeployments,
     AuthDashboardProjectsProjectIdServicesServiceId,
 } from '@/routes'
-import { useParams, usePush } from '@/routes/hooks'
-
-import { RelativeTime } from '@/components/dashboard/relative-time'
-import { ServiceUrl } from '../../../_components/workload/ServiceUrl'
-import { InlineError } from '../../../_components/workload/WorkloadStates'
-import { DEPLOYMENT_COPY } from '../../../_utils/deployment-states'
-import { deriveServiceStatus } from '../../../_utils/service-status'
-import { NO_PUBLIC_URL, serviceUrl } from '../../../_utils/service-url'
+import { useParams } from '@/routes/hooks'
 
 import { useServiceEnv } from './_hooks/use-service-env'
-import { filterByEnvironment } from './_utils/service-header'
+import { commitLabel, filterByEnvironment } from './_utils/service-header'
 
-/** Known fields we read from the service entity + its effective config. */
-interface ServiceFields {
-    id: string
-    name?: string
-    type?: string
-    runnerType?: string
-    providerId?: string
-    description?: string
-    isActive?: boolean
-    port?: number | null
-    effectiveConfig?: {
-        port?: number | null
-        resourceLimits?: {
-            memory?: string
-            cpu?: string
-            storage?: string
-        } | null
-        environmentVariables?: Record<string, string> | null
-        healthCheck?: {
-            path?: string | null
-            interval?: number | null
-            timeout?: number | null
-            retries?: number | null
-        } | null
-        customDomains?: string[] | null
-    } | null
-    network?: {
-        visibility?: 'private' | 'public'
-    } | null
-    updatedAt?: string
-}
 
-interface DepRecord {
-    id?: string
-    serviceId?: string
-    dependsOnServiceId?: string
-    name?: string
-    type?: string
-    isRequired?: boolean
-}
+/** Runs shown on the right; the full ledger is one click away. */
+const RECENT_RUN_LIMIT = 5
+const REPLICA_LIMIT = 100
 
-interface SubDepsNode {
-    serviceId: string
-    serviceName?: string
-    serviceType?: string
-    dependencies?: DepRecord[]
-    children?: SubDepsNode[]
-}
+/** One level of the recursive sub-service read, derived from the hook. */
+type SubServiceNode = NonNullable<
+    ReturnType<typeof useServiceDependencies>['data']
+>['subServices'][number]
+
+const REPLICA_COLUMNS: readonly DataTableColumn<DockerContainer>[] = [
+    {
+        id: 'name',
+        header: 'Replica',
+        priority: 1,
+        cell: (row) => (
+            <code className="font-mono text-xs" title={row.id}>
+                {row.name}
+            </code>
+        ),
+    },
+    {
+        id: 'health',
+        header: 'Health',
+        priority: 2,
+        cell: (row) => (
+            <Status model="containerHealth" value={row.health} size="sm" />
+        ),
+    },
+    {
+        id: 'cpu',
+        header: 'CPU',
+        align: 'end',
+        priority: 3,
+        cell: (row) => (
+            <span className="tabular-nums">
+                {formatPercent(row.cpuPercent, { scale: 'percent' })}
+            </span>
+        ),
+    },
+    {
+        id: 'memory',
+        header: 'Mem',
+        align: 'end',
+        priority: 4,
+        cell: (row) => (
+            <span className="tabular-nums">
+                {formatPercent(row.memoryPercent, { scale: 'percent' })}
+            </span>
+        ),
+    },
+    {
+        id: 'restarts',
+        header: 'Restarts',
+        align: 'end',
+        priority: 5,
+        cell: (row) => (
+            <span className="tabular-nums">
+                {formatNumber(row.restartCount)}
+            </span>
+        ),
+    },
+    {
+        id: 'age',
+        header: 'Age',
+        align: 'end',
+        priority: 6,
+        nowrap: true,
+        cell: (row) => <Time iso={row.startedAt ?? row.createdAt} />,
+    },
+]
 
 /**
- * Service Overview — the lean status dashboard.
+ * Service Overview — two readings, split by a hairline.
  *
- * Deliberately minimal: a status band, a sub-service chip row (when this
- * service is a parent), and recent deployments. Everything heavy (replicas,
- * dependency graph, env vars editor, resources) lives in its own tab.
+ * Left: the replicas this node reports, with CPU/MEM/restarts/age and one
+ * `Scale…` that writes the desired count and returns the engine's answer.
+ * Right: the last five runs, each an address (`/deployments?deploymentId=`),
+ * then the sub-services this service namespaces.
+ *
+ * The state sentence is the masthead's evidence line, not a second derivation
+ * here: one fact, one place (wave-3 REWORK §3). There is no card per field, no
+ * amber sub-service banner and no `StatStrip`.
  */
 export function DashboardServiceOverviewView() {
     const params = useParams(AuthDashboardProjectsProjectIdServicesServiceId)
     const projectId = params.projectId
     const serviceId = params.serviceId
-    const pushDeployments = usePush(AuthDashboardDeployments)
-
-    const { data: projectData, isLoading: projectLoading } =
-        useProject(projectId)
-    const { data: serviceData, isLoading: serviceLoading } =
-        useService(serviceId)
-    const { data: envLinksData } = useProjectServiceEnvironmentLinks(projectId)
-    const { data: depsData } = useServiceDependencies(serviceId)
-    const { data: ingressData } = useIngress()
     const { env } = useServiceEnv()
+    const canUpdate = useProjectCan(projectId, 'service:update')
+
+    const { data: serviceData } = useService(serviceId)
+    const { data: depsData } = useServiceDependencies(serviceId)
     const {
         data: deploymentsData,
         isLoading: deploymentsLoading,
@@ -119,406 +142,304 @@ export function DashboardServiceOverviewView() {
         refetch: refetchDeployments,
     } = useDeploymentList({
         query: {
-            filter: {
-                serviceId: { operator: 'eq' as const, value: serviceId },
-            },
+            filter: { serviceId: { operator: 'eq' as const, value: serviceId } },
             limit: 20,
             offset: 0,
         },
     })
+    /**
+     * Server-scoped replicas. Same input as the masthead's read, so React Query
+     * serves both from one request instead of a 500-row global window.
+     */
+    const containers = useDockerContainerList({
+        query: {
+            limit: REPLICA_LIMIT,
+            offset: 0,
+            filter: { serviceId: { operator: 'eq', value: serviceId } },
+        },
+    })
 
-    // Sub-service detection — a service with a parentId is a sub-service and
-    // gets the special sub-service banner.
-    const isSubService = Boolean(
-        (serviceData as unknown as { parentId?: string | null } | undefined)
-            ?.parentId
+    const scale = useScaleService()
+    const [scaleOpen, setScaleOpen] = useState(false)
+    const [draftReplicas, setDraftReplicas] = useState('')
+    const [scaleError, setScaleError] = useState<string | null>(null)
+
+    const replicas = useMemo(
+        () =>
+            (containers.data?.data ?? []).filter(
+                (container) => env === 'all' || container.environment === env
+            ),
+        [containers.data, env]
     )
-    const parentId =
-        (serviceData as unknown as { parentId?: string | null } | undefined)
-            ?.parentId ?? undefined
-    const { data: parentData } = useService(parentId ?? '')
-
-    // Namespace-aware deps: own edges + sub-service edges (each sub-service is a
-    // namespace for everything below it). Only the sub-services matter for the
-    // overview chip row; the own-edge list lives in the configuration tab.
+    const recentRuns = useMemo(
+        () =>
+            filterByEnvironment(deploymentsData?.data ?? [], env).slice(
+                0,
+                RECENT_RUN_LIMIT
+            ),
+        [deploymentsData, env]
+    )
     const subServices = useMemo(() => {
-        const d = depsData as unknown as
-            | { dependencies?: DepRecord[]; subServices?: SubDepsNode[] }
-            | DepRecord[]
-            | undefined
-        if (Array.isArray(d)) return [] as SubDepsNode[]
-        return d?.subServices ?? []
-    }, [depsData])
-
-    const flatSubServices = useMemo(() => {
-        const out: SubDepsNode[] = []
-        const walk = (nodes: SubDepsNode[]) => {
-            for (const n of nodes) {
-                out.push(n)
-                walk(n.children ?? [])
+        const out: { serviceId: string; serviceName: string }[] = []
+        const walk = (nodes: readonly SubServiceNode[]) => {
+            for (const node of nodes) {
+                out.push({
+                    serviceId: node.serviceId,
+                    serviceName: node.serviceName,
+                })
+                if (node.children !== undefined) walk(node.children)
             }
         }
-        walk(subServices)
+        walk(depsData?.subServices ?? [])
         return out
-    }, [subServices])
+    }, [depsData])
 
-    const recentDeployments = useMemo(() => {
-        const d = deploymentsData as unknown as
-            | {
-                  data?: {
-                      id?: string
-                      status?: string
-                      environment?: string
-                      createdAt?: string
-                      domainUrl?: string | null
-                  }[]
-              }
-            | undefined
-        const rows = (d?.data ?? []) as {
-            id: string
-            status?: string
-            environment?: string
-            createdAt?: string
-            domainUrl?: string | null
-        }[]
-        return filterByEnvironment(rows, env)
-    }, [deploymentsData, env])
-
-    /**
-     * Environment membership lives on the `service_environments` link rows — the
-     * service entity has no `enabledEnvironments` field, so the previous
-     * `?? ENV_NAMES` fallback read a phantom property and claimed every service
-     * ran in all four environments.
-     */
-    const enabledEnvs = useMemo(
-        () =>
-            (envLinksData?.links ?? [])
-                .filter(
-                    (link) => link.serviceId === serviceId && link.isEnabled
-                )
-                .map((link) => link.environmentName)
-                .filter((name) =>
-                    (ENV_NAMES as readonly string[]).includes(name)
-                ),
-        [envLinksData, serviceId]
-    )
-
-    if (projectLoading || serviceLoading) {
-        return (
-            <PageSkeleton
-                label="Loading service"
-                blocks={2}
-                withStrip={false}
-            />
-        )
+    const envWord = env === 'all' ? 'all environments' : env
+    const openScale = () => {
+        setScaleError(null)
+        setDraftReplicas(String(replicas.length))
+        setScaleOpen(true)
     }
-
-    if (!projectData || !serviceData) {
-        return (
-            <InlineError
-                title="Service not found"
-                error={
-                    new Error(
-                        'The service or its project does not exist or has been deleted.'
-                    )
-                }
-            />
-        )
+    const submitScale = async () => {
+        const next = Number(draftReplicas)
+        if (!Number.isInteger(next) || next < 0 || next > 100) {
+            setScaleError('Enter a whole number from 0 to 100.')
+            return
+        }
+        try {
+            const result = await scale.mutateAsync({
+                params: { serviceId },
+                body: { replicas: next },
+            })
+            setScaleOpen(false)
+            toast.success(result.message, {
+                description: `${String(result.runningReplicas)} running now.`,
+            })
+        } catch (err) {
+            setScaleError(
+                isDefinedORPCError(err)
+                    ? getErrorMessage(err)
+                    : UNKNOWN_ORPC_ERROR_MESSAGE
+            )
+        }
     }
-
-    const s = serviceData as ServiceFields
-    const ec = s.effectiveConfig ?? null
-    const parentName = (parentData as unknown as { name?: string } | undefined)
-        ?.name
-    const serviceStatus = deriveServiceStatus({
-        deployments: recentDeployments,
-        deploymentsLoaded: !deploymentsLoading,
-        serviceActive: s.isActive,
-    })
-    const projectName = (
-        projectData as unknown as { name?: string } | undefined
-    )?.name
-    /**
-     * The URL of the newest run: its recorded `domainUrl`, else the lane host
-     * derived from the ingress read model. `getIngress` is admin-scoped on some
-     * deployments, so an unloaded read model yields the explicit no-URL state.
-     */
-    const laneUrl = serviceUrl({
-        serviceName: s.name,
-        projectName,
-        visibility: s.network?.visibility,
-        lanes: ingressData?.domains,
-    })
-    const newestDomainUrl = recentDeployments[0]?.domainUrl
-    const hasAnyRun = (deploymentsData?.data ?? []).length > 0
-    const noRunsYet = !deploymentsLoading && !hasAnyRun
-    const publicUrl = newestDomainUrl
-        ? serviceUrl({ domainUrl: newestDomainUrl })
-        : noRunsYet
-          ? {
-                url: null,
-                reason: `${NO_PUBLIC_URL} — this service has not been deployed yet.`,
-            }
-          : laneUrl
 
     return (
-        <div className="space-y-6">
-            {/* ── Sub-service hero (special view marker) ── */}
-            {isSubService && (
-                <SubServiceBanner
-                    parentId={parentId ?? ''}
-                    parentName={parentName}
-                    projectId={projectId}
-                    serviceName={s.name}
-                />
-            )}
-
-            {/* ── Status band ── */}
-            <Card className="border-border/60 bg-card/40 backdrop-blur-xl">
-                <CardHeader className="pb-3">
-                    <CardTitle className="flex items-center gap-2 text-sm">
-                        <Activity className="text-muted-foreground size-4" />{' '}
-                        Status
-                        {isSubService ? (
-                            <Badge variant="secondary" className="text-xs">
-                                sub-service
-                            </Badge>
-                        ) : null}
-                    </CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-3">
-                    <div className="flex flex-wrap items-center gap-2">
-                        <StatusBadge
-                            status={serviceStatus.status}
-                            title={serviceStatus.reason}
-                        />
-                        {serviceStatus.status === 'unknown' && (
-                            <span className="text-muted-foreground text-xs">
-                                {serviceStatus.reason}
-                            </span>
-                        )}
-                        {s.type && <Badge variant="outline">{s.type}</Badge>}
-                        {s.runnerType && s.runnerType !== s.type && (
-                            <Badge variant="outline">{s.runnerType}</Badge>
-                        )}
-                        {(ec?.port ?? s.port) ? (
-                            <Badge variant="outline">
-                                port {ec?.port ?? s.port}
-                            </Badge>
-                        ) : null}
-                    </div>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                        {enabledEnvs.length === 0 ? (
-                            <span className="text-muted-foreground text-sm">
-                                Not enabled in any environment yet.
-                            </span>
+        <PageBody width="standard">
+            <div className="grid gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] lg:gap-0">
+                <section className="space-y-3 lg:pr-6">
+                    <div className="flex flex-wrap items-end justify-between gap-2">
+                        <div>
+                            <h2 className="text-sm font-medium">Replicas</h2>
+                            <p className="text-muted-foreground text-xs tabular-nums">
+                                {replicas.length === 0
+                                    ? `No replica in ${envWord}`
+                                    : `${String(replicas.length)} in ${envWord}`}
+                            </p>
+                        </div>
+                        {canUpdate ? (
+                            <Button
+                                size="sm"
+                                variant="outline"
+                                className="gap-1.5"
+                                disabled={!serviceData}
+                                onClick={openScale}
+                            >
+                                <Scale className="size-3.5" aria-hidden />
+                                Scale…
+                            </Button>
                         ) : (
-                            enabledEnvs.map((env) => (
-                                <Badge
-                                    key={env}
-                                    variant="secondary"
-                                    className="gap-1 capitalize"
-                                >
-                                    {env}
-                                </Badge>
-                            ))
+                            <span className="text-muted-foreground text-xs">
+                                Scale needs a project write role.
+                            </span>
                         )}
                     </div>
-                    {ec?.healthCheck?.path ? (
-                        <p className="text-muted-foreground text-xs">
-                            Health check:{' '}
-                            <code className="font-mono">
-                                {ec.healthCheck.path}
-                            </code>{' '}
-                            · {ec.healthCheck.interval ?? '—'}s interval ·{' '}
-                            {ec.healthCheck.timeout ?? '—'}s timeout
-                        </p>
-                    ) : (
-                        <p className="text-muted-foreground text-xs">
-                            No health check configured.
-                        </p>
-                    )}
-                    <p className="flex flex-wrap items-center gap-2 text-xs">
-                        <span className="text-muted-foreground">URL</span>
-                        <ServiceUrl state={publicUrl} />
-                    </p>
-                </CardContent>
-            </Card>
+                    <DataTableShell
+                        label="Replica"
+                        caption="Container replicas this node reports for the service"
+                        rows={replicas}
+                        columns={REPLICA_COLUMNS}
+                        rowKey={(row) => row.id}
+                        mobileFamily="B"
+                        isLoading={containers.isLoading}
+                        isFetching={containers.isFetching}
+                        error={containers.error}
+                        onRetry={() => void containers.refetch()}
+                        empty={
+                            <EmptyState
+                                title="No replica reported here"
+                                reason="Only containers on this node are visible to this API. A replica scheduled elsewhere is not missing — it is out of view."
+                            />
+                        }
+                    />
+                </section>
 
-            {/* ── Sub-services chips (only when this service is a parent) ── */}
-            {flatSubServices.length > 0 && (
-                <Card className="border-border/60 bg-card/40 backdrop-blur-xl">
-                    <CardHeader className="pb-2">
-                        <CardTitle className="flex items-center gap-2 text-sm">
-                            <GitBranch className="text-muted-foreground size-4" />{' '}
-                            Sub-services
-                        </CardTitle>
-                        <CardDescription className="text-xs">
-                            Children of this service — first-class, inherit
-                            config unless overridden.
-                        </CardDescription>
-                    </CardHeader>
-                    <CardContent>
-                        <div className="flex flex-wrap gap-1.5">
-                            {flatSubServices.map((node) => (
-                                <AuthDashboardProjectsProjectIdServicesServiceId.Link
-                                    key={node.serviceId}
-                                    projectId={projectId}
-                                    serviceId={node.serviceId}
-                                >
-                                    <Badge
-                                        variant="secondary"
-                                        className="gap-1 text-xs"
-                                    >
-                                        <GitBranch className="size-3" />
-                                        {node.serviceName ?? node.serviceId}
-                                        {node.dependencies &&
-                                        node.dependencies.length > 0
-                                            ? ` · ${String(node.dependencies.length)} dep${node.dependencies.length === 1 ? '' : 's'}`
-                                            : ''}
-                                    </Badge>
-                                </AuthDashboardProjectsProjectIdServicesServiceId.Link>
-                            ))}
+                <section className="space-y-6 lg:border-border/60 lg:border-l lg:pl-6">
+                    <div className="space-y-2">
+                        <div className="flex flex-wrap items-end justify-between gap-2">
+                            <h2 className="text-sm font-medium">Recent runs</h2>
+                            <AuthDashboardDeployments.Link
+                                search={{
+                                    project: projectId,
+                                    service: serviceId,
+                                    ...(env === 'all'
+                                        ? {}
+                                        : { environment: env }),
+                                }}
+                                className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1 text-xs"
+                            >
+                                All deployments
+                                <ArrowRight className="size-3" aria-hidden />
+                            </AuthDashboardDeployments.Link>
                         </div>
-                    </CardContent>
-                </Card>
-            )}
-
-            {/* ── Recent deployments (activity pulse) ── */}
-            <Card className="border-border/60 bg-card/40 backdrop-blur-xl">
-                <CardHeader className="flex flex-row items-center justify-between">
-                    <div>
-                        <CardTitle className="text-sm">
-                            Recent deployments
-                        </CardTitle>
-                        <CardDescription className="text-xs">
-                            Latest activity for this service.
-                        </CardDescription>
+                        {deploymentsError ? (
+                            <PartialBanner
+                                message="Runs did not load."
+                                sources={['deployments']}
+                                onRetry={() => void refetchDeployments()}
+                            />
+                        ) : deploymentsLoading ? (
+                            <p className="text-muted-foreground text-xs">
+                                Loading runs…
+                            </p>
+                        ) : recentRuns.length === 0 ? (
+                            <EmptyState
+                                title="No run in this scope yet"
+                                reason="Deploy the service to create the first run; it will appear here."
+                                compact
+                            />
+                        ) : (
+                            <ul className="divide-border/60 divide-y">
+                                {recentRuns.map((run) => {
+                                    const commit = commitLabel(run)
+                                    return (
+                                        <li key={run.id}>
+                                            <AuthDashboardDeployments.Link
+                                                search={{
+                                                    project: projectId,
+                                                    service: serviceId,
+                                                    deploymentId: run.id,
+                                                    environment:
+                                                        run.environment,
+                                                }}
+                                                className="hover:bg-muted/40 -mx-2 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md px-2 py-2 text-sm"
+                                            >
+                                                <Status
+                                                    model="deployment"
+                                                    value={run.status}
+                                                    size="sm"
+                                                />
+                                                <Badge
+                                                    variant="outline"
+                                                    className="capitalize"
+                                                >
+                                                    {run.environment}
+                                                </Badge>
+                                                {commit === null ? null : (
+                                                    <code className="font-mono text-xs">
+                                                        {commit}
+                                                    </code>
+                                                )}
+                                                <Time
+                                                    iso={run.createdAt}
+                                                    className="text-muted-foreground ml-auto text-xs tabular-nums"
+                                                />
+                                            </AuthDashboardDeployments.Link>
+                                        </li>
+                                    )
+                                })}
+                            </ul>
+                        )}
                     </div>
-                    <Button asChild size="sm" variant="ghost" className="gap-1">
-                        <AuthDashboardDeployments.Link
-                            search={{ service: serviceId }}
-                        >
-                            All deployments <ArrowRight className="size-3" />
-                        </AuthDashboardDeployments.Link>
-                    </Button>
-                </CardHeader>
-                <CardContent>
-                    {deploymentsError ? (
-                        <InlineError
-                            title="Could not load deployments"
-                            error={deploymentsError}
-                            onRetry={() => void refetchDeployments()}
-                        />
-                    ) : deploymentsLoading ? (
-                        <div className="space-y-1.5">
-                            <Skeleton className="h-9 w-full rounded-md" />
-                            <Skeleton className="h-9 w-full rounded-md" />
-                            <Skeleton className="h-9 w-full rounded-md" />
-                        </div>
-                    ) : recentDeployments.length === 0 ? (
-                        <EmptyState
-                            icon={Activity}
-                            title={
-                                hasAnyRun
-                                    ? `No deployments in ${env}`
-                                    : DEPLOYMENT_COPY.nothingDeployed.title
-                            }
-                            description={
-                                hasAnyRun
-                                    ? 'Switch the environment above, or deploy this service to it.'
-                                    : DEPLOYMENT_COPY.nothingDeployed.description
-                            }
-                            action={
-                                hasAnyRun
-                                    ? undefined
-                                    : {
-                                          label: DEPLOYMENT_COPY.nothingDeployed
-                                              .action,
-                                          onClick: () => {
-                                              pushDeployments(
-                                                  {},
-                                                  { service: serviceId }
-                                              )
-                                          },
-                                      }
-                            }
-                            compact
-                        />
-                    ) : (
-                        <div className="space-y-1.5">
-                            {recentDeployments.map((dep) => (
-                                <div
-                                    key={dep.id}
-                                    className="bg-background/40 flex flex-wrap items-center gap-2.5 rounded-md border px-3 py-2 text-sm"
-                                >
-                                    <StatusBadge
-                                        status={dep.status ?? 'unknown'}
-                                    />
-                                    <Badge
-                                        variant="outline"
-                                        className="capitalize"
+
+                    {subServices.length === 0 ? null : (
+                        <div className="space-y-2">
+                            <h2 className="flex items-center gap-1.5 text-sm font-medium">
+                                <GitBranch
+                                    className="text-muted-foreground size-3.5"
+                                    aria-hidden
+                                />
+                                Sub-services
+                            </h2>
+                            <div className="flex flex-wrap gap-1.5">
+                                {subServices.map((child) => (
+                                    <AuthDashboardProjectsProjectIdServicesServiceId.Link
+                                        key={child.serviceId}
+                                        projectId={projectId}
+                                        serviceId={child.serviceId}
+                                        className="border-border/60 hover:bg-muted/60 inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs"
                                     >
-                                        {dep.environment ??
-                                            'unknown environment'}
-                                    </Badge>
-                                    <RelativeTime
-                                        value={dep.createdAt}
-                                        className="text-muted-foreground ml-auto tabular-nums"
-                                    />
-                                </div>
-                            ))}
+                                        {child.serviceName}
+                                    </AuthDashboardProjectsProjectIdServicesServiceId.Link>
+                                ))}
+                            </div>
                         </div>
                     )}
-                </CardContent>
-            </Card>
-        </div>
-    )
-}
-
-/**
- * Sub-service hero banner — the "special view" marker for sub-services.
- */
-function SubServiceBanner({
-    parentId,
-    parentName,
-    projectId,
-    serviceName,
-}: {
-    parentId: string
-    parentName?: string
-    projectId: string
-    serviceName?: string
-}) {
-    return (
-        <div className="rounded-xl border border-amber-500/30 bg-amber-500/6 p-4 backdrop-blur-xl">
-            <div className="flex flex-wrap items-center gap-3">
-                <Badge
-                    variant="secondary"
-                    className="gap-1.5 border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-400"
-                >
-                    <GitBranch className="size-3" />
-                    Sub-service
-                </Badge>
-                <p className="text-muted-foreground text-sm">
-                    <span className="text-foreground font-medium">
-                        {serviceName ?? 'This service'}
-                    </span>{' '}
-                    is a sub-service — it inherits its parent&apos;s
-                    configuration (environment variables, resources, health
-                    check) unless overridden here.
-                </p>
-                {parentId ? (
-                    <AuthDashboardProjectsProjectIdServicesServiceId.Link
-                        projectId={projectId}
-                        serviceId={parentId}
-                        className="border-border/60 bg-background/40 text-muted-foreground hover:bg-background/70 hover:text-foreground ml-auto inline-flex h-7 items-center gap-1 rounded-md border px-2.5 text-xs font-medium transition-colors"
-                    >
-                        <ArrowLeft className="size-3" />
-                        Parent: {parentName ?? 'service'}
-                    </AuthDashboardProjectsProjectIdServicesServiceId.Link>
-                ) : null}
+                </section>
             </div>
-        </div>
+
+            <FormSheet
+                open={scaleOpen}
+                onOpenChange={setScaleOpen}
+                title={`Scale ${serviceData?.name ?? 'this service'}`}
+                description="Sets the swarm service's desired replica count. This is not a deployment: no image is built and no run is created."
+                pending={scale.isPending}
+                footer={
+                    <>
+                        <Button
+                            type="button"
+                            variant="outline"
+                            onClick={() => {
+                                setScaleOpen(false)
+                            }}
+                            disabled={scale.isPending}
+                        >
+                            Cancel
+                        </Button>
+                        <Button
+                            type="button"
+                            onClick={() => void submitScale()}
+                            disabled={scale.isPending}
+                        >
+                            {scale.isPending ? 'Scaling…' : 'Apply'}
+                        </Button>
+                    </>
+                }
+            >
+                <Form
+                    mode="submit"
+                    pending={scale.isPending}
+                    onSubmit={() => void submitScale()}
+                >
+                    <FormField
+                        label="Replicas"
+                        hint="0 stops the service without switching it off. Maximum 100."
+                        required
+                        error={scaleError}
+                        validate={(value) => {
+                            const next = Number(value)
+                            return Number.isInteger(next) &&
+                                next >= 0 &&
+                                next <= 100
+                                ? undefined
+                                : 'Enter a whole number from 0 to 100.'
+                        }}
+                    >
+                        <Input
+                            type="number"
+                            min={0}
+                            max={100}
+                            inputMode="numeric"
+                            value={draftReplicas}
+                            disabled={scale.isPending}
+                            onChange={(event) => {
+                                setDraftReplicas(event.target.value)
+                                setScaleError(null)
+                            }}
+                        />
+                    </FormField>
+                </Form>
+            </FormSheet>
+        </PageBody>
     )
 }

@@ -86,6 +86,67 @@ export function PrivateLaneSwitch({ ingress }: { ingress: IngressState }) {
 }
 
 /**
+ * Bind the private lane on each node's LAN address too. The only path a node
+ * that is not a member yet can use; off by default, so opening the subnet is a
+ * stated decision. Needs the private lane on, and says so instead of greying out
+ * without a reason.
+ */
+export function LanBindSwitch({ ingress }: { ingress: IngressState }) {
+    const update = useUpdateIngress()
+    const [error, setError] = useState<string | null>(null)
+    const lane = ingress.lanes.private
+    const canToggle = lane.enabled
+
+    return (
+        <div className="flex flex-col gap-1">
+            <div className="flex items-center gap-2">
+                <Switch
+                    id="private-lane-lan"
+                    checked={lane.exposeOnLan}
+                    disabled={update.isPending || !canToggle}
+                    aria-describedby="private-lane-lan-cost"
+                    onCheckedChange={(next) => {
+                        setError(null)
+                        update.mutate(
+                            {
+                                private: {
+                                    enabled: lane.enabled,
+                                    exposeOnLan: next,
+                                },
+                            },
+                            {
+                                onError: (error_) => {
+                                    setError(messageOf(error_))
+                                },
+                            }
+                        )
+                    }}
+                />
+                <Label
+                    htmlFor="private-lane-lan"
+                    className="text-sm font-normal"
+                >
+                    Allow same-network join
+                </Label>
+            </div>
+            <p
+                id="private-lane-lan-cost"
+                className="text-muted-foreground text-xs"
+            >
+                {canToggle
+                    ? `Also binds the private door on each node’s LAN address, so a machine that is not a mesh member yet can reach :${String(ingress.lanes.entryPort)}.`
+                    : 'Turn the private lane on first — the LAN bind is the same door.'}
+            </p>
+            {error === null ? null : (
+                <p role="alert" className="text-destructive text-xs">
+                    {error}
+                </p>
+            )}
+        </div>
+    )
+}
+
+/**
  * Public lane: Serve (never configured), Pause/Resume (reversible), Tear down
  * (the only destructive call, behind a typed confirm naming what goes).
  */

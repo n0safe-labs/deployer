@@ -1,8 +1,9 @@
 'use client'
 
 import { RefreshCw } from 'lucide-react'
-import { usePathname, useRouter, useSearchParams } from 'next/navigation'
-import { useCallback, useMemo } from 'react'
+import { useMemo } from 'react'
+import { z } from 'zod'
+
 
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import {
@@ -12,243 +13,216 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@n0safe-labs/ui/components/shadcn/select'
+import { useSafeQueryParamStatesFromZod } from '@n0safe-labs/use-safe-query-param-states-from-zod'
 
-import { Freshness, PageHeader, ScopeLabel } from '@/components/dashboard'
-import { useNow } from '@/components/dashboard/use-now'
+import { PageFrame } from '@/components/dashboard'
+import { Time } from '@/components/dashboard/relative-time'
 import {
     useDeploymentMetrics,
     useServiceHealth,
 } from '@/domains/analytics/hooks'
 
 import { DeploymentActivityCard } from './_components/deployment-activity-card'
-import { ServiceHealthCard } from './_components/service-health-card'
+import { ServiceHealthStrip } from './_components/service-health-strip'
 import {
+    GROUP_BY_LABELS,
     coerceGroupBy,
     foldBreakdown,
-    GROUP_BY_LABELS,
 } from './_utils/breakdown'
-import { planRunMarkers } from './_utils/markers'
+import { ANALYTICS_HEADER } from './_utils/header'
 import {
-    bucketLabel,
-    bucketUnit,
     COMPARE_LABELS,
+    TIME_RANGES,
+    TIME_RANGE_LABELS,
+    bucketUnit,
     coerceCompare,
     coerceTimeRange,
     finestGranularity,
-    TIME_RANGE_LABELS,
-    windowStart,
+    widerRange,
 } from './_utils/range'
 
+/** The URL is the store: three params, each with one declared default. */
+const QUERY = z.object({
+    range: z.enum(TIME_RANGES).default('7d'),
+    compare: z.enum(['none', 'previous']).default('none'),
+    groupBy: z.enum(['none', 'service', 'project']).default('none'),
+})
+
 /**
- * Analytics — deployment activity over a range, service health now.
+ * Analytics — one reading over a range, one strip of what needs attention.
  *
- * `?range=`, `?compare=` and `?groupBy=` live in the URL so a view can be linked,
- * bookmarked and restored with back/forward. The bucket is derived from the range
- * (it has exactly one readable answer per range) and printed instead of being
- * offered as a second selector that would duplicate the first.
+ * `?range=` writes with `push` (back/forward restores the previous range);
+ * `?compare=` and `?groupBy=` are filters and write in place. The bucket size is
+ * derived from the range and printed, never offered as a fourth control.
  *
- * The marker lane is built from the SAME payload as the bars: the producer now
- * returns every run in the requested window with its outcome, so the lane can no
- * longer describe a different window (or be capped at the newest 100 runs).
+ * Compare and groupBy are passed to the producer, which returns `previous` and
+ * `breakdown`; the page only states a delta the payload carried and only shows
+ * a split the producer computed.
  */
 export function AnalyticsViewClient() {
-    const searchParams = useSearchParams()
-    const router = useRouter()
-    const pathname = usePathname()
+    const [params, setFilter] = useSafeQueryParamStatesFromZod(QUERY)
+    // Same parsers, navigation history: a range change is a step back should undo.
+    const [, setRange] = useSafeQueryParamStatesFromZod(QUERY, {
+        history: 'push',
+    })
 
-    const timeRange = coerceTimeRange(searchParams.get('range'))
-    const compare = coerceCompare(searchParams.get('compare'))
-    const groupBy = coerceGroupBy(searchParams.get('groupBy'))
-    // The bucket is derived, not chosen: each range has one readable answer.
-    const granularity = finestGranularity(timeRange)
-
-    const setQuery = useCallback(
-        (
-            patch: Partial<
-                Record<'range' | 'compare' | 'groupBy' | 'service', string>
-            >
-        ) => {
-            const next = new URLSearchParams(searchParams.toString())
-            for (const [key, value] of Object.entries(patch)) {
-                if (value !== undefined) next.set(key, value)
-            }
-            const query = next.toString()
-            router.replace(query === '' ? pathname : `${pathname}?${query}`, {
-                scroll: false,
-            })
-        },
-        [searchParams, router, pathname]
-    )
+    const range = params.range
+    const compare = params.compare
+    const groupBy = params.groupBy
+    const granularity = finestGranularity(range)
 
     const deploymentMetrics = useDeploymentMetrics(
-        timeRange,
+        range,
         granularity,
         undefined,
         compare,
         groupBy === 'none' ? undefined : groupBy
     )
     const serviceHealth = useServiceHealth()
-    const now = useNow(60_000)
 
-    const markers = useMemo(() => {
-        // `useNow` is 0 until mount, so the server and first client paint agree.
-        if (now <= 0) return []
-        return planRunMarkers(deploymentMetrics.data?.runs ?? [], {
-            start: windowStart(timeRange, now),
-            end: now,
-        })
-    }, [now, deploymentMetrics.data, timeRange])
-
+    const buckets = deploymentMetrics.data?.data ?? []
+    const runs = deploymentMetrics.data?.runs ?? []
     const breakdown = useMemo(
-        () => foldBreakdown(deploymentMetrics.data?.breakdown ?? []),
-        [deploymentMetrics.data]
-    )
-
-    const refreshAll = () => {
-        void deploymentMetrics.refetch()
-        void serviceHealth.refetch()
-    }
-    const isRefreshing =
-        deploymentMetrics.isFetching || serviceHealth.isFetching
-
-    const buckets = useMemo(
         () =>
-            (deploymentMetrics.data?.data ?? []).map((d) => ({
-                label: bucketLabel(d.timestamp, granularity, timeRange),
-                deployments: d.deploymentsCount,
-                rollbacks: d.rollbackCount,
-            })),
-        [deploymentMetrics.data, granularity, timeRange]
+            groupBy === 'none'
+                ? []
+                : foldBreakdown(deploymentMetrics.data?.breakdown ?? []),
+        [deploymentMetrics.data, groupBy]
     )
+
+    const refreshing = deploymentMetrics.isFetching || serviceHealth.isFetching
+    const width = widerRange(range)
 
     return (
-        <div className="space-y-6">
-            <PageHeader
-                eyebrow="Platform"
-                title="Analytics"
-                badge={<ScopeLabel scope="mesh" />}
-                description="Deployment activity over the range you pick — with the runs that caused each spike — and the current health of every service."
-                actions={
-                    <>
-                        <Freshness
-                            dataUpdatedAt={deploymentMetrics.dataUpdatedAt}
-                        />
-                        <Select
-                            value={timeRange}
-                            onValueChange={(v) => {
-                                setQuery({ range: coerceTimeRange(v) })
-                            }}
+        <PageFrame
+            {...ANALYTICS_HEADER}
+            actions={
+                <>
+                    <span className="text-muted-foreground text-xs">
+                        {deploymentMetrics.dataUpdatedAt > 0 ? (
+                            <>
+                                Updated{' '}
+                                <Time iso={deploymentMetrics.dataUpdatedAt} />
+                            </>
+                        ) : (
+                            'Not loaded yet'
+                        )}
+                    </span>
+                    <Select
+                        value={range}
+                        onValueChange={(value) => {
+                            setRange({ range: coerceTimeRange(value) })
+                        }}
+                    >
+                        <SelectTrigger
+                            className="w-40"
+                            aria-label="Time range for deployment data"
                         >
-                            <SelectTrigger
-                                className="w-40"
-                                aria-label="Time range for deployment data"
-                            >
-                                <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                                {Object.entries(TIME_RANGE_LABELS).map(
-                                    ([key, label]) => (
-                                        <SelectItem key={key} value={key}>
-                                            {label}
-                                        </SelectItem>
-                                    )
-                                )}
-                            </SelectContent>
-                        </Select>
-                        <Select
-                            value={groupBy}
-                            onValueChange={(v) => {
-                                setQuery({ groupBy: coerceGroupBy(v) })
-                            }}
+                            <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                            {TIME_RANGES.map((key) => (
+                                <SelectItem key={key} value={key}>
+                                    {TIME_RANGE_LABELS[key]}
+                                </SelectItem>
+                            ))}
+                        </SelectContent>
+                    </Select>
+                    <Select
+                        value={compare}
+                        onValueChange={(value) => {
+                            setFilter({ compare: coerceCompare(value) })
+                        }}
+                    >
+                        <SelectTrigger
+                            className="w-40"
+                            aria-label="Compare with the previous period"
                         >
-                            <SelectTrigger
-                                className="w-40"
-                                aria-label="Split the deployment activity"
-                            >
-                                <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                                {Object.entries(GROUP_BY_LABELS).map(
-                                    ([key, label]) => (
-                                        <SelectItem key={key} value={key}>
-                                            {label}
-                                        </SelectItem>
-                                    )
-                                )}
-                            </SelectContent>
-                        </Select>
-                        <Select
-                            value={compare}
-                            onValueChange={(v) => {
-                                setQuery({ compare: coerceCompare(v) })
-                            }}
+                            <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                            {Object.entries(COMPARE_LABELS).map(
+                                ([key, label]) => (
+                                    <SelectItem key={key} value={key}>
+                                        {label}
+                                    </SelectItem>
+                                )
+                            )}
+                        </SelectContent>
+                    </Select>
+                    <Select
+                        value={groupBy}
+                        onValueChange={(value) => {
+                            setFilter({ groupBy: coerceGroupBy(value) })
+                        }}
+                    >
+                        <SelectTrigger
+                            className="w-40"
+                            aria-label="Split deployments per service or project"
                         >
-                            <SelectTrigger
-                                className="w-40"
-                                aria-label="Compare with the previous period"
-                            >
-                                <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                                {Object.entries(COMPARE_LABELS).map(
-                                    ([key, label]) => (
-                                        <SelectItem key={key} value={key}>
-                                            {label}
-                                        </SelectItem>
-                                    )
-                                )}
-                            </SelectContent>
-                        </Select>
-                        <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={refreshAll}
-                            aria-label="Refresh analytics"
-                        >
-                            <RefreshCw
-                                className={`mr-1.5 size-4 ${isRefreshing ? 'animate-spin motion-reduce:animate-none' : ''}`}
-                            />
-                            Refresh
-                        </Button>
-                    </>
+                            <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                            {Object.entries(GROUP_BY_LABELS).map(
+                                ([key, label]) => (
+                                    <SelectItem key={key} value={key}>
+                                        {label}
+                                    </SelectItem>
+                                )
+                            )}
+                        </SelectContent>
+                    </Select>
+                    <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                            void deploymentMetrics.refetch()
+                            void serviceHealth.refetch()
+                        }}
+                        disabled={refreshing}
+                    >
+                        <RefreshCw className="mr-1.5 size-4" aria-hidden />
+                        {refreshing ? 'Refreshing…' : 'Refresh'}
+                    </Button>
+                </>
+            }
+        >
+            <DeploymentActivityCard
+                buckets={buckets}
+                granularity={granularity}
+                range={range}
+                rangeLabel={TIME_RANGE_LABELS[range]}
+                bucketWords={bucketUnit(granularity)}
+                runs={runs}
+                compare={compare}
+                previousRuns={deploymentMetrics.data?.previous?.deploymentsCount}
+                breakdown={breakdown}
+                breakdownDimension={groupBy === 'none' ? undefined : groupBy}
+                loading={deploymentMetrics.isPending}
+                error={deploymentMetrics.isError}
+                onRetry={() => {
+                    void deploymentMetrics.refetch()
+                }}
+                onWiden={
+                    width === undefined
+                        ? undefined
+                        : () => {
+                              setRange({ range: width })
+                          }
                 }
             />
-
-            <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-                <DeploymentActivityCard
-                    buckets={buckets}
-                    source={deploymentMetrics.data?.dataSource}
-                    rangeLabel={TIME_RANGE_LABELS[timeRange]}
-                    bucketWords={bucketUnit(granularity)}
-                    compare={compare}
-                    previousRuns={
-                        deploymentMetrics.data?.previous?.deploymentsCount
-                    }
-                    markers={markers}
-                    breakdown={groupBy === 'none' ? [] : breakdown}
-                    breakdownLabel={
-                        groupBy === 'none' ? undefined : GROUP_BY_LABELS[groupBy]
-                    }
-                    loading={deploymentMetrics.isPending}
-                    error={deploymentMetrics.isError}
-                    onRetry={() => {
-                        void deploymentMetrics.refetch()
-                    }}
-                />
-                <ServiceHealthCard
-                    rows={(serviceHealth.data?.data ?? []).map((s) => ({
-                        serviceName: s.serviceName,
-                        status: s.status,
-                        lastCheck: s.lastCheck,
-                    }))}
-                    source={serviceHealth.data?.dataSource}
-                    loading={serviceHealth.isPending}
-                    error={serviceHealth.isError}
-                    onRetry={() => {
-                        void serviceHealth.refetch()
-                    }}
-                />
-            </div>
-        </div>
+            <ServiceHealthStrip
+                rows={(serviceHealth.data?.data ?? []).map((row) => ({
+                    serviceName: row.serviceName,
+                    status: row.status,
+                    lastCheck: row.lastCheck,
+                }))}
+                loading={serviceHealth.isPending}
+                error={serviceHealth.isError}
+                onRetry={() => {
+                    void serviceHealth.refetch()
+                }}
+            />
+        </PageFrame>
     )
 }

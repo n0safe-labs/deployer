@@ -11,26 +11,36 @@ import {
     useDockerRuntimeActivityList,
 } from '@/domains/docker/hooks'
 
+import {
+    activityListInput,
+    type ActivitySortDirection,
+} from '../_utils/activity-query'
 import { mergeActivities } from '../_utils/merge-activities'
 
 /** Most live events kept in memory, and most buffered while paused. */
 export const LIVE_BUFFER_CAP = 200
-const DISPLAY_CAP = 500
+/** Most rows the merged window keeps; the pager is the way past it. */
+export const DISPLAY_CAP = 500
 const NO_DETAIL_ID = '00000000-0000-0000-0000-000000000000'
 
 export type FeedConnection = 'connecting' | 'live' | 'error' | 'disconnected'
 
-const HISTORY_INPUT = {
-    query: {
-        limit: 300,
-        offset: 0,
-        sortBy: 'occurredAt',
-        sortDirection: 'desc',
-    },
-} as const
+export interface ActivityFeedInput {
+    page: number
+    direction: ActivitySortDirection
+}
 
-export function useActivityFeed() {
-    const history = useDockerRuntimeActivityList(HISTORY_INPUT)
+/**
+ * The feed is two real sources: the persisted ledger read (offset-paged) and the
+ * engine's live stream. Live rows merge into the first page only, because pages
+ * 2+ are ledger offsets and a live row has no offset yet.
+ */
+export function useActivityFeed({ page, direction }: ActivityFeedInput) {
+    const input = useMemo(
+        () => activityListInput(page, direction),
+        [page, direction]
+    )
+    const history = useDockerRuntimeActivityList(input)
     const stream = useQuery(
         dockerEndpoints.runtime.activity.stream.experimental_liveObservableOptions(
             { input: { query: undefined } }
@@ -83,20 +93,30 @@ export function useActivityFeed() {
         () => history.data?.data ?? [],
         [history.data?.data]
     )
+    const liveVisible = page === 1
     // Persisted rows win over the live copy of the same event.
     const activities = useMemo(
-        () => mergeActivities(live, persisted, DISPLAY_CAP),
-        [live, persisted]
+        () =>
+            mergeActivities(
+                liveVisible ? live : [],
+                persisted,
+                DISPLAY_CAP,
+                direction
+            ),
+        [direction, live, liveVisible, persisted]
     )
 
     return {
         activities,
+        /** `meta.total` from the API — the ledger's size, never `rows.length`. */
+        total: history.data?.meta.total ?? 0,
         isLoading: history.isLoading && activities.length === 0,
-        historyError: history.isError ? history.error : null,
-        refetchHistory: () => {
+        isFetching: history.isFetching,
+        error: history.isError ? history.error : null,
+        refetch: () => {
             void history.refetch()
         },
-        isRefetchingHistory: history.isFetching,
+        updatedAt: history.dataUpdatedAt,
         connection,
         reconnect: () => {
             void stream.refetch()
@@ -105,37 +125,37 @@ export function useActivityFeed() {
         pause,
         resume,
         bufferedCount: buffered.length,
+        liveCount: live.length,
     }
 }
 
-/** Detail of the selected row: persisted events are re-read, live-only ones are used as received. */
+/**
+ * Detail of the open row: a persisted event is re-read by id (so a deep link
+ * works on any page); a live-only one is used as received.
+ */
 export function useSelectedActivity(
     selectedId: string | null,
     activities: readonly DockerRuntimeActivityEntity[]
 ) {
     const persistedId =
-        selectedId && !selectedId.startsWith('live:') ? selectedId : null
+        selectedId !== null && !selectedId.startsWith('live:')
+            ? selectedId
+            : null
     const detail = useDockerRuntimeActivityDetail(
         { query: { id: persistedId ?? NO_DETAIL_ID } },
-        { enabled: Boolean(persistedId) }
+        { enabled: persistedId !== null }
     )
+
     const selected = useMemo<DockerRuntimeActivityEntity | null>(() => {
-        const inList =
+        const row =
             activities.find((activity) => activity.id === selectedId) ?? null
-        if (!persistedId) return inList
-        const data: unknown = detail.data
-        if (data && typeof data === 'object' && 'body' in data) {
-            return (
-                (data as { body: DockerRuntimeActivityEntity | null }).body ??
-                inList
-            )
-        }
-        return (data as DockerRuntimeActivityEntity | undefined) ?? inList
+        if (persistedId === null) return row
+        return detail.data ?? row
     }, [activities, detail.data, persistedId, selectedId])
 
     return {
         selected,
-        isFetching: Boolean(persistedId) && detail.isFetching,
-        isError: Boolean(persistedId) && detail.isError,
+        isFetching: persistedId !== null && detail.isFetching,
+        isError: persistedId !== null && detail.isError,
     }
 }

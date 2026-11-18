@@ -4,14 +4,15 @@ import { Globe, Lock, Waypoints, type LucideIcon } from 'lucide-react'
 
 import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
 
-import { enabledLanes, publicLaneServing } from '@deployer/contracts-entities'
+import { enabledLanes } from '@deployer/contracts-entities'
 import type {
     EdgeHealth,
     IngressState,
+    MeshDoorView,
 } from '@deployer/fleet-contracts/modules/reachability/index'
 
-import { StatusBadge } from '@/components/dashboard'
 import { Time } from '@/components/dashboard/relative-time'
+import { Status } from '@/components/dashboard/status/Status'
 import { cn } from '@/lib/utils'
 
 /**
@@ -24,25 +25,22 @@ export type LaneKey = 'local' | 'private' | 'public'
 /** What each lane binds and what it costs. Least → most exposed, like the API's `INGRESS_LANES`. */
 export const LANE_COPY: Record<
     LaneKey,
-    { label: string; icon: LucideIcon; blurb: string; cost: string }
+    { label: string; icon: LucideIcon; blurb: string }
 > = {
     local: {
         label: 'Local',
         icon: Lock,
         blurb: 'A listener on loopback on every node. Always on — the one lane that cannot expose the machine.',
-        cost: 'Nothing leaves the machine.',
     },
     private: {
         label: 'Private',
         icon: Waypoints,
         blurb: 'A listener on each node’s mesh address, so members reach the stack over WireGuard.',
-        cost: 'No public address, no inbound port. Only mesh members can connect.',
     },
     public: {
         label: 'Public',
         icon: Globe,
         blurb: 'The internet, carried by ONE edge provider for the whole stack.',
-        cost: 'Whatever the chosen edge costs: a provider account, or inbound ports.',
     },
 }
 
@@ -83,9 +81,9 @@ export function laneNeverConfigured(
     return lane === 'public' && lanes.public === null
 }
 
-/** A configured public lane that is not serving. Kept in sync by asking the entity, not by testing the domain. */
+/** A configured public lane that is not serving: the lane exists and says `enabled: false`. */
 export function publicLanePaused(lanes: IngressState['lanes']): boolean {
-    return lanes.public !== null && !publicLaneServing(lanes)
+    return lanes.public?.enabled === false
 }
 
 /** A lane row's state dot + word. `unknown` reads "Not checked" — never `No`. */
@@ -145,56 +143,43 @@ export function laneProbeLabel(probe: LaneProbe | undefined): string {
 }
 
 /** The edge's health as a status chip. The chip never prints the provider's slug. */
-const EDGE_HEALTH_LABEL: Record<EdgeHealth, string> = {
-    healthy: 'Healthy',
-    degraded: 'Degraded',
-    down: 'Down',
-    unknown: 'Unknown',
-}
-
 export function EdgeHealthBadge({ health }: { health: EdgeHealth }) {
-    const status =
-        health === 'healthy'
-            ? 'healthy'
-            : health === 'degraded'
-              ? 'degraded'
-              : health === 'down'
-                ? 'failed'
-                : 'unknown'
-    return (
-        <StatusBadge status={status}>{EDGE_HEALTH_LABEL[health]}</StatusBadge>
-    )
+    return <Status model="edge" value={health} />
 }
 
 type LinkPath = IngressState['mesh']['members'][number]['link']['path']
 
 const LINK_COPY: Record<
     LinkPath,
-    { label: string; status: string; hint: string }
+    {
+        label: string
+        variant: 'success-subtle' | 'warning-subtle' | 'info-subtle' | 'neutral'
+        hint: string
+    }
 > = {
     self: {
         label: 'this node',
-        status: 'active',
+        variant: 'neutral',
         hint: 'The node answering this page.',
     },
     direct: {
         label: 'direct',
-        status: 'healthy',
+        variant: 'success-subtle',
         hint: 'A WireGuard handshake is fresh — traffic flows peer to peer.',
     },
     trying: {
         label: 'connecting',
-        status: 'pending',
+        variant: 'info-subtle',
         hint: 'Trying candidate endpoints (LAN, declared, STUN) one after another.',
     },
     relay: {
         label: 'relayed',
-        status: 'degraded',
+        variant: 'warning-subtle',
         hint: 'No direct path; traffic would go through another member.',
     },
     passive: {
         label: 'waiting',
-        status: 'pending',
+        variant: 'neutral',
         hint: 'This peer must dial us (it is behind NAT and so are we, or it has no endpoint yet).',
     },
 }
@@ -202,27 +187,9 @@ const LINK_COPY: Record<
 export function LinkPathBadge({ path }: { path: LinkPath }) {
     const copy = LINK_COPY[path]
     return (
-        <span title={copy.hint}>
-            <StatusBadge status={copy.status}>{copy.label}</StatusBadge>
-        </span>
-    )
-}
-
-/** Every link path with what it means, so “relayed” and “waiting” are never left unexplained. */
-export function LinkPathLegend() {
-    return (
-        <dl className="grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
-            {(Object.keys(LINK_COPY) as LinkPath[]).map((path) => (
-                <div key={path} className="flex items-start gap-2">
-                    <dt className="shrink-0">
-                        <LinkPathBadge path={path} />
-                    </dt>
-                    <dd className="text-muted-foreground">
-                        {LINK_COPY[path].hint}
-                    </dd>
-                </div>
-            ))}
-        </dl>
+        <Badge variant={copy.variant} title={copy.hint}>
+            {copy.label}
+        </Badge>
     )
 }
 
@@ -235,15 +202,33 @@ export function Mono({ children }: { children: string }) {
     )
 }
 
-export function KindBadge({ kind }: { kind: 'tunnel' | 'inbound' }) {
-    return (
-        <Badge variant="outline">
-            {kind === 'tunnel' ? 'outbound tunnel' : 'inbound ports'}
-        </Badge>
+/**
+ * The doors the node serving this page reports for a lane. Doors are facts, not
+ * derivations: a lane can be enabled while its door is `absent`, and that is the
+ * difference between "on" and "on (door missing)".
+ */
+export function laneDoors(
+    doors: readonly MeshDoorView[],
+    lane: LaneKey
+): MeshDoorView[] {
+    if (lane === 'public') return []
+    return doors.filter(
+        (door) => door.lane === lane || (lane === 'private' && door.lane === 'lan')
     )
 }
 
-/** One relative-time renderer for this area, kept as a thin alias. */
+const DOOR_STATE_WORD: Record<MeshDoorView['state'], string> = {
+    running: 'running',
+    absent: 'absent',
+    failed: 'failed',
+}
+
+/** One door as `address:port running`. */
+export function doorLabel(door: MeshDoorView): string {
+    return `${door.bindAddress}:${String(door.port)} ${DOOR_STATE_WORD[door.state]}`
+}
+
+/** One relative-time renderer for this area, kept as a thin alias — the Nodes tables use it. */
 export function Age({
     at,
     className,

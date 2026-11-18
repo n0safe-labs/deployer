@@ -5,8 +5,8 @@ import type { ReactNode } from 'react'
 // Title lives here, not in `page.tsx`: the page is a client component and
 // Next.js forbids a `metadata` export from a `'use client'` file.
 export const metadata = pageMetadata(
-    'This node',
-    'The configuration, address and database of this node'
+    'Node configuration',
+    'The configuration file, database and restart state of this node'
 )
 
 export default function SettingsNodeLayout({

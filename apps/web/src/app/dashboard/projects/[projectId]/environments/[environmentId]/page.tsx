@@ -6,11 +6,11 @@ import { AuthDashboardProjectsProjectIdEnvironmentsEnvironmentId } from '@/route
 import { DashboardProjectEnvironmentView } from './environment-view'
 
 /**
- * Project → one environment: the editor surface.
+ * Project → one environment: the editor.
  *
- * The environment read and the project name are the first paint. Both are
- * caller-scoped and prefetched with the same `queryOptions({ input })` the view's
- * `useProjectEnvironment` / `useProject` use.
+ * Two reads are the first paint — the environment and the project name that
+ * scopes the page. The sections below read their own layers (services, links,
+ * variables, recent runs) so a failed prefetch never blanks the header.
  */
 
 export default AuthDashboardProjectsProjectIdEnvironmentsEnvironmentId.Route(
@@ -29,11 +29,6 @@ export default AuthDashboardProjectsProjectIdEnvironmentsEnvironmentId.Route(
                         input: {
                             params: { id: projectId, environmentId },
                         },
-                    }),
-                    // The Promote dialog lists every other environment; prefetch
-                    // the same list its hooks read.
-                    projectEndpoints.listEnvironments.queryOptions({
-                        input: { params: { id: projectId }, query: {} },
                     }),
                 ])
             },

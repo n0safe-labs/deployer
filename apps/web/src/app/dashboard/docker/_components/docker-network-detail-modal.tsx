@@ -28,7 +28,7 @@ import { DockerContainerDetailModalTrigger } from './container-detail-modal'
 import { DockerCopyButton } from './docker-copy-button'
 import { DockerKeyValueGrid } from './docker-key-value-grid'
 import { DockerDetailLoadingState } from './docker-loading-states'
-import { RelativeTime } from '@/components/dashboard/relative-time'
+import { Time } from '@/components/dashboard/relative-time'
 
 type NetworkTab = 'overview' | 'containers' | 'labels'
 
@@ -161,8 +161,8 @@ export function DockerNetworkDetailModalTrigger({
                                         {
                                             key: 'Created',
                                             value: (
-                                                <RelativeTime
-                                                    value={detail.createdAt}
+                                                <Time
+                                                    iso={detail.createdAt}
                                                 />
                                             ),
                                         },

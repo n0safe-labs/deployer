@@ -72,7 +72,6 @@ export function JoinTokensList() {
         return (
             <p
                 className="text-muted-foreground text-sm"
-                role="status"
                 aria-busy="true"
             >
                 Reading tokens…

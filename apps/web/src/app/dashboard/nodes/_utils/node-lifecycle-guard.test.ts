@@ -83,6 +83,50 @@ describe('lifecycleConfirmation', () => {
             'Drain it'
         )
     })
+
+    it('names a destination with headroom when the node drains', () => {
+        const c = lifecycleConfirmation(
+            'drain',
+            threeManagers[0]!,
+            threeManagers,
+            4,
+            [
+                {
+                    name: 'bravo',
+                    cpuHeadroomMillicores: 6000,
+                    memoryHeadroomMb: 12_288,
+                },
+                {
+                    name: 'charlie',
+                    cpuHeadroomMillicores: -500,
+                    memoryHeadroomMb: null,
+                },
+            ]
+        )
+        expect(c.blocked).toBe(false)
+        expect(c.consequence).toContain('Room on bravo')
+        expect(c.consequence).not.toContain('charlie')
+    })
+
+    it('refuses a drain when no destination has headroom', () => {
+        const c = lifecycleConfirmation(
+            'drain',
+            threeManagers[0]!,
+            threeManagers,
+            4,
+            [
+                {
+                    name: 'charlie',
+                    cpuHeadroomMillicores: 0,
+                    memoryHeadroomMb: 0,
+                },
+            ]
+        )
+        expect(c.blocked).toBe(true)
+        expect(refusalReason('drain', c, threeManagers[0]!, 4)).toContain(
+            'no other node has recorded headroom'
+        )
+    })
 })
 
 describe('movingTaskCount', () => {

@@ -5,13 +5,15 @@ import { AuthDashboardProjectsProjectIdSettings } from '@/routes'
 
 import { DashboardProjectSettingsView } from './settings-view'
 
+import type { SettingsSection } from './_utils/sections'
+
 /**
  * Project settings.
  *
  * The project read is the surface's first paint: prefetching it on the server
- * means the operator sees the real settings instead of a skeleton, and the
- * client's `useProject()` repaints from the hydrated cache (same query options,
- * same key).
+ * means the section nav and the facts every section needs (owner, counts, zone)
+ * are already there, and the client's `useProject()` repaints from the hydrated
+ * cache (same query options, same key). Each section fetches only its own body.
  *
  * Authenticated, per-node data: under `cacheComponents` the page is dynamic by
  * default, so the loader runs per request; only the CLIENT cache is fresh.
@@ -23,7 +25,7 @@ export default AuthDashboardProjectsProjectIdSettings.Route(
             cache: { staleTime: 10_000, gcTime: 5 * 60_000 },
             loader: async ({ queryClient, props }) => {
                 // The client owns the error: a failed prefetch must not fail the
-                // render — the page's own error boundary shows it.
+                // render — the page's own error state shows it.
                 await prefetch(
                     queryClient,
                     projectEndpoints.findById.queryOptions({
@@ -34,7 +36,7 @@ export default AuthDashboardProjectsProjectIdSettings.Route(
         },
         (_props: {
             params: { projectId: string }
-            searchParams: Record<string, never>
+            searchParams: { section: SettingsSection }
         }) => <DashboardProjectSettingsView />
     )
 )

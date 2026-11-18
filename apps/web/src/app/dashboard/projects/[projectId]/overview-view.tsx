@@ -1,290 +1,400 @@
 'use client'
 
-import { ArrowUpRight, Rocket } from 'lucide-react'
+import { ArrowUpRight } from 'lucide-react'
+import Link from 'next/link'
 import { useMemo } from 'react'
 
-import { Button } from '@n0safe-labs/ui/components/shadcn/button'
-import {
-    Card,
-    CardContent,
-    CardDescription,
-    CardHeader,
-    CardTitle,
-} from '@n0safe-labs/ui/components/shadcn/card'
+import type { Deployment, SourceType } from '@deployer/contracts-entities'
 
-import {
-    EmptyState,
-    EnvironmentBadge,
-    Freshness,
-    StatStrip,
-    StatStripItem,
-    StatusBadge,
-} from '@/components/dashboard'
-import { PageSkeleton } from '@/components/dashboard/Skeletons'
+import { EmptyState } from '@/components/dashboard/EmptyState'
+import { EnvironmentBadge } from '@/components/dashboard/env-badge'
+import { PageError } from '@/components/dashboard/PageStates'
+import { Time } from '@/components/dashboard/relative-time'
+import { ContentReserve } from '@/components/dashboard/Skeletons'
+import { Status } from '@/components/dashboard/status/Status'
 import { useDeploymentList } from '@/domains/deployment/hooks'
-import { useProject, useProjectEnvironments } from '@/domains/project/hooks'
-import { filterProjectTopLevelServices } from '@/domains/service/hierarchy'
 import { useServiceList } from '@/domains/service/hooks'
+import { formatDurationMs } from '@/lib/format/duration'
 import {
     AuthDashboardDeployments,
     AuthDashboardProjectsProjectId,
     AuthDashboardProjectsProjectIdServicesServiceId,
-    AuthDashboardProjectsProjectIdEnvironments,
     AuthDashboardServices,
 } from '@/routes'
-import { useParams, usePush } from '@/routes/hooks'
+import { useParams } from '@/routes/hooks'
 
-import { RelativeTime } from '@/components/dashboard/relative-time'
-import { InlineError } from '../_components/workload/WorkloadStates'
-import { toTime } from '../_utils/workload'
+import type { ReactNode } from 'react'
+
+/** Top-level services listed here. The block says so when the project has more. */
+const SERVICES_LIMIT = 50
+/** Run window used for the last-run lamps and the failing set. */
+const RUNS_LIMIT = 100
+/** Run rows the "Latest runs" block prints. */
+const RUNS_SHOWN = 8
+
+const SOURCE_LABEL = {
+    github: 'GitHub',
+    gitlab: 'GitLab',
+    git: 'Git',
+    upload: 'Upload',
+    custom: 'Custom',
+} satisfies Record<SourceType, string>
 
 /**
- * Project overview — vitals plus the latest deployments. The identity header and
- * section nav live in the layout; services, environments and deployments each have
- * their own page, linked from here.
+ * Project overview — three readings, no KPI strip.
+ *
+ * Every number comes from a server count or from a named window, and the window
+ * is stated whenever it bounds a fact: the service total is `meta.total`, the
+ * newest run per service comes from the newest `RUNS_LIMIT` runs, and when that
+ * window cannot cover every service the failing line says so instead of
+ * reporting a fleet fact it does not hold (`D1`).
+ *
+ * No `StatStrip`: a strip of window properties above a list is the KPI pattern
+ * the console bans, and the shell's fact line already carries identity and scale.
  */
 export function DashboardProjectOverviewView() {
-    const params = useParams(AuthDashboardProjectsProjectId)
-    const pushServices = usePush(AuthDashboardServices)
-    const projectId = params.projectId || ''
+    const { projectId } = useParams(AuthDashboardProjectsProjectId)
 
-    const projectQuery = useProject(projectId)
-    const servicesQuery = useServiceList({ query: { limit: 100, offset: 0 } })
-    const environmentsQuery = useProjectEnvironments(projectId)
-    const deploymentsQuery = useDeploymentList({
+    const servicesQuery = useServiceList({
         query: {
             filter: {
-                projectId: { operator: 'eq' as const, value: projectId },
+                projectId: { operator: 'eq', value: projectId },
+                parentId: { operator: 'isNull', value: true },
             },
-            limit: 50,
+            limit: SERVICES_LIMIT,
             offset: 0,
+            sortBy: 'name',
+            sortDirection: 'asc',
+        },
+    })
+    const runsQuery = useDeploymentList({
+        query: {
+            filter: { projectId: { operator: 'eq', value: projectId } },
+            limit: RUNS_LIMIT,
+            offset: 0,
+            sortBy: 'createdAt',
+            sortDirection: 'desc',
         },
     })
 
-    const services = useMemo(
-        () =>
-            filterProjectTopLevelServices(
-                servicesQuery.data?.data ?? [],
-                projectId
-            ),
-        [servicesQuery.data, projectId]
-    )
+    const services = servicesQuery.data?.data ?? []
+    const servicesTotal = servicesQuery.data?.meta.total ?? services.length
     const serviceNames = useMemo(
-        () => new Map(services.map((s) => [s.id, s.name])),
+        () => new Map(services.map((service) => [service.id, service.name])),
         [services]
     )
-    const environments = environmentsQuery.data?.environments ?? []
-    const deployments = useMemo(
-        () => deploymentsQuery.data?.data ?? [],
-        [deploymentsQuery.data]
-    )
-    const recent = useMemo(
+
+    // Newest run per service. Sorted here rather than trusting the response
+    // order, so "newest" is provable from this file.
+    const runs = useMemo(
         () =>
-            [...deployments]
-                .sort(
-                    (a, b) =>
-                        (toTime(b.createdAt) ?? 0) - (toTime(a.createdAt) ?? 0)
-                )
-                .slice(0, 8),
-        [deployments]
+            [...(runsQuery.data?.data ?? [])].sort(
+                (a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)
+            ),
+        [runsQuery.data]
     )
+    const runsTotal = runsQuery.data?.meta.total ?? runs.length
+    const latestByService = useMemo(() => {
+        const map = new Map<string, Deployment>()
+        for (const run of runs) {
+            if (!map.has(run.serviceId)) map.set(run.serviceId, run)
+        }
+        return map
+    }, [runs])
 
-    if (projectQuery.isLoading)
-        return <PageSkeleton label="Loading project" blocks={1} />
+    const failing = services.filter(
+        (service) => latestByService.get(service.id)?.status === 'failed'
+    )
+    const servicesWithoutRun = services.filter(
+        (service) => !latestByService.has(service.id)
+    ).length
+    const attentionIsExact =
+        servicesTotal <= SERVICES_LIMIT &&
+        (runsTotal <= RUNS_LIMIT || servicesWithoutRun === 0)
 
-    const firstError =
-        projectQuery.error ??
-        servicesQuery.error ??
-        environmentsQuery.error ??
-        deploymentsQuery.error
-    if (projectQuery.error) {
-        return (
-            <InlineError
-                title="Could not load this project"
-                error={projectQuery.error}
-                onRetry={() => void projectQuery.refetch()}
-            />
-        )
-    }
-    if (!projectQuery.data) {
-        return (
-            <InlineError
-                title="Project not found"
-                error={new Error('It does not exist or has been deleted.')}
-            />
-        )
-    }
-
-    const retryAll = () => {
-        void servicesQuery.refetch()
-        void environmentsQuery.refetch()
-        void deploymentsQuery.refetch()
-    }
-    const activeServices = services.filter((s) => s.isActive).length
-    const failing = services.filter((s) => {
-        const last = recent.find((d) => d.serviceId === s.id)
-        return last?.status === 'failed'
-    }).length
+    const openServicesHref = AuthDashboardServices(undefined, {
+        project: projectId,
+    })
 
     return (
-        <div className="space-y-5">
-            {firstError ? (
-                <InlineError
-                    title="Some project data could not be loaded"
-                    error={firstError}
-                    onRetry={retryAll}
-                />
-            ) : null}
-
-            <StatStrip
-                trailing={
-                    <div className="flex items-center gap-4">
-                        <Freshness
-                            dataUpdatedAt={deploymentsQuery.dataUpdatedAt}
-                        />
-                        <AuthDashboardServices.Link
-                            search={{ project: projectId }}
-                            className="text-primary inline-flex items-center gap-1 text-sm font-medium hover:underline"
-                        >
-                            Service graph
-                            <ArrowUpRight className="size-3.5" aria-hidden />
-                        </AuthDashboardServices.Link>
-                    </div>
+        <div className="space-y-6">
+            <Section
+                title="Services"
+                summary={
+                    servicesQuery.isSuccess
+                        ? `${String(servicesTotal)} ${
+                              servicesTotal === 1 ? 'service' : 'services'
+                          }${
+                              servicesTotal > SERVICES_LIMIT
+                                  ? ` · showing the first ${String(SERVICES_LIMIT)}`
+                                  : ''
+                          }`
+                        : null
                 }
+                action={{ label: 'Open services', href: openServicesHref }}
             >
-                <StatStripItem
-                    label="Services"
-                    value={
-                        servicesQuery.isLoading ? undefined : services.length
-                    }
-                    hint={
-                        servicesQuery.isLoading
-                            ? 'loading'
-                            : `${String(activeServices)} switched on`
-                    }
-                />
-                <StatStripItem
-                    label="Environments"
-                    value={
-                        environmentsQuery.isLoading || environmentsQuery.isError
-                            ? undefined
-                            : environments.length
-                    }
-                    hint={
-                        environments
-                            .slice(0, 3)
-                            .map((e) => e.name)
-                            .join(', ') || undefined
-                    }
-                />
-                <StatStripItem
-                    label="Recent deployments"
-                    value={
-                        deploymentsQuery.isLoading || deploymentsQuery.isError
-                            ? undefined
-                            : deployments.length
-                    }
-                    hint={
-                        failing > 0
-                            ? `${String(failing)} service${failing === 1 ? '' : 's'} failing`
-                            : undefined
-                    }
-                    tone={failing > 0 ? 'danger' : undefined}
-                />
-            </StatStrip>
-
-            <Card>
-                <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-2">
-                    <div>
-                        <CardTitle className="text-base">
-                            Latest deployments
-                        </CardTitle>
-                        <CardDescription>
-                            The most recent runs across this project’s services.
-                        </CardDescription>
-                    </div>
-                    <div className="flex flex-wrap gap-2">
-                        <Button asChild variant="outline" size="sm">
-                            <AuthDashboardServices.Link
-                                search={{ project: projectId }}
-                            >
-                                Services
-                            </AuthDashboardServices.Link>
-                        </Button>
-                        <Button asChild variant="outline" size="sm">
-                            <AuthDashboardProjectsProjectIdEnvironments.Link
-                                projectId={projectId}
-                            >
-                                Environments
-                            </AuthDashboardProjectsProjectIdEnvironments.Link>
-                        </Button>
-                        <Button asChild variant="outline" size="sm">
-                            <AuthDashboardDeployments.Link
-                                search={{ project: projectId }}
-                            >
-                                All deployments
-                            </AuthDashboardDeployments.Link>
-                        </Button>
-                    </div>
-                </CardHeader>
-                <CardContent>
-                    {deploymentsQuery.isLoading ? (
-                        <p
-                            role="status"
-                            className="text-muted-foreground text-sm"
-                        >
-                            Loading deployments…
-                        </p>
-                    ) : deploymentsQuery.isError ? null : recent.length ===
-                      0 ? (
-                        <EmptyState
-                            icon={Rocket}
-                            title="No deployments yet"
-                            description={
-                                services.length === 0
-                                    ? 'Create a service first, then deploy it. Runs show up here.'
-                                    : 'Open a service and choose Deploy. Runs show up here.'
-                            }
-                            action={{
-                                label:
-                                    services.length === 0
-                                        ? 'Create a service'
-                                        : 'Open services',
-                                onClick: () => {
-                                    pushServices({}, { project: projectId })
-                                },
-                            }}
-                            compact
-                        />
-                    ) : (
-                        <ul className="divide-border/60 divide-y">
-                            {recent.map((d) => (
-                                <li
-                                    key={d.id}
-                                    className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5"
-                                >
-                                    <StatusBadge status={d.status} />
+                {servicesQuery.isError ? (
+                    <PageError
+                        register="blocked"
+                        title="Could not load the project's services"
+                        onRetry={() => {
+                            void servicesQuery.refetch()
+                        }}
+                    />
+                ) : servicesQuery.isLoading ? (
+                    <ContentReserve
+                        shape="lines"
+                        count={5}
+                        label="Loading services…"
+                    />
+                ) : services.length === 0 ? (
+                    <EmptyState
+                        title="No services yet"
+                        reason="A service is what you deploy; this project has none."
+                        action={{
+                            label: 'Open services',
+                            href: openServicesHref,
+                        }}
+                    />
+                ) : (
+                    <ul className="divide-border/60 divide-y">
+                        {services.map((service) => {
+                            const run = latestByService.get(service.id)
+                            return (
+                                <li key={service.id}>
                                     <AuthDashboardProjectsProjectIdServicesServiceId.Link
                                         projectId={projectId}
-                                        serviceId={d.serviceId}
-                                        className="min-w-0 truncate text-sm font-medium hover:underline"
+                                        serviceId={service.id}
+                                        className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2"
                                     >
-                                        {serviceNames.get(d.serviceId) ??
-                                            'Sub-service'}
+                                        {run === undefined ? (
+                                            <span
+                                                aria-hidden
+                                                className="bg-status-idle size-2 shrink-0 rounded-full"
+                                            />
+                                        ) : (
+                                            <Status
+                                                model="deployment"
+                                                value={run.status}
+                                                form="dot"
+                                            />
+                                        )}
+                                        <span className="truncate text-sm font-medium">
+                                            {service.name}
+                                        </span>
+                                        {service.isActive ? null : (
+                                            <span className="text-muted-foreground text-xs">
+                                                switched off
+                                            </span>
+                                        )}
+                                        <span className="text-muted-foreground ml-auto shrink-0 text-xs">
+                                            {run === undefined ? (
+                                                'no run yet'
+                                            ) : (
+                                                <Time iso={run.createdAt} />
+                                            )}
+                                        </span>
                                     </AuthDashboardProjectsProjectIdServicesServiceId.Link>
-                                    <EnvironmentBadge
-                                        environment={d.environment}
-                                    />
-                                    <RelativeTime
-                                        value={d.createdAt}
-                                        className="text-muted-foreground ml-auto text-sm"
-                                    />
                                 </li>
-                            ))}
+                            )
+                        })}
+                    </ul>
+                )}
+            </Section>
+
+            {(attentionIsExact || failing.length > 0) && services.length > 0 ? (
+                <Section
+                    title="Attention"
+                    summary={
+                        attentionIsExact
+                            ? `${String(failing.length)} of ${String(
+                                  servicesTotal
+                              )} ${
+                                  servicesTotal === 1 ? 'service' : 'services'
+                              } failing`
+                            : `${String(failing.length)} failing among the newest ${String(
+                                  RUNS_LIMIT
+                              )} runs`
+                    }
+                >
+                    {failing.length === 0 ? (
+                        <p className="text-muted-foreground py-2 text-sm">
+                            Every service&apos;s newest run succeeded.
+                        </p>
+                    ) : (
+                        <ul className="divide-border/60 divide-y">
+                            {failing.map((service) => {
+                                const run = latestByService.get(service.id)
+                                if (run === undefined) return null
+                                return (
+                                    <li
+                                        key={service.id}
+                                        className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2"
+                                    >
+                                        <Status
+                                            model="deployment"
+                                            value={run.status}
+                                            size="sm"
+                                        />
+                                        <AuthDashboardProjectsProjectIdServicesServiceId.Link
+                                            projectId={projectId}
+                                            serviceId={service.id}
+                                            className="truncate text-sm font-medium hover:underline"
+                                        >
+                                            {service.name}
+                                        </AuthDashboardProjectsProjectIdServicesServiceId.Link>
+                                        <EnvironmentBadge
+                                            environment={run.environment}
+                                        />
+                                        <Time
+                                            iso={run.createdAt}
+                                            className="text-muted-foreground ml-auto shrink-0 text-xs"
+                                        />
+                                    </li>
+                                )
+                            })}
                         </ul>
                     )}
-                </CardContent>
-            </Card>
+                </Section>
+            ) : null}
+
+            <Section
+                title="Latest runs"
+                summary={
+                    runsQuery.isSuccess
+                        ? `${String(runsTotal)} in total${
+                              runsTotal > RUNS_LIMIT
+                                  ? ` · newest ${String(RUNS_LIMIT)} shown`
+                                  : ''
+                          }`
+                        : null
+                }
+                action={{
+                    label: 'All deployments',
+                    href: AuthDashboardDeployments(undefined, {
+                        project: projectId,
+                    }),
+                }}
+            >
+                {runsQuery.isError ? (
+                    <PageError
+                        register="blocked"
+                        title="Could not load this project's runs"
+                        onRetry={() => {
+                            void runsQuery.refetch()
+                        }}
+                    />
+                ) : runsQuery.isLoading ? (
+                    <ContentReserve
+                        shape="lines"
+                        count={RUNS_SHOWN}
+                        label="Loading runs…"
+                    />
+                ) : runs.length === 0 ? (
+                    <EmptyState
+                        title="No runs yet"
+                        reason="Open a service and choose Deploy; its runs appear here."
+                        action={{
+                            label: 'Open services',
+                            href: openServicesHref,
+                        }}
+                    />
+                ) : (
+                    <ul className="divide-border/60 divide-y">
+                        {runs.slice(0, RUNS_SHOWN).map((run) => (
+                            <li key={run.id}>
+                                {/* One destination per row: the run. The run's own
+                                    route exists (`/deployments/[deploymentId]`) but the
+                                    generated routes barrel does not export it yet, so
+                                    this is the ledger's live run parameter — swap the
+                                    `search` here once `dr:build` publishes the route. */}
+                                <AuthDashboardDeployments.Link
+                                    search={{ deploymentId: run.id }}
+                                    className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2"
+                                >
+                                    <Status
+                                        model="deployment"
+                                        value={run.status}
+                                        size="sm"
+                                    />
+                                    <span className="truncate text-sm font-medium">
+                                        {serviceNames.get(run.serviceId) ??
+                                            'Service'}
+                                    </span>
+                                    <EnvironmentBadge
+                                        environment={run.environment}
+                                    />
+                                    <span className="text-muted-foreground text-xs">
+                                        {SOURCE_LABEL[run.sourceType]}
+                                    </span>
+                                    <span className="text-muted-foreground text-xs tabular-nums">
+                                        {runDuration(run)}
+                                    </span>
+                                    <Time
+                                        iso={run.createdAt}
+                                        className="text-muted-foreground ml-auto shrink-0 text-xs"
+                                    />
+                                </AuthDashboardDeployments.Link>
+                            </li>
+                        ))}
+                    </ul>
+                )}
+            </Section>
         </div>
+    )
+}
+
+/**
+ * A run's wall-clock duration: creation to the last recorded stage end. A run
+ * that has not reached a terminal stage prints `—` rather than a number that
+ * keeps growing.
+ */
+function runDuration(run: Deployment): string {
+    const end = run.deployCompletedAt ?? run.buildCompletedAt
+    if (end === null) return '—'
+    const start = Date.parse(run.createdAt)
+    const finish = Date.parse(end)
+    if (!Number.isFinite(start) || !Number.isFinite(finish)) return '—'
+    return formatDurationMs(finish - start)
+}
+
+/**
+ * One reading: a heading, its count/scope line, and one link to the surface that
+ * owns the full set. Sections are hairline-separated blocks, not cards.
+ */
+function Section({
+    title,
+    summary,
+    action,
+    children,
+}: {
+    title: string
+    summary?: ReactNode
+    action?: { label: string; href: string }
+    children: ReactNode
+}) {
+    return (
+        <section className="space-y-1">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                <div className="flex flex-wrap items-baseline gap-x-2">
+                    <h2 className="text-sm font-medium">{title}</h2>
+                    {summary === null || summary === undefined ? null : (
+                        <p className="text-muted-foreground text-xs">
+                            {summary}
+                        </p>
+                    )}
+                </div>
+                {action ? (
+                    <Link
+                        href={action.href}
+                        className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1 text-xs"
+                    >
+                        {action.label}
+                        <ArrowUpRight className="size-3" aria-hidden />
+                    </Link>
+                ) : null}
+            </div>
+            {children}
+        </section>
     )
 }

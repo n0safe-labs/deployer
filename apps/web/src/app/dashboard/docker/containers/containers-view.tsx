@@ -1,87 +1,55 @@
 'use client'
 
-import { Box } from 'lucide-react'
 import { useCallback, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 
-import { useSafeQueryParamStatesFromZod } from '@n0safe-labs/use-safe-query-param-states-from-zod'
-
-import {
-    EmptyState,
-    StatStrip,
-    StatStripItem,
-    StatusDot,
-} from '@/components/dashboard'
+import { EmptyState, PageFrame, StatusDot } from '@/components/dashboard'
+import { StaleMarker } from '@/components/dashboard/PageStates'
+import { Time } from '@/components/dashboard/relative-time'
 import { useDockerRuntimeSseState } from '@/domains/docker/hooks'
-
-import { DockerEngineError } from '../_components/docker-engine-error'
-import { DockerTableSkeleton } from '../_components/docker-loading-states'
-import {
-    DockerBatchOperationsBar,
-    type DockerBatchAction,
-} from '../_components/docker-operations-controls'
-import { DockerTablePagination } from '../_components/docker-table-pagination'
-import { useDockerDataTable } from '../_components/use-docker-data-table'
+import { formatNumber } from '@/lib/format'
+import { formatSort, parseSort, useListQuery } from '@/lib/query'
 
 import { ContainersActionConfirm } from './_components/containers-action-confirm'
+import { ContainersBulkBar } from './_components/containers-bulk-bar'
 import { ContainersTable } from './_components/containers-table'
 import { ContainersToolbar } from './_components/containers-toolbar'
 import { SharedDaemonNotice } from './_components/shared-daemon-notice'
 import { useContainerActions } from './_hooks/use-container-actions'
 import { useContainersData } from './_hooks/use-containers-data'
 import {
+    CONTAINER_ACTION_IDS,
+    CONTAINER_ACTION_META,
     CONTAINER_LIST_QUERY_SCHEMA,
-    type ContainerAction,
-    type ContainerListQuery,
-    type ContainerSortKey,
+    CONTAINER_PAGE_SIZE,
+    isContainerSortKey,
 } from './_models/container-list.model'
 import {
-    CONTAINER_SORTERS,
     actionTargets,
     filterContainerRows,
     hasActiveFilters,
+    pageOf,
+    sortContainerRows,
     summarizeContainers,
 } from './_utils/container-rows'
 
-const BULK_ACTIONS = [
-    'start',
-    'stop',
-    'restart',
-    'remove',
-] as const satisfies readonly DockerBatchAction[]
+import type {
+    ContainerAction,
+    ContainerSortKey,
+} from './_models/container-list.model'
 
-const CLEARED_FILTERS = {
-    q: '',
-    view: 'all',
-    status: 'all',
-    environment: 'all',
-    ownership: 'all',
-    page: 1,
-} as const
-
-function resolveQuery(raw: Partial<ContainerListQuery>): ContainerListQuery {
-    return {
-    q: raw.q ?? '',
-    view: raw.view ?? 'all',
-    status: raw.status ?? 'all',
-    environment: raw.environment ?? 'all',
-    ownership: raw.ownership ?? 'all',
-    sortBy: raw.sortBy ?? 'updated',
-    sortDirection: raw.sortDirection ?? 'desc',
-    page: raw.page ?? 1,
-    pageSize: raw.pageSize ?? 20,
-    }
-}
-
-function isBulkAction(action: DockerBatchAction): action is ContainerAction {
-    return action !== 'update'
-}
-
+/**
+ * Containers — the live inventory of this node's Docker engine. The URL is the
+ * only filter state (`lib/query` grammar): search, status, environment,
+ * ownership, the attention toggle, sort and page. One page size, 50; the live
+ * snapshot is authoritative, so paging reports the filtered total rather than a
+ * second read.
+ */
 export function ContainersView() {
-    const [rawQuery, setQuery] = useSafeQueryParamStatesFromZod(
-        CONTAINER_LIST_QUERY_SCHEMA
+    const { params: query, set } = useListQuery(
+        CONTAINER_LIST_QUERY_SCHEMA,
+        { mode: 'inventory' }
     )
-    const query = resolveQuery(rawQuery)
     const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(
         () => new Set()
     )
@@ -106,28 +74,35 @@ export function ContainersView() {
         [allRows]
     )
 
-    const { q, view, status, environment, ownership } = query
     const filtered = filterContainerRows(allRows, {
-        q,
-        view,
-        status,
-        environment,
-        ownership,
+        q: query.q,
+        status: query.status,
+        env: query.env,
+        ownership: query.ownership,
+        attention: query.attention,
     })
     const filtersActive = hasActiveFilters(query)
     const summary = useMemo(() => summarizeContainers(filtered), [filtered])
 
-    const table = useDockerDataTable({
-        data: filtered,
-        sortBy: query.sortBy,
-        sortDirection: query.sortDirection,
-        page: query.page,
-        pageSize: query.pageSize,
-        sorters: CONTAINER_SORTERS,
-    })
+    const parsedSort = parseSort(query.sort)
+    const sortKey: ContainerSortKey =
+        parsedSort !== null && isContainerSortKey(parsedSort.key)
+            ? parsedSort.key
+            : 'attention'
+    const sortDirection = parsedSort?.direction ?? 'asc'
+    const sorted = useMemo(
+        () => sortContainerRows(filtered, sortKey, sortDirection),
+        [filtered, sortKey, sortDirection]
+    )
+    const pageCount = Math.max(
+        1,
+        Math.ceil(filtered.length / CONTAINER_PAGE_SIZE)
+    )
+    const page = Math.min(Math.max(1, query.page), pageCount)
+    const pageRows = pageOf(sorted, page, CONTAINER_PAGE_SIZE)
 
     // Selection only counts rows still visible: a filter change must not leave
-    // invisible containers inside a bulk action.
+    // invisible containers inside a bulk action. It is not limited to the page.
     const selectedRows = useMemo(
         () => filtered.filter((row) => selectedIds.has(row.id)),
         [filtered, selectedIds]
@@ -138,7 +113,7 @@ export function ContainersView() {
             (previous) =>
                 new Set([...previous].filter((id) => !ids.includes(id)))
         )
-    }, [setSelectedIds])
+    }, [])
     const refresh = useCallback(async () => {
         try {
             await refetch()
@@ -154,16 +129,14 @@ export function ContainersView() {
         onRemoved: removeFromSelection,
     })
 
-    const applicableCounts = useMemo(
-        () =>
-            Object.fromEntries(
-                BULK_ACTIONS.map((action) => [
-                    action,
-                    actionTargets(action, selectedRows).length,
-                ])
-            ),
-        [selectedRows]
-    )
+    const applicableCounts = useMemo(() => {
+        const counts: Partial<Record<ContainerAction, number>> = {}
+        for (const action of CONTAINER_ACTION_IDS) {
+            if (CONTAINER_ACTION_META[action].bulk)
+                counts[action] = actionTargets(action, selectedRows).length
+        }
+        return counts
+    }, [selectedRows])
 
     const exportRows = useMemo(
         () =>
@@ -171,46 +144,43 @@ export function ContainersView() {
         [filtered]
     )
 
-    const handleSort = (key: ContainerSortKey) => {
-        if (query.sortBy === key)
-            setQuery({
-                sortDirection:
-                    query.sortDirection === 'asc' ? 'desc' : 'asc',
-                page: 1,
-            })
-        else
-            setQuery({
-                sortBy: key,
-                sortDirection: key === 'updated' ? 'desc' : 'asc',
-                page: 1,
-            })
-    }
-
-    const toggleRow = (id: string, selected: boolean) => {
-        setSelectedIds((previous) => {
-            const next = new Set(previous)
-            if (selected) next.add(id)
-            else next.delete(id)
-            return next
-        })
-    }
-    const toggleAllOnPage = (selected: boolean) => {
-        setSelectedIds((previous) => {
-            const next = new Set(previous)
-            for (const row of table.rows) {
-                if (selected) next.add(row.id)
-                else next.delete(row.id)
-            }
-            return next
+    const clearAllFilters = () => {
+        set({
+            q: '',
+            status: '',
+            env: '',
+            ownership: '',
+            attention: false,
+            page: 1,
         })
     }
 
-    const isEmptyNode =
-        !data.isLoading && !data.hasError && allRows.length === 0
+    const handleSort = (key: ContainerSortKey, direction: 'asc' | 'desc') => {
+        set({ sort: formatSort(key, direction) })
+    }
+
+    const selectAllMatching = () => {
+        setSelectedIds(new Set(filtered.map((row) => row.id)))
+    }
+
+    const setIsSelected = (next: ReadonlySet<string>) => {
+        setSelectedIds(next)
+    }
+
+    // A count read while the engine has not answered is unknown, not zero.
+    const countPending =
+        data.isLoading || (data.hasError && allRows.length === 0)
+    const count = (value: number) =>
+        countPending ? '—' : formatNumber(value)
 
     return (
-        <>
-            <section className="border-border/60 bg-card/50 overflow-hidden rounded-xl border">
+        <PageFrame
+            template="list"
+            eyebrow="Docker"
+            title="Containers"
+            description="Every container on this node's Docker engine, live from the runtime event stream."
+        >
+            <div>
                 <ContainersToolbar
                     query={query}
                     statuses={statuses}
@@ -218,160 +188,128 @@ export function ContainersView() {
                     exportRows={exportRows}
                     filtersActive={filtersActive}
                     isRefreshing={data.isRefreshing}
-                    onQueryChange={(patch) => {
-                        setQuery(patch)
-                    }}
-                    onClearFilters={() => {
-                        setQuery(CLEARED_FILTERS)
-                    }}
+                    onQueryChange={set}
+                    onClearFilters={clearAllFilters}
                     onRefresh={() => {
                         void refresh()
                     }}
                 />
 
-                <SharedDaemonNotice ownership={ownership} />
+                <SharedDaemonNotice ownership={query.ownership} />
 
-                {data.hasError ? (
-                    <div className="p-3">
-                        <DockerEngineError
-                            what="containers"
-                            error={data.error}
-                            onRetry={() => {
-                                void refresh()
-                            }}
-                            isRetrying={data.isRefreshing}
-                        />
-                    </div>
-                ) : null}
-
-                <DockerBatchOperationsBar
+                <ContainersBulkBar
                     selectedCount={selectedRows.length}
-                    resourceLabel="containers"
-                    actions={BULK_ACTIONS}
+                    matchingCount={filtered.length}
                     applicableCounts={applicableCounts}
                     busy={actions.isBusy}
                     onAction={(action) => {
-                        if (isBulkAction(action))
-                            actions.request(action, selectedRows)
+                        actions.request(action, selectedRows)
                     }}
+                    onSelectAllMatching={selectAllMatching}
                     onClearSelection={() => {
                         setSelectedIds(new Set())
                     }}
                 />
 
-                {data.isLoading ? (
-                    <div className="p-3">
-                        <DockerTableSkeleton
-                            columns={6}
-                            rows={6}
-                            label="Loading containers…"
+                {data.hasError && allRows.length > 0 ? (
+                    <div className="px-3 pt-2">
+                        <StaleMarker
+                            lastLoadedAt={
+                                data.lastSyncedAt ? (
+                                    <Time iso={data.lastSyncedAt} />
+                                ) : undefined
+                            }
+                            onRetry={() => {
+                                void refresh()
+                            }}
                         />
                     </div>
-                ) : data.hasError &&
-                  allRows.length === 0 ? null : isEmptyNode ? (
-                    <div className="p-3">
+                ) : null}
+
+                <ContainersTable
+                    rows={pageRows}
+                    selectedIds={selectedIds}
+                    sort={{ key: sortKey, dir: sortDirection }}
+                    isLoading={data.isLoading}
+                    isFetching={data.isRefreshing}
+                    error={data.hasError ? data.error : undefined}
+                    onRetry={() => {
+                        void refresh()
+                    }}
+                    empty={
                         <EmptyState
-                            icon={Box}
                             title="No containers on this node"
-                            description="Containers started by Docker or by a deployment show up here as soon as they exist."
+                            reason="Containers started by Docker or by a deployment show up here as soon as they exist."
+                            scope="This list reads the engine you are connected to."
                             action={{
-                                label: 'Refresh list',
+                                label: 'Refresh',
                                 onClick: () => {
                                     void refresh()
                                 },
                             }}
                         />
-                    </div>
-                ) : (
-                    <>
-                        <ContainersTable
-                            rows={table.rows}
-                            entityById={data.entityById}
-                            selectedIds={selectedIds}
-                            sortBy={query.sortBy}
-                            sortDirection={query.sortDirection}
-                            actionsDisabled={actions.isBusy}
-                            onSort={handleSort}
-                            onToggleRow={toggleRow}
-                            onToggleAll={toggleAllOnPage}
-                            onStateChange={() => {
-                                void refresh()
-                            }}
-                            onAction={actions.request}
-                            onClearFilters={() => {
-                                setQuery(CLEARED_FILTERS)
-                            }}
+                    }
+                    filtered={{
+                        active: filtersActive,
+                        onClear: clearAllFilters,
+                    }}
+                    page={page}
+                    pageSize={CONTAINER_PAGE_SIZE}
+                    total={filtered.length}
+                    actionsDisabled={actions.isBusy}
+                    onSelectionChange={setIsSelected}
+                    onSortChange={handleSort}
+                    onPageChange={(page) => {
+                        set({ page })
+                    }}
+                    onAction={(action, rows) => {
+                        actions.request(action, rows)
+                    }}
+                />
+
+                <div className="border-border/60 mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 border-t px-1 pt-2 text-xs">
+                    <span className="text-muted-foreground flex items-center gap-1.5">
+                        <StatusDot
+                            tone={
+                                sse.status === 'connected'
+                                    ? 'live'
+                                    : sse.status === 'error'
+                                      ? 'danger'
+                                      : 'pending'
+                            }
                         />
-                        <div className="border-border/60 space-y-2 border-t p-3">
-                            <DockerTablePagination
-                                page={table.page}
-                                pageSize={table.pageSize}
-                                totalRows={table.totalRows}
-                                totalPages={table.totalPages}
-                                from={table.from}
-                                to={table.to}
-                                onPageChange={(page) => {
-                                    setQuery({ page })
-                                }}
-                                onPageSizeChange={(pageSize) => {
-                                    setQuery({ pageSize, page: 1 })
-                                }}
-                            />
-                            <StatStrip
-                                bare
-                                trailing={
-                                    <span
-                                        role="status"
-                                        className="text-muted-foreground flex items-center gap-1.5 text-xs"
-                                    >
-                                        <StatusDot
-                                            tone={
-                                                sse.status === 'connected'
-                                                    ? 'live'
-                                                    : sse.status === 'error'
-                                                      ? 'danger'
-                                                      : 'pending'
-                                            }
-                                        />
-                                        {sse.status === 'connected'
-                                            ? 'Live updates on'
-                                            : sse.status === 'connecting'
-                                              ? 'Connecting to live updates…'
-                                              : 'Live updates paused; use Refresh'}
-                                    </span>
-                                }
-                            >
-                                <StatStripItem
-                                    label={
-                                        filtersActive
-                                            ? 'Matching'
-                                            : 'Containers'
-                                    }
-                                    value={summary.total}
-                                />
-                                <StatStripItem
-                                    label="Running"
-                                    value={summary.running}
-                                    tone="live"
-                                />
-                                <StatStripItem
-                                    label="Stopped"
-                                    value={summary.stopped}
-                                />
-                                <StatStripItem
-                                    label="Unhealthy"
-                                    value={summary.unhealthy}
-                                    tone={
-                                        summary.unhealthy > 0
-                                            ? 'danger'
-                                            : undefined
-                                    }
-                                />
-                            </StatStrip>
-                        </div>
-                    </>
-                )}
-            </section>
+                        {sse.status === 'connected'
+                            ? 'Live updates on'
+                            : sse.status === 'connecting'
+                              ? 'Connecting to live updates…'
+                              : 'Live updates stopped — use Refresh'}
+                    </span>
+                    <span className="text-muted-foreground">
+                        {filtersActive ? 'Matching' : 'Containers'}{' '}
+                        <span className="text-foreground tabular-nums">
+                            {count(summary.total)}
+                        </span>
+                    </span>
+                    <span className="text-muted-foreground">
+                        Running{' '}
+                        <span className="text-foreground tabular-nums">
+                            {count(summary.running)}
+                        </span>
+                    </span>
+                    <span className="text-muted-foreground">
+                        Stopped{' '}
+                        <span className="text-foreground tabular-nums">
+                            {count(summary.stopped)}
+                        </span>
+                    </span>
+                    <span className="text-muted-foreground">
+                        Unhealthy{' '}
+                        <span className="text-foreground tabular-nums">
+                            {count(summary.unhealthy)}
+                        </span>
+                    </span>
+                </div>
+            </div>
 
             <ContainersActionConfirm
                 request={actions.confirmation}
@@ -379,6 +317,6 @@ export function ContainersView() {
                 onConfirm={actions.confirm}
                 onCancel={actions.cancel}
             />
-        </>
+        </PageFrame>
     )
 }

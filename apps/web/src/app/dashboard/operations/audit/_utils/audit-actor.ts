@@ -48,11 +48,24 @@ const UUID =
 const text = (value: unknown): string | null =>
     typeof value === 'string' && value.trim() !== '' ? value : null
 
+/**
+ * The actor as prose: a person is a short id, a named component is its own
+ * name, and an unauthenticated event says so. The full id stays in the table.
+ */
+export function auditActorLabel(actor: AuditActor): string {
+    if (actor.kind === 'none' || actor.id === null)
+        return 'An unauthenticated caller'
+    const short = actor.id.length > 12 ? `${actor.id.slice(0, 8)}…` : actor.id
+    if (actor.kind === 'user') return `User ${short}`
+    if (actor.kind === 'mesh-member') return `Mesh member ${short}`
+    return actor.id
+}
+
 export function auditActor(
     row: Pick<AuthAuditEventRow, 'actorId' | 'detail'>
 ): AuditActor {
     const id = text(row.actorId)
-    const detail = row.detail ?? {}
+    const detail = row.detail
     const explicit = text(detail.actorKind) ?? text(detail.actorType)
     const namedNode = text(detail.nodeId) ?? text(detail.node)
     const memberHint = text(detail.memberId)

@@ -1,15 +1,18 @@
-import { deploymentEndpoints } from '@/domains/deployment/endpoints'
 import { dockerEndpoints } from '@/domains/docker/endpoints'
 import { page } from '@/lib/server/loader'
-import { prefetchAll } from '@/lib/server/query'
+import { prefetch } from '@/lib/server/query'
 import { AuthDashboardDockerImages } from '@/routes'
 
 import { ImagesSkeleton, ImagesView } from './images-view'
+import { imageListInput } from './models'
 
 /**
- * Docker images — the image inventory and the deployment history that gives it
- * usage numbers are both prefetched for the first paint. The image event stream
- * is an SSE observable and is not prefetched.
+ * Images — one read, keyed by the URL.
+ *
+ * The loader builds its input from the same `imageListInput` the view's hook
+ * uses, so `?page=2` prefetches page 2 instead of shipping page 1 and refetching
+ * (AUDIT F5). There is no deployment read: usage is not the image's fact
+ * (AUDIT F2).
  *
  * Engine inventory is node-scoped: per request, never server-cached.
  */
@@ -18,20 +21,19 @@ export default AuthDashboardDockerImages.Route(
     page<typeof AuthDashboardDockerImages.$Infer.Props>(
         {
             cache: { staleTime: 10_000, gcTime: 5 * 60_000 },
-            // Streamed: the inventory suspends on the image list; the deployment
-            // window fills in behind it.
             fallback: <ImagesSkeleton />,
-            loader: ({ queryClient }) => {
-                void prefetchAll(queryClient, [
-                    deploymentEndpoints.list.queryOptions({
-                        input: {
-                            query: { limit: 100, offset: 0 },
-                        },
-                    }),
+            loader: ({ queryClient, props }) => {
+                void prefetch(
+                    queryClient,
                     dockerEndpoints.images.list.queryOptions({
-                        input: { query: { limit: 100, offset: 0 } },
-                    }),
-                ])
+                        input: imageListInput({
+                            q: props.searchParams.q,
+                            view: props.searchParams.view,
+                            sort: props.searchParams.sort,
+                            page: props.searchParams.page,
+                        }),
+                    })
+                )
             },
         },
         () => <ImagesView />

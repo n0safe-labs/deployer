@@ -5,7 +5,7 @@ import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
 
 import { formatBytes } from '../../_utils/format'
 import { DockerCopyableId } from '../docker-copy-button'
-import { RelativeTime } from '@/components/dashboard/relative-time'
+import { Time } from '@/components/dashboard/relative-time'
 
 import type { ReactNode } from 'react'
 
@@ -114,8 +114,8 @@ export function ImageOverviewTab({
                     )}
                 </Field>
                 <Field label="Last seen">
-                    <RelativeTime
-                        value={inspect?.lastSeenAt ?? snapshot.lastSeenAt}
+                    <Time
+                        iso={inspect?.lastSeenAt ?? snapshot.lastSeenAt}
                     />
                 </Field>
                 <Field label="Platform">

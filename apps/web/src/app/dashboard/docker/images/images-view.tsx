@@ -1,368 +1,232 @@
 'use client'
 
-import { Boxes } from 'lucide-react'
+import { useQuery } from '@tanstack/react-query'
+import { Trash2 } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { z } from 'zod'
 
-import { DataTable } from '@n0safe-labs/ui/components/data-table/data-table'
-import { useSafeQueryParamStatesFromZod } from '@n0safe-labs/use-safe-query-param-states-from-zod'
+import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 
+import { EmptyState, PageFrame } from '@/components/dashboard'
 import {
-    EmptyState,
-    FilteredEmptyState,
-    StatStrip,
-    StatStripItem,
-} from '@/components/dashboard'
-import {
-    useDockerDeploymentList,
-    useDockerImageEventsStream,
-    useDockerImageListSuspense,
-    useDockerPruneImages,
-} from '@/domains/docker/hooks'
+    DataTableShell,
+    type DataTableSort,
+} from '@/components/data-table/DataTableShell'
+import { dockerEndpoints } from '@/domains/docker/endpoints'
+import { useDockerPruneImages } from '@/domains/docker/hooks'
+import { useDockerLiveRefetch } from '@/domains/docker/use-docker-live'
+import { formatBytes, formatNumber } from '@/lib/format'
+import { getErrorMessage } from '@/lib/orpc/typed-errors'
+import { formatSort, listQuerySchema, useListQuery } from '@/lib/query'
 
-import { DockerEngineError } from '../_components/docker-engine-error'
-import { DockerImageDetailModal } from '../_components/docker-image-detail-modal'
-import { DockerPageSkeleton } from '../_components/docker-loading-states'
+import { useDockerNode } from '../_components/docker-node-context'
 
 import { ImagesToolbar } from './_components/images-toolbar'
 import { PruneImagesDialog } from './_components/prune-images-dialog'
+import { imageColumns } from './columns'
 import {
-    createImageColumns,
-    createImageSubRowColumns,
-    createImageTableFetchData,
-} from './columns'
-import {
-    applyImageFilters,
-    buildImageActiveFilterChips,
-    mapImageSortByToTableSort,
-} from './filter-config'
-import { buildImageGroupRows, formatBytes, type ImageGroupRow } from './models'
+    IMAGE_PAGE_SIZE,
+    imageListInput,
+    imageListSort,
+    type DockerImageRow,
+} from './models'
 
-import type { ColumnDef } from '@tanstack/react-table'
-
-const DEPLOYMENT_LIST_INPUT = {
-    query: {
-    limit: 100,
-    offset: 0,
-    },
-} as const
-
-const IMAGE_LIST_QUERY_SCHEMA = z.object({
-    q: z.string().default(''),
-    view: z.enum(['all', 'failed', 'popular']).default('all'),
-    sortBy: z.enum(['usage', 'name', 'failed', 'lastSeen']).default('usage'),
-    sortDirection: z.enum(['asc', 'desc']).default('desc'),
+/**
+ * The URL's four filters over the shared grammar (wave-4/22 §3.1): the grammar
+ * keys keep their defaults, so a hand-edited `?status=` cannot become a typed
+ * value this page would then claim to honour, and `view` keeps its enum.
+ */
+const imageListQuery = listQuerySchema.extend({
+    view: z.enum(['all', 'dangling']).default('all'),
 })
 
+const HEADER = {
+    eyebrow: 'Docker',
+    title: 'Images',
+} as const
+
 export function ImagesSkeleton() {
-    return (
-        <DockerPageSkeleton
-            label="Loading images from this node's engine…"
-            columns={5}
-        />
-    )
+    return <PageFrame template="list" {...HEADER} shape="table" rows={8} />
 }
 
+/**
+ * Images on this node's engine (wave-4/12 §3).
+ *
+ * One read: the contract's list, paged and sorted by the API. Nothing here
+ * joins deployments, derives `failed` from a run window, or slices a 100-row
+ * array — those were three separate readings of one table (AUDIT F2, F3, F5).
+ */
 export function ImagesView() {
-    const [listQuery, setListQuery] = useSafeQueryParamStatesFromZod(
-        IMAGE_LIST_QUERY_SCHEMA
-    )
-    const [inspectImageId, setInspectImageId] = useState<string | null>(
-        null
-    )
-    const deploymentQuery = useDockerDeploymentList(DEPLOYMENT_LIST_INPUT)
-    const imageQuery = useDockerImageListSuspense(DEPLOYMENT_LIST_INPUT)
-    useDockerImageEventsStream({ query: {} })
-    const deployments = useMemo(
-        () => deploymentQuery.data?.data ?? [],
-        [deploymentQuery.data]
-    )
-    const imageEntities = useMemo(
-        () => imageQuery.data.data,
-        [imageQuery.data]
-    )
-
-    const {
-        q: searchTerm,
-        view: savedView,
-        sortBy,
-        sortDirection,
-    } = listQuery
-    const imageGroups = useMemo<ImageGroupRow[]>(
-        () => buildImageGroupRows(deployments, imageEntities),
-        [deployments, imageEntities]
-    )
-    const filteredGroups = useMemo(
+    // The URL is the only state: search, view, sort and page survive reload.
+    const query = useListQuery(imageListQuery, { mode: 'ledger' })
+    const view = query.params.view
+    const order = imageListSort(query.params.sort)
+    const input = useMemo(
         () =>
-            applyImageFilters(imageGroups, {
-                q: searchTerm,
-                view: savedView,
+            imageListInput({
+                q: query.params.q,
+                view,
+                sort: query.params.sort,
+                page: query.params.page,
             }),
-        [imageGroups, savedView, searchTerm]
+        [query.params.q, query.params.page, query.params.sort, view]
     )
 
-    const imageColumns = useMemo(() => createImageColumns(), [])
-
-    const imageSubRowColumns = useMemo(
-        () =>
-            createImageSubRowColumns({
-                onOpenImageDetail: setInspectImageId,
-            }),
-        []
+    const imagesQuery = useQuery(
+        dockerEndpoints.images.list.queryOptions({ input })
     )
-    const imageTableFetchData = useMemo(
-        () => createImageTableFetchData(filteredGroups),
-        [filteredGroups]
-    )
-    const tableSortBy = mapImageSortByToTableSort(sortBy)
-
-    // The UI package types getSubRowColumns with the PARENT row type, while the
-    // renderer passes the sub-row; this assertion keeps the call site working.
-    const subRowColumns = imageSubRowColumns as unknown as ColumnDef<ImageGroupRow>[]
-
-    const failedImages = filteredGroups.filter(
-        (group) => group.failed > 0
-    ).length
-    const loadError = imageQuery.error ?? deploymentQuery.error
-    const isRefreshing = imageQuery.isFetching || deploymentQuery.isFetching
-    const filtering = searchTerm.trim() !== '' || savedView !== 'all'
-
-    const refresh = () => {
-        void imageQuery.refetch()
-        void deploymentQuery.refetch()
-    }
-
-    // Dangling = untagged. `image.tag === null` is how the engine mapping reports
-    // `<none>:<none>`; the engine only prunes those unless told otherwise.
-    const pruneCandidates = useMemo(
-        () => imageEntities.filter((image) => image.tag === null),
-        [imageEntities]
-    )
-    const pruneBytes = useMemo(
-        () =>
-            pruneCandidates.reduce(
-                (sum, image) => sum + (image.sizeBytes ?? 0),
-                0
-            ),
-        [pruneCandidates]
-    )
-    const [pruneOpen, setPruneOpen] = useState(false)
-    const pruneMutation = useDockerPruneImages({
-        onSuccess: (result) => {
-            toast.success(
-                result.reclaimedBytes > 0
-                    ? `Freed ${formatBytes(result.reclaimedBytes)}`
-                    : 'Nothing to reclaim',
-                {
-                    description:
-                        result.deleted.length === 0
-                            ? 'The engine removed no image entries.'
-                            : `${String(result.deleted.length)} image ${result.deleted.length === 1 ? 'entry' : 'entries'} removed by the engine.`,
-                }
-            )
-            setPruneOpen(false)
-            refresh()
+    useDockerLiveRefetch({
+        on: {
+            image: [
+                'create',
+                'delete',
+                'prune',
+                'tag',
+                'untag',
+                'import',
+                'load',
+                'pull',
+            ],
+        },
+        onData: () => {
+            void imagesQuery.refetch()
         },
     })
+    const refresh = () => {
+        void imagesQuery.refetch()
+    }
+
+    const { nodeName } = useDockerNode()
+    const columns = useMemo(() => imageColumns(), [])
+    const rows: readonly DockerImageRow[] = imagesQuery.data?.data ?? []
+    const total = imagesQuery.data?.meta.total ?? 0
+    const pages = Math.max(1, Math.ceil(total / IMAGE_PAGE_SIZE))
+    const filtering = query.params.q.trim() !== '' || view !== 'all'
+
+    const [pruneOpen, setPruneOpen] = useState(false)
+    const pruneMutation = useDockerPruneImages()
+    const pruneError = pruneMutation.error
+        ? getErrorMessage(pruneMutation.error)
+        : null
+
+    const clearFilters = () => {
+        query.set({ q: '', view: 'all' })
+    }
+
+    const sort: DataTableSort = { key: order.key, dir: order.dir }
 
     return (
-        <div className="space-y-4">
-            {loadError ? (
-                <DockerEngineError
-                    what="images"
-                    error={loadError}
-                    onRetry={refresh}
-                    isRetrying={isRefreshing}
-                />
-            ) : null}
-
-            <section className="border-border/60 bg-card/50 overflow-hidden rounded-xl border">
-                <ImagesToolbar
-                    filters={{
-                        q: searchTerm,
-                        view: savedView,
-                        sortBy,
-                        sortDirection,
-                    }}
-                    onChange={(patch) => {
-                        setListQuery(patch)
-                    }}
-                    onRefresh={refresh}
-                    isRefreshing={isRefreshing}
-                    onPrune={() => {
+        <PageFrame
+            template="list"
+            {...HEADER}
+            description={
+                <>
+                    <span className="tabular-nums">
+                        {formatNumber(total)}
+                    </span>{' '}
+                    {total === 1 ? 'image' : 'images'} on {nodeName}
+                    {view === 'dangling' ? ' · untagged only' : ''}
+                </>
+            }
+            actions={
+                <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
                         pruneMutation.reset()
                         setPruneOpen(true)
                     }}
-                    pruneCount={pruneCandidates.length}
-                    chips={buildImageActiveFilterChips({
-                        q: searchTerm,
-                        view: savedView,
-                        sortBy,
-                        sortDirection,
-                    })}
-                    exportRows={filteredGroups.map((group) => ({
-                        id: group.rowId,
-                        repository: group.repositoryKey,
-                        tags: group.tagsCount,
-                        totalSizeBytes: group.totalSizeBytes,
-                        usageCount: group.usageCount,
-                        successful: group.successful,
-                        failed: group.failed,
-                        lastSeenAt: group.lastSeenAt,
-                    }))}
+                >
+                    <Trash2 aria-hidden />
+                    Prune dangling images…
+                </Button>
+            }
+        >
+            <div className="space-y-3">
+                <ImagesToolbar
+                    q={query.params.q}
+                    view={view}
+                    onSearch={(q) => {
+                        query.set({ q })
+                    }}
+                    onViewChange={(next) => {
+                        query.set({ view: next })
+                    }}
+                    onRefresh={refresh}
+                    isFetching={imagesQuery.isFetching}
                 />
 
-                <div className="p-4">
-                    {imageGroups.length === 0 && !loadError ? (
+                <DataTableShell
+                    label="Images"
+                    caption={`${formatNumber(total)} image${total === 1 ? '' : 's'}${
+                        pages > 1
+                            ? ` · page ${String(query.params.page)} of ${String(pages)}`
+                            : ''
+                    }`}
+                    captionHidden={false}
+                    rows={rows}
+                    columns={columns}
+                    rowKey={(image) => image.id}
+                    density="compact"
+                    stickyHeader
+                    sort={sort}
+                    onSortChange={(next) => {
+                        query.set({ sort: formatSort(next.key, next.dir) })
+                    }}
+                    isLoading={imagesQuery.isPending}
+                    isFetching={imagesQuery.isFetching}
+                    error={imagesQuery.error}
+                    onRetry={refresh}
+                    pager={{
+                        page: query.params.page,
+                        pageSize: IMAGE_PAGE_SIZE,
+                        total,
+                        onPageChange: (page) => {
+                            query.set({ page })
+                        },
+                    }}
+                    mobileFamily="A"
+                    empty={
                         <EmptyState
-                            icon={Boxes}
-                            title="No images on this node"
-                            description="Images appear after a pull, build or deployment on the node."
-                            action={{
-                                label: 'Refresh list',
-                                onClick: refresh,
-                            }}
+                            title="No images on this engine"
+                            reason="Images appear after a pull, a build or a deployment on this node."
+                            action={{ label: 'Refresh', onClick: refresh }}
                         />
-                    ) : filteredGroups.length === 0 && filtering ? (
-                        <FilteredEmptyState
-                            label="No images match these filters."
-                            onClear={() => {
-                                setListQuery({
-                                    q: '',
-                                    view: 'all',
-                                })
-                            }}
-                        />
-                    ) : (
-                        <div className="[&_.table-container]:max-h-[calc(100vh-27rem)] [&_.table-container]:overflow-auto">
-                            <DataTable
-                                key={`images-table-${tableSortBy}-${sortDirection}`}
-                                getColumns={() => imageColumns}
-                                getSubRowColumns={() => subRowColumns}
-                                fetchDataFn={imageTableFetchData}
-                                fetchByIdsFn={() =>
-                                    Promise.resolve<ImageGroupRow[]>([])
-                                }
-                                exportConfig={{
-                                    entityName: 'docker-images',
-                                    headers: [
-                                        'repositoryKey',
-                                        'tagsCount',
-                                        'totalSizeBytes',
-                                        'usageCount',
-                                        'failed',
-                                        'lastSeenAt',
-                                    ],
-                                    columnMapping: {
-                                        repositoryKey: 'Image',
-                                        tagsCount: 'Tags',
-                                        totalSizeBytes: 'Size (bytes)',
-                                        usageCount: 'Usage',
-                                        failed: 'Failed',
-                                        lastSeenAt: 'Updated',
-                                    },
-                                    columnWidths: [
-                                        { wch: 40 },
-                                        { wch: 8 },
-                                        { wch: 14 },
-                                        { wch: 10 },
-                                        { wch: 8 },
-                                        { wch: 24 },
-                                    ],
-                                    enableCsv: true,
-                                    enableExcel: true,
-                                }}
-                                idField="rowId"
-                                pageSizeOptions={[10, 20, 50, 100]}
-                                onRowClick={() => undefined}
-                                subRowsConfig={{
-                                    enabled: true,
-                                    mode: 'custom-columns',
-                                    subRowsField: 'subRows',
-                                    showSubRowHeaders: false,
-                                    hideExpandIconWhenSingle: false,
-                                }}
-                                config={{
-                                    enableRowSelection: false,
-                                    enableClickRowSelect: false,
-                                    enableDateFilter: false,
-                                    enableColumnFilters: false,
-                                    enableColumnVisibility: true,
-                                    enableSearch: false,
-                                    enableExport: true,
-                                    enableUrlState: false,
-                                    enableColumnResizing: true,
-                                    enableKeyboardNavigation: true,
-                                    defaultSortBy: tableSortBy,
-                                    defaultSortOrder: sortDirection,
-                                    searchPlaceholder:
-                                        'Search images or tags…',
-                                    columnResizingTableId:
-                                        'docker-images-enhanced-table',
-                                    size: 'sm',
-                                }}
-                            />
-                        </div>
-                    )}
-
-                    <StatStrip bare className="mt-3">
-                        <StatStripItem
-                            label="Showing"
-                            value={filteredGroups.length}
-                            hint={
-                                filtering
-                                    ? `of ${String(imageGroups.length)}`
-                                    : undefined
-                            }
-                        />
-                        <StatStripItem
-                            label="With failed deployments"
-                            value={failedImages}
-                            tone={failedImages > 0 ? 'danger' : undefined}
-                        />
-                        <StatStripItem
-                            label="Used by deployments"
-                            value={filteredGroups.reduce(
-                                (sum, group) => sum + group.usageCount,
-                                0
-                            )}
-                        />
-                        <StatStripItem
-                            label="Prunable"
-                            value={pruneCandidates.length}
-                            hint={
-                                pruneCandidates.length > 0
-                                    ? `up to ${formatBytes(pruneBytes)}`
-                                    : undefined
-                            }
-                        />
-                    </StatStrip>
-                </div>
-            </section>
+                    }
+                    filtered={{
+                        active: filtering,
+                        onClear: clearFilters,
+                        label: 'No images match this view.',
+                    }}
+                />
+            </div>
 
             <PruneImagesDialog
                 open={pruneOpen}
                 onOpenChange={setPruneOpen}
-                count={pruneCandidates.length}
-                bytes={pruneBytes}
+                nodeName={nodeName}
                 pending={pruneMutation.isPending}
-                error={pruneMutation.error}
-                onConfirm={() => {
-                    pruneMutation.mutate({ all: false })
+                error={pruneError}
+                onConfirm={async () => {
+                    const result = await pruneMutation.mutateAsync({
+                        all: false,
+                    })
+                    toast.success(
+                        result.reclaimedBytes > 0
+                            ? `Freed ${formatBytes(result.reclaimedBytes)}`
+                            : 'Nothing to reclaim',
+                        {
+                            description:
+                                result.deleted.length === 0
+                                    ? 'The engine removed no image entries.'
+                                    : `${formatNumber(result.deleted.length)} image ${result.deleted.length === 1 ? 'entry' : 'entries'} removed by the engine.`,
+                        }
+                    )
+                    setPruneOpen(false)
+                    void imagesQuery.refetch()
                 }}
             />
-
-            {inspectImageId ? (
-                <DockerImageDetailModal
-                    id={inspectImageId}
-                    open
-                    initialTab="overview"
-                    onOpenChange={(open) => {
-                        if (!open) setInspectImageId(null)
-                    }}
-                />
-            ) : null}
-        </div>
+        </PageFrame>
     )
 }

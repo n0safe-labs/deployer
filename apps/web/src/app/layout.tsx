@@ -6,7 +6,6 @@ import './theme.css'
 import '@/routes/configure-auth'
 import { Geist, Space_Grotesk, JetBrains_Mono } from 'next/font/google'
 import Script from 'next/script'
-import NextTopLoader from 'nextjs-toploader'
 import { type JSX } from 'react'
 
 import { Toaster } from '@n0safe-labs/ui/components/shadcn/sonner'
@@ -19,7 +18,7 @@ import AuthProviders from '@/utils/providers/AuthProviders/index'
 import { NuqsAdapter } from '@/utils/providers/NuqsProvider'
 import ReactQueryProviders from '@/utils/providers/ReactQueryProviders'
 
-import type { Metadata } from 'next'
+import type { Metadata, Viewport } from 'next'
 
 import { validateEnvSafe } from '#/env'
 
@@ -46,6 +45,48 @@ export const metadata: Metadata = {
         template: '%s · Deployer',
     },
     description: 'Self-hosted deployment platform',
+    applicationName: 'Deployer',
+    // Installed to the home screen, the console is chrome-less: this is the
+    // standalone title, not a bookmark name.
+    appleWebApp: {
+        capable: true,
+        title: 'Deployer',
+        statusBarStyle: 'black-translucent',
+    },
+    icons: {
+        icon: [{ url: '/icons/icon-192x192.png', sizes: '192x192' }],
+        apple: [{ url: '/icons/apple-touch-icon.png', sizes: '180x180' }],
+    },
+    // iOS otherwise turns ids, ports and build dates into blue tel:/mailto:
+    // links on touch — every number in this console is machine truth.
+    formatDetection: {
+        telephone: false,
+        address: false,
+        email: false,
+        date: false,
+    },
+}
+
+/**
+ * The viewport contract for the phone shell (wave-4/39, wave-3/10).
+ *
+ * `viewportFit: 'cover'` is what makes `env(safe-area-inset-*)` non-zero, so the
+ * sticky header and sheet footers can clear the notch and the home indicator.
+ * `interactiveWidget: 'resizes-content'` is the only mode where the software
+ * keyboard shrinks the page instead of sliding over it, so a save button in a
+ * sheet footer stays visible above the keyboard.
+ *
+ * Zoom is not capped: pinching is how a 320 px phone reads an id.
+ */
+export const viewport: Viewport = {
+    width: 'device-width',
+    initialScale: 1,
+    viewportFit: 'cover',
+    interactiveWidget: 'resizes-content',
+    themeColor: [
+        { media: '(prefers-color-scheme: light)', color: '#f3f1f7' },
+        { media: '(prefers-color-scheme: dark)', color: '#07060d' },
+    ],
 }
 
 /**
@@ -92,12 +133,8 @@ export default function RootLayout({
             )}
         >
             <head>
-                <link rel="manifest" href="/site.webmanifest" />
-                <meta name="theme-color" content="#000000" />
-                <link
-                    rel="apple-touch-icon"
-                    href="/icons/apple-touch-icon.png"
-                />
+                {/* The manifest is `/manifest.webmanifest`, emitted from
+                    `app/manifest.ts` and linked by Next automatically. */}
                 {process.env.NODE_ENV === 'development' && env?.REACT_SCAN && (
                     <Script
                         src="https://unpkg.com/react-scan/dist/auto.global.js"
@@ -111,7 +148,10 @@ export default function RootLayout({
                     geist.variable,
                     spaceGrotesk.variable,
                     jetBrainsMono.variable,
-                    'bg-background flex h-dvh w-dvw flex-col font-sans antialiased'
+                    // The document scrolls, not an inner h-dvh pane: on a phone
+                    // the URL bar can then collapse and pull-to-refresh works
+                    // (wave-4/39 §2.1). `w-dvw` drew a phantom 15 px scrollbar.
+                    'bg-background flex min-h-dvh w-full flex-col font-sans antialiased'
                 )}
             >
                 {process.env.NODE_ENV === 'development' &&
@@ -132,7 +172,6 @@ export default function RootLayout({
                         enableSystem
                         disableTransitionOnChange
                     >
-                        <NextTopLoader />
                         {/* NuqsAdapter here is this app's own adapter
                             (`@/utils/providers/NuqsProvider`), not
                             `nuqs/adapters/next/app`. The stock adapter reads

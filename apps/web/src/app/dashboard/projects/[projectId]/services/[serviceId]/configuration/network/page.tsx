@@ -31,6 +31,11 @@ export default AuthDashboardProjectsProjectIdServicesServiceIdConfigurationNetwo
                     serviceEndpoints.network.get.queryOptions({
                         input: { params: { id: serviceId } },
                     }),
+                    // The port lives on the service row (Network → Reach), so the
+                    // form seeds from the same read the view's `useService()` uses.
+                    serviceEndpoints.crud.findById.queryOptions({
+                        input: { params: { id: serviceId } },
+                    }),
                     dnsProviderEndpoints.list.queryOptions({
                         input: {},
                     }),

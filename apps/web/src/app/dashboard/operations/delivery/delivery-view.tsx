@@ -1,145 +1,227 @@
-import { BellRing } from 'lucide-react'
+'use client'
 
-import {
-    Alert,
-    AlertDescription,
-    AlertTitle,
-} from '@n0safe-labs/ui/components/shadcn/alert'
-import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
-import {
-    Card,
-    CardContent,
-    CardDescription,
-    CardHeader,
-    CardTitle,
-} from '@n0safe-labs/ui/components/shadcn/card'
-import { Skeleton } from '@n0safe-labs/ui/components/shadcn/skeleton'
+import { BellRing, Plus, Send } from 'lucide-react'
 
+import { Button } from '@n0safe-labs/ui/components/shadcn/button'
+
+import { EmptyState } from '@/components/dashboard/EmptyState'
+import { PageFrame } from '@/components/dashboard/PageFrame'
 import {
-    EmptyState,
-    PageErrorState,
-    PageHeader,
-} from '@/components/dashboard'
-import { useNotificationChannels } from '@/domains/notifications/hooks'
+    PageError,
+    PageLoading,
+    StaleMarker,
+} from '@/components/dashboard/PageStates'
+import { DecisionDialog } from '@/components/forms'
+import {
+    useDeleteNotificationChannel,
+    useNotificationChannels,
+} from '@/domains/notifications/hooks'
 import { useCan } from '@/lib/access/permissions'
+import { formatTime } from '@/lib/format/date'
+import { notify } from '@/lib/notify'
 import { getErrorMessage } from '@/lib/orpc/typed-errors'
+import {
+    AuthDashboardOperations,
+    AuthDashboardOperationsDelivery,
+} from '@/routes'
+import { useSearchParamState } from '@/routes/hooks'
 
 import { ChannelGrid } from './_components/channel-grid'
-import { UseChannelDialog } from './_components/use-channel-dialog'
+import { ChannelSheet } from './_components/channel-sheet'
+import { useChannelTests } from './_components/use-channel-tests'
+import { DELIVERY_FRAME_DESCRIPTION } from './_utils/delivery-copy'
 
 /**
  * Operations → Delivery (WEB-076).
  *
- * One grid: channels are rows, the events the dispatcher understands are
- * columns. Each cell is a real PATCH; "Send test" calls the API adapter and
- * prints the HTTP answer, so a channel is never reported as healthy because it
- * was saved.
+ * One grid: channels are rows, the dispatcher's events are columns. Each cell is
+ * a real PATCH; "Send test" calls the channel adapter and prints the HTTP
+ * answer, so a channel is never reported healthy because it was saved. Both
+ * dialogs are URL-keyed (`?channel=`, `?remove=`) so Back closes them instead of
+ * losing the page.
  */
 function OperationsDeliveryPage() {
     const canRead = useCan('push:stats')
+    const [search, setSearch] = useSearchParamState(
+        AuthDashboardOperationsDelivery,
+        { history: 'push' }
+    )
     const query = useNotificationChannels({ enabled: canRead })
+    const remove = useDeleteNotificationChannel()
+    const tests = useChannelTests()
     const channels = query.data?.channels ?? []
+
+    const editing = channels.find((channel) => channel.id === search.channel)
+    const creating = search.channel === 'new'
+    const removing = channels.find((channel) => channel.id === search.remove)
+    const enabledCount = channels.filter((channel) => channel.enabled).length
+
+    const testAll = async () => {
+        const result = await tests.runAll(channels)
+        notify.done(
+            `Tested ${String(result.total)} channel${result.total === 1 ? '' : 's'}`,
+            `${String(result.delivered)} delivered · ${String(result.total - result.delivered)} failed`
+        )
+    }
+
+    const description =
+        query.data === undefined
+            ? DELIVERY_FRAME_DESCRIPTION
+            : `${String(channels.length)} channel${channels.length === 1 ? '' : 's'} · ${String(enabledCount)} enabled · test results last for this session`
 
     if (!canRead) {
         return (
-            <Alert>
-                <AlertTitle>Not for this account</AlertTitle>
-                <AlertDescription>
-                    Delivery configuration needs the <code>push:stats</code>{' '}
-                    capability: it decides where the platform makes outbound
-                    requests.
-                </AlertDescription>
-            </Alert>
+            <PageFrame
+                template="list"
+                eyebrow="Operations"
+                title="Delivery"
+                description={DELIVERY_FRAME_DESCRIPTION}
+            >
+                <EmptyState
+                    variant="denied"
+                    title="Not for this account"
+                    capability="push:stats"
+                    reason="Delivery configuration decides where the platform makes outbound requests; ask a platform administrator for a role that grants push:stats."
+                />
+            </PageFrame>
         )
     }
 
     return (
-        <div className="space-y-6">
-            <PageHeader
-                eyebrow="Operations"
-                title="Delivery"
-                description="Where alerts are delivered and which events each channel receives. A target is write-only: the list shows a mask, never the URL or secret."
-                badge={
-                    query.data === undefined ? null : (
-                        <Badge variant="secondary">
-                            {channels.length} channels
-                        </Badge>
-                    )
-                }
-                actions={
-                    <UseChannelDialog />
-                }
-            />
-
-            <Alert>
-                <BellRing className="size-4" />
-                <AlertTitle>What this page can and cannot do</AlertTitle>
-                <AlertDescription className="space-y-1">
-                    <p>
-                        Channels, event filters, enable/disable and the test send
-                        are real. An empty event filter means “every event”; the
-                        grid writes it only when a row really covers everything.
-                    </p>
-                    <p>
-                        There is no email, Telegram or ntfy transport, no
-                        per-channel mute and no digest or escalation rule: no
-                        approval-expiry or admission event is emitted, so there
-                        is nothing for a schedule or an escalation step to
-                        subscribe to yet. Delivery history is recorded but
-                        exposed by no procedure, so a channel is never shown as
-                        “connected” — only as the API's answer to a test you
-                        sent.
-                    </p>
-                </AlertDescription>
-            </Alert>
-
-            {query.isError ? (
-                <PageErrorState
+        <PageFrame
+            template="list"
+            eyebrow="Operations"
+            title="Delivery"
+            description={description}
+            actions={
+                <>
+                    <Button
+                        onClick={() => {
+                            setSearch({ channel: 'new' })
+                        }}
+                    >
+                        <Plus className="mr-2 size-4" aria-hidden />
+                        Add channel
+                    </Button>
+                    <Button
+                        variant="outline"
+                        disabled={
+                            channels.length === 0 ||
+                            tests.testingAll ||
+                            tests.testingId !== null
+                        }
+                        onClick={() => void testAll()}
+                    >
+                        <Send className="mr-2 size-4" aria-hidden />
+                        {tests.testingAll ? 'Testing…' : 'Test all'}
+                    </Button>
+                </>
+            }
+        >
+            {query.isError && channels.length === 0 ? (
+                <PageError
                     title="Could not read the notification channels"
                     message={getErrorMessage(query.error)}
                     onRetry={() => void query.refetch()}
                 />
+            ) : null}
+
+            {query.isError && channels.length > 0 ? (
+                <StaleMarker
+                    lastLoadedAt={formatTime(query.dataUpdatedAt)}
+                    onRetry={() => void query.refetch()}
+                />
+            ) : null}
+
+            {query.isPending ? (
+                <PageLoading shape="table" rows={5} />
+            ) : channels.length === 0 ? (
+                query.isError ? null : (
+                    <EmptyState
+                        title="No channels yet"
+                        reason="A channel is one destination: a Slack or Discord webhook, a generic signed webhook, or the devices of named accounts."
+                        action={{
+                            label: 'Add the first channel',
+                            onClick: () => {
+                                setSearch({ channel: 'new' })
+                            },
+                        }}
+                    />
+                )
             ) : (
-                <Card>
-                    <CardHeader>
-                        <CardTitle>Channel × event</CardTitle>
-                        <CardDescription>
-                            An empty filter means every event, including ones
-                            added later. A row with explicit switches off
-                            receives only the events it names.
-                        </CardDescription>
-                    </CardHeader>
-                    <CardContent className="p-0">
-                        {query.isLoading ? (
-                            <div className="space-y-2 p-6">
-                                {Array.from({ length: 3 }, (_, index) => (
-                                    <Skeleton
-                                        key={index}
-                                        className="h-10 w-full"
-                                    />
-                                ))}
-                            </div>
-                        ) : channels.length === 0 ? (
-                            <div className="p-6">
-                                <EmptyState
-                                    icon={BellRing}
-                                    title="No channels yet"
-                                    description="A channel is one destination: a Slack or Discord webhook, a generic signed webhook, or the devices of named accounts. Add one, then send it a test."
-                                />
-                            </div>
-                        ) : (
-                            <ChannelGrid channels={channels} />
-                        )}
-                    </CardContent>
-                </Card>
+                <ChannelGrid
+                    channels={channels}
+                    results={tests.results}
+                    testingId={tests.testingId}
+                    testingAll={tests.testingAll}
+                    onTest={(channel) => {
+                        void tests.run(channel)
+                    }}
+                    onEdit={(channel) => {
+                        setSearch({ channel: channel.id })
+                    }}
+                    onRemove={(channel) => {
+                        setSearch({ remove: channel.id })
+                    }}
+                />
             )}
 
-            <p className="text-muted-foreground text-xs">
-                Test results are from this browser session. The API stores no
-                “verified” flag, so after a reload every row reads “not tested”
-                until you send again.
-            </p>
-        </div>
+            <footer className="border-border/60 text-muted-foreground space-y-1 border-t pt-3 text-xs">
+                <p>
+                    <BellRing
+                        className="mr-1 inline size-3.5 align-[-0.125em]"
+                        aria-hidden
+                    />
+                    Not available yet: an email, Telegram or ntfy transport, a
+                    persisted attempt ledger, a stored test result, and digest or
+                    escalation rules. A channel is never labelled “connected” —
+                    only the answer the last test you sent in this session
+                    returned.
+                </p>
+                <p>
+                    The channel list is reached from the{' '}
+                    <AuthDashboardOperations.Link className="text-foreground underline underline-offset-4">
+                        inbox
+                    </AuthDashboardOperations.Link>
+                    ; delivery is not a rail row.
+                </p>
+            </footer>
+
+            {creating ? (
+                <ChannelSheet
+                    onClose={() => {
+                        setSearch({ channel: '' })
+                    }}
+                />
+            ) : editing === undefined ? null : (
+                <ChannelSheet
+                    channel={editing}
+                    onClose={() => {
+                        setSearch({ channel: '' })
+                    }}
+                />
+            )}
+
+            <DecisionDialog
+                open={removing !== undefined}
+                onOpenChange={(open) => {
+                    if (!open) setSearch({ remove: '' })
+                }}
+                level="consequence"
+                title={`Delete ${removing?.name ?? 'channel'}?`}
+                objectName={removing?.name ?? ''}
+                confirmLabel="Delete"
+                consequence="Its delivery history goes with it. Events already sent cannot be recalled."
+                pending={remove.isPending}
+                onConfirm={async () => {
+                    if (removing === undefined) return
+                    const name = removing.name
+                    await remove.mutateAsync({ params: { id: removing.id } })
+                    setSearch({ remove: '' })
+                    notify.done('Channel deleted', `${name} no longer receives events`)
+                }}
+            />
+        </PageFrame>
     )
 }
 

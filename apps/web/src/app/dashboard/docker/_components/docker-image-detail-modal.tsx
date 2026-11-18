@@ -238,7 +238,6 @@ function DockerImageDetailContent({
                         >
                             <SecurityTab
                                 key={id}
-                                imageRef={imageRef}
                                 session={session}
                                 inspectError={inspectQuery.error}
                                 onRescan={rescan}

@@ -3,11 +3,12 @@ import { describe, expect, it } from 'vitest'
 import {
     allowedGranularities,
     bucketLabel,
+    bucketMs,
     bucketUnit,
     coerceCompare,
     coerceTimeRange,
     finestGranularity,
-    windowStart,
+    widerRange,
 } from './range'
 
 describe('analytics range helpers', () => {
@@ -42,10 +43,16 @@ describe('analytics range helpers', () => {
         expect(coerceCompare(null)).toBe('none')
         expect(coerceCompare('sideways')).toBe('none')
     })
-    it('places the window start one range before now', () => {
-        const now = 10 * 24 * 3_600_000
-        expect(windowStart('1d', now)).toBe(now - 24 * 3_600_000)
-        expect(windowStart('7d', now)).toBe(now - 168 * 3_600_000)
+    it('places the window from the payload, not the browser clock', () => {
+        // The chart's window is the plotted buckets: count × bucket length.
+        expect(bucketMs('minute')).toBe(60_000)
+        expect(bucketMs('hour')).toBe(3_600_000)
+        expect(bucketMs('day')).toBe(86_400_000)
+    })
+    it('widens one step at a time, and stops at ninety days', () => {
+        expect(widerRange('1h')).toBe('6h')
+        expect(widerRange('7d')).toBe('30d')
+        expect(widerRange('90d')).toBeUndefined()
     })
     it('labels buckets in UTC', () => {
         expect(bucketLabel('2026-10-09T14:05:00Z', 'hour', '1d')).toBe('14:05')

@@ -1,23 +1,14 @@
-import { ShieldAlert } from 'lucide-react'
-
-import {
-    Alert,
-    AlertDescription,
-} from '@n0safe-labs/ui/components/shadcn/alert'
-
 /**
- * The one read-only statement for the configuration pages: a viewer keeps the
- * fields visible (disabled) and is told which capability is missing, instead of
- * filling a form that the API will refuse.
+ * The one read-only statement for the configuration sections. A viewer keeps the
+ * fields visible (disabled) and is told which capability is missing — a missing
+ * permission, never a missing contract field (wave-4/09 §4.2).
  */
 export function ConfigurationReadOnlyNote() {
     return (
-        <Alert>
-            <ShieldAlert className="size-4" />
-            <AlertDescription>
-                These settings are read-only. Changing them requires the{' '}
-                <code>service:update</code> permission on this project.
-            </AlertDescription>
-        </Alert>
+        <p className="text-muted-foreground text-sm">
+            Read-only. Changing these settings needs the{' '}
+            <code className="font-mono text-xs">service:update</code> permission
+            on this project.
+        </p>
     )
 }

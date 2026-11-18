@@ -4,6 +4,7 @@ import { page } from '@/lib/server/loader'
 import { prefetch } from '@/lib/server/query'
 import { AuthDashboardOperationsDelivery } from '@/routes'
 
+import { DELIVERY_FRAME_DESCRIPTION } from './_utils/delivery-copy'
 import { OperationsDeliveryView } from './delivery-view'
 
 /**
@@ -19,9 +20,10 @@ export default AuthDashboardOperationsDelivery.Route(
         {
             fallback: (
                 <PageFrame
+                    template="list"
                     eyebrow="Operations"
                     title="Delivery"
-                    description="Where alerts are delivered and which events each channel receives. A target is write-only: the list shows a mask, never the URL or secret."
+                    description={DELIVERY_FRAME_DESCRIPTION}
                 />
             ),
             loader: async ({ queryClient }) => {

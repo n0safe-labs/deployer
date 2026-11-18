@@ -3,135 +3,222 @@
 import { ArrowUpRight } from 'lucide-react'
 import Link from 'next/link'
 
-import { Button } from '@n0safe-labs/ui/components/shadcn/button'
-import { Skeleton } from '@n0safe-labs/ui/components/shadcn/skeleton'
+import type { AttentionItem } from '@deployer/bff-contracts'
 
-import { StatusDot } from '@/components/dashboard'
-import { useAttention } from '@/domains/attention/hooks'
+import { PageError } from '@/components/dashboard/PageStates'
+import { Time } from '@/components/dashboard/relative-time'
+import { ContentReserve } from '@/components/dashboard/Skeletons'
+import { cn } from '@/lib/utils'
+import { AuthDashboardOperations } from '@/routes'
 
-import { Panel, PanelHeader } from './panel'
-import { RelativeTime } from '@/components/dashboard/relative-time'
+import { QUEUE_PREVIEW_LIMIT } from '../_utils/thesis'
 
-/** One viewport holds five rows; the rest live in the operations inbox. */
-const QUEUE_LIMIT = 5
+export type QueueMode = 'all' | 'mine'
+
+/** One trailing verb per row; the row itself is the link to the object. */
+const VERB: Record<AttentionItem['kind'], string> = {
+    approval: 'Review',
+    admission: 'Review',
+    deployment: 'Open run',
+    node: 'Open fleet',
+    edge: 'Open edge',
+    mesh: 'Open mesh',
+}
+
+const DOT = {
+    blocking: 'bg-status-danger',
+    action: 'bg-status-pending',
+} as const
+
+function QueueRow({
+    item,
+    canClose,
+    focused,
+}: {
+    item: AttentionItem
+    canClose: boolean
+    focused: boolean
+}) {
+    return (
+        <Link
+            href={item.href}
+            data-focus={focused ? '' : undefined}
+            className="focus-visible:outline-ring hover:bg-accent/25 focus-visible:bg-accent/25 data-[focus]:bg-accent/15 flex items-start gap-3 px-3 py-3 transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2"
+        >
+            <span
+                aria-hidden
+                className={cn(
+                    'mt-1.5 size-2 shrink-0 rounded-full',
+                    DOT[item.severity]
+                )}
+            />
+            <div className="min-w-0 flex-1">
+                <p className="text-sm leading-5 font-medium">{item.title}</p>
+                <p className="text-muted-foreground mt-0.5 text-xs leading-relaxed text-pretty">
+                    {item.detail}
+                </p>
+                <p className="text-muted-foreground mt-1 flex flex-wrap items-baseline gap-x-2 text-xs">
+                    <Time iso={item.createdAt} />
+                    {item.seenAt === null ? (
+                        <span className="text-foreground font-medium">new</span>
+                    ) : null}
+                    <span>
+                        ·{' '}
+                        {canClose ? (
+                            'you can close this'
+                        ) : (
+                            <>
+                                needs{' '}
+                                <span className="font-mono">
+                                    {item.owner.capability}
+                                </span>
+                            </>
+                        )}
+                    </span>
+                </p>
+            </div>
+            <span className="text-muted-foreground flex shrink-0 items-center gap-1 text-xs font-medium">
+                {VERB[item.kind]}
+                <ArrowUpRight className="size-3" aria-hidden />
+            </span>
+        </Link>
+    )
+}
+
+function emptyCopy(
+    total: number,
+    mode: QueueMode,
+    notChecked: readonly string[]
+): string {
+    if (total > 0 && mode === 'mine') return 'No open row is yours to close.'
+    if (total > 0) return 'Nothing is waiting on a human.'
+    return notChecked.length === 0
+        ? 'Nothing is waiting on a human.'
+        : 'Nothing open. Some sources were not read.'
+}
 
 /**
- * "Needs you" — the server-derived attention queue.
+ * "Needs you" — the server-derived queue, capped at five rows.
  *
- * The rows are not re-derived here: the BFF fans out to approvals, admissions,
- * the newest deployment per service and the edge/mesh, and returns one ordered
- * list. The page only caps it. `sections` reports per-source success, so a
- * source that failed is named instead of being read as "nothing found".
+ * The rows are the BFF's, not a re-derivation: severity, owner capability, age
+ * and href all come from `bff.attention.list`, so this block cannot disagree
+ * with the inbox or the bell. It adds the one thing the contract leaves to the
+ * client — whether *this* session holds the capability that closes the row.
+ *
+ * The empty copy appears only when the sources that answered are empty too; a
+ * source that failed is the band's `not checked` ledger, never "nothing here".
  */
-export function AttentionQueue() {
-    const attention = useAttention('open')
-    const total = attention.data?.items.length ?? 0
-    const items = (attention.data?.items ?? []).slice(0, QUEUE_LIMIT)
-    const unread = (attention.data?.sections ?? []).filter(
-        (section) => !section.ok
-    )
+export function AttentionQueue({
+    items,
+    capabilities,
+    notChecked,
+    mode,
+    onModeChange,
+    focus,
+    pending,
+    error,
+    onRetry,
+}: {
+    items: readonly AttentionItem[]
+    capabilities: ReadonlySet<string>
+    notChecked: readonly string[]
+    mode: QueueMode
+    onModeChange: (mode: QueueMode) => void
+    focus: string | null
+    pending: boolean
+    error: boolean
+    onRetry: () => void
+}) {
+    const visible =
+        mode === 'mine'
+            ? items.filter((item) => capabilities.has(item.owner.capability))
+            : items
+    const rows = visible.slice(0, QUEUE_PREVIEW_LIMIT)
+    const newCount = visible.filter((item) => item.seenAt === null).length
+    const counts =
+        visible.length === 0
+            ? '0 open'
+            : `${String(visible.length)} open${
+                  newCount > 0 ? ` · ${String(newCount)} new` : ''
+              }`
 
     return (
-        <Panel>
-            <PanelHeader
-                title="Needs you"
-                meta={
-                    attention.data === undefined
-                        ? undefined
-                        : total > QUEUE_LIMIT
-                          ? `${String(QUEUE_LIMIT)} of ${String(total)} open`
-                          : `${String(total)} open`
-                }
-            />
-
-            {attention.isPending ? (
-                <div aria-busy="true" className="divide-border/40 divide-y">
-                    {[0, 1, 2].map((i) => (
-                        <div
-                            key={i}
-                            className="flex items-start gap-3 px-4 py-3"
+        <section className="border-border/60 border-t pt-3">
+            <header className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 px-3">
+                <div className="flex items-baseline gap-2">
+                    <h2 className="font-display text-sm font-semibold">
+                        Needs you
+                    </h2>
+                    <span className="text-muted-foreground text-xs tabular-nums">
+                        {counts}
+                    </span>
+                </div>
+                <div
+                    role="group"
+                    aria-label="Queue scope"
+                    className="flex items-center gap-1 text-xs"
+                >
+                    {(['mine', 'all'] as const).map((value) => (
+                        <button
+                            key={value}
+                            type="button"
+                            aria-pressed={mode === value}
+                            onClick={() => {
+                                onModeChange(value)
+                            }}
+                            className={cn(
+                                'focus-visible:outline-ring rounded px-1.5 py-0.5 capitalize focus-visible:outline-2',
+                                mode === value
+                                    ? 'text-foreground font-medium'
+                                    : 'text-muted-foreground hover:text-foreground'
+                            )}
                         >
-                            <Skeleton className="mt-1 size-2 rounded-full" />
-                            <div className="flex-1 space-y-1.5">
-                                <Skeleton className="h-3.5 w-56 max-w-full" />
-                                <Skeleton className="h-3 w-80 max-w-full" />
-                            </div>
-                        </div>
+                            {value === 'mine' ? 'Mine' : 'All'}
+                        </button>
                     ))}
                 </div>
-            ) : attention.isError ? (
-                <div className="flex flex-wrap items-center gap-3 px-4 py-3">
-                    <p className="text-muted-foreground flex-1 text-sm">
-                        The attention queue could not be read.
-                    </p>
-                    <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => {
-                            void attention.refetch()
-                        }}
-                    >
-                        Try again
-                    </Button>
-                </div>
+            </header>
+
+            {pending ? (
+                <ContentReserve
+                    shape="lines"
+                    count={3}
+                    label="Reading the queue…"
+                    className="mt-2"
+                />
+            ) : error ? (
+                <PageError
+                    register="blocked"
+                    title="The queue could not be read"
+                    message="The attention sources did not answer. Nothing here is evidence that nothing is wrong."
+                    onRetry={onRetry}
+                />
+            ) : rows.length === 0 ? (
+                <p className="text-muted-foreground px-3 py-4 text-sm">
+                    {emptyCopy(items.length, mode, notChecked)}
+                </p>
             ) : (
-                <>
-                    {items.length === 0 ? (
-                        <p className="text-muted-foreground px-4 py-3 text-sm">
-                            {unread.length === 0
-                                ? 'Nothing is waiting on a human.'
-                                : 'No open row from the sources that answered.'}
-                        </p>
-                    ) : (
-                        <ul className="divide-border/40 divide-y">
-                            {items.map((item) => (
-                                <li key={item.id}>
-                                    <Link
-                                        href={item.href}
-                                        className="hover:bg-accent/25 focus-visible:bg-accent/25 focus-visible:outline-ring flex items-start gap-3 px-4 py-3 transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2"
-                                    >
-                                        <StatusDot
-                                            tone={
-                                                item.severity === 'blocking'
-                                                    ? 'danger'
-                                                    : 'pending'
-                                            }
-                                            className="mt-1.5"
-                                        />
-                                        <div className="min-w-0 flex-1">
-                                            <p className="text-sm font-medium">
-                                                {item.title}
-                                            </p>
-                                            <p className="text-muted-foreground mt-0.5 text-xs leading-relaxed text-pretty">
-                                                {item.detail}
-                                            </p>
-                                            <p className="text-muted-foreground mt-1 text-xs">
-                                                first seen{' '}
-                                                <RelativeTime
-                                                    value={item.createdAt}
-                                                />
-                                            </p>
-                                        </div>
-                                        <ArrowUpRight
-                                            className="text-muted-foreground mt-1 size-3.5 shrink-0"
-                                            aria-hidden
-                                        />
-                                    </Link>
-                                </li>
-                            ))}
-                        </ul>
-                    )}
-                    {unread.length > 0 ? (
-                        <p className="border-border/50 text-muted-foreground border-t px-4 py-2 text-xs">
-                            Not checked:{' '}
-                            {unread
-                                .map((section) => section.name)
-                                .join(', ')}
-                            .
-                        </p>
-                    ) : null}
-                </>
+                <ul className="divide-border/40 mt-1 divide-y">
+                    {rows.map((item) => (
+                        <li key={item.id}>
+                            <QueueRow
+                                item={item}
+                                canClose={capabilities.has(
+                                    item.owner.capability
+                                )}
+                                focused={focus === item.id}
+                            />
+                        </li>
+                    ))}
+                </ul>
             )}
-        </Panel>
+
+            {!pending && !error && visible.length > QUEUE_PREVIEW_LIMIT ? (
+                <AuthDashboardOperations.Link className="text-muted-foreground hover:text-foreground focus-visible:outline-ring mt-1 inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium focus-visible:outline-2">
+                    All {String(visible.length)} in Operations
+                    <ArrowUpRight className="size-3" aria-hidden />
+                </AuthDashboardOperations.Link>
+            ) : null}
+        </section>
     )
 }

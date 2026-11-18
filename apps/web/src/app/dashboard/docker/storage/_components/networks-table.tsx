@@ -1,216 +1,180 @@
 'use client'
 
-import { Network as NetworkIcon } from 'lucide-react'
+import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
 
 import type { DockerNetwork } from '@deployer/contracts-entities'
-import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
+
+import { EmptyState } from '@/components/dashboard'
+import { Time } from '@/components/dashboard/relative-time'
 import {
-    Table,
-    TableBody,
-    TableCell,
-    TableHead,
-    TableHeader,
-    TableRow,
-} from '@n0safe-labs/ui/components/shadcn/table'
+    DataTableShell,
+    type DataTableColumn,
+    type DataTableSort,
+} from '@/components/data-table/DataTableShell'
+import { formatNumber } from '@/lib/format'
 
-import { EmptyState, FilteredEmptyState } from '@/components/dashboard'
+import type { NetworkSort } from '../_utils/networks'
 
-import { DockerCopyButton } from '../../_components/docker-copy-button'
-import { DockerTableSkeleton } from '../../_components/docker-loading-states'
-import { DockerNetworkDetailModalTrigger } from '../../_components/docker-network-detail-modal'
-import { RelativeTime } from '@/components/dashboard/relative-time'
-import { shortId } from '../../_utils/format'
-import { isBuiltInNetwork } from '../_utils/networks'
-
-const LINK_BUTTON =
-    'inline-flex h-9 items-center rounded-md border border-border/60 px-3 text-sm hover:bg-muted hover:no-underline'
-
+/**
+ * Networks split into the rows the engine created and the three Docker creates
+ * on every node. The built-ins are a separate table under a `Built-in` heading:
+ * they exist forever, so mixing them into the removable list made `unused` look
+ * like a cleanup queue it could never clear.
+ */
 export function NetworksTable({
     rows,
+    builtIn,
+    sort,
+    onSortChange,
+    onOpen,
     isLoading,
+    isFetching,
+    error,
+    onRetry,
     hasFilters,
-    totalCount,
     onClearFilters,
 }: {
     rows: readonly DockerNetwork[]
+    builtIn: readonly DockerNetwork[]
+    sort: NetworkSort
+    onSortChange: (next: DataTableSort) => void
+    onOpen: (id: string) => void
     isLoading: boolean
-    /** True when a search/view filter is applied: decides empty vs filtered-empty. */
+    isFetching: boolean
+    /** Unknown on purpose: the ORPC hook types it that way. */
+    error: unknown
+    onRetry: () => void
     hasFilters: boolean
-    totalCount: number
     onClearFilters: () => void
 }) {
-    if (isLoading)
-        return (
-            <DockerTableSkeleton
-                columns={6}
-                label="Loading networks from this node…"
-            />
-        )
-    if (totalCount === 0) {
-        return (
-            <EmptyState
-                icon={NetworkIcon}
-                title="No networks on this node"
-                description="Docker normally always has bridge, host and none. An empty list usually means the engine could not be read."
-            />
-        )
-    }
-    if (rows.length === 0 && hasFilters)
-        return (
-            <FilteredEmptyState
-                label="No networks match these filters."
-                onClear={onClearFilters}
-            />
-        )
+    const columns: DataTableColumn<DockerNetwork>[] = [
+        {
+            id: 'network',
+            header: 'Network',
+            priority: 1,
+            sortKey: 'name',
+            cell: (network) => (
+                <div className="flex flex-wrap items-center gap-2">
+                    <button
+                        type="button"
+                        aria-label={`Open network ${network.name}`}
+                        onClick={() => {
+                            onOpen(network.id)
+                        }}
+                        className="text-left font-mono text-sm font-medium break-all underline-offset-4 hover:underline"
+                    >
+                        {network.name}
+                    </button>
+                    {network.internal ? (
+                        <Badge variant="outline">internal</Badge>
+                    ) : null}
+                </div>
+            ),
+        },
+        {
+            id: 'driver',
+            header: 'Driver',
+            priority: 2,
+            sortKey: 'driver',
+            cell: (network) => (
+                <span className="font-mono text-xs">{network.driver}</span>
+            ),
+        },
+        {
+            id: 'subnet',
+            header: 'Subnet',
+            priority: 3,
+            sortKey: 'subnet',
+            cell: (network) =>
+                network.subnet === null ? (
+                    <span className="text-muted-foreground">—</span>
+                ) : (
+                    <span className="font-mono text-xs">{network.subnet}</span>
+                ),
+        },
+        {
+            id: 'attached',
+            header: 'Attached',
+            align: 'end',
+            priority: 4,
+            sortKey: 'attached',
+            className: 'tabular-nums',
+            cell: (network) =>
+                network.containerIds.length === 0 ? (
+                    <span className="text-muted-foreground">unused</span>
+                ) : (
+                    `${formatNumber(network.containerIds.length)} container${network.containerIds.length === 1 ? '' : 's'}`
+                ),
+        },
+        {
+            id: 'created',
+            header: 'Created',
+            priority: 5,
+            sortKey: 'created',
+            cell: (network) => (
+                <Time
+                    iso={network.createdAt}
+                    className="text-muted-foreground text-sm"
+                />
+            ),
+        },
+    ]
+
+    const shell = (
+        <DataTableShell
+            label="Networks on this node"
+            rows={rows}
+            columns={columns}
+            rowKey={(network) => network.id}
+            sort={{ key: sort.key, dir: sort.direction }}
+            onSortChange={onSortChange}
+            stickyHeader
+            mobileFamily="B"
+            isLoading={isLoading}
+            isFetching={isFetching}
+            error={error}
+            onRetry={onRetry}
+            empty={
+                <EmptyState
+                    title="No networks on this node"
+                    reason="Docker normally always has bridge, host and none. An empty list usually means the engine could not be read."
+                />
+            }
+            filtered={{
+                active: hasFilters,
+                onClear: onClearFilters,
+                label: 'No networks match these filters.',
+            }}
+        />
+    )
+
+    if (builtIn.length === 0) return shell
 
     return (
-        <>
-            {/* Below md a 6-column table is unreadable: name, badges and the facts that triage needs. */}
-            <ul className="divide-border/60 divide-y md:hidden">
-                {rows.map((network) => (
-                    <li key={network.id} className="space-y-1.5 px-3 py-3">
-                        <div className="flex flex-wrap items-center gap-2">
-                            <DockerNetworkDetailModalTrigger
-                                id={network.id}
-                                className="font-mono text-sm font-medium underline-offset-4 hover:underline"
-                            >
-                                {network.name}
-                            </DockerNetworkDetailModalTrigger>
-                            {isBuiltInNetwork(network.name) ? (
-                                <Badge variant="outline">built-in</Badge>
-                            ) : null}
-                            {network.internal ? (
-                                <Badge variant="outline">internal</Badge>
-                            ) : null}
-                        </div>
-                        <div className="text-muted-foreground flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[13px]">
-                            <span className="font-mono">{network.driver}</span>
-                            <span className="font-mono">
-                                {network.subnet ?? 'no subnet'}
-                            </span>
-                            <span>
-                                {network.containerIds.length > 0
-                                    ? `${String(network.containerIds.length)} container${network.containerIds.length === 1 ? '' : 's'}`
-                                    : 'unused'}
-                            </span>
-                            <RelativeTime value={network.createdAt} />
-                        </div>
-                        <DockerNetworkDetailModalTrigger
-                            id={network.id}
-                            className={LINK_BUTTON}
-                        >
-                            Inspect
-                        </DockerNetworkDetailModalTrigger>
-                    </li>
-                ))}
-            </ul>
-
-            <div
-                role="region"
-                tabIndex={0}
-                aria-label="Networks on this node (scrolls horizontally)"
-                className="focus-visible:ring-ring/60 hidden max-h-[65dvh] min-h-40 overflow-auto focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset md:block"
-            >
-                <Table
-                    stickyHeader
-                    containerClassName="contents"
-                    aria-label="Networks on this node"
+        <div className="space-y-6">
+            {shell}
+            <section aria-labelledby="built-in-networks" className="space-y-2">
+                <h2
+                    id="built-in-networks"
+                    className="text-sm font-medium tracking-wide"
                 >
-                    <TableHeader>
-                        <TableRow>
-                            <TableHead>Network</TableHead>
-                            <TableHead>Driver</TableHead>
-                            <TableHead>Subnet</TableHead>
-                            <TableHead className="text-right">
-                                Containers
-                            </TableHead>
-                            <TableHead>Created</TableHead>
-                            <TableHead>Inspect</TableHead>
-                        </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                        {rows.map((network) => (
-                            <TableRow key={network.id}>
-                                <TableCell>
-                                    <div className="flex flex-wrap items-center gap-2">
-                                        <DockerNetworkDetailModalTrigger
-                                            id={network.id}
-                                            className="font-mono text-sm font-medium underline-offset-4 hover:underline"
-                                        >
-                                            {network.name}
-                                        </DockerNetworkDetailModalTrigger>
-                                        {isBuiltInNetwork(network.name) ? (
-                                            <Badge
-                                                variant="outline"
-                                                title="Docker creates this network and does not allow removing it"
-                                            >
-                                                built-in
-                                            </Badge>
-                                        ) : null}
-                                        {network.internal ? (
-                                            <Badge
-                                                variant="outline"
-                                                title="Containers on an internal network cannot reach the outside world"
-                                            >
-                                                internal
-                                            </Badge>
-                                        ) : null}
-                                    </div>
-                                    <span className="text-muted-foreground inline-flex items-center gap-1 text-xs">
-                                        <code
-                                            className="font-mono"
-                                            title={network.id}
-                                        >
-                                            {shortId(network.id)}
-                                        </code>
-                                        <DockerCopyButton
-                                            value={network.id}
-                                            label="network ID"
-                                        />
-                                    </span>
-                                </TableCell>
-                                <TableCell>
-                                    <span className="font-mono text-xs">
-                                        {network.driver}
-                                    </span>
-                                    <span className="text-muted-foreground ml-1 text-xs">
-                                        {network.scope}
-                                    </span>
-                                </TableCell>
-                                <TableCell className="font-mono text-xs">
-                                    {network.subnet ?? (
-                                        <span className="text-muted-foreground">
-                                            —
-                                        </span>
-                                    )}
-                                </TableCell>
-                                <TableCell className="text-right tabular-nums">
-                                    {network.containerIds.length > 0 ? (
-                                        network.containerIds.length
-                                    ) : (
-                                        <span className="text-muted-foreground">
-                                            unused
-                                        </span>
-                                    )}
-                                </TableCell>
-                                <TableCell className="text-muted-foreground text-sm">
-                                    <RelativeTime
-                                        value={network.createdAt}
-                                    />
-                                </TableCell>
-                                <TableCell>
-                                    <DockerNetworkDetailModalTrigger
-                                        id={network.id}
-                                        className={LINK_BUTTON}
-                                    >
-                                        Inspect
-                                    </DockerNetworkDetailModalTrigger>
-                                </TableCell>
-                            </TableRow>
-                        ))}
-                    </TableBody>
-                </Table>
-            </div>
-        </>
+                    Built-in
+                </h2>
+                <p className="text-muted-foreground max-w-prose text-sm">
+                    Docker creates these on every node and does not allow
+                    removing them, so they never appear under Unused.
+                </p>
+                <DataTableShell
+                    label="Built-in networks"
+                    rows={builtIn}
+                    columns={columns}
+                    rowKey={(network) => network.id}
+                    sort={{ key: sort.key, dir: sort.direction }}
+                    onSortChange={onSortChange}
+                    mobileFamily="B"
+                    empty={null}
+                />
+            </section>
+        </div>
     )
 }

@@ -185,4 +185,32 @@ describe('network lane register', () => {
         expect(unknown?.textContent).toBe('Not checked')
         expect(container.querySelector('[data-lane-state="paused"]')).toBeNull()
     })
+
+    it('says a serving lane has no door when the agent reports the door absent', async () => {
+        const { container } = mount({
+            ...populatedIngress,
+            mesh: {
+                ...populatedIngress.mesh,
+                doors: [
+                    {
+                        lane: 'local',
+                        container: 'door-local',
+                        bindAddress: '127.0.0.1',
+                        port: 80,
+                        state: 'absent',
+                        detail: 'container removed',
+                    },
+                ],
+            },
+        })
+        await act(async () => {
+            await Promise.resolve()
+        })
+
+        const serving = container.querySelector('[data-lane-state="serving"]')
+        expect(serving?.textContent).toBe('Serving (door absent)')
+        expect(
+            screen.getAllByText('127.0.0.1:80 absent').length
+        ).toBeGreaterThan(0)
+    })
 })

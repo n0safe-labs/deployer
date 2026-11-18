@@ -1,72 +1,58 @@
 'use client'
 
-import {
-    FolderKanban,
-    Pencil,
-    Plus,
-    Search,
-    Settings,
-    Trash2,
-} from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { MoreHorizontal, Plus } from 'lucide-react'
+import Link from 'next/link'
+import { useState } from 'react'
 import { toast } from 'sonner'
 
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
-import { Card, CardContent } from '@n0safe-labs/ui/components/shadcn/card'
-import { Input } from '@n0safe-labs/ui/components/shadcn/input'
 import {
-    Select,
-    SelectContent,
-    SelectItem,
-    SelectTrigger,
-    SelectValue,
-} from '@n0safe-labs/ui/components/shadcn/select'
-import {
-    Table,
-    TableBody,
-    TableCell,
-    TableHead,
-    TableHeader,
-    TableRow,
-} from '@n0safe-labs/ui/components/shadcn/table'
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuSeparator,
+    DropdownMenuTrigger,
+} from '@n0safe-labs/ui/components/shadcn/dropdown-menu'
 
+import { EmptyState, PageFrame } from '@/components/dashboard'
+import { FilterBar } from '@/components/dashboard/filters/FilterBar'
+import { Time } from '@/components/dashboard/relative-time'
+import { Status } from '@/components/dashboard/status/Status'
 import {
-    PageFrame,
-    PageHeader,
-    EmptyState,
-    FilteredEmptyState,
-    Freshness,
-    ScopeLabel,
-    StatusBadge,
-    StreamReconnectBanner,
-} from '@/components/dashboard'
+    DataTableShell,
+    type DataTableColumn,
+    type DataTableSort,
+} from '@/components/data-table/DataTableShell'
 import {
-    useProjectListSuspense,
     useCreateProject,
-    useUpdateProject,
     useDeleteProject,
+    useProjectListSuspense,
     useProjectStreamInvalidation,
+    useTransferProjectOwnership,
+    useUpdateProject,
 } from '@/domains/project/hooks'
 import { useCan } from '@/lib/access/permissions'
 import { useSession } from '@/lib/auth'
+import { formatNumber } from '@/lib/format'
+import { formatSort, listQuerySchema, useListQuery } from '@/lib/query'
 import {
-    AuthDashboardDeployments,
     AuthDashboardProjectsProjectId,
     AuthDashboardProjectsProjectIdSettings,
 } from '@/routes'
 
 import {
-    ProjectFormDialog,
     DeleteProjectDialog,
+    ProjectFormSheet,
+    TransferProjectDialog,
+    type ProjectFormValues,
 } from './_components/list/project-dialogs'
-import { IdChip } from './_components/workload/CopyButton'
-import { RelativeTime } from '@/components/dashboard/relative-time'
 import { errorReason } from './_components/workload/WorkloadStates'
 import {
-    canDeleteProject,
-    matchesProjectQuery,
-    sortProjects,
-    type ProjectSortKey,
+    PROJECT_PAGE_SIZE,
+    projectListInput,
+    projectListSort,
+    projectRunHref,
+    type ProjectRow,
 } from './_utils/project-overview'
 
 type DialogState =
@@ -74,51 +60,116 @@ type DialogState =
     | { kind: 'create' }
     | { kind: 'edit'; id: string }
     | { kind: 'delete'; id: string }
+    | { kind: 'transfer'; id: string }
 
-export const DEPLOYMENT_WINDOW = 100
+const HEADER = {
+    eyebrow: 'Workloads',
+    title: 'Projects',
+    description:
+        'Each project groups the services, environments and domains of one product.',
+} as const
 
 export function ProjectsSkeleton() {
+    return <PageFrame template="list" {...HEADER} shape="table" rows={8} />
+}
+
+/** Row verbs resolve on the row alone: the API's owner tests, plus copy. */
+function ProjectActions({
+    project,
+    isOwner,
+    onRename,
+    onTransfer,
+    onDelete,
+}: {
+    project: ProjectRow
+    isOwner: boolean
+    onRename: () => void
+    onTransfer: () => void
+    onDelete: () => void
+}) {
     return (
-        <PageFrame
-            eyebrow="Workloads"
-            title="Projects"
-            description="A project groups the services, environments and domains of one product. Open one to deploy, configure or watch its services."
-        />
+        <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+                <Button
+                    variant="ghost"
+                    size="icon"
+                    className="size-8"
+                    aria-label={`Actions for ${project.name}`}
+                >
+                    <MoreHorizontal className="size-4" aria-hidden />
+                </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-44">
+                <DropdownMenuItem asChild>
+                    <AuthDashboardProjectsProjectId.Link projectId={project.id}>
+                        Open
+                    </AuthDashboardProjectsProjectId.Link>
+                </DropdownMenuItem>
+                <DropdownMenuItem asChild>
+                    <AuthDashboardProjectsProjectIdSettings.Link
+                        projectId={project.id}
+                    >
+                        Settings
+                    </AuthDashboardProjectsProjectIdSettings.Link>
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                    onSelect={() => {
+                        void navigator.clipboard.writeText(project.id)
+                        toast.success('Project id copied')
+                    }}
+                >
+                    Copy id
+                </DropdownMenuItem>
+                {isOwner ? (
+                    <>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem onSelect={onRename}>
+                            Rename
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onSelect={onTransfer}>
+                            Transfer ownership
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                            variant="destructive"
+                            onSelect={onDelete}
+                        >
+                            Delete
+                        </DropdownMenuItem>
+                    </>
+                ) : null}
+            </DropdownMenuContent>
+        </DropdownMenu>
     )
 }
 
 export function DashboardProjectsView() {
+    // The URL is the only state: search, sort and page survive reload and back.
+    const query = useListQuery(listQuerySchema, { mode: 'ledger' })
+    const order = projectListSort(query.params.sort)
+
     // One read: every count and the latest run arrive on the project row.
-    const projectsQuery = useProjectListSuspense({
-        query: { limit: 100, offset: 0 },
-    })
+    const projectsQuery = useProjectListSuspense(
+        projectListInput({
+            q: query.params.q,
+            sort: query.params.sort,
+            page: query.params.page,
+        })
+    )
     const createProject = useCreateProject()
     const updateProject = useUpdateProject()
     const deleteProject = useDeleteProject()
+    const transferProject = useTransferProjectOwnership()
     const { data: session } = useSession()
-    const stream = useProjectStreamInvalidation(session?.user.id ?? null)
+    useProjectStreamInvalidation(session?.user.id ?? null)
     const canCreateProject = useCan('project:create')
-    const canManageAnyProject = useCan('project:write')
     const currentUserId = session?.user.id ?? null
-    const ownsProject = (ownerId: string | undefined) =>
-        currentUserId !== null && ownerId === currentUserId
 
-    const [search, setSearch] = useState('')
-    const [sort, setSort] = useState<ProjectSortKey>('updated')
     const [dialog, setDialog] = useState<DialogState>({ kind: 'none' })
+    const [formError, setFormError] = useState<string | null>(null)
 
-    const projects = useMemo(
-        () => projectsQuery.data.data,
-        [projectsQuery.data]
-    )
-    const visible = useMemo(
-        () =>
-            sortProjects(
-                projects.filter((p) => matchesProjectQuery(p, search)),
-                sort
-            ),
-        [projects, search, sort]
-    )
+    const projects = projectsQuery.data.data
+    const total = projectsQuery.data.meta.total
+    const pages = Math.max(1, Math.ceil(total / PROJECT_PAGE_SIZE))
 
     const editing =
         dialog.kind === 'edit'
@@ -128,14 +179,21 @@ export function DashboardProjectsView() {
         dialog.kind === 'delete'
             ? (projects.find((p) => p.id === dialog.id) ?? null)
             : null
+    const transferring =
+        dialog.kind === 'transfer'
+            ? (projects.find((p) => p.id === dialog.id) ?? null)
+            : null
+
     const closeDialog = () => {
+        setFormError(null)
         setDialog({ kind: 'none' })
     }
+    const openDialog = (next: DialogState) => {
+        setFormError(null)
+        setDialog(next)
+    }
 
-    const handleCreate = async (values: {
-        name: string
-        description: string
-    }) => {
+    const handleCreate = async (values: ProjectFormValues) => {
         try {
             await createProject.mutateAsync({
                 name: values.name,
@@ -144,16 +202,11 @@ export function DashboardProjectsView() {
             toast.success(`Project “${values.name}” created`)
             closeDialog()
         } catch (err) {
-            toast.error('Could not create the project', {
-                description: errorReason(err),
-            })
+            setFormError(errorReason(err))
         }
     }
 
-    const handleUpdate = async (values: {
-        name: string
-        description: string
-    }) => {
+    const handleUpdate = async (values: ProjectFormValues) => {
         if (!editing) return
         try {
             await updateProject.mutateAsync({
@@ -164,328 +217,227 @@ export function DashboardProjectsView() {
             toast.success('Project updated')
             closeDialog()
         } catch (err) {
-            toast.error('Could not update the project', {
-                description: errorReason(err),
-            })
+            setFormError(errorReason(err))
         }
     }
 
     const handleDelete = async () => {
         if (!deleting) return
-        try {
-            await deleteProject.mutateAsync({ params: { id: deleting.id } })
-            toast.success(`Project “${deleting.name}” deleted`)
-            closeDialog()
-        } catch (err) {
-            toast.error('Could not delete the project', {
-                description: errorReason(err),
-            })
-        }
+        await deleteProject.mutateAsync({ params: { id: deleting.id } })
+        toast.success(`Project “${deleting.name}” deleted`)
+        closeDialog()
     }
 
-    const hasFilters = search.trim().length > 0
+    const handleTransfer = async (userId: string) => {
+        if (!transferring) return
+        await transferProject.mutateAsync({
+            params: { id: transferring.id },
+            body: { userId },
+        })
+        toast.success(`“${transferring.name}” transferred`)
+        closeDialog()
+    }
+
+    const columns: readonly DataTableColumn<ProjectRow>[] = [
+        {
+            id: 'project',
+            header: 'Project',
+            priority: 1,
+            sortKey: 'name',
+            cell: (project) => (
+                <div className="min-w-0">
+                    <AuthDashboardProjectsProjectId.Link
+                        projectId={project.id}
+                        className="font-medium hover:underline"
+                    >
+                        {project.name}
+                    </AuthDashboardProjectsProjectId.Link>
+                    {project.description ? (
+                        <p
+                            className="text-muted-foreground truncate text-xs"
+                            title={project.description}
+                        >
+                            {project.description}
+                        </p>
+                    ) : null}
+                </div>
+            ),
+        },
+        {
+            id: 'services',
+            header: 'Services',
+            priority: 2,
+            align: 'end',
+            cell: (project) => (
+                <span className="tabular-nums">
+                    {formatNumber(project._count.services)}
+                </span>
+            ),
+        },
+        {
+            id: 'lastRun',
+            header: 'Last run',
+            priority: 3,
+            cell: (project) => {
+                const last = project.latestDeployment
+                if (!last) {
+                    return (
+                        <span className="text-muted-foreground text-xs">
+                            Never deployed
+                        </span>
+                    )
+                }
+                return (
+                    <span className="flex items-center gap-2">
+                        <Status
+                            model="deployment"
+                            value={last.status}
+                            form="badge"
+                            size="sm"
+                        />
+                        <Link
+                            href={projectRunHref(last.id)}
+                            className="text-muted-foreground hover:text-foreground text-xs hover:underline"
+                        >
+                            <Time iso={last.createdAt} />
+                        </Link>
+                    </span>
+                )
+            },
+        },
+        {
+            id: 'updated',
+            header: 'Updated',
+            priority: 4,
+            sortKey: 'updatedAt',
+            cell: (project) => (
+                <Time
+                    iso={project.updatedAt}
+                    className="text-muted-foreground text-xs"
+                />
+            ),
+        },
+    ]
+
+    const sort: DataTableSort = { key: order.key, dir: order.dir }
 
     return (
-        <div className="space-y-5">
-            <PageHeader
-                eyebrow="Workloads"
-                title="Projects"
-                description="A project groups the services, environments and domains of one product. Open one to deploy, configure or watch its services."
-                badge={<ScopeLabel scope="mesh" />}
-                actions={
-                    <>
-                        <Freshness
-                            dataUpdatedAt={projectsQuery.dataUpdatedAt}
-                        />
-                        <Button asChild variant="outline">
-                            <AuthDashboardDeployments.Link>
-                                All deployments
-                            </AuthDashboardDeployments.Link>
-                        </Button>
-                        <Button
-                            onClick={() => {
-                                setDialog({ kind: 'create' })
-                            }}
-                            disabled={!canCreateProject}
-                        >
-                            <Plus className="mr-1.5 size-4" />
-                            New project
-                        </Button>
-                    </>
-                }
-            />
-
-            <StreamReconnectBanner
-                status={stream.status}
-                lastEventAt={stream.lastEventAt}
-                lastError={stream.error?.message ?? null}
-            />
-
-            {projects.length === 0 ? (
-                <EmptyState
-                    icon={FolderKanban}
-                    title="No projects yet"
-                    description="A project is where your services live. Create one, then add a service from a Git repository, an image or an upload."
-                    action={
-                        canCreateProject
-                            ? {
-                                  label: 'Create your first project',
-                                  onClick: () => {
-                                      setDialog({ kind: 'create' })
-                                  },
-                              }
-                            : undefined
-                    }
+        <PageFrame
+            template="list"
+            {...HEADER}
+            actions={
+                canCreateProject ? (
+                    <Button
+                        onClick={() => {
+                            openDialog({ kind: 'create' })
+                        }}
+                    >
+                        <Plus className="mr-1.5 size-4" aria-hidden />
+                        New project
+                    </Button>
+                ) : null
+            }
+        >
+            <div className="space-y-3">
+                <FilterBar
+                    query={query}
+                    searchPlaceholder="Search projects by name"
                 />
-            ) : (
-                <Card>
-                    <CardContent className="space-y-3 pt-6">
-                        <div className="flex flex-wrap items-center gap-3">
-                            <div className="relative max-w-sm min-w-52 flex-1">
-                                <Search className="text-muted-foreground pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2" />
-                                <Input
-                                    value={search}
-                                    onChange={(event) => {
-                                        setSearch(event.target.value)
-                                    }}
-                                    placeholder="Search by name, description or id"
-                                    className="pl-9"
-                                    aria-label="Search projects"
-                                />
-                            </div>
-                            <Select
-                                value={sort}
-                                onValueChange={(value) => {
-                                    setSort(value as ProjectSortKey)
-                                }}
-                            >
-                                <SelectTrigger
-                                    className="w-48"
-                                    aria-label="Sort projects"
-                                >
-                                    <SelectValue />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    <SelectItem value="updated">
-                                        Recently updated
-                                    </SelectItem>
-                                    <SelectItem value="lastDeploy">
-                                        Last deployment
-                                    </SelectItem>
-                                    <SelectItem value="name">
-                                        Name (A–Z)
-                                    </SelectItem>
-                                    <SelectItem value="created">
-                                        Newest first
-                                    </SelectItem>
-                                </SelectContent>
-                            </Select>
-                            <span
-                                className="text-muted-foreground text-sm"
-                                role="status"
-                            >
-                                {visible.length} of {projects.length}
-                            </span>
-                        </div>
 
-                        {visible.length === 0 ? (
-                            <FilteredEmptyState
-                                label="No project matches your search."
-                                onClear={
-                                    hasFilters
-                                        ? () => {
-                                              setSearch('')
-                                          }
-                                        : undefined
-                                }
+                <DataTableShell
+                    label="Projects"
+                    caption={`${formatNumber(total)} project${total === 1 ? '' : 's'}${
+                        pages > 1
+                            ? ` · page ${String(query.params.page)} of ${String(pages)}`
+                            : ''
+                    }`}
+                    captionHidden={false}
+                    rows={projects}
+                    columns={columns}
+                    rowKey={(project) => project.id}
+                    density="compact"
+                    stickyHeader
+                    sort={sort}
+                    onSortChange={(next) => {
+                        query.set({ sort: formatSort(next.key, next.dir) })
+                    }}
+                    isFetching={projectsQuery.isFetching}
+                    pager={{
+                        page: query.params.page,
+                        pageSize: PROJECT_PAGE_SIZE,
+                        total,
+                        onPageChange: (page) => {
+                            query.set({ page })
+                        },
+                    }}
+                    mobileFamily="A"
+                    empty={
+                        <EmptyState
+                            title="No projects yet"
+                            reason="A project is where your services live. Create one, then add a service from a Git repository, an image or an upload."
+                            action={
+                                canCreateProject
+                                    ? {
+                                          label: 'Create your first project',
+                                          onClick: () => {
+                                              openDialog({ kind: 'create' })
+                                          },
+                                      }
+                                    : undefined
+                            }
+                        />
+                    }
+                    filtered={{
+                        active: query.params.q.trim() !== '',
+                        onClear: () => {
+                            query.set({ q: '' })
+                        },
+                    }}
+                    rowActions={(project) => {
+                        const isOwner =
+                            currentUserId !== null &&
+                            project.ownerId === currentUserId
+                        return (
+                            <ProjectActions
+                                project={project}
+                                isOwner={isOwner}
+                                onRename={() => {
+                                    openDialog({ kind: 'edit', id: project.id })
+                                }}
+                                onTransfer={() => {
+                                    openDialog({
+                                        kind: 'transfer',
+                                        id: project.id,
+                                    })
+                                }}
+                                onDelete={() => {
+                                    openDialog({ kind: 'delete', id: project.id })
+                                }}
                             />
-                        ) : (
-                            <div className="overflow-x-auto rounded-lg border">
-                                <Table>
-                                    <TableHeader className="bg-card sticky top-0">
-                                        <TableRow>
-                                            <TableHead>Project</TableHead>
-                                            <TableHead className="text-right">
-                                                Services
-                                            </TableHead>
-                                            <TableHead>
-                                                Last deployment
-                                            </TableHead>
-                                            <TableHead>Updated</TableHead>
-                                            <TableHead className="text-right">
-                                                Actions
-                                            </TableHead>
-                                        </TableRow>
-                                    </TableHeader>
-                                    <TableBody>
-                                        {visible.map((project) => {
-                                            const last =
-                                                project.latestDeployment ??
-                                                null
-                                            return (
-                                                <TableRow
-                                                    key={project.id}
-                                                    className="hover:bg-muted/40"
-                                                >
-                                                    <TableCell className="max-w-72">
-                                                        <AuthDashboardProjectsProjectId.Link
-                                                            projectId={
-                                                                project.id
-                                                            }
-                                                            className="font-medium hover:underline"
-                                                        >
-                                                            {project.name}
-                                                        </AuthDashboardProjectsProjectId.Link>
-                                                        {project.description ? (
-                                                            <p className="text-muted-foreground truncate text-sm">
-                                                                {
-                                                                    project.description
-                                                                }
-                                                            </p>
-                                                        ) : null}
-                                                        <IdChip
-                                                            id={project.id}
-                                                            label={`Copy id of ${project.name}`}
-                                                        />
-                                                    </TableCell>
-                                                    <TableCell className="text-right tabular-nums">
-                                                        {
-                                                            project._count
-                                                                .services
-                                                        }
-                                                    </TableCell>
-                                                    <TableCell>
-                                                        {last ? (
-                                                            <div className="flex flex-wrap items-center gap-2">
-                                                                <StatusBadge
-                                                                    status={
-                                                                        last.status
-                                                                    }
-                                                                />
-                                                                <RelativeTime
-                                                                    value={
-                                                                        last.createdAt
-                                                                    }
-                                                                    className="text-muted-foreground text-sm"
-                                                                />
-                                                            </div>
-                                                        ) : (
-                                                            <span className="text-muted-foreground text-sm">
-                                                                Never deployed
-                                                            </span>
-                                                        )}
-                                                    </TableCell>
-                                                    <TableCell>
-                                                        <RelativeTime
-                                                            value={
-                                                                project.updatedAt
-                                                            }
-                                                            className="text-muted-foreground text-sm"
-                                                        />
-                                                    </TableCell>
-                                                    <TableCell>
-                                                        <div className="flex items-center justify-end gap-1">
-                                                            <Button
-                                                                asChild
-                                                                variant="outline"
-                                                                size="sm"
-                                                            >
-                                                                <AuthDashboardProjectsProjectId.Link
-                                                                    projectId={
-                                                                        project.id
-                                                                    }
-                                                                >
-                                                                    Open
-                                                                </AuthDashboardProjectsProjectId.Link>
-                                                            </Button>
-                                                            <Button
-                                                                asChild
-                                                                variant="ghost"
-                                                                size="icon"
-                                                                className="size-8"
-                                                            >
-                                                                <AuthDashboardProjectsProjectIdSettings.Link
-                                                                    projectId={
-                                                                        project.id
-                                                                    }
-                                                                    aria-label={`Settings of ${project.name}`}
-                                                                    title="Settings"
-                                                                >
-                                                                    <Settings className="size-4" />
-                                                                </AuthDashboardProjectsProjectIdSettings.Link>
-                                                            </Button>
-                                                            <Button
-                                                                variant="ghost"
-                                                                size="icon"
-                                                                className="size-8"
-                                                                aria-label={`Rename ${project.name}`}
-                                                                title="Rename"
-                                                                disabled={
-                                                                    !canManageAnyProject &&
-                                                                    !ownsProject(
-                                                                        project.ownerId
-                                                                    )
-                                                                }
-                                                                onClick={() => {
-                                                                    setDialog({
-                                                                        kind: 'edit',
-                                                                        id: project.id,
-                                                                    })
-                                                                }}
-                                                            >
-                                                                <Pencil className="size-4" />
-                                                            </Button>
-                                                            <Button
-                                                                variant="ghost"
-                                                                size="icon"
-                                                                className="text-destructive hover:text-destructive size-8"
-                                                                aria-label={`Delete ${project.name}`}
-                                                                title="Delete"
-                                                                disabled={
-                                                                    !canDeleteProject(
-                                                                        project,
-                                                                        currentUserId
-                                                                    )
-                                                                }
-                                                                onClick={() => {
-                                                                    setDialog({
-                                                                        kind: 'delete',
-                                                                        id: project.id,
-                                                                    })
-                                                                }}
-                                                            >
-                                                                <Trash2 className="size-4" />
-                                                            </Button>
-                                                        </div>
-                                                    </TableCell>
-                                                </TableRow>
-                                            )
-                                        })}
-                                    </TableBody>
-                                </Table>
-                            </div>
-                        )}
-                    </CardContent>
-                </Card>
-            )}
+                        )
+                    }}
+                />
+            </div>
 
             {dialog.kind === 'create' ? (
-                <ProjectFormDialog
+                <ProjectFormSheet
                     mode="create"
                     initial={{ name: '', description: '' }}
                     pending={createProject.isPending}
+                    error={formError}
                     onSubmit={(values) => void handleCreate(values)}
                     onClose={closeDialog}
                 />
             ) : null}
             {editing ? (
-                <ProjectFormDialog
+                <ProjectFormSheet
                     mode="edit"
                     initial={{
                         name: editing.name,
                         description: editing.description ?? '',
                     }}
                     pending={updateProject.isPending}
+                    error={formError}
                     onSubmit={(values) => void handleUpdate(values)}
                     onClose={closeDialog}
                 />
@@ -494,12 +446,20 @@ export function DashboardProjectsView() {
                 <DeleteProjectDialog
                     name={deleting.name}
                     counts={deleting._count}
-                    canDelete={canDeleteProject(deleting, currentUserId)}
                     pending={deleteProject.isPending}
-                    onConfirm={() => void handleDelete()}
+                    onConfirm={handleDelete}
                     onClose={closeDialog}
                 />
             ) : null}
-        </div>
+            {transferring ? (
+                <TransferProjectDialog
+                    projectId={transferring.id}
+                    projectName={transferring.name}
+                    pending={transferProject.isPending}
+                    onConfirm={handleTransfer}
+                    onClose={closeDialog}
+                />
+            ) : null}
+        </PageFrame>
     )
 }

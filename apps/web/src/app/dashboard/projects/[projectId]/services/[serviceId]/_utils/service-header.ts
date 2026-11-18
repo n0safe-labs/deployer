@@ -1,6 +1,9 @@
 import {
     DEPLOYMENT_ENVIRONMENT_VALUES,
+    DEPLOYMENT_STATUS_VALUES,
     type DeploymentEnvironment,
+    type DeploymentStatus,
+    type ServiceLifecycle,
 } from '@deployer/contracts-common'
 
 /**
@@ -26,6 +29,19 @@ export interface HeaderDeployment {
 
 const RUNNING = new Set(['pending', 'queued', 'building', 'deploying'])
 const SUCCESS = new Set(['success'])
+const KNOWN_STATUS = new Set<string>(DEPLOYMENT_STATUS_VALUES)
+
+/**
+ * The contract token for a run status string. The API only sends the enum, but a
+ * row read through a loose field must not be handed to `Status` unchecked.
+ */
+export function deploymentStatusOf(
+    value: string | null | undefined
+): DeploymentStatus | null {
+    return value !== null && value !== undefined && KNOWN_STATUS.has(value)
+        ? (value as DeploymentStatus)
+        : null
+}
 
 function at(value: string | Date | null | undefined): number {
     if (value === null || value === undefined) return Number.NEGATIVE_INFINITY
@@ -155,6 +171,18 @@ export function summarizeReplicas(
             unhealthy += 1
     }
     return { total: rows.length, healthy, unhealthy }
+}
+
+/**
+ * The service's lifecycle lamp, from the replicas the node actually reports.
+ * `null` means "no replica visible", never "stopped": the absence of a container
+ * on THIS node is not evidence that the service is down.
+ */
+export function replicaState(summary: ReplicaSummary): ServiceLifecycle | null {
+    if (summary.total === 0) return null
+    if (summary.unhealthy > 0) return 'degraded'
+    if (summary.healthy === summary.total) return 'running'
+    return summary.healthy > 0 ? 'degraded' : 'starting'
 }
 
 /** A service×environment link, as the project read returns it. */

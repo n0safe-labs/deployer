@@ -1,60 +1,36 @@
 'use client'
 
 /**
- * Managed Web App console — the beautiful visual of the SINGLE console URL
- * (`/manage/web-app`).
+ * Managed Web App console — the console for the SINGLE URL (`/manage/web-app`).
  *
- * Traefik routes this path to the web app when the managed web is enabled;
- * when it is stopped, the same URL falls back to the API HTML console (same
- * data model, same actions — see PlatformManagedWebService).
+ * Traefik routes this path to the web app when the managed web is enabled; when
+ * it is stopped, the same URL falls back to the API HTML console (same data
+ * model, same actions — see PlatformManagedWebService).
  *
  * The API's `state` read stays public so the URL can answer when the app is down,
  * but every action here stops, restarts or exposes the web app. Those are
  * platform-admin operations: the UI shows an honest "administrators only" state,
  * and the service refuses non-admins independently. The reach points are only
  * rendered (and only prefetched) for administrators.
+ *
+ * The frame is `PublicShell` — the app may be the broken thing, so this page
+ * cannot mount the console shell (wave-3/32 §2). Structure is hairline sections,
+ * never nested cards (wave-3/REWORK §1).
  */
 
-import {
-    Activity,
-    ArrowUpRight,
-    Cable,
-    Globe,
-    Loader2,
-    Plug,
-    Power,
-    RefreshCw,
-    ShieldAlert,
-    Trash2,
-} from 'lucide-react'
-import Link from 'next/link'
-import { useState, type ReactNode } from 'react'
+import { ArrowUpRight, Globe, Plug, Power, RefreshCw, Trash2 } from 'lucide-react'
+import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 
-import {
-    Alert,
-    AlertDescription,
-    AlertTitle,
-} from '@n0safe-labs/ui/components/shadcn/alert'
-import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
+
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
-import {
-    Card,
-    CardContent,
-    CardDescription,
-    CardHeader,
-    CardTitle,
-} from '@n0safe-labs/ui/components/shadcn/card'
 import { Input } from '@n0safe-labs/ui/components/shadcn/input'
-import { Label } from '@n0safe-labs/ui/components/shadcn/label'
-import { Separator } from '@n0safe-labs/ui/components/shadcn/separator'
 import { Skeleton } from '@n0safe-labs/ui/components/shadcn/skeleton'
 
-import {
-    StatusBadge,
-    StatusDot,
-    type StatusTone,
-} from '@/components/dashboard/status'
+import { EmptyState } from '@/components/dashboard/EmptyState'
+import { PageError, PageLoading } from '@/components/dashboard/PageStates'
+import { StatusDot, type StatusTone } from '@/components/dashboard/status'
+import { PublicShell } from '@/components/public/PublicShell'
 import {
     useDisableManagedWebTunnel,
     useEnableManagedWebTunnel,
@@ -70,28 +46,75 @@ import {
     UNKNOWN_ORPC_ERROR_MESSAGE,
     getErrorMessage,
 } from '@/lib/orpc/typed-errors'
-import { cn } from '@/lib/utils'
 import { AuthDashboardNetwork } from '@/routes'
 
-/** The one `<main>` for every state of this page, so the landmark never nests. */
-function ConsoleShell({
-    children,
-    className,
+import { WEB_APPLIANCE } from './copy'
+
+import type { ReactNode } from 'react'
+
+/** `address` → the URL a browser can open. Loopback stays http, everything else https. */
+function reachUrl(address: string): string {
+    if (/^https?:\/\//.test(address)) return address
+    const hostname = address.split(':')[0] ?? address
+    return `${hostname.endsWith('.localhost') ? 'http' : 'https'}://${address}`
+}
+
+/** One reach point: lamp, mode, mono address, copy and open. */
+function ReachPoint({
+    mode,
+    address,
+    tone,
 }: {
-    children: ReactNode
-    className?: string
+    mode: 'PLATFORM' | 'CUSTOM' | 'TUNNEL'
+    address: string
+    tone: StatusTone
 }) {
+    const [copied, setCopied] = useState(false)
+
+    useEffect(() => {
+        if (!copied) return
+        const timer = window.setTimeout(() => {
+            setCopied(false)
+        }, 1500)
+        return () => {
+            window.clearTimeout(timer)
+        }
+    }, [copied])
+
     return (
-        <main
-            id="main-content"
-            tabIndex={-1}
-            className={cn(
-                'mx-auto flex min-h-screen w-full max-w-2xl flex-col gap-6 px-4 py-10',
-                className
-            )}
-        >
-            {children}
-        </main>
+        <li className="flex items-center gap-3 py-2">
+            <StatusDot tone={tone} />
+            <span className="text-muted-foreground w-20 shrink-0 font-mono text-xs tracking-wider">
+                {mode}
+            </span>
+            <code className="min-w-0 flex-1 truncate font-mono text-sm">
+                {address}
+            </code>
+            <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                    void navigator.clipboard
+                        .writeText(address)
+                        .then(() => {
+                            setCopied(true)
+                        })
+                        .catch(() => {
+                            setCopied(false)
+                        })
+                }}
+            >
+                {copied ? 'Copied' : 'Copy'}
+            </Button>
+            <a
+                href={reachUrl(address)}
+                target="_blank"
+                rel="noreferrer"
+                className="text-sm underline underline-offset-4"
+            >
+                Open
+            </a>
+        </li>
     )
 }
 
@@ -103,70 +126,11 @@ function StatusRow({
     children: ReactNode
 }) {
     return (
-        <div className="flex items-center justify-between gap-4 py-2">
-            <span className="text-muted-foreground text-xs tracking-wider uppercase">
+        <div className="flex items-center justify-between gap-4 py-1.5">
+            <dt className="text-muted-foreground text-xs tracking-wider uppercase">
                 {label}
-            </span>
-            <div className="flex items-center gap-2 text-sm">{children}</div>
-        </div>
-    )
-}
-
-/** One public reach point of the web appliance: mode tag + mono address. */
-function PatchRow({
-    mode,
-    address,
-    chip,
-    tone = 'neutral',
-}: {
-    mode: 'PLATFORM' | 'CUSTOM' | 'TUNNEL'
-    address: string
-    chip?: string
-    tone?: StatusTone
-}) {
-    return (
-        <div className="border-border/60 bg-card/60 flex items-center gap-3 rounded-lg border px-3 py-2.5">
-            <StatusDot tone={tone} />
-            <Badge
-                variant="outline"
-                className="text-muted-foreground font-mono text-xs tracking-wider"
-            >
-                {mode}
-            </Badge>
-            <code className="min-w-0 flex-1 truncate font-mono text-sm">
-                {address}
-            </code>
-            {chip !== undefined ? (
-                <span className="text-muted-foreground text-xs">{chip}</span>
-            ) : null}
-        </div>
-    )
-}
-
-/** The honest state for a signed-out visitor or a non-admin account: no controls, no state. */
-function AdministratorsOnly({ signedIn }: { signedIn: boolean }) {
-    return (
-        <div className="flex flex-col gap-4">
-            <div className="flex items-center gap-3">
-                <ShieldAlert
-                    className="text-status-pending size-6"
-                    aria-hidden
-                />
-                <h1 className="text-xl font-semibold tracking-tight">
-                    Administrators only
-                </h1>
-            </div>
-            <p className="text-muted-foreground text-sm">
-                This console can stop, restart and expose the web app.{' '}
-                {signedIn
-                    ? 'Your account does not administer the platform.'
-                    : 'Sign in with a platform administrator account to continue.'}
-            </p>
-            <Button asChild variant="outline" className="self-start">
-                <Link href={signedIn ? '/dashboard' : '/auth/signin'}>
-                    {signedIn ? 'Back to dashboard' : 'Sign in'}
-                </Link>
-            </Button>
+            </dt>
+            <dd className="flex items-center gap-2 text-sm">{children}</dd>
         </div>
     )
 }
@@ -208,6 +172,19 @@ function Console() {
                     ? 'danger'
                     : 'live'
 
+    const statusWord =
+        state === undefined
+            ? 'unknown'
+            : state.external
+              ? 'external'
+              : !enabled
+                ? 'disabled'
+                : tone === 'pending'
+                  ? 'converging'
+                  : tone === 'danger'
+                    ? 'unhealthy'
+                    : 'enabled'
+
     const busy =
         toggle.isPending ||
         restart.isPending ||
@@ -231,67 +208,46 @@ function Console() {
     }
 
     return (
-        <ConsoleShell>
-            {/* Eyebrow + title */}
-            <div>
-                <p className="text-muted-foreground text-xs font-medium tracking-[0.2em] uppercase">
-                    Deployer · Web Appliance
-                </p>
-                <div className="mt-2 flex items-center gap-3">
-                    <h1 className="text-2xl font-semibold tracking-tight">
-                        Managed Web App
-                    </h1>
-                    {state !== undefined && (
-                        <StatusBadge status={enabled ? 'running' : 'stopped'}>
-                            {enabled ? 'Enabled' : 'Disabled'}
-                        </StatusBadge>
-                    )}
-                </div>
-                <p className="text-muted-foreground mt-1 text-sm">
-                    A single console URL for both visuals — Traefik serves this
-                    page while the app runs, and the API fallback when it stops.
-                </p>
-            </div>
+        <PublicShell
+            {...WEB_APPLIANCE}
+            width="report"
+            actions={
+                <span className="inline-flex items-center gap-2 text-sm">
+                    <StatusDot tone={tone} />
+                    {statusWord}
+                </span>
+            }
+            footer={
+                <span className="inline-flex flex-wrap items-center gap-1.5">
+                    The ingress lanes and the public edge serve the API via
+                    Traefik — this console is the web app&apos;s own surface.
+                    <AuthDashboardNetwork.Link className="text-primary inline-flex items-center gap-0.5 hover:underline">
+                        Ingress &amp; edge <ArrowUpRight className="size-3" />
+                    </AuthDashboardNetwork.Link>
+                </span>
+            }
+        >
+            {isLoading && state === undefined ? (
+                <PageLoading shape="detail" rows={3} />
+            ) : null}
 
-            {isLoading && (
-                <div className="flex flex-col gap-4">
-                    <Skeleton className="h-36 w-full" />
-                    <Skeleton className="h-44 w-full" />
-                    <Skeleton className="h-24 w-full" />
-                </div>
-            )}
-
-            {isError && (
-                <Alert variant="destructive">
-                    <ShieldAlert className="h-4 w-4" />
-                    <AlertTitle>Console unreachable</AlertTitle>
-                    <AlertDescription>
-                        {getErrorMessage(error)}
-                        <Button
-                            variant="outline"
-                            size="sm"
-                            className="ml-3"
-                            onClick={() => {
-                                void refetch()
-                            }}
-                        >
-                            Retry
-                        </Button>
-                    </AlertDescription>
-                </Alert>
-            )}
+            {isError ? (
+                <PageError
+                    title="Console unreachable"
+                    message={getErrorMessage(error)}
+                    onRetry={() => {
+                        void refetch()
+                    }}
+                />
+            ) : null}
 
             {state === undefined ? null : (
                 <>
-                    {/* Status panel */}
-                    <Card>
-                        <CardHeader className="pb-2">
-                            <CardTitle className="flex items-center gap-2 text-sm">
-                                <Activity className="text-muted-foreground size-4" />{' '}
-                                Runtime status
-                            </CardTitle>
-                        </CardHeader>
-                        <CardContent className="pt-1">
+                    <section aria-labelledby="runtime-heading" className="space-y-2">
+                        <h2 id="runtime-heading" className="text-sm font-semibold">
+                            Runtime status
+                        </h2>
+                        <dl className="divide-border/60 border-border/60 divide-y rounded-xl border px-3 text-sm">
                             <StatusRow label="Reconciler">
                                 <StatusDot tone={tone} />
                                 <span className="font-mono">
@@ -318,215 +274,191 @@ function Console() {
                                     {String(state.external)}
                                 </code>
                             </StatusRow>
-                        </CardContent>
-                    </Card>
+                        </dl>
+                    </section>
 
-                    {/* Public surface — the reach points */}
-                    <Card>
-                        <CardHeader className="pb-2">
-                            <CardTitle className="flex items-center gap-2 text-sm">
-                                <Cable className="text-muted-foreground size-4" />{' '}
-                                Public surface
-                            </CardTitle>
-                            <CardDescription className="text-xs">
-                                Every reach point enters the platform Traefik,
-                                which routes it to this web container.
-                            </CardDescription>
-                        </CardHeader>
-                        <CardContent className="flex flex-col gap-2 pt-1">
-                            <PatchRow
+                    <section
+                        aria-labelledby="surface-heading"
+                        className="border-border/60 space-y-3 border-t pt-6"
+                    >
+                        <h2 id="surface-heading" className="text-sm font-semibold">
+                            Public surface
+                        </h2>
+                        <p className="text-muted-foreground text-xs">
+                            Every reach point enters the platform Traefik, which
+                            routes it to this web container.
+                        </p>
+                        <ul className="divide-border/60 border-border/60 divide-y border-y">
+                            <ReachPoint
                                 mode="PLATFORM"
                                 address={state.webHostname}
                                 tone={enabled ? 'live' : 'neutral'}
                             />
                             {state.customOrigin !== null && (
-                                <PatchRow
+                                <ReachPoint
                                     mode="CUSTOM"
                                     address={state.customOrigin}
-                                    chip="custom origin"
+                                    tone="neutral"
                                 />
                             )}
                             {state.tunnel !== null && (
-                                <PatchRow
+                                <ReachPoint
                                     mode="TUNNEL"
                                     address={state.tunnel.hostname}
                                     tone={enabled ? 'live' : 'neutral'}
-                                    chip={`tunnel ${state.tunnel.tunnelId.slice(0, 8)}…`}
                                 />
                             )}
-                        </CardContent>
+                        </ul>
 
-                        <Separator />
-
-                        <CardContent className="flex flex-col gap-3 pt-4">
-                            <div>
-                                <Label
-                                    htmlFor="web-origin"
-                                    className="text-muted-foreground text-xs"
+                        <div className="space-y-1.5">
+                            <label
+                                htmlFor="web-origin"
+                                className="text-muted-foreground text-xs"
+                            >
+                                Custom origin (domain / IP)
+                            </label>
+                            <div className="flex flex-wrap gap-2">
+                                <Input
+                                    id="web-origin"
+                                    placeholder="web.example.com"
+                                    className="font-mono"
+                                    value={originInput}
+                                    disabled={busy}
+                                    onChange={(e) => {
+                                        setOriginInput(e.target.value)
+                                    }}
+                                />
+                                <Button
+                                    variant="default"
+                                    disabled={busy}
+                                    onClick={() => {
+                                        run(
+                                            () =>
+                                                setOrigin.mutateAsync({
+                                                    origin:
+                                                        originInput.trim() === ''
+                                                            ? null
+                                                            : originInput.trim(),
+                                                }),
+                                            'Origin updated'
+                                        )
+                                    }}
                                 >
-                                    Custom origin (domain / IP)
-                                </Label>
-                                <div className="mt-1.5 flex gap-2">
-                                    <Input
-                                        id="web-origin"
-                                        placeholder="web.example.com"
-                                        className="font-mono"
-                                        value={originInput}
-                                        onChange={(e) => {
-                                            setOriginInput(e.target.value)
-                                        }}
-                                    />
+                                    <Globe className="size-4" aria-hidden />
+                                    {setOrigin.isPending ? 'Saving…' : 'Save'}
+                                </Button>
+                                {state.customOrigin !== null && (
                                     <Button
-                                        variant="default"
+                                        variant="ghost"
                                         disabled={busy}
                                         onClick={() => {
                                             run(
                                                 () =>
                                                     setOrigin.mutateAsync({
-                                                        origin:
-                                                            originInput.trim() ===
-                                                            ''
-                                                                ? null
-                                                                : originInput.trim(),
+                                                        origin: null,
                                                     }),
-                                                'Origin updated'
+                                                'Origin cleared'
                                             )
                                         }}
                                     >
-                                        {setOrigin.isPending ? (
-                                            <Loader2 className="size-4 animate-spin" />
-                                        ) : (
-                                            <Globe className="size-4" />
-                                        )}
-                                        <span className="ml-1.5">Save</span>
+                                        Clear
                                     </Button>
-                                    {state.customOrigin !== null && (
-                                        <Button
-                                            variant="ghost"
-                                            disabled={busy}
-                                            onClick={() => {
-                                                run(
-                                                    () =>
-                                                        setOrigin.mutateAsync({
-                                                            origin: null,
-                                                        }),
-                                                    'Origin cleared'
-                                                )
-                                            }}
-                                        >
-                                            Clear
-                                        </Button>
-                                    )}
-                                </div>
-                            </div>
-
-                            <div>
-                                <Label
-                                    htmlFor="web-tunnel"
-                                    className="text-muted-foreground text-xs"
-                                >
-                                    Dedicated tunnel
-                                </Label>
-                                {state.tunnel === null ? (
-                                    <div className="mt-1.5 flex gap-2">
-                                        <Input
-                                            id="web-tunnel"
-                                            placeholder="web.sebille.net"
-                                            className="font-mono"
-                                            value={tunnelHostname}
-                                            onChange={(e) => {
-                                                setTunnelHostname(
-                                                    e.target.value
-                                                )
-                                            }}
-                                        />
-                                        <Button
-                                            variant="outline"
-                                            disabled={
-                                                busy ||
-                                                tunnelHostname.trim() === ''
-                                            }
-                                            onClick={() => {
-                                                run(
-                                                    () =>
-                                                        enableTunnel.mutateAsync(
-                                                            {
-                                                                hostname:
-                                                                    tunnelHostname.trim(),
-                                                            }
-                                                        ),
-                                                    'Tunnel provisioned — app restarted with the new origin'
-                                                )
-                                            }}
-                                        >
-                                            {enableTunnel.isPending ? (
-                                                <Loader2 className="size-4 animate-spin" />
-                                            ) : (
-                                                <Plug className="size-4" />
-                                            )}
-                                            <span className="ml-1.5">
-                                                Provision
-                                            </span>
-                                        </Button>
-                                    </div>
-                                ) : (
-                                    <div className="mt-1.5 flex items-center gap-2">
-                                        <code className="border-border/60 bg-card/60 flex-1 truncate rounded-md border px-3 py-2 font-mono text-sm">
-                                            {state.tunnel.hostname}
-                                        </code>
-                                        <Button
-                                            variant={
-                                                confirmRemoveTunnel
-                                                    ? 'destructive'
-                                                    : 'outline'
-                                            }
-                                            disabled={busy}
-                                            onClick={() => {
-                                                if (!confirmRemoveTunnel) {
-                                                    setConfirmRemoveTunnel(true)
-                                                    setTimeout(() => {
-                                                        setConfirmRemoveTunnel(
-                                                            false
-                                                        )
-                                                    }, 3000)
-                                                    return
-                                                }
-                                                setConfirmRemoveTunnel(false)
-                                                run(
-                                                    () =>
-                                                        disableTunnel.mutateAsync(
-                                                            {}
-                                                        ),
-                                                    'Tunnel removed — app restarted'
-                                                )
-                                            }}
-                                        >
-                                            {disableTunnel.isPending ? (
-                                                <Loader2 className="size-4 animate-spin" />
-                                            ) : (
-                                                <Trash2 className="size-4" />
-                                            )}
-                                            <span className="ml-1.5">
-                                                {confirmRemoveTunnel
-                                                    ? 'Click again to confirm'
-                                                    : 'Remove tunnel'}
-                                            </span>
-                                        </Button>
-                                    </div>
                                 )}
                             </div>
-                        </CardContent>
-                    </Card>
+                        </div>
 
-                    {/* Controls */}
-                    <Card>
-                        <CardHeader className="pb-2">
-                            <CardTitle className="flex items-center gap-2 text-sm">
-                                <Power className="text-muted-foreground size-4" />{' '}
-                                Controls
-                            </CardTitle>
-                        </CardHeader>
-                        <CardContent className="flex flex-wrap items-center gap-2 pt-1">
+                        <div className="space-y-1.5">
+                            <label
+                                htmlFor="web-tunnel"
+                                className="text-muted-foreground text-xs"
+                            >
+                                Dedicated tunnel
+                            </label>
+                            {state.tunnel === null ? (
+                                <div className="flex flex-wrap gap-2">
+                                    <Input
+                                        id="web-tunnel"
+                                        placeholder="web.example.com"
+                                        className="font-mono"
+                                        value={tunnelHostname}
+                                        disabled={busy}
+                                        onChange={(e) => {
+                                            setTunnelHostname(e.target.value)
+                                        }}
+                                    />
+                                    <Button
+                                        variant="outline"
+                                        disabled={
+                                            busy ||
+                                            tunnelHostname.trim() === ''
+                                        }
+                                        onClick={() => {
+                                            run(
+                                                () =>
+                                                    enableTunnel.mutateAsync({
+                                                        hostname:
+                                                            tunnelHostname.trim(),
+                                                    }),
+                                                'Tunnel provisioned — app restarted with the new origin'
+                                            )
+                                        }}
+                                    >
+                                        <Plug className="size-4" aria-hidden />
+                                        {enableTunnel.isPending
+                                            ? 'Provisioning…'
+                                            : 'Provision'}
+                                    </Button>
+                                </div>
+                            ) : (
+                                <div className="flex flex-wrap items-center gap-2">
+                                    <code className="border-border/60 flex-1 truncate rounded-md border px-3 py-2 font-mono text-sm">
+                                        {state.tunnel.hostname}
+                                    </code>
+                                    <Button
+                                        variant={
+                                            confirmRemoveTunnel
+                                                ? 'destructive'
+                                                : 'outline'
+                                        }
+                                        disabled={busy}
+                                        onClick={() => {
+                                            if (!confirmRemoveTunnel) {
+                                                setConfirmRemoveTunnel(true)
+                                                window.setTimeout(() => {
+                                                    setConfirmRemoveTunnel(false)
+                                                }, 3000)
+                                                return
+                                            }
+                                            setConfirmRemoveTunnel(false)
+                                            run(
+                                                () =>
+                                                    disableTunnel.mutateAsync(
+                                                        {}
+                                                    ),
+                                                'Tunnel removed — app restarted'
+                                            )
+                                        }}
+                                    >
+                                        <Trash2 className="size-4" aria-hidden />
+                                        {disableTunnel.isPending
+                                            ? 'Removing…'
+                                            : confirmRemoveTunnel
+                                              ? 'Click again to confirm'
+                                              : 'Remove tunnel'}
+                                    </Button>
+                                </div>
+                            )}
+                        </div>
+                    </section>
+
+                    <section
+                        aria-labelledby="controls-heading"
+                        className="border-border/60 space-y-3 border-t pt-6"
+                    >
+                        <h2 id="controls-heading" className="text-sm font-semibold">
+                            Controls
+                        </h2>
+                        <div className="flex flex-wrap items-center gap-2">
                             <Button
                                 variant={enabled ? 'destructive' : 'default'}
                                 disabled={busy || state.external}
@@ -539,16 +471,10 @@ function Console() {
                                     )
                                 }}
                             >
-                                {toggle.isPending ? (
-                                    <Loader2 className="size-4 animate-spin" />
-                                ) : (
-                                    <Power className="size-4" />
-                                )}
-                                <span className="ml-1.5">
-                                    {enabled
-                                        ? 'Disable managed web app'
-                                        : 'Enable managed web app'}
-                                </span>
+                                <Power className="size-4" aria-hidden />
+                                {enabled
+                                    ? 'Disable managed web app'
+                                    : 'Enable managed web app'}
                             </Button>
                             <Button
                                 variant="outline"
@@ -560,14 +486,10 @@ function Console() {
                                     )
                                 }}
                             >
-                                {restart.isPending ? (
-                                    <Loader2 className="size-4 animate-spin" />
-                                ) : (
-                                    <RefreshCw className="size-4" />
-                                )}
-                                <span className="ml-1.5">
-                                    Force restart container
-                                </span>
+                                <RefreshCw className="size-4" aria-hidden />
+                                {restart.isPending
+                                    ? 'Requesting…'
+                                    : 'Force restart container'}
                             </Button>
                             {state.external && (
                                 <span className="text-status-pending text-xs">
@@ -575,22 +497,11 @@ function Console() {
                                     compose stack.
                                 </span>
                             )}
-                        </CardContent>
-                    </Card>
-
-                    {/* Footnote */}
-                    <p className="text-muted-foreground flex items-center gap-1.5 text-xs">
-                        The ingress lanes and the public edge (Network → Ingress
-                        &amp; edge) serve the API via Traefik — this console is
-                        the web app&apos;s own surface.
-                        <AuthDashboardNetwork.Link className="text-primary inline-flex items-center gap-0.5 hover:underline">
-                            Ingress &amp; edge{' '}
-                            <ArrowUpRight className="size-3" />
-                        </AuthDashboardNetwork.Link>
-                    </p>
+                        </div>
+                    </section>
                 </>
             )}
-        </ConsoleShell>
+        </PublicShell>
     )
 }
 
@@ -600,12 +511,11 @@ function ManageWebAppPage() {
 
     if (sessionPending) {
         return (
-            <ConsoleShell>
-                <h1 className="sr-only">Managed Web App</h1>
+            <PublicShell {...WEB_APPLIANCE} width="report">
                 <Skeleton className="h-36 w-full" />
                 <Skeleton className="h-44 w-full" />
                 <Skeleton className="h-24 w-full" />
-            </ConsoleShell>
+            </PublicShell>
         )
     }
 
@@ -613,9 +523,25 @@ function ManageWebAppPage() {
     // seeing controls that cannot work — and from reading the reach points.
     if (!isAdmin) {
         return (
-            <ConsoleShell className="justify-center">
-                <AdministratorsOnly signedIn={Boolean(session)} />
-            </ConsoleShell>
+            <PublicShell {...WEB_APPLIANCE} width="report">
+                <EmptyState
+                    variant="denied"
+                    title="Administrators only"
+                    reason={
+                        session
+                            ? 'This console can stop, restart and expose the web app. Your account does not administer the platform.'
+                            : 'This console can stop, restart and expose the web app. Sign in with a platform administrator account to continue.'
+                    }
+                    action={
+                        session
+                            ? {
+                                  label: 'Back to the command center',
+                                  href: '/dashboard',
+                              }
+                            : { label: 'Sign in', href: '/auth/signin' }
+                    }
+                />
+            </PublicShell>
         )
     }
 

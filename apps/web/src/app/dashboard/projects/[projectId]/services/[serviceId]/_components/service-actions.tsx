@@ -1,6 +1,15 @@
 'use client'
 
-import { ChevronDown, Loader2, Play, Square, XCircle } from 'lucide-react'
+import {
+    ArrowUpRight,
+    ChevronDown,
+    Copy,
+    Loader2,
+    Play,
+    Power,
+    Square,
+    XCircle,
+} from 'lucide-react'
 import * as React from 'react'
 import { toast } from 'sonner'
 
@@ -24,6 +33,7 @@ import {
 } from '@n0safe-labs/ui/components/shadcn/dropdown-menu'
 
 import { Time } from '@/components/dashboard/relative-time'
+import { DecisionDialog } from '@/components/forms/decision-dialog'
 import { useServiceConfigDirty } from '@/domains/deployment/config-dirty'
 import {
     useCancelDeployment,
@@ -31,6 +41,7 @@ import {
     useTriggerDeployment,
 } from '@/domains/deployment/hooks'
 import { useProjectServiceEnvironmentLinks } from '@/domains/project/hooks'
+import { useToggleServiceActive } from '@/domains/service/hooks'
 import { useProjectCan } from '@/lib/access/project-permissions'
 import { formatDateTime } from '@/lib/format/date'
 import {
@@ -99,6 +110,10 @@ export function ServiceActions({
     providerConfig,
     deployments,
     selectedEnv,
+    isActive = true,
+    replicaCount = 0,
+    canToggleActive = false,
+    connectionUrl = null,
 }: {
     projectId: string
     serviceId: string
@@ -108,6 +123,12 @@ export function ServiceActions({
     deployments: readonly HeaderDeployment[]
     /** The environment switcher selection; `all` means no single target. */
     selectedEnv: string
+    /** The service switch, so `Switch off…` can name what it stops. */
+    isActive?: boolean
+    replicaCount?: number
+    canToggleActive?: boolean
+    /** The URL the evidence line shows; `Copy connection info` copies the same value. */
+    connectionUrl?: string | null
 }) {
     const canDeploy = useProjectCan(projectId, 'deployment:create')
     const canCancel = useProjectCan(projectId, 'deployment:cancel')
@@ -115,9 +136,11 @@ export function ServiceActions({
     const trigger = useTriggerDeployment()
     const cancel = useCancelDeployment()
     const rollback = useRollbackDeployment()
+    const toggleActive = useToggleServiceActive()
     const [deployOpen, setDeployOpen] = React.useState(false)
     const [cancelOpen, setCancelOpen] = React.useState(false)
     const [rollbackOpen, setRollbackOpen] = React.useState(false)
+    const [switchOffOpen, setSwitchOffOpen] = React.useState(false)
     const [startedRun, setStartedRun] = React.useState<StartedRun | null>(null)
     const [cancelRequested, setCancelRequested] = React.useState(false)
 
@@ -247,6 +270,32 @@ export function ServiceActions({
         }
     }
 
+    const setActive = async (next: boolean) => {
+        await toggleActive.mutateAsync({
+            params: { id: serviceId },
+            body: { isActive: next },
+        })
+        toast.success(next ? 'Service activated' : 'Service deactivated', {
+            description: next
+                ? 'The service will be scheduled on the next deploy.'
+                : replicaCount > 0
+                  ? `Stopped ${String(replicaCount)} running ${replicaCount === 1 ? 'replica' : 'replicas'}.`
+                  : 'No replica was running.',
+        })
+    }
+
+    const switchOn = async () => {
+        try {
+            await setActive(true)
+        } catch (err) {
+            toast.error('Could not switch the service on', {
+                description: isDefinedORPCError(err)
+                    ? getErrorMessage(err)
+                    : UNKNOWN_ORPC_ERROR_MESSAGE,
+            })
+        }
+    }
+
     return (
         <div className="flex flex-wrap items-center gap-2">
             {canDeploy ? (
@@ -264,57 +313,93 @@ export function ServiceActions({
                         <Play className="mr-1.5 size-4" />
                     )}
                     {targetLabel === null
-                        ? 'Deploy'
+                        ? 'Choose environment…'
                         : `Deploy to ${targetLabel}`}
                 </Button>
             ) : null}
-            {canDeploy || canCancel || canRollback ? (
-                <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                        <Button
-                            size="sm"
-                            variant="outline"
-                            aria-label="More deploy actions"
-                        >
-                            Actions <ChevronDown className="ml-1.5 size-3.5" />
-                        </Button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end" className="w-56">
-                        <DropdownMenuLabel>
-                            {targetLabel ?? 'All environments'}
-                        </DropdownMenuLabel>
-                        <DropdownMenuSeparator />
-                        <DropdownMenuItem
-                            disabled={!canCancel || running === null}
-                            onSelect={() => {
-                                if (canCancel && running !== null)
-                                    setCancelOpen(true)
+            <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                    <Button
+                        size="sm"
+                        variant="outline"
+                        aria-label="More service actions"
+                    >
+                        Actions <ChevronDown className="ml-1.5 size-3.5" />
+                    </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-60">
+                    <DropdownMenuLabel>
+                        {targetLabel ?? 'All environments'}
+                    </DropdownMenuLabel>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                        disabled={connectionUrl === null}
+                        onSelect={() => {
+                            if (connectionUrl === null) return
+                            void navigator.clipboard
+                                .writeText(connectionUrl)
+                                .then(() => {
+                                    toast.success('Connection URL copied')
+                                })
+                        }}
+                    >
+                        <Copy className="mr-2 size-4" />
+                        {connectionUrl === null
+                            ? 'No URL to copy'
+                            : 'Copy connection info'}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem asChild>
+                        <AuthDashboardDeployments.Link
+                            search={{
+                                service: serviceId,
+                                ...(selectedEnv === 'all'
+                                    ? {}
+                                    : { environment: selectedEnv }),
                             }}
                         >
-                            <XCircle className="mr-2 size-4" />
-                            {running === null
-                                ? 'Nothing to cancel'
-                                : 'Cancel running deploy…'}
-                        </DropdownMenuItem>
-                        <DropdownMenuItem
-                            disabled={!canRollback || restore === null}
-                            onSelect={() => {
-                                if (canRollback && restore !== null)
-                                    setRollbackOpen(true)
-                            }}
-                        >
-                            <Square className="mr-2 size-4" />
-                            {restore === null
-                                ? 'No earlier version to restore'
-                                : 'Roll back…'}
-                        </DropdownMenuItem>
-                    </DropdownMenuContent>
-                </DropdownMenu>
-            ) : (
-                <span className="text-muted-foreground text-xs">
-                    Viewer — deploy actions are hidden.
-                </span>
-            )}
+                            <ArrowUpRight className="mr-2 size-4" />
+                            Deployments
+                        </AuthDashboardDeployments.Link>
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                        disabled={!canCancel || running === null}
+                        onSelect={() => {
+                            if (canCancel && running !== null)
+                                setCancelOpen(true)
+                        }}
+                    >
+                        <XCircle className="mr-2 size-4" />
+                        {running === null
+                            ? 'Nothing to cancel'
+                            : 'Cancel running deploy…'}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                        disabled={!canRollback || restore === null}
+                        onSelect={() => {
+                            if (canRollback && restore !== null)
+                                setRollbackOpen(true)
+                        }}
+                    >
+                        <Square className="mr-2 size-4" />
+                        {restore === null
+                            ? 'No earlier version to restore'
+                            : 'Roll back…'}
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                        disabled={!canToggleActive || toggleActive.isPending}
+                        onSelect={() => {
+                            if (!canToggleActive) return
+                            if (isActive) setSwitchOffOpen(true)
+                            else void switchOn()
+                        }}
+                    >
+                        <Power className="mr-2 size-4" />
+                        {isActive ? 'Switch off…' : 'Switch on'}
+                    </DropdownMenuItem>
+                </DropdownMenuContent>
+            </DropdownMenu>
 
             {canDeploy && blockedReason !== null ? (
                 <p className="text-muted-foreground basis-full text-xs">
@@ -579,6 +664,26 @@ export function ServiceActions({
                     </DialogFooter>
                 </DialogContent>
             </Dialog>
+
+            <DecisionDialog
+                level="consequence"
+                open={switchOffOpen}
+                onOpenChange={setSwitchOffOpen}
+                title={`Switch off “${serviceName}”?`}
+                objectName={serviceName}
+                confirmLabel={`Switch off ${serviceName}`}
+                cancelLabel="Keep it on"
+                pending={toggleActive.isPending}
+                consequence={
+                    replicaCount > 0
+                        ? `Stops ${String(replicaCount)} running ${replicaCount === 1 ? 'replica' : 'replicas'} and stops the service from taking new deployments. Deployments, configuration and environment variables are kept.`
+                        : 'No replica is running. The service stops accepting deployments; its configuration and history are kept.'
+                }
+                onConfirm={async () => {
+                    await setActive(false)
+                    setSwitchOffOpen(false)
+                }}
+            />
         </div>
     )
 }

@@ -2,8 +2,6 @@
 
 import { useForm } from '@tanstack/react-form'
 import {
-    User,
-    Mail,
     Calendar,
     Shield,
     Loader2,
@@ -12,7 +10,6 @@ import {
 import { useState, useEffect } from 'react'
 import { toast } from 'sonner'
 
-import type { Session } from '@deployer/auth'
 import {
     Avatar,
     AvatarFallback,
@@ -31,9 +28,12 @@ import { Input } from '@n0safe-labs/ui/components/shadcn/input'
 import { Label } from '@n0safe-labs/ui/components/shadcn/label'
 import { Separator } from '@n0safe-labs/ui/components/shadcn/separator'
 
+import type { Session } from '@deployer/auth'
+
 import { useSession, authClient } from '@/lib/auth'
 import { formatDateTime } from '@/lib/format/date'
 import { getErrorMessage } from '@/lib/orpc/typed-errors'
+import { AuthDashboardSettingsAccountSecurity } from '@/routes'
 
 function getInitials(name: string | null | undefined): string {
     if (!name) return 'U'
@@ -69,7 +69,7 @@ export function ProfileForm({ initialSession }: ProfileFormProps) {
 
     // Get user name from session - session data can be null when not authenticated
 
-    const userName = currentSession?.user?.name ?? ''
+    const userName = currentSession?.user.name ?? ''
 
     const form = useForm({
         defaultValues: {
@@ -141,7 +141,7 @@ export function ProfileForm({ initialSession }: ProfileFormProps) {
                                 {}
                                 <AvatarImage
                                     src={user.image ?? undefined}
-                                    alt={user.name ?? 'User'}
+                                    alt={user.name}
                                 />
                                 <AvatarFallback className="text-2xl">
                                     {getInitials(user.name)}
@@ -151,7 +151,7 @@ export function ProfileForm({ initialSession }: ProfileFormProps) {
                         <div className="space-y-1">
                             {}
                             <h3 className="text-xl font-semibold">
-                                {user.name ?? 'User'}
+                                {user.name}
                             </h3>
                             <p className="text-muted-foreground text-sm">
                                 {user.email}
@@ -218,14 +218,14 @@ export function ProfileForm({ initialSession }: ProfileFormProps) {
                             />
                             <p className="text-muted-foreground text-sm">
                                 Your email is your sign-in identity. Change it
-                                in the{' '}
+                                on the{' '}
                                 <a
-                                    href="#change-email"
+                                    href={AuthDashboardSettingsAccountSecurity()}
                                     className="underline underline-offset-2"
                                 >
-                                    Email address
-                                </a>{' '}
-                                card below.
+                                    security page
+                                </a>
+                                .
                             </p>
                         </div>
 
@@ -270,36 +270,6 @@ export function ProfileForm({ initialSession }: ProfileFormProps) {
                     </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-4">
-                    <div className="flex items-center gap-3">
-                        <div className="bg-primary/10 flex h-10 w-10 items-center justify-center rounded-lg">
-                            <User className="text-primary h-5 w-5" />
-                        </div>
-                        <div>
-                            <p className="text-sm font-medium">User ID</p>
-                            <p className="text-muted-foreground font-mono text-xs">
-                                {user.id.slice(0, 8)}...
-                            </p>
-                        </div>
-                    </div>
-
-                    <Separator />
-
-                    <div className="flex items-center gap-3">
-                        <div className="bg-primary/10 flex h-10 w-10 items-center justify-center rounded-lg">
-                            <Mail className="text-primary h-5 w-5" />
-                        </div>
-                        <div>
-                            <p className="text-sm font-medium">Email Status</p>
-                            <p className="text-muted-foreground text-sm">
-                                {user.emailVerified
-                                    ? 'Verified'
-                                    : 'Not verified'}
-                            </p>
-                        </div>
-                    </div>
-
-                    <Separator />
-
                     <div className="flex items-center gap-3">
                         <div className="bg-primary/10 flex h-10 w-10 items-center justify-center rounded-lg">
                             <Shield className="text-primary h-5 w-5" />

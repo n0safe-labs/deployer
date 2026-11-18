@@ -1,19 +1,14 @@
 /**
- * Service detail tabs, resolved from the URL.
+ * Service workspace tabs, resolved from the URL.
  *
- * `overview`, `configuration` and `logs` are service routes, so
- * `useSelectedLayoutSegment()` is the state and there is nothing extra to
- * persist. `configuration` covers its sub-pages (general, provider,
- * environment, network) because the segment only names the first level.
- * `deployments` is a tab, not a route: it points at the global run list filtered
- * by service, so it is never the active segment.
+ * The strip is exactly three route-backed tabs: Overview, Logs, Configuration.
+ * Deployments is an outbound link to the global run ledger (`?service=`), not a
+ * tab of this workspace, so it is never the active segment.
+ *
+ * `configuration` covers its sub-pages (runtime, build, variables, network)
+ * because `useSelectedLayoutSegment()` only names the first level.
  */
-export const SERVICE_SECTIONS = [
-    'overview',
-    'configuration',
-    'deployments',
-    'logs',
-] as const
+export const SERVICE_SECTIONS = ['overview', 'logs', 'configuration'] as const
 
 export type ServiceSection = (typeof SERVICE_SECTIONS)[number]
 

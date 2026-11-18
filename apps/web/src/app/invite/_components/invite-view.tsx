@@ -1,76 +1,44 @@
 'use client'
 
-import { CheckCircle2, KeyRound, TriangleAlert } from 'lucide-react'
 import * as React from 'react'
-import { toast } from 'sonner'
 
-import {
-    Alert,
-    AlertDescription,
-    AlertTitle,
-} from '@n0safe-labs/ui/components/shadcn/alert'
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
-import {
-    Card,
-    CardContent,
-    CardDescription,
-    CardHeader,
-} from '@n0safe-labs/ui/components/shadcn/card'
 import { Input } from '@n0safe-labs/ui/components/shadcn/input'
-import { Label } from '@n0safe-labs/ui/components/shadcn/label'
 
+import { useLinkToken } from '@/app/auth/_utils/link-token'
+import { Form, FormField } from '@/components/forms'
+import { PublicShell } from '@/components/public/PublicShell'
 import { useAcceptInvitation } from '@/domains/invitation/hooks'
 import { authClient } from '@/lib/auth'
-import { AuthDashboard } from '@/routes'
-
-type Phase =
-    | { kind: 'invalid'; message: string }
-    | { kind: 'ready' }
-    | { kind: 'done' }
-
-/** The invitation token, read once from the URL. */
-function readToken(): string {
-    if (typeof window === 'undefined') return ''
-    return new URLSearchParams(window.location.search).get('token') ?? ''
-}
-
-/**
- * Drop `?token=` from the address bar after the first read.
- *
- * A token that stays in the URL is in browser history, in a screenshot and in the `Referer` of the next navigation
- * (`AUDIT` D1). The same treatment as the setup claim page.
- */
-function stripToken(): void {
-    if (typeof window === 'undefined') return
-    const url = new URL(window.location.href)
-    if (!url.searchParams.has('token')) return
-    url.searchParams.delete('token')
-    window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`)
-}
+import { AuthDashboard, AuthSignin } from '@/routes'
 
 /**
  * Invitation acceptance (`AUTH-065`).
  *
- * The token is the credential: it is hashed at rest, single use, and spent in the same transaction that writes the
- * account. There is no "check" round trip — the API answers with the account it created, so the page cannot describe an
- * invitation it has not already accepted.
+ * The token is the credential: it is hashed at rest, single use, and spent in the
+ * same transaction that writes the account. There is no "check" round trip, so
+ * this page cannot name the invited email or role before acceptance — it does
+ * not pretend to.
+ *
+ * The token is read after mount by the shared `useLinkToken` (never in a
+ * render-time initializer): a valid link must not paint "cannot be used" in the
+ * server HTML and then flip (AUDIT D1). The form is a real `<form>` (AUDIT D2),
+ * so Enter and password managers work, and the password is typed twice.
  */
-function InviteView() {
+export function InviteView() {
     const accept = useAcceptInvitation()
-    const [token] = React.useState(readToken)
-    const [phase, setPhase] = React.useState<Phase>(() =>
-        readToken() === ''
-            ? { kind: 'invalid', message: 'This link has no invitation token.' }
-            : { kind: 'ready' }
-    )
+    const link = useLinkToken('token')
+    const [finished, setFinished] = React.useState(false)
     const [name, setName] = React.useState('')
     const [password, setPassword] = React.useState('')
+    const [confirm, setConfirm] = React.useState('')
+    const [error, setError] = React.useState<string | null>(null)
 
-    React.useEffect(() => {
-        stripToken()
-    }, [])
-
-    const submit = async () => {
+    const submit = async (token: string): Promise<void> => {
+        setError(null)
+        if (name.trim() === '' || password.length < 8 || confirm !== password) {
+            return
+        }
         try {
             const accepted = await accept.mutateAsync({
                 token,
@@ -84,123 +52,140 @@ function InviteView() {
             })
             if (signedIn.error) {
                 // Acceptance succeeded; only the convenience sign-in failed.
-                toast.success(
-                    'Account set up. Sign in with your new password.'
-                )
-                setPhase({ kind: 'done' })
+                setFinished(true)
                 return
             }
             window.location.assign(AuthDashboard())
-        } catch (error) {
-            toast.error(
-                error instanceof Error
-                    ? error.message
+        } catch (cause) {
+            setError(
+                cause instanceof Error
+                    ? cause.message
                     : 'The invitation could not be accepted'
             )
         }
     }
 
+    if (link.state === 'checking') {
+        return (
+            <PublicShell
+                eyebrow="Deployer · Invitation"
+                title="Accept your invitation"
+                description="Checking the link…"
+            />
+        )
+    }
+
+    if (link.state === 'missing') {
+        return (
+            <PublicShell
+                eyebrow="Deployer · Invitation"
+                title="This invitation cannot be used"
+                description="This link has no invitation token."
+                footer="This install sends no email. Your administrator shares the link with you directly."
+                actions={
+                    <Button asChild size="sm" variant="outline">
+                        <AuthSignin.Link>Sign in</AuthSignin.Link>
+                    </Button>
+                }
+            >
+                <p className="text-muted-foreground text-sm">
+                    Ask the administrator who invited you for a new link. An
+                    invitation is single use, and an expired one is not extended
+                    here.
+                </p>
+            </PublicShell>
+        )
+    }
+
+    if (finished) {
+        return (
+            <PublicShell
+                eyebrow="Deployer · Invitation"
+                title="Account ready"
+                description="Sign in with your email and the password you just set."
+                actions={
+                    <Button asChild size="sm">
+                        <AuthSignin.Link>Sign in</AuthSignin.Link>
+                    </Button>
+                }
+            />
+        )
+    }
+
     return (
-        <main
-            id="main-content"
-            tabIndex={-1}
-            className="flex min-h-dvh items-center justify-center p-6"
+        <PublicShell
+            eyebrow="Deployer · Invitation"
+            title="Accept your invitation"
+            description="Set a password to finish creating your account. No email is sent by this install — your administrator shares this link with you directly."
         >
-            <Card className="w-full max-w-md">
-                <CardHeader>
-                    <h1 className="flex items-center gap-2 text-sm font-medium">
-                        <KeyRound className="size-5" />
-                        Accept your invitation
-                    </h1>
-                    <CardDescription>
-                        Set a password to finish creating your account. No email
-                        is sent by this install — your administrator shares this
-                        link with you directly.
-                    </CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-4">
-                    {phase.kind === 'invalid' && (
-                        <Alert variant="destructive">
-                            <TriangleAlert className="size-4" />
-                            <AlertTitle>
-                                This invitation cannot be used
-                            </AlertTitle>
-                            <AlertDescription>
-                                {phase.message}
-                                <span className="mt-2 block">
-                                    Ask the administrator who invited you for a
-                                    new link. This install sends no email.
-                                </span>
-                            </AlertDescription>
-                        </Alert>
-                    )}
+            <Form
+                onSubmit={() => void submit(link.token)}
+                pending={accept.isPending}
+                className="space-y-4"
+            >
+                <FormField label="Your name" required>
+                    <Input
+                        value={name}
+                        autoComplete="name"
+                        onChange={(event) => {
+                            setName(event.target.value)
+                        }}
+                    />
+                </FormField>
 
-                    {phase.kind === 'done' && (
-                        <Alert>
-                            <CheckCircle2 className="size-4" />
-                            <AlertTitle>Account ready</AlertTitle>
-                            <AlertDescription>
-                                Sign in with your email and the password you
-                                just set.
-                            </AlertDescription>
-                        </Alert>
-                    )}
+                <FormField
+                    label="Password"
+                    hint="At least eight characters."
+                    required
+                    validate={(value) =>
+                        value.length > 0 && value.length < 8
+                            ? 'At least eight characters.'
+                            : undefined
+                    }
+                >
+                    <Input
+                        type="password"
+                        value={password}
+                        autoComplete="new-password"
+                        onChange={(event) => {
+                            setPassword(event.target.value)
+                        }}
+                    />
+                </FormField>
 
-                    {phase.kind === 'ready' && (
-                        <>
-                            <div className="space-y-2">
-                                <Label htmlFor="invite-name">Your name</Label>
-                                <Input
-                                    id="invite-name"
-                                    value={name}
-                                    autoComplete="name"
-                                    onChange={(event) => {
-                                        setName(event.target.value)
-                                    }}
-                                />
-                            </div>
-                            <div className="space-y-2">
-                                <Label htmlFor="invite-password">
-                                    Password
-                                </Label>
-                                <Input
-                                    id="invite-password"
-                                    type="password"
-                                    value={password}
-                                    autoComplete="new-password"
-                                    aria-invalid={
-                                        password.length > 0 &&
-                                        password.length < 8
-                                            ? true
-                                            : undefined
-                                    }
-                                    onChange={(event) => {
-                                        setPassword(event.target.value)
-                                    }}
-                                />
-                                <p className="text-muted-foreground text-xs">
-                                    At least eight characters.
-                                </p>
-                            </div>
-                            <Button
-                                className="w-full"
-                                disabled={
-                                    accept.isPending ||
-                                    name.trim() === '' ||
-                                    password.length < 8
-                                }
-                                onClick={() => void submit()}
-                            >
-                                {accept.isPending
-                                    ? 'Setting up…'
-                                    : 'Set up my account'}
-                            </Button>
-                        </>
-                    )}
-                </CardContent>
-            </Card>
-        </main>
+                <FormField
+                    label="Confirm password"
+                    required
+                    validate={(value) =>
+                        value !== password
+                            ? 'The passwords do not match.'
+                            : undefined
+                    }
+                >
+                    <Input
+                        type="password"
+                        value={confirm}
+                        autoComplete="new-password"
+                        onChange={(event) => {
+                            setConfirm(event.target.value)
+                        }}
+                    />
+                </FormField>
+
+                {error !== null ? (
+                    <p className="text-destructive text-sm" role="alert">
+                        {error}
+                    </p>
+                ) : null}
+
+                <Button
+                    type="submit"
+                    className="w-full"
+                    disabled={accept.isPending}
+                >
+                    {accept.isPending ? 'Setting up…' : 'Set up my account'}
+                </Button>
+            </Form>
+        </PublicShell>
     )
 }
-
-export { InviteView }

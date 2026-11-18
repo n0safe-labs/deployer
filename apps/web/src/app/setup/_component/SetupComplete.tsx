@@ -1,23 +1,25 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
+
+import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 
 import type { SetupPostSetupDestination } from '@deployer/contracts-entities'
 import type { ProgressTask } from '@deployer/ui/components/setup/progress-tasks'
 import { usePlatformVerification } from '@deployer/ui/components/setup/use-platform-verification'
 
 import { setupApi } from '@/domains/setup/api'
-import { readSetupDraft, type SetupDraft } from '@/domains/setup/draft'
+import { formatAbsolute } from '@/lib/format/time'
 
 /**
  * The one completion surface: what this install actually has, and whether the
  * platform REALLY answers — from the server's ingress check and from this
  * browser's own probe.
  *
- * Rendered by `/setup` when the server says setup is done (a bookmark, a second
- * operator, a reload after the hand-over). It deliberately does not congratulate
- * anyone: the rows are facts, and the only way OUT is unlocked by verification.
- * A failed check offers a re-check and a way out that is labelled unverified.
+ * It deliberately does not congratulate anyone: the rows are facts, and the only
+ * way OUT is unlocked by verification. A failed check offers a re-check and a
+ * way out that is labelled unverified (wave-3/30 §2.2 F5). The title, the
+ * sentence and the landmark belong to `PublicShell`.
  */
 export interface SetupCompleteProps {
     /** Resolved by the server; `null` when that read failed. */
@@ -36,44 +38,26 @@ export function SetupComplete({
     node,
     couldNotCheck,
 }: SetupCompleteProps) {
-    // Read AFTER mount: `sessionStorage` is invisible to the server, and reading
-    // it during render would mismatch the server's markup on hydration.
-    const [draft, setDraft] = useState<SetupDraft | null>(null)
-    useEffect(() => {
-        setDraft(readSetupDraft())
-    }, [])
-
     const [round, setRound] = useState(0)
 
     return (
         <div className="space-y-6">
-            <div className="space-y-1">
-                <h1 className="text-2xl font-semibold tracking-tight">
-                    Setup report
-                </h1>
-                <p className="text-muted-foreground text-sm">
-                    This node is configured. What it has, and whether it
-                    answers, is checked here — from the cluster ingress and from
-                    this browser.
-                </p>
-            </div>
-
-            <dl className="divide-y rounded-md border text-sm">
+            <dl className="divide-border/60 border-border/60 divide-y rounded-xl border text-sm">
                 <Row
                     label="Endpoint"
                     value={destination?.url ?? 'could not check'}
                 />
                 <Row
                     label="Admin"
-                    value={
-                        draft?.adminEmail ??
-                        'not kept in this browser — the password was never stored'
-                    }
+                    value="not held by this host — the password was never stored, and setup runs on its own address"
                 />
                 <Row label="Cluster" value={describeCluster(node)} />
                 <Row label="Dashboard" value={describeDashboard(destination)} />
                 {node?.configuredAt ? (
-                    <Row label="Configured" value={node.configuredAt} />
+                    <Row
+                        label="Configured"
+                        value={formatAbsolute(node.configuredAt)}
+                    />
                 ) : null}
             </dl>
 
@@ -124,7 +108,7 @@ function Verification({
                       ? 'Could not verify from this browser'
                       : 'Verifying the platform…'}
             </h2>
-            <ul className="divide-y rounded-md border text-sm">
+            <ul className="divide-border/60 border-border/60 divide-y rounded-xl border text-sm">
                 {tasks.map((task) => (
                     <li
                         key={task.id}
@@ -148,21 +132,14 @@ function Verification({
             </ul>
 
             {passed ? (
-                <a
-                    href={destinationUrl}
-                    className="bg-primary text-primary-foreground inline-flex rounded-md px-4 py-2 text-sm font-medium"
-                >
-                    {destinationLabel}
-                </a>
+                <Button asChild size="sm">
+                    <a href={destinationUrl}>{destinationLabel}</a>
+                </Button>
             ) : failed ? (
                 <div className="flex flex-wrap items-center gap-3">
-                    <button
-                        type="button"
-                        onClick={onRecheck}
-                        className="text-sm underline underline-offset-4"
-                    >
+                    <Button size="sm" variant="outline" onClick={onRecheck}>
                         Re-check the platform
-                    </button>
+                    </Button>
                     <a
                         href={destinationUrl}
                         className="text-muted-foreground hover:text-foreground text-sm"
@@ -214,7 +191,7 @@ function taskMark(task: ProgressTask): string {
 }
 
 function taskTone(task: ProgressTask): string {
-    if (task.status === 'done') return 'text-emerald-600 dark:text-emerald-400'
-    if (task.status === 'error') return 'text-destructive'
+    if (task.status === 'done') return 'text-status-live'
+    if (task.status === 'error') return 'text-status-danger'
     return 'text-muted-foreground'
 }

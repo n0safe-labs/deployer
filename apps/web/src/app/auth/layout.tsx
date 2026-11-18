@@ -12,15 +12,16 @@ export const metadata: Metadata = pageMetadata(
 
 /**
  * The auth pages render outside the console shell, so this layout is the one
- * place they get a `<main>` landmark and a focusable skip target. Centering
- * stays with each card page (`flex-1` here gives it the full viewport height).
+ * place they get a `<main>` landmark and a focusable skip target. Width,
+ * alignment and the strip belong to `AuthDoor`; this element owns no layout of
+ * its own beyond painting the chassis.
  */
 export default function AuthLayout({ children }: { children: ReactNode }) {
     return (
         <main
             id="main-content"
             tabIndex={-1}
-            className="flex min-h-dvh flex-1 flex-col"
+            className="bg-background flex min-h-dvh flex-col"
         >
             {children}
         </main>

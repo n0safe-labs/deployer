@@ -30,7 +30,7 @@ import {
     usePromoteClusterNode,
     useRemoveClusterNode,
 } from '@/domains/cluster/hooks'
-import { useIsPlatformAdmin } from '@/lib/access/platform-role'
+import { useCan } from '@/lib/access/permissions'
 import {
     getErrorMessage,
     isDefinedORPCError,
@@ -40,9 +40,11 @@ import {
     lifecycleConfirmation,
     movingTaskCount,
     refusalReason,
+    type DrainTarget,
     type LifecycleNode,
     type NodeLifecycleAction,
 } from '../_utils/node-lifecycle-guard'
+import { nodeLabel, type NodeRow } from '../_utils/node-row'
 
 export interface PendingNodeAction {
     node: LifecycleNode
@@ -67,10 +69,16 @@ const TITLE: Record<NodeLifecycleAction, string> = {
 export function NodeLifecycleDialog({
     pending,
     allNodes,
+    rows,
+    allocationsKnown,
     onClose,
 }: {
     pending: PendingNodeAction | null
     allNodes: readonly LifecycleNode[]
+    /** Every registered node, for the drain destination's headroom. */
+    rows: readonly NodeRow[]
+    /** When the allocation read failed, no destination can be claimed. */
+    allocationsKnown: boolean
     onClose: () => void
 }) {
     if (pending === null) return null
@@ -79,6 +87,8 @@ export function NodeLifecycleDialog({
             key={`${pending.node.nodeId}:${pending.action}`}
             pending={pending}
             allNodes={allNodes}
+            rows={rows}
+            allocationsKnown={allocationsKnown}
             onClose={onClose}
         />
     )
@@ -87,13 +97,17 @@ export function NodeLifecycleDialog({
 function NodeLifecycleDialogBody({
     pending,
     allNodes,
+    rows,
+    allocationsKnown,
     onClose,
 }: {
     pending: PendingNodeAction
     allNodes: readonly LifecycleNode[]
+    rows: readonly NodeRow[]
+    allocationsKnown: boolean
     onClose: () => void
 }) {
-    const canManage = useIsPlatformAdmin()
+    const canManage = useCan('node:operate')
     const drain = useDrainClusterNode()
     const activate = useActivateClusterNode()
     const pause = usePauseClusterNode()
@@ -107,11 +121,21 @@ function NodeLifecycleDialogBody({
     const [typed, setTyped] = useState('')
 
     const moving = movingTaskCount(tasks.data ?? [])
+    const drainTargets: DrainTarget[] = allocationsKnown
+        ? rows
+              .filter((row) => row.swarmNodeId !== pending.node.nodeId)
+              .map((row) => ({
+                  name: nodeLabel(row),
+                  cpuHeadroomMillicores: row.ledger.headroom.cpuMillicores,
+                  memoryHeadroomMb: row.ledger.headroom.memoryMb,
+              }))
+        : []
     const confirmation = lifecycleConfirmation(
         pending.action,
         pending.node,
         allNodes,
-        moving
+        moving,
+        drainTargets
     )
     const refusal = refusalReason(
         pending.action,

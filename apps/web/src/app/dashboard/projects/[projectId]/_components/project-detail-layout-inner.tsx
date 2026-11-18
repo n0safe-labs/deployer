@@ -1,28 +1,25 @@
 'use client'
 
-import { Siren, ArrowLeft, Settings } from 'lucide-react'
-import { useParams } from 'next/navigation'
-import { useSelectedLayoutSegment } from 'next/navigation'
+import { useParams, useSelectedLayoutSegment } from 'next/navigation'
 
-import {
-    Alert,
-    AlertDescription,
-    AlertTitle,
-} from '@n0safe-labs/ui/components/shadcn/alert'
-import { Button } from '@n0safe-labs/ui/components/shadcn/button'
+import type { DeploymentStatus } from '@deployer/contracts-common'
 
-import { PageHeader } from '@/components/dashboard'
-import { NoAccess, isNoAccessCode } from '@/components/error'
-import { useProject } from '@/domains/project/hooks'
+import { EmptyState } from '@/components/dashboard/EmptyState'
+import { PageBody } from '@/components/dashboard/PageBody'
+import { PageFrame } from '@/components/dashboard/PageFrame'
+import { PageError } from '@/components/dashboard/PageStates'
+import { Time } from '@/components/dashboard/relative-time'
+import { Status } from '@/components/dashboard/status/Status'
+import { hasNoAccess } from '@/components/error/no-access-state'
+import { useProject, useProjectEnvironments } from '@/domains/project/hooks'
+import { useUser } from '@/domains/user/hooks'
+import { useCan } from '@/lib/access/permissions'
 import {
-    isDefinedORPCError,
-    getErrorType,
     getErrorMessage,
+    getErrorType,
+    isDefinedORPCError,
 } from '@/lib/orpc/typed-errors'
-import {
-    AuthDashboardProjects,
-    AuthDashboardProjectsProjectIdSettings,
-} from '@/routes'
+import { AuthDashboardProjects } from '@/routes'
 
 import { ProjectDetailSkeleton } from './project-detail-skeleton'
 import { ProjectSectionNav } from './project-section-nav'
@@ -30,11 +27,16 @@ import { ProjectSectionNav } from './project-section-nav'
 import type { ReactNode } from 'react'
 
 /**
- * ProjectDetailLayoutInner — client shell for the project detail layout.
+ * ProjectDetailLayoutInner — the project shell.
  *
- * Reads URL data (useParams/useSelectedLayoutSegment) and project data via
- * React Query. Rendered inside a Suspense boundary in the server layout so
- * the dashboard shell stays in the static shell during prerendering.
+ * One identity, one tab strip, on every URL below the project: overview, the
+ * environment pages, settings, and the service subtree (which used to render
+ * bare, with no project name and no way back — `D5`). The view below the strip is
+ * the route's own; the shell owns nothing but the fact line and the tabs.
+ *
+ * Budget: two standalone reads here (the project, its environments) and one
+ * single-row owner lookup, gated on `user:get`. The project read is prefetched by
+ * every project page, so on a cold load it paints from the hydrated cache.
  */
 export function ProjectDetailLayoutInner({
     children,
@@ -45,110 +47,182 @@ export function ProjectDetailLayoutInner({
     const projectId = params.projectId
     const segment = useSelectedLayoutSegment()
 
-    const {
-        data: projectData,
-        isLoading,
-        error,
-        refetch,
-    } = useProject(projectId)
+    const projectQuery = useProject(projectId)
+    const environmentsQuery = useProjectEnvironments(projectId)
+    const canReadUser = useCan('user:get')
+    const ownerQuery = useUser(
+        canReadUser ? (projectQuery.data?.ownerId ?? '') : ''
+    )
 
-    // Service pages have their OWN shell (ServiceDetailLayout): breadcrumb,
-    // service identity, service section nav. The project shell (header + project
-    // tabs) is deliberately NOT rendered there so service-page navigation never
-    // leaks into project-page tabs.
-    if (segment === 'services') {
-        return <>{children}</>
-    }
+    if (projectQuery.isLoading) return <ProjectDetailSkeleton />
 
-    // Determine active tab from URL segment. `services` is the global services
-    // index scoped by `?project=`; it is never a project segment.
-    const activeSection =
-        segment === 'environments' || segment === 'settings'
-            ? segment
-            : 'overview'
-
-    // Loading state
-    if (isLoading) {
-        return <ProjectDetailSkeleton />
-    }
-
-    // Error state — a forbidden/non-member URL and a missing one share one
-    // surface, so the response cannot confirm that a project exists.
-    if (error && isNoAccessCode(getErrorType(error))) {
-        return <NoAccess />
-    }
-
-    if (error) {
+    // A forbidden and a missing project share one surface, so the response can
+    // never confirm that a project exists.
+    if (hasNoAccess(projectQuery.error)) {
         return (
-            <div className="flex items-center justify-center p-12">
-                <Alert variant="destructive" className="max-w-md">
-                    <Siren className="size-4" />
-                    <AlertTitle>Failed to load project</AlertTitle>
-                    <AlertDescription>
-                        {isDefinedORPCError(error)
-                            ? getErrorMessage(error)
-                            : 'An unexpected error occurred. Please try again.'}
-                    </AlertDescription>
-                    <Button
-                        variant="outline"
-                        size="sm"
-                        className="mt-4"
-                        onClick={() => void refetch()}
-                    >
-                        Retry
-                    </Button>
-                </Alert>
-            </div>
+            <PageBody width="standard" className="py-16">
+                <EmptyState
+                    title="This project is not available"
+                    reason="It does not exist, or your account cannot see it. An owner can grant access."
+                    action={{
+                        label: 'Back to projects',
+                        href: AuthDashboardProjects(),
+                    }}
+                />
+            </PageBody>
         )
     }
 
-    // Not-found state — same copy as forbidden, by design.
-    if (!projectData) {
-        return <NoAccess />
+    if (projectQuery.error) {
+        return (
+            <PageBody width="standard" className="py-16">
+                <PageError
+                    title="Could not load this project"
+                    message={
+                        isDefinedORPCError(projectQuery.error)
+                            ? getErrorMessage(projectQuery.error)
+                            : 'The project read failed. Nothing on this page is current yet.'
+                    }
+                    details={
+                        isDefinedORPCError(projectQuery.error)
+                            ? undefined
+                            : (getErrorType(projectQuery.error) ?? undefined)
+                    }
+                    onRetry={() => {
+                        void projectQuery.refetch()
+                    }}
+                />
+            </PageBody>
+        )
     }
 
-    const projectName = projectData.name
-    const projectDescription =
-        'description' in projectData && projectData.description
-            ? projectData.description
-            : null
+    const project = projectQuery.data
+    if (!project) {
+        return (
+            <PageBody width="standard" className="py-16">
+                <EmptyState
+                    title="This project is not available"
+                    reason="It no longer exists. It may have been deleted."
+                    action={{
+                        label: 'Back to projects',
+                        href: AuthDashboardProjects(),
+                    }}
+                />
+            </PageBody>
+        )
+    }
+
+    const environments = environmentsQuery.data?.environments ?? []
+    const ownerLabel = ownerQuery.data?.name.trim() ?? ''
+    const ownerName = ownerLabel === '' ? null : ownerLabel
 
     return (
-        <div className="space-y-6">
-            {/* Header */}
-            <div className="flex items-start gap-2">
-                <AuthDashboardProjects.Link>
-                    <Button
-                        variant="ghost"
-                        size="icon"
-                        className="mt-0.5 size-8 shrink-0"
-                    >
-                        <span className="sr-only">Back to projects</span>
-                        <ArrowLeft className="size-4" />
-                    </Button>
-                </AuthDashboardProjects.Link>
-                <PageHeader
-                    eyebrow="Project"
-                    title={projectName}
-                    description={projectDescription ?? undefined}
-                    actions={
-                        <AuthDashboardProjectsProjectIdSettings.Link
-                            projectId={projectId}
-                        >
-                            <Button variant="outline" size="sm">
-                                <Settings className="mr-1 size-4" />
-                                Settings
-                            </Button>
-                        </AuthDashboardProjectsProjectIdSettings.Link>
+        <PageFrame
+            template="detail"
+            eyebrow="Project"
+            title={project.name}
+            description={
+                <ProjectFacts
+                    ownerName={ownerName}
+                    serviceCount={project._count.services}
+                    environments={
+                        environmentsQuery.isSuccess
+                            ? environments.map((environment) => ({
+                                  name: environment.name,
+                                  paused: !environment.isActive,
+                              }))
+                            : null
                     }
+                    latestDeployment={project.latestDeployment}
                 />
-            </div>
-
-            {/* Tab Navigation */}
-            <ProjectSectionNav projectId={projectId} active={activeSection} />
-
-            {/* Tab Content */}
+            }
+        >
+            <ProjectSectionNav projectId={projectId} active={segment} />
             {children}
-        </div>
+        </PageFrame>
+    )
+}
+
+/**
+ * One evidence sentence under the title: who owns it, where it deploys, how many
+ * services it has, and how old its newest run is. A segment whose read has not
+ * answered is omitted rather than printed as `0` — the fact line never asserts a
+ * count it does not hold.
+ */
+function ProjectFacts({
+    ownerName,
+    serviceCount,
+    environments,
+    latestDeployment,
+}: {
+    ownerName: string | null
+    serviceCount: number
+    environments: readonly { name: string; paused: boolean }[] | null
+    latestDeployment: {
+        status: DeploymentStatus
+        createdAt: string
+    } | null
+}) {
+    const parts: ReactNode[] = []
+
+    if (ownerName !== null) {
+        parts.push(<span key="owner">owner {ownerName}</span>)
+    }
+
+    if (environments !== null && environments.length > 0) {
+        const shown = environments.slice(0, 3)
+        const rest = environments.length - shown.length
+        parts.push(
+            <span key="envs">
+                {shown.map((environment, index) => (
+                    <span key={environment.name}>
+                        {index > 0 ? ', ' : null}
+                        {environment.name}
+                        {environment.paused ? ' (paused)' : null}
+                    </span>
+                ))}
+                {rest > 0 ? ` +${String(rest)}` : null}
+            </span>
+        )
+    }
+
+    parts.push(
+        <span key="services">
+            {serviceCount} {serviceCount === 1 ? 'service' : 'services'}
+        </span>
+    )
+
+    parts.push(
+        <span key="last-run" className="inline-flex items-center gap-1.5">
+            {latestDeployment === null ? (
+                'never deployed'
+            ) : (
+                <>
+                    last run
+                    <Status
+                        model="deployment"
+                        value={latestDeployment.status}
+                        form="inline"
+                        size="sm"
+                    />
+                    <Time iso={latestDeployment.createdAt} />
+                </>
+            )}
+        </span>
+    )
+
+    return (
+        <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            {parts.map((part, index) => (
+                <span key={index} className="inline-flex items-center gap-2">
+                    {index > 0 ? (
+                        <span aria-hidden className="text-border">
+                            ·
+                        </span>
+                    ) : null}
+                    {part}
+                </span>
+            ))}
+        </span>
     )
 }

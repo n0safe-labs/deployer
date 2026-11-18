@@ -3,6 +3,8 @@ import { page } from '@/lib/server/loader'
 import { prefetch } from '@/lib/server/query'
 import { AuthDashboardDockerLogs } from '@/routes'
 
+import { DockerPageSkeleton } from '../_components/docker-loading-states'
+
 import { DockerLogsView } from './logs-view'
 
 /**
@@ -21,6 +23,14 @@ export default AuthDashboardDockerLogs.Route(
     page(
         {
             cache: { staleTime: 10_000, gcTime: 5 * 60_000 },
+            // Streamed: the shell (section header, tabs) paints now; the picker's
+            // container list fills in behind one reserved body block.
+            fallback: (
+                <DockerPageSkeleton
+                    label="Loading containers to stream…"
+                    columns={2}
+                />
+            ),
             loader: async ({ queryClient }) => {
                 // The client owns the error: a failed prefetch must not fail the
                 // render — the page's own error boundary shows it.

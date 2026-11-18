@@ -18,13 +18,13 @@ import {
 const sectionRoute = [
     {
         key: 'general',
-        name: 'General',
+        name: 'Runtime',
         icon: SlidersHorizontal,
         Route: AuthDashboardProjectsProjectIdServicesServiceIdConfigurationGeneral,
     },
     {
         key: 'provider',
-        name: 'Source & build',
+        name: 'Build',
         icon: Puzzle,
         Route: AuthDashboardProjectsProjectIdServicesServiceIdConfigurationProvider,
     },
@@ -36,7 +36,7 @@ const sectionRoute = [
     },
     {
         key: 'network',
-        name: 'Network & domains',
+        name: 'Network',
         icon: Network,
         Route: AuthDashboardProjectsProjectIdServicesServiceIdConfigurationNetwork,
     },

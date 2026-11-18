@@ -2,28 +2,123 @@ import { z } from 'zod'
 
 import type { DockerContainer } from '@deployer/contracts-entities'
 
-/** URL state of the containers list. Everything the user can filter or sort lives here so a view is linkable. */
-export const CONTAINER_LIST_QUERY_SCHEMA = z.object({
-    q: z.string().default(''),
-    view: z.enum(['all', 'active', 'failed']).default('all'),
-    status: z.string().default('all'),
-    environment: z.string().default('all'),
-    ownership: z.enum(['all', 'deployment_service', 'orphan']).default('all'),
-    sortBy: z
-        .enum(['updated', 'name', 'image', 'status', 'environment'])
-        .default('updated'),
-    sortDirection: z.enum(['asc', 'desc']).default('desc'),
-    page: z.number().int().min(1).default(1),
-    pageSize: z.number().int().min(10).max(100).default(20),
+import { listQuerySchema } from '@/lib/query'
+
+
+/** One page size. The live snapshot is authoritative; there is nothing to re-slice. */
+export const CONTAINER_PAGE_SIZE = 50
+
+/**
+ * URL state of the containers list. Grammar keys (`q`, `status`, `env`, `sort`,
+ * `page`) come from `lib/query`; the two facets this list adds are `ownership`
+ * and `attention`.
+ */
+export const CONTAINER_LIST_QUERY_SCHEMA = listQuerySchema.extend({
+    ownership: z.enum(['', 'deployment_service', 'orphan']).default(''),
+    attention: z.boolean().default(false),
 })
 
 export type ContainerListQuery = z.infer<typeof CONTAINER_LIST_QUERY_SCHEMA>
-export type ContainerSortKey = ContainerListQuery['sortBy']
-export type ContainerView = ContainerListQuery['view']
 
-export type ContainerAction = 'start' | 'stop' | 'restart' | 'remove'
+/** Table sort keys. `attention` is the default and is not a column fact. */
+export const CONTAINER_SORT_KEYS = [
+    'attention',
+    'name',
+    'state',
+    'age',
+    'resources',
+] as const
 
-/** One table row: the container entity flattened to what the page displays. */
+export type ContainerSortKey = (typeof CONTAINER_SORT_KEYS)[number]
+
+export function isContainerSortKey(value: string): value is ContainerSortKey {
+    return (CONTAINER_SORT_KEYS as readonly string[]).includes(value)
+}
+
+/** The seven lifecycle actions the runtime contract accepts. */
+export const CONTAINER_ACTION_IDS = [
+    'start',
+    'stop',
+    'restart',
+    'pause',
+    'unpause',
+    'kill',
+    'remove',
+] as const
+
+export type ContainerAction = (typeof CONTAINER_ACTION_IDS)[number]
+
+export interface ContainerActionMeta {
+    label: string
+    pastTense: string
+    /** Shows as a destructive menu item and is confirmed first. */
+    destructive: boolean
+    /**
+     * `none` — reversible, no confirmation. `consequence` — names the object and
+     * what is lost. `typed` — also requires the name back (computed per target).
+     */
+    confirm: 'none' | 'consequence' | 'typed'
+    /** Offered in the bulk bar. Kill is not: it stays a per-row decision. */
+    bulk: boolean
+}
+
+/** One registry for row menu and bulk bar, so the two cannot drift. */
+export const CONTAINER_ACTION_META: Record<
+    ContainerAction,
+    ContainerActionMeta
+> = {
+    start: {
+        label: 'Start',
+        pastTense: 'started',
+        destructive: false,
+        confirm: 'none',
+        bulk: true,
+    },
+    stop: {
+        label: 'Stop',
+        pastTense: 'stopped',
+        destructive: false,
+        confirm: 'consequence',
+        bulk: true,
+    },
+    restart: {
+        label: 'Restart',
+        pastTense: 'restarted',
+        destructive: false,
+        confirm: 'none',
+        bulk: true,
+    },
+    pause: {
+        label: 'Pause',
+        pastTense: 'paused',
+        destructive: false,
+        confirm: 'none',
+        bulk: false,
+    },
+    unpause: {
+        label: 'Resume',
+        pastTense: 'resumed',
+        destructive: false,
+        confirm: 'none',
+        bulk: false,
+    },
+    kill: {
+        label: 'Kill',
+        pastTense: 'killed',
+        destructive: true,
+        confirm: 'consequence',
+        bulk: false,
+    },
+    remove: {
+        label: 'Remove…',
+        pastTense: 'removed',
+        destructive: true,
+        confirm: 'typed',
+        bulk: true,
+    },
+}
+
+/** One table row: the container entity flattened to what the list displays. */
 export interface ContainerRow {
     id: string
     name: string
@@ -32,8 +127,14 @@ export interface ContainerRow {
     status: DockerContainer['status']
     health: DockerContainer['health']
     environment: DockerContainer['environment']
-    serviceId: string
     managedBy: DockerContainer['managedBy']
+    managedDeploymentId: string | null
+    /** `0` is indistinguishable from "not collected"; the UI only shows a real count above 0. */
+    restartCount: number
+    startedAt: string | null
+    /** Null when the engine did not report a figure — never painted as `0`. */
+    cpuPercent: number | null
+    memoryPercent: number | null
     /** Human port mappings, e.g. `8080→80/tcp`. Unpublished ports read `80/tcp`. */
     ports: string[]
     updatedAt: string

@@ -1,35 +1,32 @@
-import { Skeleton } from '@n0safe-labs/ui/components/shadcn/skeleton'
+import { PageBody } from '@/components/dashboard/PageBody'
+import { ContentReserve } from '@/components/dashboard/Skeletons'
 
 /**
- * ProjectDetailSkeleton — project-shell-shaped loading state.
- * Mirrors the real layout: back button + header, tab nav, content area.
- * Used as the Suspense fallback (URL data streaming) in the server layout,
- * so it must be a server component (no hooks, no client directives).
+ * ProjectDetailSkeleton — what the shell's Suspense boundary paints while the
+ * URL data resolves.
+ *
+ * No header bones: the project name is not known yet, and a grey title bar under
+ * a real title (or above one) shows the page's identity twice (AUDIT §4.5). The
+ * reserve is the loaded body's shape, inside the same measure, so the first row
+ * lands where it will stay.
  */
 export function ProjectDetailSkeleton() {
     return (
-        <div className="space-y-6">
-            <div className="flex items-center gap-4">
-                <Skeleton className="h-10 w-10 rounded-lg" />
-                <div className="space-y-2">
-                    <Skeleton className="h-6 w-48" />
-                    <Skeleton className="h-4 w-72" />
-                </div>
-            </div>
-            <ProjectDetailContentSkeleton />
-        </div>
+        <PageBody width="standard">
+            <ContentReserve
+                shape="detail"
+                count={3}
+                label="Loading project…"
+            />
+        </PageBody>
     )
 }
 
 /**
- * Body-only shape: the content area, no header or tab bones. The route
+ * Body-only shape: the content area, no header or tab reserve. The route
  * `loading.tsx` renders inside the layout's real header and section nav, so
  * painting either again would double them.
  */
 export function ProjectDetailContentSkeleton() {
-    return (
-        <div className="space-y-6">
-            <Skeleton className="h-96 w-full rounded-xl" />
-        </div>
-    )
+    return <ContentReserve shape="detail" count={3} label="Loading project…" />
 }

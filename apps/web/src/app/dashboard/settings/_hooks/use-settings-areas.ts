@@ -1,17 +1,19 @@
 'use client'
 
-import { KeyRound, Server, User } from 'lucide-react'
+import { KeyRound, MonitorSmartphone, Server, ShieldCheck, User } from 'lucide-react'
 
 import { can, type Permission } from '@deployer/auth/authz'
 
 import { useCapabilities } from '@/lib/access/permissions'
 import {
     AuthDashboardSettingsAccount,
+    AuthDashboardSettingsAccountSecurity,
+    AuthDashboardSettingsAccountSessions,
     AuthDashboardSettingsNode,
     AuthDashboardSettingsSecrets,
 } from '@/routes'
 
-import type { SettingsRoute } from '../_components/settings-card'
+import type { SettingsRoute } from '../_components/settings-row'
 import type { ComponentType } from 'react'
 
 /**
@@ -19,8 +21,17 @@ import type { ComponentType } from 'react'
  * page: Access (`/settings/access`) and Integrations
  * (`/settings/integrations`) are wave-2 routes, and the pages they replace
  * (`/settings/users`, `/settings/roles`, `/admin/providers`) are deleted.
+ *
+ * Personal areas are `permission: null` — they mutate only the session's own
+ * records. Platform areas name the capability their API checks, so the hub, the
+ * strip and the page body answer the same question the same way.
  */
-export type SettingsAreaKey = 'account' | 'secrets' | 'node'
+export type SettingsAreaKey =
+    | 'account'
+    | 'security'
+    | 'sessions'
+    | 'secrets'
+    | 'node'
 
 /** Who the area belongs to: the signed-in account, or this platform. */
 export type SettingsAudience = 'account' | 'platform'
@@ -53,11 +64,28 @@ const AREAS: readonly SettingsAreaDefinition[] = [
     {
         key: 'account',
         title: 'Account',
-        description:
-            'Your name, email, security, sessions and personal preferences.',
+        description: 'Your name, appearance and the data we hold about you.',
         audience: 'account',
         route: AuthDashboardSettingsAccount,
         icon: User,
+        permission: null,
+    },
+    {
+        key: 'security',
+        title: 'Security',
+        description: 'Password, two-factor, passkeys and step-up confirmation.',
+        audience: 'account',
+        route: AuthDashboardSettingsAccountSecurity,
+        icon: ShieldCheck,
+        permission: null,
+    },
+    {
+        key: 'sessions',
+        title: 'Sessions & tokens',
+        description: 'Devices with access, API keys and connected accounts.',
+        audience: 'account',
+        route: AuthDashboardSettingsAccountSessions,
+        icon: MonitorSmartphone,
         permission: null,
     },
     {
@@ -74,7 +102,7 @@ const AREAS: readonly SettingsAreaDefinition[] = [
         key: 'node',
         title: 'This node',
         description:
-            "This server's identity, address, region, database and persisted configuration. Most changes apply after a restart.",
+            "This server's configuration file, database and restart state.",
         audience: 'platform',
         route: AuthDashboardSettingsNode,
         icon: Server,
@@ -90,8 +118,7 @@ const AREAS: readonly SettingsAreaDefinition[] = [
 export function useSettingsAreas(): readonly SettingsArea[] {
     const capabilities = useCapabilities()
     return AREAS.map(({ permission, ...area }) => {
-        const visible =
-            permission === null || can(capabilities, permission)
+        const visible = permission === null || can(capabilities, permission)
         return {
             ...area,
             href: area.route(),
