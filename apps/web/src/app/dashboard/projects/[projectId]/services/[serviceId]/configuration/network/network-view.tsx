@@ -305,7 +305,7 @@ function NetworkForm({
             <p className="text-muted-foreground max-w-prose text-sm">
                 One Save applies the container port, visibility, TLS, DNS
                 overrides and record defaults. Domain bindings are saved on
-                their own, as are DNS records provisioned from this page.
+                their own, as are DNS records created from this page.
             </p>
 
             {/* A disabled fieldset is the native way to make every input read-only. */}
@@ -313,7 +313,7 @@ function NetworkForm({
                 <Section
                     title="Reach"
                     description="The port the routes target and who can reach it. Neither option publishes a host port; stack-wide lanes are managed under Network."
-                    icon={<Network className="text-muted-foreground size-4" />}
+                    icon={<Network aria-hidden className="text-muted-foreground size-4" />}
                     effect="now"
                 >
                     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -343,7 +343,7 @@ function NetworkForm({
                                     Visibility
                                 </EffectLabel>
                             }
-                            hint="Private: this machine and mesh members. Public: also served on the public lane when one is enabled."
+                            hint="Private: this node and the mesh. Public: also served on the public lane when one is enabled."
                         >
                             <Select
                                 value={values.visibility}
@@ -363,7 +363,7 @@ function NetworkForm({
                                         internet
                                     </SelectItem>
                                     <SelectItem value="private">
-                                        Private — this machine and the mesh
+                                        Private — this node and the mesh
                                     </SelectItem>
                                 </SelectContent>
                             </Select>
@@ -380,7 +380,7 @@ function NetworkForm({
                     title="TLS"
                     description="Stored edge policy. Nothing outside the update path reads these two flags yet, so they are tagged inert."
                     icon={
-                        <ShieldCheck className="text-muted-foreground size-4" />
+                        <ShieldCheck aria-hidden className="text-muted-foreground size-4" />
                     }
                     effect="inert"
                 >
@@ -440,7 +440,7 @@ function NetworkForm({
                     title="Domains"
                     description="The addresses people type to open this service. Pick one of the project's registered domains, then choose a subdomain and an optional path."
                     icon={
-                        <ShieldCheck className="text-muted-foreground size-4" />
+                        <ShieldCheck aria-hidden className="text-muted-foreground size-4" />
                     }
                     effect="now"
                 >
@@ -515,12 +515,12 @@ function NetworkForm({
                 <Section
                     title="DNS provider & zone"
                     description="Where DNS records for this service's domains are created. Inherits the project's provider and zone unless you override them; the zone name is the base domain."
-                    icon={<Cloud className="text-muted-foreground size-4" />}
+                    icon={<Cloud aria-hidden className="text-muted-foreground size-4" />}
                     effect="now"
                 >
                     {resolvedProviderId && !overridesProvider ? (
                         <div className="bg-muted/30 flex flex-wrap items-center gap-2 rounded-lg px-3 py-2 text-xs">
-                            <ShieldCheck className="text-status-live size-3.5" />
+                            <ShieldCheck aria-hidden className="text-status-live size-4" />
                             <span className="text-muted-foreground">
                                 Resolved (inherited from project):
                             </span>
@@ -639,7 +639,7 @@ function NetworkForm({
                 <Section
                     title="Record defaults"
                     description="What gets created in the zone when a domain is bound to this service."
-                    icon={<Plus className="text-muted-foreground size-4" />}
+                    icon={<Plus aria-hidden className="text-muted-foreground size-4" />}
                     effect="next-deploy"
                 >
                     <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
@@ -666,7 +666,7 @@ function NetworkForm({
                         <div className="sm:col-span-2">
                             <FormField
                                 label="Record content"
-                                hint="Target hostname for the provisioned record."
+                                hint="Target hostname for the record this page creates."
                             >
                                 <Input
                                     list="network-record-content-presets"
@@ -691,7 +691,7 @@ function NetworkForm({
                     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                         <FormField
                             label="Proxy through provider"
-                            hint="Cloudflare orange-cloud on provisioned records."
+                            hint="Cloudflare orange-cloud on records this page creates."
                         >
                             <Switch
                                 checked={values.proxied}
@@ -701,7 +701,7 @@ function NetworkForm({
                             />
                         </FormField>
                         <FormField
-                            label="Auto-provision DNS"
+                            label="Create DNS records automatically"
                             hint="Create the record automatically when a binding is saved."
                         >
                             <Switch

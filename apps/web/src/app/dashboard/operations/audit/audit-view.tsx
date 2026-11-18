@@ -493,12 +493,12 @@ function OperationsAuditPage() {
                             >
                                 {open ? (
                                     <ChevronDown
-                                        className="mr-1 size-3.5"
+                                        className="mr-1 size-4"
                                         aria-hidden
                                     />
                                 ) : (
                                     <ChevronRight
-                                        className="mr-1 size-3.5"
+                                        className="mr-1 size-4"
                                         aria-hidden
                                     />
                                 )}
@@ -516,7 +516,7 @@ function OperationsAuditPage() {
                                     }}
                                 >
                                     <History
-                                        className="mr-1 size-3.5"
+                                        className="mr-1 size-4"
                                         aria-hidden
                                     />
                                     History

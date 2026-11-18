@@ -75,7 +75,7 @@ describe('buildBreadcrumbs', () => {
             (kind, v) => (kind === 'projects' && v === id ? 'Shop' : undefined)
         )
         expect(crumbs.map((c) => c.label)).toEqual([
-            'Dashboard',
+            'Command center',
             'Projects',
             'Shop',
         ])
@@ -88,7 +88,7 @@ describe('buildBreadcrumbs', () => {
         const labels = buildBreadcrumbs('/dashboard/admin/settings').map(
             (c) => c.label
         )
-        expect(labels).toEqual(['Dashboard', 'Settings'])
+        expect(labels).toEqual(['Command center', 'Settings'])
     })
 })
 

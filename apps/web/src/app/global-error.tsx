@@ -72,7 +72,7 @@ export default function GlobalError({
               }
               .ge-panel { max-width: 30rem; text-align: center; }
               .ge-disc {
-                width: 3.5rem; height: 3.5rem; margin: 0 auto 1.25rem;
+                width: 2.5rem; height: 2.5rem; margin: 0 auto 1.25rem;
                 display: flex; align-items: center; justify-content: center;
                 border-radius: 9999px; background: var(--ge-danger-soft); color: var(--ge-danger);
               }
@@ -97,12 +97,12 @@ export default function GlobalError({
                 <div className="ge-panel">
                     <div className="ge-disc" aria-hidden="true">
                         <svg
-                            width="28"
-                            height="28"
+                            width="20"
+                            height="20"
                             viewBox="0 0 24 24"
                             fill="none"
                             stroke="currentColor"
-                            strokeWidth="2"
+                            strokeWidth="1.5"
                             strokeLinecap="round"
                             strokeLinejoin="round"
                         >

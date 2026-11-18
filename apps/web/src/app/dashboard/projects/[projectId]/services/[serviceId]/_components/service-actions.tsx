@@ -263,9 +263,9 @@ export function ServiceActions({
                     title={blockedReason ?? undefined}
                 >
                     {trigger.isPending ? (
-                        <Loader2 className="mr-1.5 size-4 animate-spin" />
+                        <Loader2 aria-hidden className="mr-1.5 size-4 animate-spin" />
                     ) : (
-                        <Play className="mr-1.5 size-4" />
+                        <Play aria-hidden className="mr-1.5 size-4" />
                     )}
                     {targetLabel === null
                         ? 'Choose environment…'
@@ -279,7 +279,7 @@ export function ServiceActions({
                         variant="outline"
                         aria-label="More service actions"
                     >
-                        Actions <ChevronDown className="ml-1.5 size-3.5" />
+                        Actions <ChevronDown aria-hidden className="ml-1.5 size-4" />
                     </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-60">
@@ -298,7 +298,7 @@ export function ServiceActions({
                                 })
                         }}
                     >
-                        <Copy className="mr-2 size-4" />
+                        <Copy aria-hidden className="mr-2 size-4" />
                         {connectionUrl === null
                             ? 'No URL to copy'
                             : 'Copy connection info'}
@@ -312,7 +312,7 @@ export function ServiceActions({
                                     : { environment: selectedEnv }),
                             }}
                         >
-                            <ArrowUpRight className="mr-2 size-4" />
+                            <ArrowUpRight aria-hidden className="mr-2 size-4" />
                             Deployments
                         </AuthDashboardDeployments.Link>
                     </DropdownMenuItem>
@@ -324,7 +324,7 @@ export function ServiceActions({
                                 setCancelOpen(true)
                         }}
                     >
-                        <XCircle className="mr-2 size-4" />
+                        <XCircle aria-hidden className="mr-2 size-4" />
                         {running === null
                             ? 'Nothing to cancel'
                             : 'Cancel running deploy…'}
@@ -336,7 +336,7 @@ export function ServiceActions({
                                 setRollbackOpen(true)
                         }}
                     >
-                        <Square className="mr-2 size-4" />
+                        <Square aria-hidden className="mr-2 size-4" />
                         {restore === null
                             ? 'No earlier version to restore'
                             : 'Roll back…'}
@@ -350,7 +350,7 @@ export function ServiceActions({
                             else void switchOn()
                         }}
                     >
-                        <Power className="mr-2 size-4" />
+                        <Power aria-hidden className="mr-2 size-4" />
                         {isActive ? 'Switch off…' : 'Switch on'}
                     </DropdownMenuItem>
                 </DropdownMenuContent>
@@ -442,17 +442,17 @@ export function ServiceActions({
                 open={cancelOpen}
                 onOpenChange={setCancelOpen}
                 level="consequence"
-                title="Cancel this deployment?"
+                title="Cancel this run?"
                 objectName={running === null ? 'no running run' : running.id}
-                confirmLabel="Cancel deployment"
+                confirmLabel="Cancel run"
                 cancelLabel="Keep it running"
                 blockedReason={
-                    running === null ? 'There is no running deployment.' : null
+                    running === null ? 'There is no running run.' : null
                 }
                 pending={cancel.isPending}
                 consequence={
                     running === null
-                        ? 'There is no running deployment to cancel.'
+                        ? 'There is no running run to cancel.'
                         : cancelDialogCopy({
                               id: running.id,
                               status: running.status ?? 'pending',

@@ -30,13 +30,13 @@ export function NotificationInbox() {
                     size="icon"
                     aria-label="Notifications"
                 >
-                    <Bell className="size-4" />
+                    <Bell aria-hidden className="size-4" />
                 </Button>
             </PopoverTrigger>
             <PopoverContent align="end" className="w-80">
                 <PopoverHeader>
                     <PopoverTitle className="flex items-center gap-2">
-                        <BellOff className="size-4" />
+                        <BellOff aria-hidden className="size-4" />
                         Not wired yet
                     </PopoverTitle>
                     <PopoverDescription>
@@ -51,7 +51,7 @@ export function NotificationInbox() {
                 </p>
                 <Button asChild size="sm" variant="outline">
                     <AuthDashboardOperationsDelivery.Link>
-                        <KeyRound className="mr-1.5 size-3.5" />
+                        <KeyRound aria-hidden className="mr-1.5 size-4" />
                         Delivery
                     </AuthDashboardOperationsDelivery.Link>
                 </Button>

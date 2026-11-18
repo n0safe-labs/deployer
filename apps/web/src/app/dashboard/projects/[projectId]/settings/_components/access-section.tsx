@@ -147,7 +147,7 @@ export function AccessSection({
     if (collaborators.error && !collaborators.data) {
         return (
             <PageError
-                title="Could not load the team"
+                title="Could not load access"
                 message="The member list was not read. Try again — no membership was changed."
                 onRetry={() => {
                     void collaborators.refetch()
@@ -164,7 +164,7 @@ export function AccessSection({
             <SectionHead
                 id="settings-access"
                 title="Access"
-                description="Who can see and change this project, and as what. The owner is not a member row — ownership is a property of the project."
+                description="Who can see and change this project, and as what. The owner is not a person row — ownership is a property of the project."
                 actions={
                     canInvite && grantable.length > 0 ? (
                         <Button
@@ -174,7 +174,7 @@ export function AccessSection({
                             }}
                         >
                             <UserPlus className="mr-1.5 size-4" aria-hidden />
-                            Invite member
+                            Invite person
                         </Button>
                     ) : undefined
                 }
@@ -182,8 +182,8 @@ export function AccessSection({
 
             {canInvite || canChangeRole || canRemove ? null : (
                 <p className="text-muted-foreground text-sm">
-                    You can read the team. Inviting, changing a role or removing
-                    a member needs a project admin capability.
+                    You can read this project&apos;s access. Inviting, changing a
+                    role or removing a person needs a project admin capability.
                 </p>
             )}
 
@@ -225,7 +225,7 @@ export function AccessSection({
                         disabled={transferTargets.length === 0}
                         title={
                             transferTargets.length === 0
-                                ? 'Ownership can only move to an existing member'
+                                ? 'Ownership can only move to a person who already has access'
                                 : undefined
                         }
                         onClick={() => {
@@ -350,10 +350,10 @@ export function AccessSection({
                     onOpenChange={(open) => {
                         if (!open) setRemoving(null)
                     }}
-                    title="Remove member"
+                    title="Remove from project"
                     objectName={memberIdentity(removing.userId, profiles).name}
                     consequence="loses access to this project immediately. You can invite them again later."
-                    confirmLabel="Remove member"
+                    confirmLabel="Remove from project"
                     pending={remove.isPending}
                     onConfirm={async () => {
                         await remove
@@ -364,7 +364,7 @@ export function AccessSection({
                                 },
                             })
                             .then(() => {
-                                toast.success('Member removed')
+                                toast.success('Removed from this project')
                                 setRemoving(null)
                             })
                     }}
@@ -432,7 +432,7 @@ function InviteMemberSheet({
                 if (!open) onClose()
             }}
             pending={pending}
-            title="Invite a member"
+            title="Invite a person"
             description="The person needs an account first. The invitation stays pending until they accept it."
             guard={{ initial: { email: '', role: '' }, current: { email, role } }}
             onDiscard={() => {
@@ -506,7 +506,7 @@ function InviteMemberSheet({
                             type="submit"
                             disabled={pending || !emailCheck.success}
                         >
-                            {pending ? 'Inviting…' : 'Invite member'}
+                            {pending ? 'Inviting…' : 'Invite person'}
                         </Button>
                     </div>
                 </div>
@@ -549,7 +549,7 @@ function TransferSheet({
             }}
             pending={pending}
             title="Transfer ownership"
-            description="Ownership moves to one member and you become a maintainer. Only the owner can undo this, by taking it back."
+            description="Ownership moves to one person and you become a maintainer. Only the owner can undo this, by taking it back."
             guard={{ initial: { userId: '' }, current: { userId } }}
             onDiscard={() => {
                 confirmDiscardThenClose(onClose)

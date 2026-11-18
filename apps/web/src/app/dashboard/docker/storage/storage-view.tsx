@@ -256,7 +256,7 @@ export function DockerStorageView() {
                         disabled={isFetching}
                         onClick={refetchActive}
                     >
-                        <RefreshCw className="size-3.5" aria-hidden />
+                        <RefreshCw className="size-4" aria-hidden />
                         {isFetching ? 'Refreshing…' : 'Refresh'}
                     </Button>
                     <Button
@@ -267,7 +267,7 @@ export function DockerStorageView() {
                         disabled={activeRows.length === 0}
                         onClick={exportActive}
                     >
-                        <Download className="size-3.5" aria-hidden />
+                        <Download className="size-4" aria-hidden />
                         Export
                     </Button>
                 </>

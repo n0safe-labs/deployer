@@ -101,7 +101,7 @@ export function LocalAccountStep({ initial, onBack, onContinue }: Props) {
                             </Label>
                             <div className="relative">
                                 <User
-                                    className="text-muted-foreground pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2"
+                                    className="text-muted-foreground pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2"
                                     aria-hidden="true"
                                 />
                                 <Input
@@ -137,7 +137,7 @@ export function LocalAccountStep({ initial, onBack, onContinue }: Props) {
                             </Label>
                             <div className="relative">
                                 <Mail
-                                    className="text-muted-foreground pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2"
+                                    className="text-muted-foreground pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2"
                                     aria-hidden="true"
                                 />
                                 <Input
@@ -174,7 +174,7 @@ export function LocalAccountStep({ initial, onBack, onContinue }: Props) {
                             </Label>
                             <div className="relative">
                                 <Lock
-                                    className="text-muted-foreground pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2"
+                                    className="text-muted-foreground pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2"
                                     aria-hidden="true"
                                 />
                                 <Input
@@ -202,9 +202,9 @@ export function LocalAccountStep({ initial, onBack, onContinue }: Props) {
                                     }
                                 >
                                     {showPassword ? (
-                                        <EyeOff className="h-4 w-4" />
+                                        <EyeOff aria-hidden className="size-4" />
                                     ) : (
-                                        <Eye className="h-4 w-4" />
+                                        <Eye aria-hidden className="size-4" />
                                     )}
                                 </button>
                             </div>
@@ -270,7 +270,7 @@ export function LocalAccountStep({ initial, onBack, onContinue }: Props) {
                                 onClick={onBack}
                                 className="gap-2"
                             >
-                                <ArrowLeft className="h-4 w-4" />
+                                <ArrowLeft aria-hidden className="size-4" />
                                 Back
                             </Button>
                             <Button
@@ -279,7 +279,7 @@ export function LocalAccountStep({ initial, onBack, onContinue }: Props) {
                                 disabled={!canSubmit}
                             >
                                 Continue
-                                <ArrowRight className="h-4 w-4" />
+                                <ArrowRight aria-hidden className="size-4" />
                             </Button>
                         </div>
                     )}

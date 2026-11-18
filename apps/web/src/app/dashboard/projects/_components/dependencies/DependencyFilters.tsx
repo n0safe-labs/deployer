@@ -58,7 +58,7 @@ export function ModeToggle({
                             : 'text-muted-foreground hover:text-foreground'
                     )}
                 >
-                    <Icon className="size-3.5" aria-hidden />
+                    <Icon aria-hidden className="size-4" />
                     {label}
                 </button>
             ))}
@@ -96,7 +96,7 @@ export function DependencyFilters({
         <div className="flex flex-wrap items-center gap-2">
             <div className="relative max-w-xs min-w-40 flex-1">
                 <Search
-                    className="text-muted-foreground absolute top-1/2 left-3 size-3.5 -translate-y-1/2"
+                    className="text-muted-foreground absolute top-1/2 left-3 size-4 -translate-y-1/2"
                     aria-hidden
                 />
                 <Input
@@ -144,12 +144,12 @@ export function DependencyFilters({
                 </SelectContent>
             </Select>
             <Badge variant="outline" className="gap-1 text-xs">
-                <Network className="size-3" aria-hidden />
+                <Network className="size-4" aria-hidden />
                 {visibleCount}/{totalCount} services
             </Badge>
             {containerSummary !== undefined ? (
                 <Badge variant="outline" className="gap-1 text-xs">
-                    <Boxes className="size-3" aria-hidden />
+                    <Boxes className="size-4" aria-hidden />
                     {containerSummary === null
                         ? 'Loading containers…'
                         : `${String(containerSummary.running)}/${String(containerSummary.containers)} containers running`}

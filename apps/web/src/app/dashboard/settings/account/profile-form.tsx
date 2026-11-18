@@ -123,7 +123,7 @@ export function ProfileForm({ initialSession }: ProfileFormProps) {
                 <CardHeader>
                     <CardTitle>Profile</CardTitle>
                     <CardDescription>
-                        Your name is shown to teammates across the dashboard.
+                        Your name is shown to other people across the dashboard.
                     </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-6">
@@ -155,7 +155,7 @@ export function ProfileForm({ initialSession }: ProfileFormProps) {
                                         variant="default"
                                         className="flex items-center gap-1"
                                     >
-                                        <Shield className="h-3 w-3" />
+                                        <Shield aria-hidden className="size-4" />
                                         {userRole === 'superAdmin'
                                             ? 'Super Admin'
                                             : 'Admin'}
@@ -166,7 +166,7 @@ export function ProfileForm({ initialSession }: ProfileFormProps) {
                                         variant="secondary"
                                         className="flex items-center gap-1"
                                     >
-                                        <CheckCircle className="h-3 w-3" />
+                                        <CheckCircle aria-hidden className="size-4" />
                                         Verified
                                     </Badge>
                                 )}
@@ -188,7 +188,7 @@ export function ProfileForm({ initialSession }: ProfileFormProps) {
                                     <FormField
                                         label="Display name"
                                         required
-                                        hint="Shown to teammates across the dashboard."
+                                        hint="Shown to other people across the dashboard."
                                         validate={(value) =>
                                             value.trim()
                                                 ? undefined
@@ -247,7 +247,7 @@ export function ProfileForm({ initialSession }: ProfileFormProps) {
                                                 disabled={isSubmitting}
                                             >
                                                 {isSubmitting && (
-                                                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                                                    <Loader2 aria-hidden className="mr-2 size-4 animate-spin" />
                                                 )}
                                                 Save Changes
                                             </Button>
@@ -279,7 +279,7 @@ export function ProfileForm({ initialSession }: ProfileFormProps) {
                 <CardContent className="space-y-4">
                     <div className="flex items-center gap-3">
                         <div className="bg-primary/10 flex h-10 w-10 items-center justify-center rounded-lg">
-                            <Shield className="text-primary h-5 w-5" />
+                            <Shield aria-hidden className="text-primary size-5" />
                         </div>
                         <div>
                             <p className="text-sm font-medium">Role</p>
@@ -293,7 +293,7 @@ export function ProfileForm({ initialSession }: ProfileFormProps) {
 
                     <div className="flex items-center gap-3">
                         <div className="bg-primary/10 flex h-10 w-10 items-center justify-center rounded-lg">
-                            <Calendar className="text-primary h-5 w-5" />
+                            <Calendar aria-hidden className="text-primary size-5" />
                         </div>
                         <div>
                             <p className="text-sm font-medium">Member Since</p>

@@ -84,7 +84,7 @@ export function ServiceRowActions({
                         size="icon-sm"
                         aria-label={`Actions for ${service.name}`}
                     >
-                        <MoreHorizontal />
+                        <MoreHorizontal aria-hidden />
                     </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
@@ -99,13 +99,13 @@ export function ServiceRowActions({
                             setDeployOpen(true)
                         }}
                     >
-                        <Rocket /> Deploy…
+                        <Rocket aria-hidden /> Deploy…
                     </DropdownMenuItem>
                     <DropdownMenuItem asChild>
                         <AuthDashboardDeployments.Link
                             search={{ service: service.id }}
                         >
-                            <ListChecks /> All deployments
+                            <ListChecks aria-hidden /> All deployments
                         </AuthDashboardDeployments.Link>
                     </DropdownMenuItem>
                     <DropdownMenuItem
@@ -122,14 +122,14 @@ export function ServiceRowActions({
                                 )
                         }}
                     >
-                        <ExternalLink /> Copy connection info
+                        <ExternalLink aria-hidden /> Copy connection info
                     </DropdownMenuItem>
                     <DropdownMenuItem
                         onSelect={() => {
                             copyText(service.id, `Id of ${service.name}`)
                         }}
                     >
-                        <Copy /> Copy id
+                        <Copy aria-hidden /> Copy id
                     </DropdownMenuItem>
                     {canDelete ? (
                         <>
@@ -140,7 +140,7 @@ export function ServiceRowActions({
                                     onDelete(service)
                                 }}
                             >
-                                <Trash2 /> Delete…
+                                <Trash2 aria-hidden /> Delete…
                             </DropdownMenuItem>
                         </>
                     ) : null}

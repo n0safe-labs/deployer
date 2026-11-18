@@ -23,7 +23,7 @@ function holderCell(
         <AuthDashboardSettingsAccess.Link
             search={{ role: role.name }}
             className="text-muted-foreground hover:text-foreground tabular-nums underline underline-offset-4"
-            title={`Accounts holding ${role.label}`}
+            title={`People holding ${role.label}`}
         >
             {String(count)}
         </AuthDashboardSettingsAccess.Link>
@@ -111,7 +111,9 @@ export function CapabilityMatrix({
                                         holderCounts[role.name],
                                         canListPeople
                                     )}{' '}
-                                    accounts
+                                    {holderCounts[role.name] === 1
+                                        ? 'person'
+                                        : 'people'}
                                 </span>
                             </th>
                         ))}

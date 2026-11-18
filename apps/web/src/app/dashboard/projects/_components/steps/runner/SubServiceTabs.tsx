@@ -205,8 +205,7 @@ export function SubServiceTabs({
                                         (internet) when one is enabled
                                     </SelectItem>
                                     <SelectItem value="private">
-                                        Private — this machine and mesh members
-                                        only
+                                        Private — this node and the mesh only
                                     </SelectItem>
                                 </SelectContent>
                             </Select>

@@ -175,7 +175,7 @@ export function RunActions({
                     onClick={submitRetry}
                 >
                     <RotateCw className="mr-1.5 size-4" aria-hidden />
-                    {retry.isPending ? 'Restarting…' : 'Retry'}
+                    {retry.isPending ? 'Retrying…' : 'Retry'}
                 </Button>
             ) : null}
             {rollbackTarget === null ? null : (

@@ -62,7 +62,7 @@ export function StepUpCard() {
         <Card>
             <CardHeader>
                 <CardTitle className="flex items-center gap-2">
-                    <Fingerprint className="size-4" />
+                    <Fingerprint aria-hidden className="size-4" />
                     Confirm it&apos;s you
                 </CardTitle>
                 <CardDescription>

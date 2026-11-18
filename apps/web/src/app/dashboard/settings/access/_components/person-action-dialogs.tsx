@@ -214,13 +214,13 @@ function SuspendDialog({
         <ConfirmDestructive
             open
             level="consequence"
-            title={suspended ? 'Lift the suspension' : 'Suspend this account'}
+            title={suspended ? 'Lift the suspension' : 'Suspend this person'}
             objectName={user.name}
-            confirmLabel={suspended ? 'Lift suspension' : 'Suspend account'}
+            confirmLabel={suspended ? 'Lift suspension' : 'Suspend person'}
             consequence={
                 suspended
                     ? 'They can sign in again. Sessions are not restored automatically.'
-                    : 'Their sessions end and they cannot sign in. Project memberships and owned projects stay as they are.'
+                    : 'Their sessions end and they cannot sign in. Project access and owned projects stay as they are.'
             }
             pending={ban.isPending || unban.isPending}
             onOpenChange={(open) => {
@@ -252,16 +252,17 @@ function RemoveDialog({
             open
             level="typed"
             typedValue={user.name}
-            title="Remove this account"
+            title="Delete this person"
             objectName={user.name}
-            confirmLabel="Remove account"
+            confirmLabel="Delete person"
             consequence={
                 <>
-                    deletes the account, its sessions and its API keys. A
-                    project they own is not deleted with it: the server refuses
-                    while one exists, naming the projects, so transfer
-                    ownership first. Needs a passkey verification from the last
-                    five minutes, and may wait on a colleague&apos;s approval.
+                    deletes the person&apos;s account, their sessions and their
+                    API keys. A project they own is not deleted with it: the
+                    server refuses while one exists, naming the projects, so
+                    transfer ownership first. Needs a passkey verification from
+                    the last five minutes, and may wait on a colleague&apos;s
+                    approval.
                 </>
             }
             pending={remove.isPending}

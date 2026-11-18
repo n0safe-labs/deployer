@@ -37,7 +37,7 @@ export function DangerZoneCard() {
         <Card className="border-destructive/40">
             <CardHeader>
                 <CardTitle className="flex items-center gap-2">
-                    <Trash2 className="size-4" />
+                    <Trash2 aria-hidden className="size-4" />
                     Delete your account
                 </CardTitle>
                 <CardDescription>

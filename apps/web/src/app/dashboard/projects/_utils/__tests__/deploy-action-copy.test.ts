@@ -20,7 +20,7 @@ describe('deploy action copy', () => {
             status: 'deploying',
             previousSuccessfulId: '12345678',
         })
-        expect(deploying.description).toContain('stops the rollout')
+        expect(deploying.description).toContain('stops the run')
         expect(deploying.description).toContain(
             'previous successful deployment (12345678) stays live'
         )

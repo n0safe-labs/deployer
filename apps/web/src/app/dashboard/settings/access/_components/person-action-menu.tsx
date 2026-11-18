@@ -104,7 +104,7 @@ export function PersonActionMenu({
                                 onAction('remove')
                             }}
                         >
-                            Remove from platform
+                            Delete person
                         </DropdownMenuItem>
                     </>
                 ) : null}

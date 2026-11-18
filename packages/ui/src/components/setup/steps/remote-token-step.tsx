@@ -37,7 +37,7 @@ export function RemoteTokenStep({ initialToken, onBack, onContinue }: Props) {
 
             <div className="flex flex-col gap-2">
                 <Label htmlFor="join-token" className="flex items-center gap-2">
-                    <KeyRound className="h-4 w-4" aria-hidden="true" />
+                    <KeyRound className="size-4" aria-hidden="true" />
                     Join token
                 </Label>
                 <Textarea
@@ -60,7 +60,7 @@ export function RemoteTokenStep({ initialToken, onBack, onContinue }: Props) {
                     onClick={onBack}
                     className="gap-2"
                 >
-                    <ArrowLeft className="h-4 w-4" />
+                    <ArrowLeft aria-hidden className="size-4" />
                     Back
                 </Button>
                 <Button
@@ -73,7 +73,7 @@ export function RemoteTokenStep({ initialToken, onBack, onContinue }: Props) {
                     className="gap-2"
                 >
                     Continue
-                    <ArrowRight className="h-4 w-4" />
+                    <ArrowRight aria-hidden className="size-4" />
                 </Button>
             </div>
         </div>

@@ -224,7 +224,7 @@ function Console() {
                     The ingress lanes and the public edge serve the API via
                     Traefik — this console is the web app&apos;s own surface.
                     <AuthDashboardNetwork.Link className="text-primary inline-flex items-center gap-0.5 hover:underline">
-                        Ingress &amp; edge <ArrowUpRight className="size-3" />
+                        Ingress &amp; edge <ArrowUpRight aria-hidden className="size-4" />
                     </AuthDashboardNetwork.Link>
                 </span>
             }
@@ -401,14 +401,14 @@ function Console() {
                                                         hostname:
                                                             tunnelHostname.trim(),
                                                     }),
-                                                'Tunnel provisioned — app restarted with the new origin'
+                                                'Tunnel created — app restarted with the new origin'
                                             )
                                         }}
                                     >
                                         <Plug className="size-4" aria-hidden />
                                         {enableTunnel.isPending
-                                            ? 'Provisioning…'
-                                            : 'Provision'}
+                                            ? 'Creating…'
+                                            : 'Create tunnel'}
                                     </Button>
                                 </div>
                             ) : (
@@ -487,7 +487,7 @@ function Console() {
                             title="Remove this tunnel?"
                             objectName={state.tunnel.hostname}
                             confirmLabel="Remove tunnel"
-                            consequence="the public address stops serving and the tunnel connector is removed. The app keeps running locally; provision a tunnel again to restore the public address."
+                            consequence="the public address stops serving and the tunnel connector is removed. The app keeps running locally; create a tunnel again to restore the public address."
                             pending={disableTunnel.isPending}
                             onConfirm={async () => {
                                 await disableTunnel.mutateAsync({})

@@ -133,7 +133,7 @@ export function inviteRevokeUndo(input: {
         return {
             canUndo: false,
             explanation:
-                'This invite cannot be restored from here — send a new invitation from Invite member.',
+                'This invite cannot be restored from here — send a new invitation from Invite person.',
         }
     if (input.role === 'owner')
         return {
@@ -176,7 +176,7 @@ export function memberSummary(
  * label, never the raw id: an id is not an identity, and showing one leaks an
  * internal handle where a person's name belongs.
  */
-export const FALLBACK_MEMBER_NAME = 'Teammate'
+export const FALLBACK_MEMBER_NAME = 'Unknown person'
 
 export interface MemberProfileLike {
     id: string

@@ -23,9 +23,9 @@ function CopyDetails({ value }: { value: string }) {
             }}
         >
             {copied ? (
-                <Check className="mr-1.5 size-3.5" />
+                <Check aria-hidden className="mr-1.5 size-4" />
             ) : (
-                <Copy className="mr-1.5 size-3.5" />
+                <Copy aria-hidden className="mr-1.5 size-4" />
             )}
             {copied ? 'Copied' : 'Copy diagnostics'}
         </Button>
@@ -121,7 +121,7 @@ export function PageError({
                         size="sm"
                         onClick={onRetry}
                     >
-                        <RefreshCw className="mr-1.5 size-3.5" aria-hidden />
+                        <RefreshCw className="mr-1.5 size-4" aria-hidden />
                         {retryLabel}
                     </Button>
                 ) : null}

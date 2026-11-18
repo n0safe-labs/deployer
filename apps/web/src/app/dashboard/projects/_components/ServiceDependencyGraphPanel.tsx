@@ -143,7 +143,7 @@ function ServiceNode({ data }: NodeProps) {
                     </div>
 
                     <div className="border-border/60 bg-muted/35 flex items-center justify-between rounded-md border px-2 py-1.5">
-                        <span className="text-muted-foreground">env</span>
+                        <span className="text-muted-foreground">environment</span>
                         <span className="text-foreground font-mono text-[11px]">
                             {nodeData.environment}
                         </span>
@@ -228,7 +228,7 @@ function SubserviceGroupNode({ data }: NodeProps) {
                         {nodeData.service.name}
                     </p>
                     <Badge variant="outline" className="gap-1 text-[10px]">
-                        <FolderTree className="size-2.5" />{' '}
+                        <FolderTree aria-hidden className="size-4" />{' '}
                         {nodeData.childCount} sub
                     </Badge>
                 </div>
@@ -385,11 +385,11 @@ export function ServiceDependencyGraphPanel({
 
                 <div className="flex flex-wrap gap-2">
                     <Badge variant="outline" className="gap-1">
-                        <GitBranch className="h-3.5 w-3.5" />
+                        <GitBranch aria-hidden className="size-4" />
                         {sortedServices.length} services
                     </Badge>
                     <Badge variant="outline" className="gap-1">
-                        <Link2 className="h-3.5 w-3.5" />
+                        <Link2 aria-hidden className="size-4" />
                         {dependencies.length} links
                     </Badge>
                 </div>
@@ -425,7 +425,7 @@ export function ServiceDependencyGraphPanel({
                     optional
                 </Badge>
                 <Badge variant="outline" className="gap-1 text-[10px]">
-                    <Layers className="size-2.5" /> dashed border = sub-service
+                    <Layers aria-hidden className="size-4" /> dashed border = sub-service
                 </Badge>
             </div>
 
@@ -443,7 +443,7 @@ export function ServiceDependencyGraphPanel({
             {hasDependencyError ? (
                 <div className="border-destructive/30 bg-destructive/10 text-destructive mb-3 rounded-lg border px-3 py-2 text-xs">
                     <span className="inline-flex items-center gap-1.5 font-medium">
-                        <AlertCircle className="h-3.5 w-3.5" />
+                        <AlertCircle aria-hidden className="size-4" />
                         Some dependency links could not be loaded.
                     </span>
                 </div>

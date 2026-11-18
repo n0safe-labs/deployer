@@ -211,7 +211,7 @@ export function TransferProjectDialog({
             : collaborators.isError
               ? 'Could not read the members of this project. Close and try again.'
               : members.length === 0
-                ? 'No accepted member to hand the project to. Invite a teammate in Settings → Access first.'
+                ? 'No accepted person to hand the project to. Invite a person in Settings → Access first.'
                 : target === ''
                   ? 'Choose the member who will own the project.'
                   : null

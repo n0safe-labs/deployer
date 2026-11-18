@@ -79,7 +79,7 @@ function QueueRow({
             </div>
             <span className="text-muted-foreground flex shrink-0 items-center gap-1 text-xs font-medium">
                 {VERB[item.kind]}
-                <ArrowUpRight className="size-3" aria-hidden />
+                <ArrowUpRight className="size-4" aria-hidden />
             </span>
         </Link>
     )
@@ -98,7 +98,7 @@ function emptyCopy(
 }
 
 /**
- * "Needs you" — the server-derived queue, capped at five rows.
+ * "Inbox" — the server-derived queue, capped at five rows.
  *
  * The rows are the BFF's, not a re-derivation: severity, owner capability, age
  * and href all come from `bff.attention.list`, so this block cannot disagree
@@ -147,7 +147,7 @@ export function AttentionQueue({
             <header className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 px-3">
                 <div className="flex items-baseline gap-2">
                     <h2 className="font-display text-sm font-semibold">
-                        Needs you
+                        Inbox
                     </h2>
                     <span className="text-muted-foreground text-xs tabular-nums">
                         {counts}
@@ -155,7 +155,7 @@ export function AttentionQueue({
                 </div>
                 <div
                     role="group"
-                    aria-label="Queue scope"
+                    aria-label="Inbox scope"
                     className="flex items-center gap-1 text-xs"
                 >
                     {(['mine', 'all'] as const).map((value) => (
@@ -216,7 +216,7 @@ export function AttentionQueue({
             {!pending && !error && visible.length > QUEUE_PREVIEW_LIMIT ? (
                 <AuthDashboardOperations.Link className="text-muted-foreground hover:text-foreground focus-visible:outline-ring mt-1 inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium focus-visible:outline-2">
                     All {String(visible.length)} in Operations
-                    <ArrowUpRight className="size-3" aria-hidden />
+                    <ArrowUpRight className="size-4" aria-hidden />
                 </AuthDashboardOperations.Link>
             ) : null}
         </section>

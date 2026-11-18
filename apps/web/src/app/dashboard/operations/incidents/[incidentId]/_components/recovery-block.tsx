@@ -54,7 +54,7 @@ export function RecoveryBlock({
                     onClick={onVerify}
                     loading={verifying}
                 >
-                    <RefreshCw className="mr-1.5 size-3.5" aria-hidden />
+                    <RefreshCw className="mr-1.5 size-4" aria-hidden />
                     Run recovery check
                 </Button>
             </div>

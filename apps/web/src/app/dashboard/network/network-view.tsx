@@ -388,8 +388,8 @@ function LaneRow({
                         <EdgeHealthBadge health={edge.status.health} />
                         <span className="text-muted-foreground text-xs">
                             {edge.status.provisioned
-                                ? 'provisioned'
-                                : 'not provisioned at the provider'}
+                                ? 'created'
+                                : 'not created at the provider'}
                         </span>
                         {edge.status.detail === null ? null : (
                             <span className="text-muted-foreground text-xs">

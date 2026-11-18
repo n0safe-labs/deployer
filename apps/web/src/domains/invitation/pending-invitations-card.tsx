@@ -130,7 +130,7 @@ export function PendingInvitationsCard() {
                         void invitations.refetch()
                     }}
                 >
-                    <RefreshCw
+                    <RefreshCw aria-hidden
                         className={`size-4 ${invitations.isFetching ? 'animate-spin' : ''}`}
                     />
                     Refresh
@@ -153,7 +153,7 @@ export function PendingInvitationsCard() {
                                 variant="outline"
                                 onClick={() => void copyFreshLink()}
                             >
-                                <Copy className="size-4" />
+                                <Copy aria-hidden className="size-4" />
                                 Copy
                             </Button>
                         </div>
@@ -246,7 +246,7 @@ export function PendingInvitationsCard() {
                                                     reissue(invite)
                                                 }}
                                             >
-                                                <MailPlus className="mr-1 size-3.5" />
+                                                <MailPlus aria-hidden className="mr-1 size-4" />
                                                 Re-send
                                             </Button>
                                             <Button
@@ -259,7 +259,7 @@ export function PendingInvitationsCard() {
                                                     handleRevoke(invite)
                                                 }}
                                             >
-                                                <ShieldX className="mr-1 size-3.5" />
+                                                <ShieldX aria-hidden className="mr-1 size-4" />
                                                 Revoke
                                             </Button>
                                         </>

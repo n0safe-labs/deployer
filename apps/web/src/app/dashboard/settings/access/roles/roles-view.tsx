@@ -1,10 +1,12 @@
 'use client'
 
 import { Search } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useMemo } from 'react'
+import { z } from 'zod'
 
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import { Input } from '@n0safe-labs/ui/components/shadcn/input'
+import { useSafeQueryParamStatesFromZod } from '@n0safe-labs/use-safe-query-param-states-from-zod'
 
 import { EmptyState, PageFrame } from '@/components/dashboard'
 import { DeferredLoading } from '@/components/dashboard/DeferredLoading'
@@ -23,11 +25,17 @@ import { platformRoles } from '../_utils/roles'
 
 import { CapabilityMatrix } from './_components/capability-matrix'
 
+/** The capability matrix's name filter: view state in the URL, not in React. */
+const rolesQuerySchema = z.object({ q: z.string().default('') })
+
 function RolesContent() {
     const canWrite = useCan('role:write')
     const canListPeople = useCan('user:list')
     const managed = useManagedRoles()
-    const [search, setSearch] = useState('')
+    const [{ q: search }, setSearch] = useSafeQueryParamStatesFromZod(
+        rolesQuerySchema,
+        { history: 'replace' }
+    )
 
     const roles = useMemo(
         () => platformRoles(managed.data?.data),
@@ -70,7 +78,7 @@ function RolesContent() {
                     </p>
                     <div className="relative">
                         <Search
-                            className="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2"
+                            className="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2"
                             aria-hidden
                         />
                         <Input
@@ -80,7 +88,7 @@ function RolesContent() {
                             value={search}
                             className="h-8 w-56 pl-8"
                             onChange={(event) => {
-                                setSearch(event.target.value)
+                                setSearch({ q: event.target.value })
                             }}
                         />
                     </div>

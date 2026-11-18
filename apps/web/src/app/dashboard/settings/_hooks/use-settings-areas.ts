@@ -102,7 +102,7 @@ const AREAS: readonly SettingsAreaDefinition[] = [
         key: 'node',
         title: 'This node',
         description:
-            "This server's configuration file, database and restart state.",
+            "This node's configuration file, database and restart state.",
         audience: 'platform',
         route: AuthDashboardSettingsNode,
         icon: Server,

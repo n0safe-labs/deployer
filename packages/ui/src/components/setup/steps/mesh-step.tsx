@@ -124,7 +124,7 @@ export function MeshStep({ api }: Props) {
                         aria-label="Refresh mesh status"
                         onClick={() => refetch?.()}
                     >
-                        <RefreshCw className="h-3.5 w-3.5" />
+                        <RefreshCw aria-hidden className="size-4" />
                     </Button>
                 </div>
             </div>
@@ -289,9 +289,9 @@ export function MeshStep({ api }: Props) {
                                 onClick={() => void handleCopy(invite)}
                             >
                                 {copied ? (
-                                    <Check className="h-3.5 w-3.5" />
+                                    <Check aria-hidden className="size-4" />
                                 ) : (
-                                    <Copy className="h-3.5 w-3.5" />
+                                    <Copy aria-hidden className="size-4" />
                                 )}
                             </Button>
                         </div>

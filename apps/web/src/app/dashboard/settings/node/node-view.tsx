@@ -55,7 +55,7 @@ function SettingsNodePage() {
                                     {nodeId}
                                 </span>
                                 Open this node
-                                <ArrowUpRight className="size-3.5" aria-hidden />
+                                <ArrowUpRight className="size-4" aria-hidden />
                             </AuthDashboardNodesNodeId.Link>
                         </p>
                     ) : null}

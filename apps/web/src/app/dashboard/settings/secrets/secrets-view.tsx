@@ -158,7 +158,7 @@ function SettingsSecretsPage() {
     if (!canRead) {
         return (
             <Alert>
-                <ShieldAlert className="size-4" />
+                <ShieldAlert aria-hidden className="size-4" />
                 <AlertTitle>Not for this account</AlertTitle>
                 <AlertDescription>
                     Seeing where the platform&apos;s secrets are held needs the{' '}
@@ -233,7 +233,7 @@ function SettingsSecretsPage() {
                                 setConfirming({ kind: 'rotate' })
                             }}
                         >
-                            <RefreshCw className="mr-2 size-4" />
+                            <RefreshCw aria-hidden className="mr-2 size-4" />
                             Rotate platform secret
                         </Button>
                     ) : undefined

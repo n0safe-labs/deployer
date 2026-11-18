@@ -137,7 +137,7 @@ export function KeyValueEditor({
                             update(nv)
                         }}
                     >
-                        <X className="size-3" />
+                        <X aria-hidden className="size-4" />
                     </Button>
                 </div>
             ))}
@@ -153,7 +153,7 @@ export function KeyValueEditor({
                     })
                 }}
             >
-                <Plus className="size-3" /> Add
+                <Plus aria-hidden className="size-4" /> Add
             </Button>
         </div>
     )

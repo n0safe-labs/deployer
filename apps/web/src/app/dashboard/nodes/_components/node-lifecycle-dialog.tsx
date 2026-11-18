@@ -35,7 +35,7 @@ const TITLE: Record<NodeLifecycleAction, string> = {
     activate: 'Activate',
     promote: 'Promote',
     demote: 'Demote',
-    remove: 'Remove',
+    remove: 'Delete',
 }
 
 /**

@@ -50,7 +50,7 @@ function AccessContent() {
             description={
                 accounts.data === undefined
                     ? 'Who can sign in, the platform role each person holds, and the roles those answers come from. Sessions, passwords and account removal live on the person.'
-                    : `${formatNumber(accounts.data.count)} accounts. Who can sign in, the platform role each person holds, and the roles those answers come from.`
+                    : `${formatNumber(accounts.data.count)} people. Who can sign in, the platform role each person holds, and the roles those answers come from.`
             }
             actions={
                 canCreate ? (

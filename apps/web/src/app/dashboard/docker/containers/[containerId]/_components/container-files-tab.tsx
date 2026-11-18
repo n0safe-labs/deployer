@@ -152,7 +152,7 @@ export function ContainerFilesTab({
                                 files.setSelectedFilePath(null)
                             }}
                         >
-                            <X />
+                            <X aria-hidden />
                         </Button>
                     </div>
                     <pre className="max-h-[360px] overflow-auto rounded-lg border p-3 font-mono text-xs whitespace-pre-wrap">

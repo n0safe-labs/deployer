@@ -49,6 +49,8 @@ export interface ActionDef {
     id: string
     label: string
     description?: string
+    /** Extra palette match terms: synonyms, the object kind, an env name. */
+    keywords?: readonly string[]
     capability?: Permission
     /** Single key that runs this on the page it is registered from (`r`, `c`, `y`…). */
     keys?: string
@@ -56,6 +58,8 @@ export interface ActionDef {
     pages?: readonly string[]
     /** Opens the confirm instead of running on select. */
     destructive?: boolean
+    /** What is lost, printed by the confirm. Falls back to `description`. */
+    consequence?: string
     run: () => void | Promise<void>
 }
 
@@ -99,6 +103,7 @@ export const SHELL_ACTIONS: readonly ActionDef[] = [
         id: 'shell.copy-link',
         label: 'Copy link to this view',
         description: 'Copies the current URL, filters included.',
+        keywords: ['copy', 'url', 'share', 'link'],
         run: async () => {
             await navigator.clipboard.writeText(window.location.href)
         },
@@ -190,10 +195,23 @@ export function availableActions(
     actions: readonly ActionDef[],
     ctx: KeymapContext
 ): ActionDef[] {
-    return actions.filter(
-        (action) =>
-            isAvailable(action, ctx) && pageApplies(action.pages, ctx.pathname)
+    return offeredActions(actions, ctx).filter((action) =>
+        isAvailable(action, ctx)
     )
+}
+
+/**
+ * Verbs offered on the current page, INCLUDING ones the session cannot run.
+ *
+ * The palette prints those with the capability they need (an unavailable verb
+ * is a fact about the page); the keyboard listener uses `availableActions`, so
+ * a key never runs something the session lacks.
+ */
+export function offeredActions(
+    actions: readonly ActionDef[],
+    ctx: KeymapContext
+): ActionDef[] {
+    return actions.filter((action) => pageApplies(action.pages, ctx.pathname))
 }
 
 /** A page action's single-key binding, projected for the `?` sheet. */

@@ -46,7 +46,7 @@ export function DataExportCard() {
         <Card>
             <CardHeader>
                 <CardTitle className="flex items-center gap-2">
-                    <Download className="size-4" />
+                    <Download aria-hidden className="size-4" />
                     Your data
                 </CardTitle>
                 <CardDescription>

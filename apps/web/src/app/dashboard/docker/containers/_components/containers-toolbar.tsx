@@ -26,7 +26,7 @@ function FilterSelect({
     return (
         <select
             aria-label={label}
-            className="border-border/70 bg-background/70 h-8 rounded-md border px-2 text-[0.8125rem]"
+            className="border-border/70 bg-background/70 focus-visible:ring-ring/60 h-8 rounded-md border px-2 text-[0.8125rem] focus-visible:ring-2 focus-visible:outline-none"
             value={value}
             onChange={(event) => {
                 onChange(event.target.value)

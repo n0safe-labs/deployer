@@ -159,17 +159,17 @@ export function ProgressStep({
                     <div className="flex items-center gap-2 pt-1">
                         {completedEvent ? (
                             <CheckCircle2
-                                className="h-4 w-4 text-emerald-500"
+                                className="size-4 text-emerald-500"
                                 aria-hidden="true"
                             />
                         ) : errorEvent ? (
                             <XCircle
-                                className="text-destructive h-4 w-4"
+                                className="text-destructive size-4"
                                 aria-hidden="true"
                             />
                         ) : (
                             <Activity
-                                className="text-primary h-4 w-4 animate-pulse"
+                                className="text-primary size-4 animate-pulse"
                                 aria-hidden="true"
                             />
                         )}
@@ -255,7 +255,7 @@ function ReconnectingNotice() {
             className="flex items-start gap-3 rounded-lg border border-amber-500/40 bg-amber-500/5 p-3.5"
         >
             <WifiOff
-                className="mt-0.5 h-4 w-4 shrink-0 text-amber-500"
+                className="mt-0.5 size-4 shrink-0 text-amber-500"
                 aria-hidden="true"
             />
             <div className="flex min-w-0 flex-col gap-0.5">
@@ -302,7 +302,7 @@ function FinalVerification({
             {verification.passed ? (
                 <div className="flex flex-col gap-3">
                     <p className="flex items-center gap-2 text-sm text-emerald-600 dark:text-emerald-400">
-                        <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                        <CheckCircle2 className="size-4" aria-hidden="true" />
                         Everything answers — you can continue.
                     </p>
                     <ContinueButton api={api} context={context} />
@@ -312,7 +312,7 @@ function FinalVerification({
                 <div className="border-destructive/40 bg-destructive/5 flex flex-col gap-3 rounded-lg border p-4">
                     <div className="flex items-start gap-3">
                         <XCircle
-                            className="text-destructive mt-0.5 h-5 w-5 shrink-0"
+                            className="text-destructive mt-0.5 size-5 shrink-0"
                             aria-hidden="true"
                         />
                         <div className="flex flex-col gap-1">
@@ -335,7 +335,7 @@ function FinalVerification({
                             onClick={onRetry}
                         >
                             <RefreshCw
-                                className="h-3.5 w-3.5"
+                                className="size-4"
                                 aria-hidden="true"
                             />
                             Check again
@@ -402,7 +402,7 @@ function FailureNotice({
         <div className="border-destructive/40 bg-destructive/5 flex flex-col gap-3 rounded-lg border p-4">
             <div className="flex items-start gap-3">
                 <XCircle
-                    className="text-destructive mt-0.5 h-5 w-5 shrink-0"
+                    className="text-destructive mt-0.5 size-5 shrink-0"
                     aria-hidden="true"
                 />
                 <div className="flex min-w-0 flex-col gap-1.5">
@@ -431,12 +431,12 @@ function FailureNotice({
                     >
                         {retrying ? (
                             <Loader2
-                                className="h-3.5 w-3.5 animate-spin"
+                                className="size-4 animate-spin"
                                 aria-hidden="true"
                             />
                         ) : (
                             <RefreshCw
-                                className="h-3.5 w-3.5"
+                                className="size-4"
                                 aria-hidden="true"
                             />
                         )}
@@ -534,7 +534,7 @@ function ContinueButton({
             >
                 {loggingIn ? (
                     <>
-                        <Loader2 className="h-4 w-4 animate-spin" />
+                        <Loader2 aria-hidden className="size-4 animate-spin" />
                         Signing in…
                     </>
                 ) : isDashboard ? (

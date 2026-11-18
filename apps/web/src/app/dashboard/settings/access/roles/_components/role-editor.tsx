@@ -274,7 +274,7 @@ function RoleForm({
             ]}
             description={
                 role === null
-                    ? 'A custom platform role. The name is what accounts store, so it cannot change later.'
+                    ? 'A custom platform role. The name is stored on every person who holds it, so it cannot change later.'
                     : `Slug ${role.name}. The catalogue grants ${String(role.permissions.length)} capabilities.`
             }
             actions={
@@ -301,7 +301,7 @@ function RoleForm({
                         <FormField
                             label="Name"
                             required
-                            hint="Lowercase slug stored on every account that holds the role. Immutable after creation."
+                            hint="Lowercase slug stored on every person who holds the role. Immutable after creation."
                         >
                             <Input
                                 value={name}
@@ -319,7 +319,7 @@ function RoleForm({
                             </p>
                             <p className="font-mono text-sm">{role.name}</p>
                             <p className="text-muted-foreground text-xs">
-                                Immutable: accounts store this slug.
+                                Immutable: every person who holds it stores this slug.
                             </p>
                         </div>
                     )}
@@ -472,28 +472,28 @@ function RoleForm({
                 {role === null ? null : (
                     <section aria-labelledby="role-holders" className="space-y-2">
                         <h2 id="role-holders" className="text-lg font-semibold">
-                            Accounts holding this role
+                            People holding this role
                         </h2>
                         {!canListPeople ? (
                             <p className="text-muted-foreground max-w-prose text-sm">
-                                Listing accounts needs the <code>user:list</code>{' '}
+                                Listing people needs the <code>user:list</code>{' '}
                                 capability. The server still refuses deletion
-                                while any account holds the role.
+                                while any person holds the role.
                             </p>
                         ) : holders.isPending ? (
                             <p className="text-muted-foreground text-sm">
-                                Loading accounts…
+                                Loading people…
                             </p>
                         ) : holderTotal === 0 ? (
                             <p className="text-muted-foreground text-sm">
-                                No account holds this role.
+                                No person holds this role.
                             </p>
                         ) : (
                             <>
                                 <p className="text-muted-foreground text-sm tabular-nums">
                                     {holderTotal === undefined
                                         ? 'Holder count unavailable.'
-                                        : `${formatNumber(holderTotal)} account${holderTotal === 1 ? '' : 's'}.`}
+                                        : `${formatNumber(holderTotal)} ${holderTotal === 1 ? 'person' : 'people'}.`}
                                 </p>
                                 <ul className="border-border/60 divide-border/60 divide-y border-t">
                                     {holderNames.map((person) => (
@@ -535,8 +535,8 @@ function RoleForm({
                             Delete this role
                         </h2>
                         <p className="text-muted-foreground max-w-prose text-sm">
-                            A role an account still holds cannot be deleted: the
-                            account would name a role that no longer exists.
+                            A role a person still holds cannot be deleted: they
+                            would name a role that no longer exists.
                         </p>
                         <Button
                             variant="destructive"
@@ -576,10 +576,10 @@ function RoleForm({
                     title="Delete this role"
                     objectName={role.label}
                     confirmLabel="Delete role"
-                    consequence="Removes the role from the catalogue. Accounts must no longer hold it. Needs a passkey verification from the last five minutes."
+                    consequence="Deletes the role from the catalogue. No person may hold it. Needs a passkey verification from the last five minutes."
                     blockedReason={
                         holderTotal !== undefined && holderTotal > 0
-                            ? `${formatNumber(holderTotal)} accounts still hold this role. Move them to another role first.`
+                            ? `${formatNumber(holderTotal)} ${holderTotal === 1 ? 'person' : 'people'} still hold this role. Move them to another role first.`
                             : null
                     }
                     pending={remove.isPending}
@@ -641,7 +641,7 @@ export function RoleEditorView({ roleId }: { roleId?: string }) {
                 <EmptyState
                     variant="denied"
                     capability="role:write"
-                    reason="Creating a role changes what an account can do."
+                    reason="Creating a role changes what a person can do."
                     action={{
                         label: 'Back to roles',
                         href: AuthDashboardSettingsAccessRoles(),

@@ -34,17 +34,17 @@ export function JoinPathsCard({
             </h2>
             <p className="text-muted-foreground mt-1 max-w-prose text-sm">
                 {entryPoints.joinable
-                    ? 'A fresh machine can join through at least one path below. Run the setup wizard on it and choose “Join an existing cluster”.'
-                    : 'No path lets a machine that is not a member reach this cluster yet. Open one below first.'}
+                    ? 'A fresh node can join through at least one path below. Run the setup wizard on it and choose “Join an existing cluster”.'
+                    : 'No path lets a node that is not in the mesh reach this cluster yet. Open one below first.'}
             </p>
             <ul className="divide-border/60 mt-2 divide-y">
                 {entryPoints.points.map((point) => (
                     <li key={point.kind} className="py-2">
                         <div className="flex flex-wrap items-center gap-2">
                             {point.available ? (
-                                <CheckCircle2 className="text-status-live size-4" />
+                                <CheckCircle2 aria-hidden className="text-status-live size-4" />
                             ) : (
-                                <XCircle className="text-muted-foreground size-4" />
+                                <XCircle aria-hidden className="text-muted-foreground size-4" />
                             )}
                             <span className="font-medium">{point.via}</span>
                             {entryPoints.preferred === point.kind ? (

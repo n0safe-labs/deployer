@@ -308,7 +308,7 @@ function WizardDialog({
                                     }}
                                     disabled={safeStep === 0 || creating}
                                 >
-                                    <ChevronLeft className="mr-1 size-4" /> Back
+                                    <ChevronLeft aria-hidden className="mr-1 size-4" /> Back
                                 </Button>
                                 <div className="flex gap-2">
                                     <Button
@@ -330,7 +330,7 @@ function WizardDialog({
                                             }}
                                         >
                                             Next{' '}
-                                            <ChevronRight className="ml-1 size-4" />
+                                            <ChevronRight aria-hidden className="ml-1 size-4" />
                                         </Button>
                                     ) : (
                                         <>

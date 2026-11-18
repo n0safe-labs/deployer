@@ -223,7 +223,7 @@ export function SwarmParticipationForm({
                 <div className="flex flex-col gap-2">
                     <div className="flex items-center gap-2">
                         <Waypoints
-                            className="text-muted-foreground h-4 w-4"
+                            className="text-muted-foreground size-4"
                             aria-hidden="true"
                         />
                         <h3 className="text-sm font-semibold">
@@ -324,7 +324,7 @@ export function SwarmParticipationForm({
                                     </span>
                                     {active && (
                                         <Check
-                                            className="text-primary h-4 w-4"
+                                            className="text-primary size-4"
                                             aria-hidden="true"
                                         />
                                     )}
@@ -432,9 +432,9 @@ export function SwarmParticipationForm({
                                             onClick={() => copy(label, token)}
                                             aria-label={`Copy ${label} join token`}
                                         >
-                                            <Check
+                                            <Check aria-hidden
                                                 className={cn(
-                                                    'h-3.5 w-3.5',
+                                                    'size-4',
                                                     copied === label
                                                         ? 'text-emerald-500'
                                                         : 'text-muted-foreground'

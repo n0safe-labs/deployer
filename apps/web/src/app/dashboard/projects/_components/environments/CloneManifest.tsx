@@ -20,25 +20,25 @@ export function CloneManifest() {
             <p className="mb-2 text-sm font-medium">What the copy includes</p>
             <ul className="text-muted-foreground grid gap-1 text-sm">
                 <li className="flex items-start gap-2">
-                    <Check className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+                    <Check className="mt-0.5 size-4 shrink-0" aria-hidden />
                     Kind, deployment rules, traffic limits and replicas
                 </li>
                 <li className="flex items-start gap-2">
-                    <Check className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+                    <Check className="mt-0.5 size-4 shrink-0" aria-hidden />
                     Trigger, description, domain and deployment config
                 </li>
                 <li className="flex items-start gap-2">
-                    <X className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+                    <X className="mt-0.5 size-4 shrink-0" aria-hidden />
                     Service membership — enable services on the matrix after
                     cloning
                 </li>
                 <li className="flex items-start gap-2">
-                    <X className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+                    <X className="mt-0.5 size-4 shrink-0" aria-hidden />
                     Variables — environments do not store variables yet;
                     project defaults apply to every environment
                 </li>
                 <li className="flex items-start gap-2">
-                    <X className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+                    <X className="mt-0.5 size-4 shrink-0" aria-hidden />
                     Pause state — the copy starts active
                 </li>
             </ul>

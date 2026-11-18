@@ -10,7 +10,7 @@ interface LogsSearchInputProps {
 export function LogsSearchInput({ value, onChange }: LogsSearchInputProps) {
     return (
         <div className="relative">
-            <Search className="text-muted-foreground pointer-events-none absolute top-2.5 left-3 h-4 w-4" />
+            <Search aria-hidden className="text-muted-foreground pointer-events-none absolute top-2.5 left-3 size-4" />
             <Input
                 value={value}
                 onChange={(event) => {

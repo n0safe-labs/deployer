@@ -35,7 +35,7 @@ export function DockerFlowTabGroup<T extends string>({
                                 onTabChange(tab.value)
                             }}
                         >
-                            <Icon className="h-4 w-4" />
+                            <Icon aria-hidden className="size-4" />
                             {tab.label}
                             {tab.badge}
                         </button>

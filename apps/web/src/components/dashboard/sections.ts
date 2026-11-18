@@ -6,9 +6,12 @@ import {
     Globe,
     Inbox,
     KeyRound,
+    Layers,
     LayoutDashboard,
     Network,
+    Radar,
     Rocket,
+    Server,
     ServerCog,
     Settings,
     UserCircle,
@@ -121,7 +124,7 @@ export const SECTIONS: readonly Section[] = [
     {
         id: 'workloads',
         label: 'Workloads',
-        icon: Rocket,
+        icon: Layers,
         landing: AuthDashboardProjects(),
         items: [
             {
@@ -166,7 +169,7 @@ export const SECTIONS: readonly Section[] = [
     {
         id: 'fleet',
         label: 'Fleet',
-        icon: Boxes,
+        icon: Server,
         landing: AuthDashboardNodes(),
         items: [
             {
@@ -197,7 +200,7 @@ export const SECTIONS: readonly Section[] = [
     {
         id: 'network',
         label: 'Network',
-        icon: Globe,
+        icon: Radar,
         landing: AuthDashboardNetwork(),
         items: [
             {

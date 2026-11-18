@@ -104,7 +104,7 @@ export function DnsRecordsCard({
             <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
                 <div>
                     <CardTitle className="flex items-center gap-2 text-sm">
-                        <Globe className="text-muted-foreground size-4" /> DNS
+                        <Globe aria-hidden className="text-muted-foreground size-4" /> DNS
                         records
                     </CardTitle>
                     <CardDescription>
@@ -126,7 +126,7 @@ export function DnsRecordsCard({
                                 toast.success(res.message)
                                 return true
                             } catch (err) {
-                                toast.error('Failed to provision record', {
+                                toast.error('Failed to create record', {
                                     description: isDefinedORPCError(err)
                                         ? getErrorMessage(err, 'Unknown error')
                                         : UNKNOWN_ORPC_ERROR_MESSAGE,

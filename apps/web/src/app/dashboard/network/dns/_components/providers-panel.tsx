@@ -80,7 +80,7 @@ export function ProvidersPanel() {
                         setAdding(true)
                     }}
                 >
-                    <Plus className="mr-1.5 size-3.5" aria-hidden />
+                    <Plus className="mr-1.5 size-4" aria-hidden />
                     Add provider
                 </Button>
             </div>
@@ -105,7 +105,7 @@ export function ProvidersPanel() {
 
             {accounts.length === 0 ? (
                 <EmptyState
-                    title="No DNS account"
+                    title="No DNS provider"
                     reason="Add a provider token so the console can read a zone, write the records the lanes need, and drive an edge."
                     action={{
                         label: 'Add a provider',
@@ -303,13 +303,13 @@ function RemoveProviderButton({ provider }: { provider: ProviderSummary }) {
                 typedValue={provider.name}
                 open={open}
                 onOpenChange={setOpen}
-                title={`Remove the DNS account ${provider.name}`}
+                title={`Remove the DNS provider ${provider.name}`}
                 objectName={provider.name}
-                confirmLabel="Remove account"
+                confirmLabel="Remove provider"
                 consequence={
                     <span>
                         the stored token is deleted. The console can no longer
-                        read or write this account&apos;s zones, and any edge or
+                        read or write this provider&apos;s zones, and any edge or
                         reconcile step that depends on it stops working. The
                         records already written stay at the provider.
                     </span>

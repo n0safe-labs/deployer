@@ -182,7 +182,7 @@ export function ComposeStackFields({
                                             key={s.name}
                                             className="bg-background/40 flex items-center gap-2 rounded-md border px-2.5 py-1.5 text-xs"
                                         >
-                                            <Layers className="text-muted-foreground size-3 shrink-0" />
+                                            <Layers aria-hidden className="text-muted-foreground size-4 shrink-0" />
                                             <span className="truncate font-medium">
                                                 {s.name}
                                             </span>

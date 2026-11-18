@@ -230,7 +230,7 @@ export function RulesSection({
                     </FormField>
                     <FormField
                         label="Health gate"
-                        hint="What a failing health check does to the rollout."
+                        hint="What a failing health check does to the deployment."
                         disabled={!canWrite}
                     >
                         <Select

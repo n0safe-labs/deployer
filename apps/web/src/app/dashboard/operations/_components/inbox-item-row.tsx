@@ -113,13 +113,13 @@ export function InboxItemRow({
                         }}
                     >
                         {action.verb}
-                        <ArrowUpRight className="size-3.5" aria-hidden />
+                        <ArrowUpRight className="size-4" aria-hidden />
                     </Button>
                 ) : canAct ? (
                     <Button asChild size="sm" variant="outline">
                         <Link href={action.href}>
                             {action.verb}
-                            <ArrowUpRight className="size-3.5" aria-hidden />
+                            <ArrowUpRight className="size-4" aria-hidden />
                         </Link>
                     </Button>
                 ) : (

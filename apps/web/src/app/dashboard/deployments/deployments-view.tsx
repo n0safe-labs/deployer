@@ -45,6 +45,7 @@ import { CancelDeploymentSheet } from './_components/cancel-deployment-sheet'
 import {
     DeploymentRowActions,
     deploymentColumns,
+    deploymentRunHref,
     type ServiceRef,
 } from './_components/deployments-table'
 import { deployAgainSource } from './_utils/deployment-run'
@@ -270,6 +271,7 @@ export function DeploymentsView() {
                 rows={runs}
                 columns={columns}
                 rowKey={(run) => run.id}
+                rowHref={(run) => deploymentRunHref(run.id)}
                 density="compact"
                 stickyHeader
                 sort={sort}

@@ -57,8 +57,8 @@ export function InviteMemberDialog({
             onOpenChange={(open) => {
                 if (!open) onClose()
             }}
-            title="Add a member"
-            description="Add an existing account to this project with the role you choose. They get access immediately. If the person has no account yet, create one in Settings → Users first."
+            title="Add a person"
+            description="Add a person to this project with the role you choose. They get access immediately. If they have no account yet, create one in Settings → Access first."
             pending={pending}
             footer={
                 <>
@@ -77,7 +77,7 @@ export function InviteMemberDialog({
                                 form="invite-member-form"
                                 disabled={isSubmitting || pending}
                             >
-                                {pending ? 'Adding…' : 'Add member'}
+                                {pending ? 'Adding…' : 'Add person'}
                             </Button>
                         )}
                     </form.Subscribe>

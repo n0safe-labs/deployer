@@ -185,6 +185,11 @@ export function ContainersTable({
             rows={rows}
             columns={columns}
             rowKey={(row) => row.id}
+            rowHref={(row) =>
+                AuthDashboardDockerContainersContainerId({
+                    containerId: row.id,
+                })
+            }
             sort={sort}
             onSortChange={(next) => {
                 if (isContainerSortKey(next.key))

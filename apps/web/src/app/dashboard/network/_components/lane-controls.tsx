@@ -123,7 +123,7 @@ export function LanBindSwitch({ ingress }: { ingress: IngressState }) {
                 className="text-muted-foreground text-xs"
             >
                 {canToggle
-                    ? `Also binds the private door on each node’s LAN address, so a machine that is not a mesh member yet can reach :${String(ingress.lanes.entryPort)}.`
+                    ? `Also binds the private door on each node’s LAN address, so a node that is not in the mesh yet can reach :${String(ingress.lanes.entryPort)}.`
                     : 'Turn the private lane on first — the LAN bind is the same door.'}
             </p>
             {error === null ? null : (

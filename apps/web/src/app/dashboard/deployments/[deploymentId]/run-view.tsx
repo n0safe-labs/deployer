@@ -112,7 +112,7 @@ function Source({ run }: { run: Deployment }) {
                     className="text-foreground inline-flex items-center gap-1 font-mono text-xs underline underline-offset-4"
                 >
                     {sha.slice(0, 8)}
-                    <ExternalLink className="size-3" aria-hidden />
+                    <ExternalLink className="size-4" aria-hidden />
                     <span className="sr-only">
                         commit {sha} (opens in a new tab)
                     </span>

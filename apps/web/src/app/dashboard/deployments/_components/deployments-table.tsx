@@ -91,7 +91,7 @@ function RunCell({
                     <span className="truncate">
                         {run.domainUrl.replace(/^https?:\/\//, '')}
                     </span>
-                    <ExternalLink className="size-3 shrink-0" aria-hidden />
+                    <ExternalLink className="size-4 shrink-0" aria-hidden />
                     <span className="sr-only">
                         {run.domainUrl} (opens in a new tab)
                     </span>
@@ -124,7 +124,7 @@ function SourceCell({ run }: { run: Deployment }) {
                     className="text-primary inline-flex items-center gap-1 font-mono text-xs hover:underline"
                 >
                     {sha.slice(0, 8)}
-                    <ExternalLink className="size-3" aria-hidden />
+                    <ExternalLink className="size-4" aria-hidden />
                     <span className="sr-only">
                         commit {sha} on {run.sourceConfig?.repositoryUrl} (opens
                         in a new tab)
@@ -189,7 +189,7 @@ export function DeploymentRowActions({
                                 })
                         }}
                     >
-                        <Copy className="mr-2 size-3.5" aria-hidden />
+                        <Copy className="mr-2 size-4" aria-hidden />
                         Copy run link
                     </DropdownMenuItem>
                     {hasMenu ? <DropdownMenuSeparator /> : null}
@@ -206,7 +206,7 @@ export function DeploymentRowActions({
                             }}
                         >
                             <XCircle
-                                className="mr-2 size-3.5"
+                                className="mr-2 size-4"
                                 aria-hidden
                             />
                             Cancel run…
@@ -220,7 +220,7 @@ export function DeploymentRowActions({
                             }}
                         >
                             <RotateCw
-                                className="mr-2 size-3.5"
+                                className="mr-2 size-4"
                                 aria-hidden
                             />
                             Retry
@@ -234,7 +234,7 @@ export function DeploymentRowActions({
                             }}
                         >
                             <Rocket
-                                className="mr-2 size-3.5"
+                                className="mr-2 size-4"
                                 aria-hidden
                             />
                             Deploy this source…

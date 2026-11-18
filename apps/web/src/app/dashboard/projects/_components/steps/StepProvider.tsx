@@ -511,13 +511,13 @@ function GitHubSourcePicker({ form }: { form: CreateServiceFormApi }) {
                 </FieldDescription>
                 {appsLoading ? (
                     <div className="text-muted-foreground flex items-center gap-2 text-sm">
-                        <Loader2 className="size-4 animate-spin" /> Loading
+                        <Loader2 aria-hidden className="size-4 animate-spin" /> Loading
                         apps…
                     </div>
                 ) : apps.length === 0 ? (
                     <div className="space-y-3">
                         <Alert variant="destructive">
-                            <AlertTriangle className="size-4" />
+                            <AlertTriangle aria-hidden className="size-4" />
                             <AlertTitle>No GitHub App configured</AlertTitle>
                             <AlertDescription>
                                 Connect a GitHub App first so this service can
@@ -693,13 +693,13 @@ function RepoPickerForApp({
                 </FieldLabel>
                 {reposLoading ? (
                     <div className="text-muted-foreground flex items-center gap-2 text-sm">
-                        <Loader2 className="size-4 animate-spin" /> Loading
+                        <Loader2 aria-hidden className="size-4 animate-spin" /> Loading
                         repositories…
                     </div>
                 ) : reposError ? (
                     <div className="space-y-2">
                         <Alert variant="destructive">
-                            <AlertTriangle className="size-4" />
+                            <AlertTriangle aria-hidden className="size-4" />
                             <AlertTitle>Failed to load repositories</AlertTitle>
                             <AlertDescription>
                                 Could not fetch repositories for this GitHub
@@ -718,16 +718,16 @@ function RepoPickerForApp({
                             disabled={refreshing}
                         >
                             {refreshing ? (
-                                <Loader2 className="size-3.5 animate-spin" />
+                                <Loader2 aria-hidden className="size-4 animate-spin" />
                             ) : (
-                                <RefreshCw className="size-3.5" />
+                                <RefreshCw aria-hidden className="size-4" />
                             )}{' '}
                             Retry
                         </Button>
                     </div>
                 ) : meta && !meta.installed ? (
                     <Alert>
-                        <AlertTriangle className="size-4" />
+                        <AlertTriangle aria-hidden className="size-4" />
                         <AlertTitle>App not installed</AlertTitle>
                         <AlertDescription>
                             {meta.message ??
@@ -788,7 +788,7 @@ function RepoPickerForApp({
                         />
                         {detecting && (
                             <p className="text-muted-foreground flex items-center gap-1.5 text-xs">
-                                <Loader2 className="size-3 animate-spin" />{' '}
+                                <Loader2 aria-hidden className="size-4 animate-spin" />{' '}
                                 Detecting runner builder…
                             </p>
                         )}
@@ -818,7 +818,7 @@ function RepoPickerForApp({
                             />
                         ) : branchesLoading ? (
                             <div className="text-muted-foreground flex items-center gap-2 text-sm">
-                                <Loader2 className="size-4 animate-spin" />{' '}
+                                <Loader2 aria-hidden className="size-4 animate-spin" />{' '}
                                 Loading branches…
                             </div>
                         ) : branchesError ? (

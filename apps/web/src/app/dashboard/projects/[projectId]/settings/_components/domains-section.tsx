@@ -148,7 +148,7 @@ export function DomainsSection({
                             className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1 text-sm underline underline-offset-4"
                         >
                             Manage the zone
-                            <ArrowUpRight className="size-3" aria-hidden />
+                            <ArrowUpRight className="size-4" aria-hidden />
                         </AuthDashboardNetworkDns.Link>
                     }
                 />

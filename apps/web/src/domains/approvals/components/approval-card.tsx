@@ -42,7 +42,7 @@ export function ApprovalCard({
                     {request.approvals} of {request.requiredApprovals}
                 </Badge>
                 <span className="text-muted-foreground flex items-center gap-1 text-xs">
-                    <Clock className="size-3" />
+                    <Clock aria-hidden className="size-4" />
                     <ExpiryBadge at={request.expiresAt} />
                 </span>
             </div>
@@ -82,7 +82,7 @@ export function ApprovalCard({
                             onDecide(request.id, 'deny')
                         }}
                     >
-                        <X className="mr-1 size-4" />
+                        <X aria-hidden className="mr-1 size-4" />
                         Reject
                     </Button>
                     <Button
@@ -92,7 +92,7 @@ export function ApprovalCard({
                             onDecide(request.id, 'approve')
                         }}
                     >
-                        <Check className="mr-1 size-4" />
+                        <Check aria-hidden className="mr-1 size-4" />
                         Approve
                     </Button>
                 </div>

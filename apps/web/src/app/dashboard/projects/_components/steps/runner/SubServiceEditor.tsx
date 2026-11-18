@@ -70,11 +70,11 @@ function SubServiceRow({
                     className="flex min-w-0 flex-1 items-center gap-2 text-left"
                 >
                     {expanded ? (
-                        <ChevronDown className="text-muted-foreground size-3.5 shrink-0" />
+                        <ChevronDown aria-hidden className="text-muted-foreground size-4 shrink-0" />
                     ) : (
-                        <ChevronRight className="text-muted-foreground size-3.5 shrink-0" />
+                        <ChevronRight aria-hidden className="text-muted-foreground size-4 shrink-0" />
                     )}
-                    <Layers className="text-muted-foreground size-3.5 shrink-0" />
+                    <Layers aria-hidden className="text-muted-foreground size-4 shrink-0" />
                     <span className="truncate text-xs font-medium">
                         {svc.name || `service-${String(index + 1)}`}
                     </span>
@@ -100,7 +100,7 @@ function SubServiceRow({
                     aria-label={`Remove ${svc.name || 'service'}`}
                     onClick={onRemove}
                 >
-                    <X className="size-3" />
+                    <X aria-hidden className="size-4" />
                 </Button>
             </div>
         </div>
@@ -163,7 +163,7 @@ export function SubServiceEditor({ form }: { form: CreateServiceFormApi }) {
                         return (
                             <Field>
                                 <FieldLabel className="flex items-center gap-2">
-                                    <Layers className="size-3.5" /> Sub-services
+                                    <Layers aria-hidden className="size-4" /> Sub-services
                                     {items.length > 0 && (
                                         <Badge
                                             variant="outline"
@@ -201,7 +201,7 @@ export function SubServiceEditor({ form }: { form: CreateServiceFormApi }) {
                                                         setExpanded(0)
                                                     }}
                                                 >
-                                                    <Sparkles className="text-primary size-3.5" />{' '}
+                                                    <Sparkles aria-hidden className="text-primary size-4" />{' '}
                                                     Import detected services
                                                 </Button>
                                             )}
@@ -214,7 +214,7 @@ export function SubServiceEditor({ form }: { form: CreateServiceFormApi }) {
                                                 setAdding(true)
                                             }}
                                         >
-                                            <Plus className="size-3.5" /> Add
+                                            <Plus aria-hidden className="size-4" /> Add
                                             manually
                                         </Button>
                                     </div>
@@ -315,7 +315,7 @@ export function SubServiceEditor({ form }: { form: CreateServiceFormApi }) {
                                             setAdding(true)
                                         }}
                                     >
-                                        <Plus className="size-3.5" /> Add
+                                        <Plus aria-hidden className="size-4" /> Add
                                         sub-service
                                     </Button>
                                 )}

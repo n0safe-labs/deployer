@@ -128,7 +128,7 @@ export function SearchableSelect({
                             </span>
                         )}
                     </span>
-                    <ChevronsUpDown className="ml-2 size-3.5 shrink-0 opacity-50" />
+                    <ChevronsUpDown aria-hidden className="ml-2 size-4 shrink-0 opacity-50" />
                 </button>
             </PopoverTrigger>
             <PopoverContent
@@ -171,7 +171,7 @@ export function SearchableSelect({
                                                 </span>
                                             ) : null}
                                             {value === o.value && (
-                                                <Check className="text-primary size-3.5" />
+                                                <Check aria-hidden className="text-primary size-4" />
                                             )}
                                         </span>
                                     </CommandItem>
@@ -189,7 +189,7 @@ export function SearchableSelect({
                                         }}
                                         className="text-primary flex items-center gap-2"
                                     >
-                                        <PencilLine className="size-3.5" />
+                                        <PencilLine aria-hidden className="size-4" />
                                         <span className="truncate">
                                             Use “{customValue}”
                                         </span>

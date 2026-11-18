@@ -105,7 +105,7 @@ export function DockerActivityView() {
             ) : null}
 
             <DataTableShell
-                label={`Engine activity on ${nodeName}`}
+                label={`Activity on ${nodeName}`}
                 caption={`Engine events recorded on ${nodeName}, newest first.`}
                 rows={filtered}
                 columns={columns}
@@ -129,7 +129,7 @@ export function DockerActivityView() {
                 empty={
                     <EmptyState
                         title="No engine activity recorded on this node yet"
-                        reason="Events appear as containers start and stop, images are pulled, and networks or volumes change."
+                        reason="Activity appears as containers start and stop, images are pulled, and networks or volumes change."
                         scope={`on ${nodeName}`}
                         action={{
                             label: 'Open containers',
@@ -140,7 +140,7 @@ export function DockerActivityView() {
                 filtered={{
                     active: filtering,
                     onClear: clearFilters,
-                    label: 'No event in this window matches these filters',
+                    label: 'No activity in this window matches these filters',
                 }}
             />
 

@@ -40,11 +40,11 @@ export function ServiceScopeChip({
                     className="text-muted-foreground gap-1.5"
                     aria-label={`Scope: ${current}. Change the environment scope`}
                 >
-                    <Globe className="size-3.5" aria-hidden />
+                    <Globe className="size-4" aria-hidden />
                     <span>
                         Scope: <span className="text-foreground">{current}</span>
                     </span>
-                    <ChevronDown className="size-3" aria-hidden />
+                    <ChevronDown className="size-4" aria-hidden />
                 </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-52">
@@ -84,7 +84,7 @@ function ScopeItem({
     return (
         <DropdownMenuItem onSelect={onSelect} className="capitalize">
             <Check
-                className={selected ? 'mr-2 size-3.5' : 'mr-2 size-3.5 opacity-0'}
+                className={selected ? 'mr-2 size-4' : 'mr-2 size-4 opacity-0'}
                 aria-hidden
             />
             {label}

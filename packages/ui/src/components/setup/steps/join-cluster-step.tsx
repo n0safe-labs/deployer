@@ -85,7 +85,7 @@ export function JoinClusterStep({ initial, onBack, onContinue }: Props) {
 
             <div className="bg-muted/30 text-muted-foreground flex items-start gap-2 rounded-lg border px-4 py-3 text-xs">
                 <Info
-                    className="mt-0.5 h-3.5 w-3.5 shrink-0"
+                    className="mt-0.5 size-4 shrink-0"
                     aria-hidden="true"
                 />
                 <span>
@@ -110,7 +110,7 @@ export function JoinClusterStep({ initial, onBack, onContinue }: Props) {
                         onClick={onBack}
                         className="gap-2"
                     >
-                        <ArrowLeft className="h-4 w-4" />
+                        <ArrowLeft aria-hidden className="size-4" />
                         Back
                     </Button>
                 ) : (
@@ -125,7 +125,7 @@ export function JoinClusterStep({ initial, onBack, onContinue }: Props) {
                     className="gap-2"
                 >
                     Continue
-                    <ArrowRight className="h-4 w-4" />
+                    <ArrowRight aria-hidden className="size-4" />
                 </Button>
             </div>
         </div>

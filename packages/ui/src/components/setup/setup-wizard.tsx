@@ -357,7 +357,7 @@ function SetupWizardContent({ api }: SetupWizardProps) {
             <header className="flex shrink-0 items-center justify-between gap-4">
                 <div className="flex items-center gap-2.5">
                     <div className="bg-foreground text-background flex h-8 w-8 items-center justify-center rounded-md">
-                        <Boxes className="h-4 w-4" aria-hidden="true" />
+                        <Boxes className="size-4" aria-hidden="true" />
                     </div>
                     <div className="flex flex-col">
                         <span className="text-muted-foreground font-mono text-[10px] tracking-widest uppercase">

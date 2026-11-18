@@ -55,6 +55,9 @@ export function NodesTable({
             caption={`${String(rows.length)} ${rows.length === 1 ? 'node' : 'nodes'}, most at risk first`}
             rows={rows}
             rowKey={(row) => row.nodeId}
+            rowHref={(row) =>
+                AuthDashboardNodesNodeId({ nodeId: row.nodeId })
+            }
             stickyHeader
             mobileFamily="A"
             sort={sort}

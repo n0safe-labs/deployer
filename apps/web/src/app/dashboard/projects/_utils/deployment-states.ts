@@ -190,7 +190,7 @@ export function cancelAbortText(input: {
             : status === 'building'
               ? 'It is building, so cancelling aborts the build; nothing from this run is deployed.'
               : status === 'deploying'
-                ? 'It is deploying, so cancelling stops the rollout.'
+                ? 'It is deploying, so cancelling stops the run.'
                 : 'Cancelling stops this run.'
     const live = input.previousSuccessfulId
         ? ` The previous successful deployment (${shortId(input.previousSuccessfulId)}) stays live.`

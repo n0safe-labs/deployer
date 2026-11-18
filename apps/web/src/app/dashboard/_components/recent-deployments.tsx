@@ -43,7 +43,7 @@ function DeploymentRow({ deployment }: { deployment: Deployment }) {
             />
             <span className="text-muted-foreground hidden shrink-0 items-center gap-0.5 text-xs opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100 sm:inline-flex">
                 Open run
-                <ArrowUpRight className="size-3" aria-hidden />
+                <ArrowUpRight className="size-4" aria-hidden />
             </span>
         </AuthDashboardDeployments.Link>
     )
@@ -90,7 +90,7 @@ export function RecentDeployments({
                 </div>
                 <AuthDashboardDeployments.Link className="text-muted-foreground hover:text-foreground focus-visible:outline-ring inline-flex items-center gap-0.5 text-xs font-medium focus-visible:outline-2">
                     all
-                    <ArrowUpRight className="size-3" aria-hidden />
+                    <ArrowUpRight className="size-4" aria-hidden />
                 </AuthDashboardDeployments.Link>
             </header>
 
@@ -113,7 +113,7 @@ export function RecentDeployments({
                     compact
                     className="px-3"
                     title="No deployment has run yet"
-                    reason="Each rollout of a service appears here with its status."
+                    reason="Each run of a service appears here with its status."
                     action={{
                         label: 'Open projects',
                         href: AuthDashboardProjects(),

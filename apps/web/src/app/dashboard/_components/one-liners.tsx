@@ -38,7 +38,7 @@ export function OneLiners({ rows }: { rows: readonly OneLinerRow[] }) {
                         >
                             {row.label}
                             <ArrowUpRight
-                                className="text-muted-foreground size-3"
+                                className="text-muted-foreground size-4"
                                 aria-hidden
                             />
                         </Link>

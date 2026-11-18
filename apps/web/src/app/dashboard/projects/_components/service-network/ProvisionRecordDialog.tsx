@@ -90,13 +90,13 @@ export function ProvisionRecordDialog({
                     setOpen(true)
                 }}
             >
-                <Plus className="mr-1.5 size-3.5" />
-                Provision record
+                <Plus aria-hidden className="mr-1.5 size-4" />
+                Create record
             </Button>
             <FormSheet
                 open={open}
                 onOpenChange={setOpen}
-                title="Provision DNS record"
+                title="Create DNS record"
                 description={`Create a record in zone ${zoneName} via the DNS provider.`}
                 pending={pending}
                 footer={
@@ -116,11 +116,11 @@ export function ProvisionRecordDialog({
                             disabled={pending}
                         >
                             {pending ? (
-                                <Loader2 className="mr-1.5 size-3.5 animate-spin motion-reduce:animate-none" />
+                                <Loader2 aria-hidden className="mr-1.5 size-4 animate-spin motion-reduce:animate-none" />
                             ) : (
-                                <Plus className="mr-1.5 size-3.5" />
+                                <Plus aria-hidden className="mr-1.5 size-4" />
                             )}
-                            Provision
+                            Create record
                         </Button>
                     </>
                 }

@@ -1,6 +1,8 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useMemo } from 'react'
+
+import { useSafeQueryParamStatesFromZod } from '@n0safe-labs/use-safe-query-param-states-from-zod'
 
 import { DeferredLoading } from '@/components/dashboard/DeferredLoading'
 import {
@@ -17,6 +19,7 @@ import {
 
 import { ServiceEventsTab } from './_components/service-events-tab'
 import { ServiceOutputTab } from './_components/service-output-tab'
+import { serviceLogsTabSchema } from './_models/service-logs-query'
 
 import type {
     DeploymentLite,
@@ -31,14 +34,14 @@ export const LIST_INPUT = {
     },
 } as const
 
-type LogsTab = 'output' | 'events'
-
 /**
  * Service → Logs.
  *
  * `Output` is the real thing (container stdout/stderr and the latest run's
  * build log). `Events` keeps the platform's status timeline, which used to be
  * the only pane here and was easily mistaken for process output.
+ *
+ * `?tab=` is the URL's: a pasted link opens the pane the sender was reading.
  */
 export function DashboardServiceLogsView() {
     const params = useParams(
@@ -46,7 +49,10 @@ export function DashboardServiceLogsView() {
     )
     const projectId = params.projectId
     const serviceId = params.serviceId
-    const [tab, setTab] = useState<LogsTab>('output')
+    const [{ tab }, setTab] = useSafeQueryParamStatesFromZod(
+        serviceLogsTabSchema,
+        { history: 'push' }
+    )
 
     const {
         data: deploymentData,
@@ -117,7 +123,7 @@ export function DashboardServiceLogsView() {
                 <TabButton
                     active={tab === 'output'}
                     onClick={() => {
-                        setTab('output')
+                        setTab({ tab: 'output' })
                     }}
                 >
                     Output
@@ -125,10 +131,10 @@ export function DashboardServiceLogsView() {
                 <TabButton
                     active={tab === 'events'}
                     onClick={() => {
-                        setTab('events')
+                        setTab({ tab: 'events' })
                     }}
                 >
-                    Events
+                    Activity
                 </TabButton>
             </div>
 

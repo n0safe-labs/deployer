@@ -110,7 +110,7 @@ function HealthTypePicker({
                         )}
                     >
                         {selected && (
-                            <Check className="text-primary absolute top-1.5 right-1.5 size-3" />
+                            <Check aria-hidden className="text-primary absolute top-1.5 right-1.5 size-4" />
                         )}
                         <span className="text-xs font-medium">{o.label}</span>
                         <span className="text-muted-foreground text-xs leading-snug">
@@ -167,7 +167,7 @@ export function StepNetwork({ form }: { form: CreateServiceFormApi }) {
                     return (
                         <div className="space-y-4">
                             <Alert>
-                                <Globe className="size-4" />
+                                <Globe aria-hidden className="size-4" />
                                 <AlertTitle className="text-xs">
                                     Networking is configured per sub-service
                                 </AlertTitle>
@@ -249,7 +249,7 @@ export function StepNetwork({ form }: { form: CreateServiceFormApi }) {
                                                         htmlFor="network-visibility"
                                                         className="flex items-center gap-2"
                                                     >
-                                                        <Globe className="size-3.5" />{' '}
+                                                        <Globe aria-hidden className="size-4" />{' '}
                                                         Visibility
                                                     </FieldLabel>
                                                     <Select
@@ -274,8 +274,8 @@ export function StepNetwork({ form }: { form: CreateServiceFormApi }) {
                                                             </SelectItem>
                                                             <SelectItem value="private">
                                                                 Private — this
-                                                                machine and mesh
-                                                                members only
+                                                                node and the
+                                                                mesh only
                                                             </SelectItem>
                                                         </SelectContent>
                                                     </Select>
@@ -324,7 +324,7 @@ export function StepNetwork({ form }: { form: CreateServiceFormApi }) {
                                                             htmlFor="network-tls"
                                                             className="flex items-center gap-2"
                                                         >
-                                                            <Lock className="size-3.5" />{' '}
+                                                            <Lock aria-hidden className="size-4" />{' '}
                                                             TLS termination
                                                         </FieldLabel>
                                                         <div className="flex items-center gap-2">

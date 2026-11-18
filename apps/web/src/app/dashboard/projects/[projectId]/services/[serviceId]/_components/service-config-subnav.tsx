@@ -71,7 +71,7 @@ export function ServiceConfigSubNav({
                                 : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'
                         )}
                     >
-                        <Icon className="size-3.5" />
+                        <Icon aria-hidden className="size-4" />
                         {name}
                     </Route.Link>
                 )

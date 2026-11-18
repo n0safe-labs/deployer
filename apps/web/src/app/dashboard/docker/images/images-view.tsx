@@ -19,7 +19,10 @@ import { formatBytes, formatNumber } from '@/lib/format'
 import { notify } from '@/lib/notify'
 import { getErrorMessage } from '@/lib/orpc/typed-errors'
 import { formatSort, listQuerySchema, useListQuery } from '@/lib/query'
-import { AuthDashboardProjects } from '@/routes'
+import {
+    AuthDashboardDockerImagesImageId,
+    AuthDashboardProjects,
+} from '@/routes'
 
 import { useDockerNode } from '../_components/docker-node-context'
 
@@ -169,6 +172,11 @@ export function ImagesView() {
                     rows={rows}
                     columns={columns}
                     rowKey={(image) => image.id}
+                    rowHref={(image) =>
+                        AuthDashboardDockerImagesImageId({
+                            imageId: image.id,
+                        })
+                    }
                     density="compact"
                     stickyHeader
                     sort={sort}

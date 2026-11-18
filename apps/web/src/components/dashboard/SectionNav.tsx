@@ -61,13 +61,13 @@ export function SectionNav({
                             key={url}
                             aria-current={active ? 'page' : undefined}
                             className={cn(
-                                '-mb-px inline-flex items-center gap-2 border-b-2 px-3 py-2 text-sm whitespace-nowrap transition-colors',
+                                '-mb-px inline-flex items-center gap-2 rounded-sm border-b-2 px-3 py-2 text-sm whitespace-nowrap transition-colors focus-visible:ring-ring/60 focus-visible:ring-2 focus-visible:outline-none',
                                 active
                                     ? 'border-primary text-foreground font-medium'
                                     : 'text-muted-foreground hover:text-foreground border-transparent'
                             )}
                         >
-                            <Icon className="size-4" />
+                            <Icon aria-hidden className="size-4" />
                             {item.title}
                             {item.badge}
                         </ItemLink>

@@ -158,7 +158,7 @@ export function FleetTab({
                                 title="No nodes registered yet"
                                 reason={
                                     canJoin
-                                        ? 'A node appears here once it redeems a join token. A fleet is one machine to start.'
+                                        ? 'A node appears here once it redeems a join token. A fleet is one node to start.'
                                         : 'A node appears here once it redeems a join token. Ask an administrator for one.'
                                 }
                                 action={{
@@ -204,16 +204,16 @@ function FirstNodeBand({
             </h2>
             <p className="text-muted-foreground mt-1 text-sm">
                 {node.displayName ?? node.nodeId.slice(0, 8)} runs every task.
-                Draining it moves nothing, and removing it stops the platform, so
-                capacity decisions start with a second machine.
+                Draining it moves nothing, and deleting it stops the platform, so
+                capacity decisions start with a second node.
             </p>
             <ol className="text-muted-foreground mt-3 space-y-1 text-sm">
                 <li>1. Issue a single-use join token.</li>
                 <li>
                     2. Run <code className="font-mono text-xs">deployer join</code>{' '}
-                    on the new machine and paste the token.
+                    on the new node and paste the token.
                 </li>
-                <li>3. The node appears here once the mesh and Swarm admit it.</li>
+                <li>3. The node appears here once the mesh and Swarm accept it.</li>
             </ol>
             <div className="mt-3 flex flex-wrap items-center gap-3">
                 <Button

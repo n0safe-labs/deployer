@@ -30,12 +30,12 @@ export const LANE_COPY: Record<
     local: {
         label: 'Local',
         icon: Lock,
-        blurb: 'A listener on loopback on every node. Always on — the one lane that cannot expose the machine.',
+        blurb: 'A listener on loopback on every node. Always on — the one lane that cannot expose the node.',
     },
     private: {
         label: 'Private',
         icon: Waypoints,
-        blurb: 'A listener on each node’s mesh address, so members reach the stack over WireGuard.',
+        blurb: 'A listener on each node’s mesh address, so the mesh reaches the stack over WireGuard.',
     },
     public: {
         label: 'Public',

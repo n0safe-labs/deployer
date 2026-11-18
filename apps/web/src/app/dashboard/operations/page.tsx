@@ -33,7 +33,7 @@ export default AuthDashboardOperations.Route(
                     title="Inbox"
                     shape="table"
                     rows={4}
-                    description="Everything waiting on a human: approvals, capacity requests, failed rollouts, silent nodes and edge or mesh faults. Severity first, then age."
+                    description="Everything waiting on a human: approvals, admissions, failed runs, silent nodes and edge or mesh faults. Severity first, then age."
                 />
             ),
             loader: async ({ queryClient, props }) => {

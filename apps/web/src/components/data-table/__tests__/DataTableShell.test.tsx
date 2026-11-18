@@ -144,6 +144,38 @@ describe('DataTableShell', () => {
         expect(selectedRow).toHaveAttribute('aria-selected', 'true')
     })
 
+    it('moves a row cursor with j/k and toggles selection with x', () => {
+        const onChange = vi.fn<(next: ReadonlySet<string>) => void>()
+        render(
+            <DataTableShell
+                label="Services"
+                rows={rows}
+                columns={columns}
+                rowKey={(row) => row.id}
+                selection={{
+                    selected: new Set(),
+                    onChange,
+                }}
+                empty={null}
+            />
+        )
+
+        const region = screen.getByRole('region', { name: /Services/ })
+        const bodyRows = screen.getAllByRole('row').slice(1)
+
+        fireEvent.keyDown(region, { key: 'j' })
+        expect(bodyRows[0]).toHaveAttribute('data-cursor')
+        fireEvent.keyDown(region, { key: 'j' })
+        expect(bodyRows[1]).toHaveAttribute('data-cursor')
+        fireEvent.keyDown(region, { key: 'k' })
+        expect(bodyRows[0]).toHaveAttribute('data-cursor')
+        expect(bodyRows[1]).not.toHaveAttribute('data-cursor')
+
+        fireEvent.keyDown(region, { key: 'x' })
+        expect(onChange).toHaveBeenCalledTimes(1)
+        expect(onChange.mock.calls[0]?.[0]?.has('a')).toBe(true)
+    })
+
     it('renders the offset pager from total, not from rows', () => {
         render(
             <DataTableShell

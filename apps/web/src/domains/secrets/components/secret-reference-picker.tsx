@@ -105,7 +105,7 @@ export function SecretReferencePicker({
         <Card>
             <CardHeader>
                 <CardTitle className="flex items-center gap-2">
-                    <KeyRound className="size-4" />
+                    <KeyRound aria-hidden className="size-4" />
                     Secret references in use
                 </CardTitle>
                 <CardDescription>

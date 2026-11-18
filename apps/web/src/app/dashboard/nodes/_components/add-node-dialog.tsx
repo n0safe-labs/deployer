@@ -74,7 +74,7 @@ export function AddNodePanel({ meshNodeIds, clusterNodes }: AddNodePanelProps) {
     if (!canManage) {
         return (
             <div className="text-muted-foreground flex items-start gap-2 rounded-md border p-3 text-sm">
-                <TriangleAlert className="mt-0.5 size-4 shrink-0" />
+                <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
                 Read-only: issuing a join token needs the platform administrator
                 capability.
             </div>
@@ -197,9 +197,9 @@ export function AddNodePanel({ meshNodeIds, clusterNodes }: AddNodePanelProps) {
                             className="flex items-start gap-2 text-sm"
                         >
                             {stage.done ? (
-                                <Check className="text-status-live mt-0.5 size-4 shrink-0" />
+                                <Check aria-hidden className="text-status-live mt-0.5 size-4 shrink-0" />
                             ) : (
-                                <CircleDashed className="text-muted-foreground mt-0.5 size-4 shrink-0" />
+                                <CircleDashed aria-hidden className="text-muted-foreground mt-0.5 size-4 shrink-0" />
                             )}
                             <span>
                                 <span className="font-medium">
@@ -240,7 +240,7 @@ export function AddNodePanel({ meshNodeIds, clusterNodes }: AddNodePanelProps) {
                         void create()
                     }}
                 >
-                    <RefreshCw className="size-3.5" />
+                    <RefreshCw aria-hidden className="size-4" />
                     {issue.isPending ? 'Issuing…' : 'New token'}
                 </Button>
             </div>

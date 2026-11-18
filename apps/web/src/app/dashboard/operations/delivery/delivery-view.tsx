@@ -170,7 +170,7 @@ function OperationsDeliveryPage() {
             <footer className="border-border/60 text-muted-foreground space-y-1 border-t pt-3 text-xs">
                 <p>
                     <BellRing
-                        className="mr-1 inline size-3.5 align-[-0.125em]"
+                        className="mr-1 inline size-4 align-[-0.125em]"
                         aria-hidden
                     />
                     Not available yet: an email, Telegram or ntfy transport, a

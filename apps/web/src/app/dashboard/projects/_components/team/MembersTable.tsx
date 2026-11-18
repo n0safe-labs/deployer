@@ -86,7 +86,7 @@ export function MembersTable({
     const columns: readonly DataTableColumn<Member>[] = [
         {
             id: 'member',
-            header: 'Member',
+            header: 'Person',
             priority: 1,
             cell: (m) => {
                 const identity = memberIdentity(m.userId, profiles)
@@ -165,7 +165,7 @@ export function MembersTable({
 
     return (
         <DataTableShell
-            label="Project members"
+            label="People with access to this project"
             caption="Who can reach this project, the role each holds, and whether the invitation has been accepted."
             rows={rows}
             columns={columns}
@@ -175,11 +175,11 @@ export function MembersTable({
             empty={
                 <EmptyState
                     icon={Users}
-                    title="Add your first teammate"
-                    description={`Only organization admins can reach this project until you add someone. Pick the role that fits what they need to do — the dialog shows what each role can do.${canAdd ? '' : ' Adding members requires a project admin role.'}`}
+                    title="Add the first person"
+                    description={`Only organization admins can reach this project until you add someone. Pick the role that fits what they need to do — the dialog shows what each role can do.${canAdd ? '' : ' Adding people requires a project admin role.'}`}
                     action={
                         canAdd
-                            ? { label: 'Add member', onClick: onAdd }
+                            ? { label: 'Add person', onClick: onAdd }
                             : undefined
                     }
                 />
@@ -197,7 +197,7 @@ export function MembersTable({
                         }}
                         title={
                             !canRemove
-                                ? 'Removing members requires a project admin role'
+                                ? 'Removing people requires a project admin role'
                                 : sole
                                   ? 'The last owner cannot be removed'
                                   : 'Remove from project'
@@ -205,7 +205,7 @@ export function MembersTable({
                         aria-label={`Remove ${identity.name} from project`}
                         disabled={sole || !canRemove}
                     >
-                        <Trash2 className="size-4" />
+                        <Trash2 aria-hidden className="size-4" />
                     </Button>
                 )
             }}
@@ -294,12 +294,12 @@ export function InviteButton({
             disabled={disabled}
             title={
                 disabled
-                    ? 'Adding members requires a project admin role'
+                    ? 'Adding people requires a project admin role'
                     : undefined
             }
         >
-            <UserPlus className="mr-2 size-4" />
-            Add member
+            <UserPlus aria-hidden className="mr-2 size-4" />
+            Add person
         </Button>
     )
 }

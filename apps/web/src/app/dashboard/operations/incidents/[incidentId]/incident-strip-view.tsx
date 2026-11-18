@@ -276,7 +276,7 @@ function IncidentStrip({
                                 <Download className="mr-1.5 size-4" aria-hidden />
                                 Export
                                 <ChevronDown
-                                    className="ml-1.5 size-3.5"
+                                    className="ml-1.5 size-4"
                                     aria-hidden
                                 />
                             </Button>

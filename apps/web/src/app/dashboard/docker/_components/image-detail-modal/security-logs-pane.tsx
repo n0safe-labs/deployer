@@ -7,6 +7,7 @@ import type {
     DockerImageSecurityScanStage,
 } from '@deployer/contracts-entities'
 import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
+import { useSafeQueryParamStatesFromZod } from '@n0safe-labs/use-safe-query-param-states-from-zod'
 
 import {
     LogsViewer,
@@ -21,6 +22,7 @@ import {
     SECURITY_SCAN_LOG_PAGE_SIZE,
     toClock,
 } from './scan-model'
+import { securityQuerySchema } from './security-query'
 
 import type { ScanStreamStatus } from './use-image-scan-session'
 
@@ -42,9 +44,13 @@ export function SecurityLogsPane({
     streamStatus,
     hasCompletedScan,
 }: SecurityLogsPaneProps) {
-    const [toolFilter, setToolFilter] = useState<ToolFilter>('all')
-    const [stageFilter, setStageFilter] = useState<StageFilter>('all')
-    const [typeFilter, setTypeFilter] = useState<TypeFilter>('all')
+    const [query, setQuery] = useSafeQueryParamStatesFromZod(
+        securityQuerySchema,
+        { history: 'replace' }
+    )
+    const toolFilter: ToolFilter = query.tool === '' ? 'all' : query.tool
+    const stageFilter: StageFilter = query.stage === '' ? 'all' : query.stage
+    const typeFilter: TypeFilter = query.type === '' ? 'all' : query.type
     const [pageIndex, setPageIndex] = useState(SECURITY_SCAN_INITIAL_PAGE_INDEX)
     const [historyLoading, setHistoryLoading] = useState(false)
 
@@ -128,9 +134,7 @@ export function SecurityLogsPane({
                 isLoadingHistory={historyLoading}
                 onLoadOlderLogs={loadOlder}
                 onReset={() => {
-                    setToolFilter('all')
-                    setStageFilter('all')
-                    setTypeFilter('all')
+                    setQuery({ tool: '', stage: '', type: '' })
                     setPageIndex(SECURITY_SCAN_INITIAL_PAGE_INDEX)
                 }}
                 streamRegionLabel="Image security scan logs"
@@ -153,7 +157,10 @@ export function SecurityLogsPane({
                             className={SELECT_CLASS}
                             value={toolFilter}
                             onChange={(event) => {
-                                setToolFilter(event.target.value as ToolFilter)
+                                const value = event.target.value as ToolFilter
+                                setQuery({
+                                    tool: value === 'all' ? '' : value,
+                                })
                             }}
                         >
                             <option value="all">Tool: all</option>
@@ -167,9 +174,10 @@ export function SecurityLogsPane({
                             className={SELECT_CLASS}
                             value={stageFilter}
                             onChange={(event) => {
-                                setStageFilter(
-                                    event.target.value as StageFilter
-                                )
+                                const value = event.target.value as StageFilter
+                                setQuery({
+                                    stage: value === 'all' ? '' : value,
+                                })
                             }}
                         >
                             <option value="all">Stage: all</option>
@@ -188,7 +196,10 @@ export function SecurityLogsPane({
                             className={SELECT_CLASS}
                             value={typeFilter}
                             onChange={(event) => {
-                                setTypeFilter(event.target.value as TypeFilter)
+                                const value = event.target.value as TypeFilter
+                                setQuery({
+                                    type: value === 'all' ? '' : value,
+                                })
                             }}
                         >
                             <option value="all">Type: all</option>

@@ -107,9 +107,9 @@ export function ActivityLiveLine({
                 aria-pressed={paused}
             >
                 {paused ? (
-                    <Play className="size-3.5" aria-hidden />
+                    <Play className="size-4" aria-hidden />
                 ) : (
-                    <Pause className="size-3.5" aria-hidden />
+                    <Pause className="size-4" aria-hidden />
                 )}
                 {paused ? 'Resume' : 'Pause'}
             </Button>
@@ -121,7 +121,7 @@ export function ActivityLiveLine({
                     className="h-7 gap-1.5"
                     onClick={onReconnect}
                 >
-                    <RefreshCw className="size-3.5" aria-hidden />
+                    <RefreshCw className="size-4" aria-hidden />
                     Reconnect
                 </Button>
             ) : null}

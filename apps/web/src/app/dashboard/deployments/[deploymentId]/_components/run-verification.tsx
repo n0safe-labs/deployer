@@ -32,7 +32,7 @@ function RecordedLink({ url, note }: { url: string; note: string }) {
                 className="text-foreground inline-flex items-center gap-1 font-mono text-xs underline underline-offset-4"
             >
                 {url}
-                <ExternalLink className="size-3" aria-hidden />
+                <ExternalLink className="size-4" aria-hidden />
                 <span className="sr-only">(opens in a new tab)</span>
             </a>
             <span className="text-muted-foreground text-xs">{note}</span>

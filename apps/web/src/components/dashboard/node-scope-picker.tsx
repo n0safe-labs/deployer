@@ -68,7 +68,7 @@ export function NodeScopePicker() {
                 className="text-muted-foreground flex items-center gap-1.5 text-xs"
                 title="Single-node mesh: pages show this node"
             >
-                <Network className="size-3.5" aria-hidden />
+                <Network className="size-4" aria-hidden />
                 <span className="hidden sm:inline">Mesh</span>
             </div>
         )
@@ -86,7 +86,7 @@ export function NodeScopePicker() {
                 title="Node scope: show the whole mesh or a single node"
                 className="h-8 w-auto max-w-[11rem] min-w-9 gap-1.5 border-dashed text-xs sm:min-w-[140px]"
             >
-                <Network className="size-3.5 shrink-0" aria-hidden />
+                <Network className="size-4 shrink-0" aria-hidden />
                 <span className="hidden min-w-0 truncate sm:block">
                     <SelectValue />
                 </span>
@@ -94,14 +94,14 @@ export function NodeScopePicker() {
             <SelectContent>
                 <SelectItem value="__mesh__">
                     <div className="flex items-center gap-1.5">
-                        <Network className="size-3" />
+                        <Network aria-hidden className="size-4" />
                         <span>Whole mesh (all nodes)</span>
                     </div>
                 </SelectItem>
                 {allNodes.map((n) => (
                     <SelectItem key={n.nodeId} value={n.nodeId}>
                         <div className="flex items-center gap-1.5">
-                            <Server className="size-3" />
+                            <Server aria-hidden className="size-4" />
                             <span>{n.displayName ?? n.nodeId.slice(0, 8)}</span>
                             {n.nodeId === localNodeId && (
                                 <span className="bg-primary/10 text-primary rounded px-1 text-xs font-medium">

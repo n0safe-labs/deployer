@@ -507,7 +507,7 @@ function TaskCard({
                     {hasLogs ? (
                         <ChevronDown
                             className={cn(
-                                'text-muted-foreground h-4 w-4 transition-transform duration-200',
+                                'text-muted-foreground size-4 transition-transform duration-200',
                                 expanded && 'rotate-180'
                             )}
                             aria-hidden="true"
@@ -632,28 +632,28 @@ function TaskIcon({ status }: { status: TaskStatus }) {
         case 'pending':
             return (
                 <Circle
-                    className="text-muted-foreground/60 h-4 w-4"
+                    className="text-muted-foreground/60 size-4"
                     aria-hidden="true"
                 />
             )
         case 'running':
             return (
                 <Loader2
-                    className="text-primary h-4 w-4 animate-spin"
+                    className="text-primary size-4 animate-spin"
                     aria-hidden="true"
                 />
             )
         case 'done':
             return (
                 <CheckCircle2
-                    className="h-4 w-4 text-emerald-500"
+                    className="size-4 text-emerald-500"
                     aria-hidden="true"
                 />
             )
         case 'error':
             return (
                 <XCircle
-                    className="text-destructive h-4 w-4"
+                    className="text-destructive size-4"
                     aria-hidden="true"
                 />
             )

@@ -150,7 +150,7 @@ export function NodeNetworkConfig() {
         <Card>
             <CardHeader>
                 <div className="flex items-center gap-2">
-                    <Globe className="text-primary h-5 w-5" />
+                    <Globe aria-hidden className="text-primary size-5" />
                     <CardTitle>Node Network &amp; Reachability</CardTitle>
                 </div>
                 <CardDescription>
@@ -167,7 +167,7 @@ export function NodeNetworkConfig() {
             <CardContent className="space-y-6">
                 {listError || nodeError ? (
                     <Alert variant="destructive">
-                        <Siren className="size-4" />
+                        <Siren aria-hidden className="size-4" />
                         <AlertTitle>
                             Could not load this node&apos;s network config
                         </AlertTitle>
@@ -209,7 +209,7 @@ export function NodeNetworkConfig() {
                             {nodeOptions.map((n) => (
                                 <SelectItem key={n.nodeId} value={n.nodeId}>
                                     <span className="flex items-center gap-2">
-                                        <Server className="size-3.5" />
+                                        <Server aria-hidden className="size-4" />
                                         {n.label}
                                         {n.nodeId === currentNodeId && (
                                             <Badge
@@ -229,7 +229,7 @@ export function NodeNetworkConfig() {
                 {/* LIVE public access point status (SSE — always the latest) */}
                 <div className="border-border bg-muted/20 flex flex-wrap items-center justify-between gap-3 rounded-lg border p-4">
                     <div className="flex items-center gap-3">
-                        <Network className="text-primary h-5 w-5" />
+                        <Network aria-hidden className="text-primary size-5" />
                         <div>
                             <p className="text-sm font-medium">
                                 Public access point — {selectedLabel}
@@ -246,7 +246,7 @@ export function NodeNetworkConfig() {
                     <div className="flex items-center gap-2">
                         {live?.reachable === true && (
                             <Badge variant="default" className="gap-1.5">
-                                <Globe className="size-3" /> Reachable
+                                <Globe aria-hidden className="size-4" /> Reachable
                                 {live.latencyMs != null
                                     ? ` · ${formatNumber(live.latencyMs)} ms`
                                     : ''}
@@ -254,7 +254,7 @@ export function NodeNetworkConfig() {
                         )}
                         {live?.reachable === false && (
                             <Badge variant="destructive" className="gap-1.5">
-                                <Siren className="size-3" /> Unreachable
+                                <Siren aria-hidden className="size-4" /> Unreachable
                             </Badge>
                         )}
                         {live?.reachable === null && (
@@ -276,12 +276,12 @@ export function NodeNetworkConfig() {
                     <div>
                         {gateInfo.allowed ? (
                             <Badge variant="default" className="gap-1.5">
-                                <Globe className="h-3 w-3" /> Domain creation
+                                <Globe aria-hidden className="size-4" /> Domain creation
                                 allowed
                             </Badge>
                         ) : (
                             <Alert variant="destructive">
-                                <Siren className="size-4" />
+                                <Siren aria-hidden className="size-4" />
                                 <AlertTitle>Domains blocked</AlertTitle>
                                 <AlertDescription>
                                     {gateInfo.reason ??
@@ -331,7 +331,7 @@ export function NodeNetworkConfig() {
                             onClick={() => void saveAddress()}
                             disabled={updateConfig.isPending}
                         >
-                            <Save className="mr-1 size-4" />{' '}
+                            <Save aria-hidden className="mr-1 size-4" />{' '}
                             {updateConfig.isPending ? 'Saving…' : 'Save'}
                         </Button>
                     </div>

@@ -233,7 +233,7 @@ export function PushNotificationSettings() {
         <Card>
             <CardHeader>
                 <CardTitle className="flex items-center gap-2">
-                    <Bell className="h-5 w-5" />
+                    <Bell aria-hidden className="size-5" />
                     Push Notifications
                 </CardTitle>
                 <CardDescription>
@@ -285,12 +285,12 @@ export function PushNotificationSettings() {
                                 'Loading...'
                             ) : isSubscribed ? (
                                 <>
-                                    <BellOff className="mr-2 h-4 w-4" />
+                                    <BellOff aria-hidden className="mr-2 size-4" />
                                     Disable Notifications
                                 </>
                             ) : (
                                 <>
-                                    <Bell className="mr-2 h-4 w-4" />
+                                    <Bell aria-hidden className="mr-2 size-4" />
                                     Enable Notifications
                                 </>
                             )}
@@ -361,7 +361,7 @@ export function PushNotificationSettings() {
                                 'Sending...'
                             ) : (
                                 <>
-                                    <Send className="mr-2 h-4 w-4" />
+                                    <Send aria-hidden className="mr-2 size-4" />
                                     Send Test
                                 </>
                             )}

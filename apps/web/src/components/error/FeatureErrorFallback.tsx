@@ -62,13 +62,13 @@ export function FeatureErrorFallback({
             lowerFeature.includes('admin') ||
             lowerFeature.includes('dashboard')
         ) {
-            return 'We had trouble loading the admin dashboard. Please try again.'
+            return 'We had trouble loading this page. Try again.'
         }
         if (lowerFeature.includes('settings')) {
             return 'We had trouble loading settings. Your changes are still saved.'
         }
 
-        return `We had trouble loading ${feature}. Please try again.`
+        return `We had trouble loading ${feature}. Try again.`
     }
 
     return (
@@ -76,7 +76,7 @@ export function FeatureErrorFallback({
             <div className="max-w-md space-y-5 text-center">
                 <div className="flex justify-center">
                     <div className="bg-destructive/10 flex size-16 items-center justify-center rounded-full">
-                        <AlertCircle className="text-destructive size-8" />
+                        <AlertCircle aria-hidden className="text-destructive size-5" />
                     </div>
                 </div>
 
@@ -101,13 +101,13 @@ export function FeatureErrorFallback({
                 <div className="flex flex-col justify-center gap-2 sm:flex-row">
                     {onReset ? (
                         <Button variant="outline" size="sm" onClick={onReset}>
-                            <RotateCcw className="size-3.5" />
+                            <RotateCcw aria-hidden className="size-4" />
                             Try again
                         </Button>
                     ) : null}
                     <Button asChild variant="ghost" size="sm">
                         <AuthDashboard.Link>
-                            <LayoutDashboard className="size-3.5" />
+                            <LayoutDashboard aria-hidden className="size-4" />
                             Back to dashboard
                         </AuthDashboard.Link>
                     </Button>

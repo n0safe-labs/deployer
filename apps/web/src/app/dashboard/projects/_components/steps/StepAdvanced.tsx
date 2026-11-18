@@ -96,7 +96,7 @@ function EnvRowEditor({
                             update(items.filter((_, idx) => idx !== i))
                         }}
                     >
-                        <X className="size-3" />
+                        <X aria-hidden className="size-4" />
                     </Button>
                 </div>
             ))}
@@ -109,7 +109,7 @@ function EnvRowEditor({
                     update([...items, { key: '', value: '' }])
                 }}
             >
-                <Plus className="size-3" /> Add variable
+                <Plus aria-hidden className="size-4" /> Add variable
             </Button>
         </div>
     )
@@ -141,11 +141,11 @@ function SubServiceEnvCard({
                         className="flex w-full items-center gap-2 px-2.5 py-2 text-left"
                     >
                         {open ? (
-                            <ChevronDown className="text-muted-foreground size-3.5 shrink-0" />
+                            <ChevronDown aria-hidden className="text-muted-foreground size-4 shrink-0" />
                         ) : (
-                            <ChevronRight className="text-muted-foreground size-3.5 shrink-0" />
+                            <ChevronRight aria-hidden className="text-muted-foreground size-4 shrink-0" />
                         )}
-                        <Layers className="text-muted-foreground size-3.5 shrink-0" />
+                        <Layers aria-hidden className="text-muted-foreground size-4 shrink-0" />
                         <span className="truncate text-xs font-medium">
                             {svc.name}
                         </span>
@@ -246,7 +246,7 @@ export function StepAdvanced({ form }: { form: CreateServiceFormApi }) {
                             title="Environment cascade"
                             description="How environment variables flow from the platform down to each sub-service. A sub-service's own value always wins over the cascaded one."
                             icon={
-                                <KeyRound className="text-primary size-3.5" />
+                                <KeyRound aria-hidden className="text-primary size-4" />
                             }
                         >
                             {/* Orchestrator main env (cascades to all sub-services) */}
@@ -322,7 +322,7 @@ export function StepAdvanced({ form }: { form: CreateServiceFormApi }) {
                         title="Platform environment variables"
                         description="Extra variables injected by the platform for this service. They are merged on top of the runner environment (a later layer wins)."
                         icon={
-                            <KeyRound className="text-muted-foreground size-3.5" />
+                            <KeyRound aria-hidden className="text-muted-foreground size-4" />
                         }
                     >
                         <form.Field
@@ -346,9 +346,9 @@ export function StepAdvanced({ form }: { form: CreateServiceFormApi }) {
                     {/* ── Resource limits ── */}
                     <Section
                         title="Resource limits"
-                        description="CPU & memory ceilings for the deployed workload. Leave unset for no limit."
+                        description="CPU & memory ceilings for the deployed service. Leave unset for no limit."
                         icon={
-                            <Cpu className="text-muted-foreground size-3.5" />
+                            <Cpu aria-hidden className="text-muted-foreground size-4" />
                         }
                     >
                         <div className="grid gap-3 sm:grid-cols-2">
@@ -360,7 +360,7 @@ export function StepAdvanced({ form }: { form: CreateServiceFormApi }) {
                                             htmlFor="advanced-memory-limit"
                                             className="flex items-center gap-1 text-xs"
                                         >
-                                            <MemoryStick className="size-3" />{' '}
+                                            <MemoryStick aria-hidden className="size-4" />{' '}
                                             Memory limit
                                         </FieldLabel>
                                         <Select
@@ -402,7 +402,7 @@ export function StepAdvanced({ form }: { form: CreateServiceFormApi }) {
                                             htmlFor="advanced-cpu-limit"
                                             className="flex items-center gap-1 text-xs"
                                         >
-                                            <Cpu className="size-3" /> CPU limit
+                                            <Cpu aria-hidden className="size-4" /> CPU limit
                                         </FieldLabel>
                                         <Select
                                             value={f.state.value ?? ''}
@@ -440,7 +440,7 @@ export function StepAdvanced({ form }: { form: CreateServiceFormApi }) {
                         {isOrchestrator && subServices.length > 0 && (
                             <div className="mt-3 space-y-1 border-t pt-3">
                                 <p className="text-muted-foreground flex items-center gap-1 text-xs font-medium">
-                                    <Boxes className="size-3" /> Per sub-service
+                                    <Boxes aria-hidden className="size-4" /> Per sub-service
                                     resources
                                 </p>
                                 {subServices.map((svc) => {
@@ -459,7 +459,7 @@ export function StepAdvanced({ form }: { form: CreateServiceFormApi }) {
                                                     variant="secondary"
                                                     className="gap-1 text-xs"
                                                 >
-                                                    <Cpu className="size-2.5" />{' '}
+                                                    <Cpu aria-hidden className="size-4" />{' '}
                                                     {String(r.cpus)} CPU
                                                 </Badge>
                                             ) : null}
@@ -468,7 +468,7 @@ export function StepAdvanced({ form }: { form: CreateServiceFormApi }) {
                                                     variant="secondary"
                                                     className="gap-1 text-xs"
                                                 >
-                                                    <MemoryStick className="size-2.5" />{' '}
+                                                    <MemoryStick aria-hidden className="size-4" />{' '}
                                                     {r.memory}
                                                 </Badge>
                                             ) : null}

@@ -105,7 +105,7 @@ function ResourceError({
     }
     return (
         <Alert variant="destructive">
-            <AlertTriangle className="size-4" />
+            <AlertTriangle aria-hidden className="size-4" />
             <AlertTitle>{title}</AlertTitle>
             <AlertDescription>
                 <p>{message}</p>
@@ -117,9 +117,9 @@ function ResourceError({
                     onClick={() => void retry()}
                 >
                     {retrying ? (
-                        <Loader2 className="size-4 animate-spin" />
+                        <Loader2 aria-hidden className="size-4 animate-spin" />
                     ) : (
-                        <RefreshCw className="size-4" />
+                        <RefreshCw aria-hidden className="size-4" />
                     )}
                     <span className="ml-2">Retry</span>
                 </Button>
@@ -242,7 +242,7 @@ export function PasskeysCard() {
                 <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
                         <CardTitle className="flex items-center gap-2">
-                            <Fingerprint className="size-5" />
+                            <Fingerprint aria-hidden className="size-5" />
                             Passkeys
                         </CardTitle>
                         <CardDescription>
@@ -256,9 +256,9 @@ export function PasskeysCard() {
                         disabled={adding}
                     >
                         {adding ? (
-                            <Loader2 className="size-4 animate-spin" />
+                            <Loader2 aria-hidden className="size-4 animate-spin" />
                         ) : (
-                            <Plus className="size-4" />
+                            <Plus aria-hidden className="size-4" />
                         )}
                         <span className="ml-2">Add passkey</span>
                     </Button>
@@ -286,7 +286,7 @@ export function PasskeysCard() {
                         rowActionsHeader={null}
                         empty={
                             <Alert>
-                                <AlertTriangle className="size-4" />
+                                <AlertTriangle aria-hidden className="size-4" />
                                 <AlertTitle>No passkeys yet</AlertTitle>
                                 <AlertDescription>
                                     Agents cannot perform write actions on your
@@ -310,9 +310,9 @@ export function PasskeysCard() {
                                 }}
                             >
                                 {busy === pk.id ? (
-                                    <Loader2 className="size-4 animate-spin" />
+                                    <Loader2 aria-hidden className="size-4 animate-spin" />
                                 ) : (
-                                    <Trash2 className="size-4" />
+                                    <Trash2 aria-hidden className="size-4" />
                                 )}
                             </Button>
                         )}
@@ -433,7 +433,7 @@ export function ActiveSessionsCard() {
                 <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
                         <CardTitle className="flex items-center gap-2">
-                            <MonitorSmartphone className="size-5" />
+                            <MonitorSmartphone aria-hidden className="size-5" />
                             Devices with access
                         </CardTitle>
                         <CardDescription>
@@ -451,7 +451,7 @@ export function ActiveSessionsCard() {
                             }}
                         >
                             {revokingOthers && (
-                                <Loader2 className="size-4 animate-spin" />
+                                <Loader2 aria-hidden className="size-4 animate-spin" />
                             )}
                             <span className="ml-2">
                                 Sign out everywhere else
@@ -512,9 +512,9 @@ export function ActiveSessionsCard() {
                                     }}
                                 >
                                     {busy === s.token ? (
-                                        <Loader2 className="size-4 animate-spin" />
+                                        <Loader2 aria-hidden className="size-4 animate-spin" />
                                     ) : (
-                                        <ShieldOff className="size-4" />
+                                        <ShieldOff aria-hidden className="size-4" />
                                     )}
                                 </Button>
                             )
@@ -765,7 +765,7 @@ export function ApiKeysCard() {
         <Card>
             <CardHeader>
                 <CardTitle className="flex items-center gap-2">
-                    <KeyRound className="size-5" />
+                    <KeyRound aria-hidden className="size-5" />
                     API keys
                 </CardTitle>
                 <CardDescription>
@@ -845,9 +845,9 @@ export function ApiKeysCard() {
                         disabled={creating || ceilings.length === 0}
                     >
                         {creating ? (
-                            <Loader2 className="size-4 animate-spin" />
+                            <Loader2 aria-hidden className="size-4 animate-spin" />
                         ) : (
-                            <Plus className="size-4" />
+                            <Plus aria-hidden className="size-4" />
                         )}
                         <span className="ml-2">Create key</span>
                     </Button>
@@ -898,9 +898,9 @@ export function ApiKeysCard() {
                                 }}
                             >
                                 {busy === k.id ? (
-                                    <Loader2 className="size-4 animate-spin" />
+                                    <Loader2 aria-hidden className="size-4 animate-spin" />
                                 ) : (
-                                    <Trash2 className="size-4" />
+                                    <Trash2 aria-hidden className="size-4" />
                                 )}
                             </Button>
                         )}
@@ -956,7 +956,7 @@ export function ApiKeysCard() {
                         variant="outline"
                         onClick={() => void copyKey()}
                     >
-                        <Copy className="size-4" />
+                        <Copy aria-hidden className="size-4" />
                         Copy
                     </Button>
                 </div>
@@ -1007,7 +1007,7 @@ export function ConnectedAccountsCard() {
         <Card>
             <CardHeader>
                 <CardTitle className="flex items-center gap-2">
-                    <Link2 className="size-5" />
+                    <Link2 aria-hidden className="size-5" />
                     Connected accounts
                 </CardTitle>
                 <CardDescription>
@@ -1040,7 +1040,7 @@ export function ConnectedAccountsCard() {
                                 variant="outline"
                                 className="gap-1 py-1"
                             >
-                                <Link2 className="size-3" />
+                                <Link2 aria-hidden className="size-4" />
                                 {a.providerId}
                             </Badge>
                         ))}
@@ -1119,7 +1119,7 @@ export function AgentConnectionsCard() {
         <Card>
             <CardHeader>
                 <CardTitle className="flex items-center gap-2">
-                    <Bot className="size-5" />
+                    <Bot aria-hidden className="size-5" />
                     AI agents
                 </CardTitle>
                 <CardDescription>
@@ -1167,7 +1167,7 @@ export function AgentConnectionsCard() {
                                             variant="outline"
                                             className="gap-1 py-1"
                                         >
-                                            <Server className="size-3" />
+                                            <Server aria-hidden className="size-4" />
                                             {h.name ?? h.id}
                                         </Badge>
                                     ))}
@@ -1192,7 +1192,7 @@ function BackupCodeList({ codes }: { codes: string[] }) {
 
     return (
         <Alert>
-            <KeyRound className="size-4" />
+            <KeyRound aria-hidden className="size-4" />
             <AlertTitle>Backup codes — save them now</AlertTitle>
             <AlertDescription className="space-y-2">
                 <p className="text-sm">
@@ -1214,9 +1214,9 @@ function BackupCodeList({ codes }: { codes: string[] }) {
                     }}
                 >
                     {copied ? (
-                        <Check className="size-4" />
+                        <Check aria-hidden className="size-4" />
                     ) : (
-                        <Copy className="size-4" />
+                        <Copy aria-hidden className="size-4" />
                     )}
                     <span className="ml-2">
                         {copied ? 'Copied' : 'Copy codes'}
@@ -1261,9 +1261,9 @@ export function SecurityPostureCard({ enabled }: { enabled: boolean }) {
             <CardHeader>
                 <CardTitle className="flex items-center gap-2">
                     {enabled ? (
-                        <ShieldCheck className="size-5" />
+                        <ShieldCheck aria-hidden className="size-5" />
                     ) : (
-                        <ShieldOff className="size-5" />
+                        <ShieldOff aria-hidden className="size-5" />
                     )}
                     Two-factor authentication
                 </CardTitle>
@@ -1285,7 +1285,7 @@ export function SecurityPostureCard({ enabled }: { enabled: boolean }) {
                             }}
                         >
                             {twoFactor.isBusy ? (
-                                <Loader2 className="size-4 animate-spin" />
+                                <Loader2 aria-hidden className="size-4 animate-spin" />
                             ) : null}
                             <span className="ml-2">Turn off</span>
                         </Button>
@@ -1349,7 +1349,7 @@ export function SecurityPostureCard({ enabled }: { enabled: boolean }) {
                                 }
                             >
                                 {twoFactor.isBusy ? (
-                                    <Loader2 className="size-4 animate-spin" />
+                                    <Loader2 aria-hidden className="size-4 animate-spin" />
                                 ) : null}
                                 <span className="ml-2">Start enrolment</span>
                             </Button>
@@ -1378,9 +1378,9 @@ export function SecurityPostureCard({ enabled }: { enabled: boolean }) {
                                 }}
                             >
                                 {copied ? (
-                                    <Check className="size-4" />
+                                    <Check aria-hidden className="size-4" />
                                 ) : (
-                                    <Copy className="size-4" />
+                                    <Copy aria-hidden className="size-4" />
                                 )}
                                 <span className="ml-2">
                                     {copied ? 'Copied' : 'Copy URI'}
@@ -1411,7 +1411,7 @@ export function SecurityPostureCard({ enabled }: { enabled: boolean }) {
                                 disabled={twoFactor.isBusy || code.length < 6}
                             >
                                 {twoFactor.isBusy ? (
-                                    <Loader2 className="size-4 animate-spin" />
+                                    <Loader2 aria-hidden className="size-4 animate-spin" />
                                 ) : null}
                                 <span className="ml-2">Confirm</span>
                             </Button>

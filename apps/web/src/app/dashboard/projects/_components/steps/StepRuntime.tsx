@@ -235,7 +235,7 @@ export function StepRuntime({ form }: { form: CreateServiceFormApi }) {
                                 {/* Deployment policy */}
                                 <Section
                                     title="Deployment"
-                                    description="Rollout strategy, networking and shutdown behavior."
+                                    description="Deployment strategy, networking and shutdown behavior."
                                 >
                                     <div className="grid gap-3 sm:grid-cols-3">
                                         <form.Field
@@ -243,7 +243,7 @@ export function StepRuntime({ form }: { form: CreateServiceFormApi }) {
                                             children={(f) => (
                                                 <Field>
                                                     <FieldLabel htmlFor="runtime-strategy">
-                                                        Rollout strategy
+                                                        Deployment strategy
                                                     </FieldLabel>
                                                     <Select
                                                         value={f.state.value}

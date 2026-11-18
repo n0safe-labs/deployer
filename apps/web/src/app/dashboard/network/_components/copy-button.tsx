@@ -52,13 +52,13 @@ export function CopyButton({
             }}
         >
             {state === 'copied' ? (
-                <Check className="size-3.5" />
+                <Check aria-hidden className="size-4" />
             ) : (
-                <Copy
+                <Copy aria-hidden
                     className={
                         state === 'failed'
-                            ? 'text-destructive size-3.5'
-                            : 'size-3.5'
+                            ? 'text-destructive size-4'
+                            : 'size-4'
                     }
                 />
             )}

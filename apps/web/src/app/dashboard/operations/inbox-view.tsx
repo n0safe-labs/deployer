@@ -89,10 +89,10 @@ const INBOX_SUBNAV = Object.assign(() => '/dashboard/operations', {
 /**
  * Operations → Inbox: the duty desk.
  *
- * One queue for everything a human has to close — approvals, capacity requests,
- * the latest failed deployment per service, silent nodes, the public edge and the
+ * One inbox for everything a human has to close — approvals, admissions,
+ * the latest failed run per service, silent nodes, the public edge and the
  * mesh. The rows are derived by the BFF (`bff.attention.list`), so the bell, the
- * dashboard preview and this page cannot disagree about what "needs you" means.
+ * dashboard preview and this page cannot disagree about what waits on a human.
  *
  * Every filter is the URL (`?state=&type=&owner=&sort=`), and both decision
  * surfaces are route params (`?approval=<id>`, `?admission=<id>`), so a triage
@@ -204,7 +204,7 @@ function OperationsInboxPage() {
                 },
                 onError: (error) => {
                     notify.failed(
-                        'Could not mark the queue as seen',
+                        'Could not mark the inbox as seen',
                         getErrorMessage(error)
                     )
                 },
@@ -381,7 +381,7 @@ function OperationsInboxPage() {
                 Rows are derived, not stored: a source that resolves removes its
                 row. Snooze and dismiss are per-user and keyed to the evidence, so
                 a changed failure reopens the row; blocking rows cannot be quieted.
-                Approvals and capacity requests are decided in place.
+                Approvals and admissions are decided in place.
             </p>
 
             <DecisionDialog

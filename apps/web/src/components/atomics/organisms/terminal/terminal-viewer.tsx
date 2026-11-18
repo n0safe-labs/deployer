@@ -476,7 +476,7 @@ export function TerminalViewer({
                             onSendControlInput('\u0003')
                         }}
                     >
-                        <Keyboard className="mr-1 h-3.5 w-3.5" />
+                        <Keyboard aria-hidden className="mr-1 size-4" />
                         Ctrl+C
                     </Button>
                 ) : null

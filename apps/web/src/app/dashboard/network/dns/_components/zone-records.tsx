@@ -225,7 +225,7 @@ export function ZoneRecords({
                         setCreating(true)
                     }}
                 >
-                    <Plus className="mr-1.5 size-3.5" aria-hidden />
+                    <Plus className="mr-1.5 size-4" aria-hidden />
                     New record
                 </Button>
                 {canWrite ? null : (

@@ -131,7 +131,7 @@ export function ProjectContractsCard({ projectId }: { projectId: string }) {
             <CardHeader className="flex flex-row items-center justify-between">
                 <div>
                     <CardTitle className="flex items-center gap-2 text-sm">
-                        <FileCheck className="text-muted-foreground size-4" />{' '}
+                        <FileCheck aria-hidden className="text-muted-foreground size-4" />{' '}
                         Contract registry
                     </CardTitle>
                     <CardDescription className="text-xs">
@@ -161,7 +161,7 @@ export function ProjectContractsCard({ projectId }: { projectId: string }) {
                                 }}
                                 disabled={saving}
                             >
-                                <Save className="size-3" />{' '}
+                                <Save aria-hidden className="size-4" />{' '}
                                 {saving ? 'Saving…' : 'Save'}
                             </Button>
                         </>
@@ -172,7 +172,7 @@ export function ProjectContractsCard({ projectId }: { projectId: string }) {
                             className="h-7 gap-1 text-xs"
                             onClick={addEntry}
                         >
-                            <Plus className="size-3" /> Add contract
+                            <Plus aria-hidden className="size-4" /> Add contract
                         </Button>
                     )}
                 </div>
@@ -260,7 +260,7 @@ export function ProjectContractsCard({ projectId }: { projectId: string }) {
                                     removeEntry(i)
                                 }}
                             >
-                                <X className="size-3.5" />
+                                <X aria-hidden className="size-4" />
                             </Button>
                         </div>
                     ))

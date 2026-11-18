@@ -24,6 +24,7 @@ import {
 import { Field } from '@n0safe-labs/ui/components/shadcn/field'
 
 import { useDNSProviders } from '@/domains/dns-providers/hooks'
+import { cn } from '@/lib/utils'
 import { AuthDashboardNetworkDns } from '@/routes'
 
 import { DomainPicker } from '../DomainPicker'
@@ -56,7 +57,7 @@ function DnsProvidersCard() {
         <Card>
             <CardHeader className="pb-2">
                 <CardTitle className="flex items-center gap-2 text-sm">
-                    <Cloud className="size-4" /> DNS providers
+                    <Cloud aria-hidden className="size-4" /> DNS providers
                 </CardTitle>
                 <CardDescription className="text-xs">
                     The DNS providers connected to your account. Providers with
@@ -68,7 +69,7 @@ function DnsProvidersCard() {
             <CardContent className="space-y-2">
                 {isLoading ? (
                     <div className="text-muted-foreground flex items-center gap-2 text-xs">
-                        <Loader2 className="size-3.5 animate-spin" /> Loading
+                        <Loader2 aria-hidden className="size-4 animate-spin" /> Loading
                         providers…
                     </div>
                 ) : providers.length === 0 ? (
@@ -84,7 +85,7 @@ function DnsProvidersCard() {
                                 variant="outline"
                                 className="h-7 w-fit gap-1.5 text-xs"
                             >
-                                <Plus className="size-3.5" /> Connect a DNS
+                                <Plus aria-hidden className="size-4" /> Connect a DNS
                                 provider
                             </Button>
                         </AuthDashboardNetworkDns.Link>
@@ -99,22 +100,34 @@ function DnsProvidersCard() {
                                 <div className="min-w-0">
                                     <div className="flex items-center gap-1.5">
                                         <Cloud
-                                            className={
+                                            aria-hidden
+                                            className={cn(
+                                                'size-4',
                                                 PROVIDER_COLORS[
                                                     p.providerType
-                                                ] ?? 'text-muted-foreground'
-                                            }
+                                                ] ??
+                                                    'text-muted-foreground'
+                                            )}
                                         />
                                         <span className="truncate text-xs font-medium">
                                             {PROVIDER_LABELS[p.providerType] ??
                                                 p.providerType}
                                         </span>
                                         {p.state?.status === 'ok' ? (
-                                            <CheckCircle2 className="size-3.5 text-emerald-500" />
+                                            <CheckCircle2
+                                                aria-hidden
+                                                className="text-status-live size-4"
+                                            />
                                         ) : p.state?.status === 'error' ? (
-                                            <XCircle className="text-destructive size-3.5" />
+                                            <XCircle
+                                                aria-hidden
+                                                className="text-destructive size-4"
+                                            />
                                         ) : (
-                                            <Radio className="text-muted-foreground size-3.5" />
+                                            <Radio
+                                                aria-hidden
+                                                className="text-muted-foreground size-4"
+                                            />
                                         )}
                                     </div>
                                     <p className="text-muted-foreground truncate text-xs">
@@ -145,7 +158,7 @@ function DnsProvidersCard() {
                 )}
                 {providers.some((p) => p.features.tunnelManagement) && (
                     <p className="text-muted-foreground flex items-center gap-1.5 text-xs">
-                        <Rocket className="size-3" /> A tunnel-capable provider
+                        <Rocket aria-hidden className="size-4" /> A tunnel-capable provider
                         is connected — services can be exposed via tunnel
                         without a public IP.
                     </p>
@@ -197,7 +210,7 @@ export function StepDomains({
                             <Card>
                                 <CardHeader className="pb-2">
                                     <CardTitle className="flex items-center gap-2 text-sm">
-                                        <Globe className="size-4" /> Domains are
+                                        <Globe aria-hidden className="size-4" /> Domains are
                                         per sub-service
                                     </CardTitle>
                                     <CardDescription className="text-xs">
@@ -218,7 +231,7 @@ export function StepDomains({
                                 <Card>
                                     <CardHeader className="pb-2">
                                         <CardTitle className="flex items-center gap-2 text-sm">
-                                            <Globe className="size-4" /> Custom
+                                            <Globe aria-hidden className="size-4" /> Custom
                                             domains
                                         </CardTitle>
                                         <CardDescription className="text-xs">
@@ -255,7 +268,7 @@ export function StepDomains({
                                 <Card>
                                     <CardHeader className="pb-2">
                                         <CardTitle className="flex items-center gap-2 text-sm">
-                                            <ShieldCheck className="size-4" />{' '}
+                                            <ShieldCheck aria-hidden className="size-4" />{' '}
                                             Subdomain &amp; routing
                                         </CardTitle>
                                         <CardDescription className="text-xs">

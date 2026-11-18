@@ -197,7 +197,7 @@ export function ServicesView() {
                         >
                             {service.parentId ? (
                                 <GitBranch
-                                    className="text-muted-foreground size-3.5"
+                                    className="text-muted-foreground size-4"
                                     aria-hidden
                                 />
                             ) : null}
@@ -381,7 +381,7 @@ export function ServicesView() {
                 <>
                     {scopedProjectId !== '' && canCreateService ? (
                         <Button type="button" onClick={openCreate}>
-                            <Plus className="mr-1.5 size-4" />
+                            <Plus aria-hidden className="mr-1.5 size-4" />
                             Create service
                         </Button>
                     ) : null}
@@ -440,6 +440,12 @@ export function ServicesView() {
                 rows={services}
                 columns={columns}
                 rowKey={(service) => service.id}
+                rowHref={(service) =>
+                    AuthDashboardProjectsProjectIdServicesServiceId({
+                        projectId: service.projectId,
+                        serviceId: service.id,
+                    })
+                }
                 mobileFamily="A"
                 sort={
                     sort === null

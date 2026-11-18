@@ -355,6 +355,11 @@ export function DashboardProjectsView() {
                     rows={projects}
                     columns={columns}
                     rowKey={(project) => project.id}
+                    rowHref={(project) =>
+                        AuthDashboardProjectsProjectId({
+                            projectId: project.id,
+                        })
+                    }
                     density="compact"
                     stickyHeader
                     sort={sort}

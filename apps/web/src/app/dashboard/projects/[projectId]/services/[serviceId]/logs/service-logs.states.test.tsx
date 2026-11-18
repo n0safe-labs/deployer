@@ -153,7 +153,7 @@ describe('Service logs — Events tab', () => {
         }
 
         renderLogs()
-        fireEvent.click(screen.getByRole('tab', { name: 'Events' }))
+        fireEvent.click(screen.getByRole('tab', { name: 'Activity' }))
 
         expect(
             screen.getByText(/not the process output of your containers/i)

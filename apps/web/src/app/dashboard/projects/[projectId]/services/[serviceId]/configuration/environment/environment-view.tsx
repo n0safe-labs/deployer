@@ -12,11 +12,13 @@ import {
 } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
+import { z } from 'zod'
 
 import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import { Input } from '@n0safe-labs/ui/components/shadcn/input'
 import { Switch } from '@n0safe-labs/ui/components/shadcn/switch'
+import { useSafeQueryParamStatesFromZod } from '@n0safe-labs/use-safe-query-param-states-from-zod'
 
 import { SECRET_COPY } from '@/app/dashboard/projects/_utils/deploy-action-copy'
 import {
@@ -77,6 +79,13 @@ function storedVars(service: ServiceData): EnvEntry[] {
 
 /** Same rule as the `.env` parser, so an import cannot create a key the row rejects. */
 const KEY_RE = /^[A-Za-z_][A-Za-z0-9_]*$/
+
+/**
+ * The key search is view state, not form state: `?q=` survives a reload and a
+ * pasted link (wave-4/22 row 13). Only the query lives in the URL; the rows
+ * being edited never do.
+ */
+const editorQuerySchema = z.object({ q: z.string().default('') })
 
 interface VariablesValues {
     /** Membership by environment id, because environments are project-defined. */
@@ -204,7 +213,13 @@ function VariablesEditor({
     )
     const [values, setValues] = useState(baseline)
     const [revealedKeys, setRevealedKeys] = useState<Set<string>>(new Set())
-    const [query, setQuery] = useState('')
+    const [{ q: query }, setEditorQuery] = useSafeQueryParamStatesFromZod(
+        editorQuerySchema,
+        { history: 'replace' }
+    )
+    const setQuery = (value: string) => {
+        setEditorQuery({ q: value })
+    }
     const [submitError, setSubmitError] = useState<string | null>(null)
     const { dirtyCount } = useDirtyGuard(baseline, values)
     // The deploy confirm reads this: a dirty buffer ships the SAVED config.
@@ -344,7 +359,7 @@ function VariablesEditor({
                 <section className="border-border/60 space-y-3 border-t pt-5">
                     <div className="space-y-1">
                         <h2 className="flex items-center gap-2 text-sm font-medium">
-                            <Globe className="text-muted-foreground size-4" />{' '}
+                            <Globe aria-hidden className="text-muted-foreground size-4" />{' '}
                             Membership <EffectTag effect="now" />
                         </h2>
                         <p className="text-muted-foreground max-w-prose text-sm">
@@ -408,7 +423,7 @@ function VariablesEditor({
                                                         environment.id
                                                     }
                                                 >
-                                                    <KeyRound className="size-3" />{' '}
+                                                    <KeyRound aria-hidden className="size-4" />{' '}
                                                     Config
                                                 </AuthDashboardProjectsProjectIdEnvironmentsEnvironmentId.Link>
                                             </Button>
@@ -419,7 +434,7 @@ function VariablesEditor({
                                                     className="h-6 gap-1 px-1.5 text-xs"
                                                     disabled
                                                 >
-                                                    <Rocket className="size-3" />{' '}
+                                                    <Rocket aria-hidden className="size-4" />{' '}
                                                     Deploy
                                                 </Button>
                                             ) : (
@@ -434,7 +449,7 @@ function VariablesEditor({
                                                             service: serviceId,
                                                         }}
                                                     >
-                                                        <Rocket className="size-3" />{' '}
+                                                        <Rocket aria-hidden className="size-4" />{' '}
                                                         Deploy
                                                     </AuthDashboardDeployments.Link>
                                                 </Button>
@@ -477,7 +492,7 @@ function VariablesEditor({
                     <section className="border-border/60 space-y-3 border-t pt-5">
                         <div className="space-y-1">
                             <h2 className="flex items-center gap-2 text-sm font-medium">
-                                <LayoutTemplate className="text-muted-foreground size-4" />{' '}
+                                <LayoutTemplate aria-hidden className="text-muted-foreground size-4" />{' '}
                                 Variable templates
                             </h2>
                             <p className="text-muted-foreground max-w-prose text-sm">
@@ -499,7 +514,7 @@ function VariablesEditor({
                                         applyTemplate(t)
                                     }}
                                 >
-                                    <LayoutTemplate className="size-3" /> Stage{' '}
+                                    <LayoutTemplate aria-hidden className="size-4" /> Stage{' '}
                                     {t.name}
                                 </Button>
                             ))}
@@ -510,7 +525,7 @@ function VariablesEditor({
                 <section className="border-border/60 space-y-3 border-t pt-5">
                     <div className="space-y-1">
                         <h2 className="flex items-center gap-2 text-sm font-medium">
-                            <KeyRound className="text-muted-foreground size-4" />{' '}
+                            <KeyRound aria-hidden className="text-muted-foreground size-4" />{' '}
                             Variables
                         </h2>
                         <p className="text-muted-foreground max-w-prose text-sm">
@@ -641,9 +656,9 @@ function VariablesEditor({
                                         }
                                     >
                                         {revealed ? (
-                                            <EyeOff className="size-3.5" />
+                                            <EyeOff aria-hidden className="size-4" />
                                         ) : (
-                                            <Eye className="size-3.5" />
+                                            <Eye aria-hidden className="size-4" />
                                         )}
                                     </Button>
                                     <Button
@@ -659,9 +674,9 @@ function VariablesEditor({
                                                 ),
                                             }))
                                         }}
-                                        aria-label="Remove variable"
+                                        aria-label="Delete variable"
                                     >
-                                        <X className="size-3.5" />
+                                        <X aria-hidden className="size-4" />
                                     </Button>
                                 </div>
                                 {shownError ? (
@@ -687,7 +702,7 @@ function VariablesEditor({
                             }))
                         }}
                     >
-                        <Plus className="size-3" /> Add variable
+                        <Plus aria-hidden className="size-4" /> Add variable
                     </Button>
                 </section>
             </fieldset>

@@ -204,7 +204,7 @@ export function DashboardProjectOverviewView() {
 
             {(attentionIsExact || failing.length > 0) && services.length > 0 ? (
                 <Section
-                    title="Attention"
+                    title="Failing services"
                     summary={
                         attentionIsExact
                             ? `${String(failing.length)} of ${String(
@@ -390,7 +390,7 @@ function Section({
                         className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1 text-xs"
                     >
                         {action.label}
-                        <ArrowUpRight className="size-3" aria-hidden />
+                        <ArrowUpRight className="size-4" aria-hidden />
                     </Link>
                 ) : null}
             </div>

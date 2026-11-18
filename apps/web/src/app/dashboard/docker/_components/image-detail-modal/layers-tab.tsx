@@ -90,12 +90,12 @@ export function ImageLayersTab({
                                     {expanded ? (
                                         <ChevronDown
                                             aria-hidden
-                                            className="text-muted-foreground h-4 w-4 shrink-0"
+                                            className="text-muted-foreground size-4 shrink-0"
                                         />
                                     ) : (
                                         <ChevronRight
                                             aria-hidden
-                                            className="text-muted-foreground h-4 w-4 shrink-0"
+                                            className="text-muted-foreground size-4 shrink-0"
                                         />
                                     )}
                                     <p className="text-left font-mono text-xs break-all">

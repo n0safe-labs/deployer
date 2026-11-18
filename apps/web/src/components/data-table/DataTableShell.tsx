@@ -1,6 +1,7 @@
 'use client'
 
 import { ArrowDown, ArrowUp, ArrowUpDown } from 'lucide-react'
+import { useRouter } from 'next/navigation'
 import { Fragment, type KeyboardEvent, type ReactNode } from 'react'
 
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
@@ -20,6 +21,8 @@ import { FilteredEmptyState } from '@/components/dashboard/EmptyState'
 import { PageError, StaleMarker } from '@/components/dashboard/PageStates'
 import { failureCopy, isRecoverable } from '@/lib/orpc/failure'
 import { cn } from '@/lib/utils'
+
+import { useListCursor } from './use-list-cursor'
 
 /** Sort state owned by the caller (the URL); the shell only renders it. */
 export interface DataTableSort {
@@ -117,6 +120,10 @@ export interface DataTableShellProps<T> {
     subRow?: (row: T) => ReactNode
     /** Cap the region and pin the header while the body scrolls. */
     stickyHeader?: boolean
+    /** `↵` opens this row. Rows stay one tab stop; the cursor is the way in. */
+    rowHref?: (row: T) => string | undefined
+    /** Layer-2 list cursor on the region. Default on: a list is one stop. */
+    cursor?: boolean
     skeletonRows?: number
     className?: string
 }
@@ -214,9 +221,12 @@ export function DataTableShell<T>({
     rowActionsHeader = 'Actions',
     subRow,
     stickyHeader = false,
+    rowHref,
+    cursor = true,
     skeletonRows = 6,
     className,
 }: DataTableShellProps<T>) {
+    const router = useRouter()
     const budget = Math.min(MAX_COLUMNS, Math.max(1, maxColumns))
     const visible = columns
         .map((column, index) => ({
@@ -243,6 +253,37 @@ export function DataTableShell<T>({
     // reserve keeps its exact height meanwhile (wave-4/26 §3 D15).
     const skeletonVisible = useDeferredBusy(showSkeleton)
     const showEmpty = isEmpty && !showError && !showSkeleton
+
+    const {
+        activeIndex: cursorIndex,
+        registerRegion,
+        onKeyDown: onCursorKeyDown,
+    } = useListCursor({
+        keys: rows.map(rowKey),
+        enabled: cursor && rows.length > 0,
+        rowActions: rowActions !== undefined,
+        onActivate:
+            rowHref === undefined
+                ? undefined
+                : (index) => {
+                      const row = rows[index]
+                      const href = row === undefined ? undefined : rowHref(row)
+                      if (href !== undefined) router.push(href)
+                  },
+        onToggleSelect:
+            selection === undefined
+                ? undefined
+                : (index) => {
+                      const row = rows[index]
+                      if (row === undefined) return
+                      if (selection.isSelectable?.(row) === false) return
+                      const next = new Set(selection.selected)
+                      const key = rowKey(row)
+                      if (next.has(key)) next.delete(key)
+                      else next.add(key)
+                      selection.onChange(next)
+                  },
+    })
 
     const selectable = selection
         ? rows.filter((row) => selection.isSelectable?.(row) ?? true)
@@ -366,9 +407,10 @@ export function DataTableShell<T>({
         </>
     )
 
-    const bodyRows = rows.map((row) => {
+    const bodyRows = rows.map((row, index) => {
         const detail = subRow?.(row)
         const selected = selection?.selected.has(rowKey(row)) ?? false
+        const active = index === cursorIndex
         const selectableRow =
             selection?.isSelectable?.(row) ?? selection !== undefined
         const cells = visible.map(({ column, priority }) => {
@@ -387,8 +429,15 @@ export function DataTableShell<T>({
         return (
             <Fragment key={rowKey(row)}>
                 <TableRow
+                    data-row-index={index}
+                    data-cursor={active ? '' : undefined}
                     data-state={selected ? 'selected' : undefined}
                     aria-selected={selection ? selected : undefined}
+                    className={
+                        active
+                            ? 'bg-muted/50 shadow-[inset_2px_0_0_0_var(--ring)]'
+                            : undefined
+                    }
                 >
                     {selection ? (
                         <TableCell className={bodyCellClass(1)}>
@@ -409,7 +458,10 @@ export function DataTableShell<T>({
                     {cells}
                     {rowActions ? (
                         <TableCell className={bodyCellClass(1)}>
-                            <div className="flex justify-end gap-1">
+                            <div
+                                className="flex justify-end gap-1"
+                                data-row-actions=""
+                            >
                                 {rowActions(row)}
                             </div>
                         </TableCell>
@@ -498,6 +550,7 @@ export function DataTableShell<T>({
 
     const onScrollKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
         if (event.target !== event.currentTarget) return
+        if (onCursorKeyDown(event)) return
         const element = event.currentTarget
         const pageStep = element.clientHeight * 0.9
         const scroll: Record<string, (() => void) | undefined> = {
@@ -573,6 +626,7 @@ export function DataTableShell<T>({
             ) : null}
 
             <div
+                ref={registerRegion}
                 role="region"
                 aria-label={`${label} (scrolls horizontally)`}
                 aria-busy={isFetching || undefined}
@@ -683,7 +737,7 @@ export function DataTableShell<T>({
                                             >
                                                 {column.header}
                                                 <Icon
-                                                    className="size-3"
+                                                    className="size-4"
                                                     aria-hidden
                                                 />
                                             </button>

@@ -98,7 +98,7 @@ export function ContainerRowActions({
                         }
                         disabled={disabled || !canWrite}
                     >
-                        <MoreHorizontal />
+                        <MoreHorizontal aria-hidden />
                     </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
@@ -123,7 +123,8 @@ export function ContainerRowActions({
                                         onAction(action, [row])
                                     }}
                                 >
-                                    <Icon /> {meta.label}
+                                    <Icon aria-hidden className="size-4" />{' '}
+                                    {meta.label}
                                 </DropdownMenuItem>
                             </Fragment>
                         )

@@ -22,7 +22,7 @@ export function NoAccess() {
                 <div className="flex justify-center">
                     <div className="bg-muted flex size-14 items-center justify-center rounded-full">
                         <ShieldX
-                            className="text-muted-foreground size-7"
+                            className="text-muted-foreground size-5"
                             aria-hidden
                         />
                     </div>

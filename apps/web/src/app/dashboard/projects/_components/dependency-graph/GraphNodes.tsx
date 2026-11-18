@@ -82,7 +82,7 @@ export function ServiceNode({
                     </div>
 
                     <div className="border-border/60 bg-muted/35 flex items-center justify-between rounded-md border px-2 py-1.5">
-                        <span className="text-muted-foreground">env</span>
+                        <span className="text-muted-foreground">environment</span>
                         <span className="text-foreground font-mono text-xs">
                             {nodeData.environment}
                         </span>
@@ -169,7 +169,7 @@ export function SubserviceGroupNode({
                         {nodeData.service.name}
                     </p>
                     <Badge variant="outline" className="gap-1 text-xs">
-                        <FolderTree className="size-2.5" />{' '}
+                        <FolderTree aria-hidden className="size-4" />{' '}
                         {nodeData.childCount} sub
                     </Badge>
                 </div>

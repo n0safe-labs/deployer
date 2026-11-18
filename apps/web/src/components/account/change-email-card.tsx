@@ -57,7 +57,7 @@ export function ChangeEmailCard() {
         <Card id="change-email">
             <CardHeader>
                 <CardTitle className="flex items-center gap-2">
-                    <Mail className="size-4" />
+                    <Mail aria-hidden className="size-4" />
                     Email address
                 </CardTitle>
                 <CardDescription>

@@ -22,7 +22,7 @@ export function cancelDialogCopy(input: {
     const status = input.status.toLowerCase()
     const queued = status === 'pending' || status === 'queued'
     return {
-        title: 'Cancel deployment',
+        title: 'Cancel run',
         description: `${cancelAbortText(input)} ${
             queued
                 ? 'Nothing was built, so there is nothing to undo.'
@@ -31,10 +31,10 @@ export function cancelDialogCopy(input: {
     }
 }
 
-/** Retry (restart) adds a run; it never replaces or erases the failed one. */
+/** Retry adds a run; it never replaces or erases the failed one. */
 export function restartToastCopy(input: { id: string }): ActionCopy {
     return {
-        title: `Restarting deployment ${shortId(input.id)}`,
+        title: `Retrying run ${shortId(input.id)}`,
         description:
             'This starts a new run from the same source. The earlier run and its logs stay. To return to a different version, roll back or redeploy from the service page.',
     }

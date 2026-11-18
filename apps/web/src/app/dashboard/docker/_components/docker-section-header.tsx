@@ -47,7 +47,7 @@ const HEADERS: readonly HeaderCopy[] = [
     },
     {
         href: AuthDashboardDockerActivity(),
-        title: 'Engine activity',
+        title: 'Activity',
         description:
             'Live feed of what the Docker engine on this node is doing: containers starting, dying, images pulled, networks created.',
     },

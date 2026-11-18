@@ -188,7 +188,7 @@ export function ServiceDomainConfig({
         <div className="space-y-4">
             {entries.length === 0 ? (
                 <Alert>
-                    <Globe className="size-4" />
+                    <Globe aria-hidden className="size-4" />
                     <AlertTitle>No domains bound yet</AlertTitle>
                     <AlertDescription>
                         Bind a project domain below to expose this service on a

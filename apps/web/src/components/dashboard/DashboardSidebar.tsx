@@ -1,6 +1,6 @@
 'use client'
 
-import { Rocket, X } from 'lucide-react'
+import { X } from 'lucide-react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { useEffect } from 'react'
@@ -23,6 +23,7 @@ import {
     useSidebar,
 } from '@n0safe-labs/ui/components/shadcn/sidebar'
 
+import { BrandLockup } from '@/components/brand/BrandMark'
 import { useAttention } from '@/domains/attention/hooks'
 import { useCapabilities } from '@/lib/access/permissions'
 import { useIsPlatformAdmin } from '@/lib/access/platform-role'
@@ -109,15 +110,7 @@ export function SidebarBrand() {
                         tooltip="Deployer — Command center"
                     >
                         <AuthDashboard.Link>
-                            <div className="bg-primary text-primary-foreground flex aspect-square size-8 items-center justify-center rounded-lg">
-                                <Rocket className="size-4" aria-hidden />
-                            </div>
-                            <div className="flex flex-col gap-0.5 leading-none">
-                                <span className="font-semibold">Deployer</span>
-                                <span className="text-muted-foreground text-xs">
-                                    Self-hosted platform
-                                </span>
-                            </div>
+                            <BrandLockup tagline="Self-hosted platform" />
                         </AuthDashboard.Link>
                     </SidebarMenuButton>
                 </SidebarMenuItem>
@@ -162,7 +155,7 @@ export function SectionLabel({ section }: { section: Section }) {
                 href={section.landing}
                 className="hover:text-sidebar-foreground max-md:min-h-11"
             >
-                <section.icon className="mr-1 size-3.5" aria-hidden />
+                <section.icon className="mr-1 size-4" aria-hidden />
                 {section.label}
             </Link>
         </SidebarGroupLabel>

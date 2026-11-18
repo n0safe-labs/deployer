@@ -248,7 +248,7 @@ export function DashboardServiceOverviewView() {
                                 disabled={!serviceData}
                                 onClick={openScale}
                             >
-                                <Scale className="size-3.5" aria-hidden />
+                                <Scale className="size-4" aria-hidden />
                                 Scale…
                             </Button>
                         ) : (
@@ -259,7 +259,7 @@ export function DashboardServiceOverviewView() {
                     </div>
                     <DataTableShell
                         label="Replica"
-                        caption="Container replicas this node reports for the service"
+                        caption="Replicas this node reports for the service"
                         rows={replicas}
                         columns={REPLICA_COLUMNS}
                         rowKey={(row) => row.id}
@@ -271,7 +271,7 @@ export function DashboardServiceOverviewView() {
                         empty={
                             <EmptyState
                                 title="No replica reported here"
-                                reason="Only containers on this node are visible to this API. A replica scheduled elsewhere is not missing — it is out of view."
+                                reason="Only replicas on this node are visible to this API. A replica scheduled elsewhere is not missing — it is out of view."
                             />
                         }
                     />
@@ -292,7 +292,7 @@ export function DashboardServiceOverviewView() {
                                 className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1 text-xs"
                             >
                                 All deployments
-                                <ArrowRight className="size-3" aria-hidden />
+                                <ArrowRight className="size-4" aria-hidden />
                             </AuthDashboardDeployments.Link>
                         </div>
                         {deploymentsError ? (
@@ -384,7 +384,7 @@ export function DashboardServiceOverviewView() {
                         <div className="space-y-2">
                             <h2 className="flex items-center gap-1.5 text-sm font-medium">
                                 <GitBranch
-                                    className="text-muted-foreground size-3.5"
+                                    className="text-muted-foreground size-4"
                                     aria-hidden
                                 />
                                 Sub-services

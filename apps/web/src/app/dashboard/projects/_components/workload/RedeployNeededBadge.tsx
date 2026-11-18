@@ -18,7 +18,7 @@ export function RedeployNeededBadge({ report }: { report: RedeployReport }) {
             className="gap-1 border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-400"
             title={report.reason}
         >
-            <RefreshCw className="size-3" />
+            <RefreshCw aria-hidden className="size-4" />
             Redeploy needed
         </Badge>
     )

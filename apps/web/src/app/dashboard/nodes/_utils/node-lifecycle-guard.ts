@@ -175,9 +175,9 @@ export function lifecycleConfirmation(
         case 'remove':
             return {
                 ...base,
-                title: `Remove ${name} from the cluster?`,
-                consequence: `The API drains the node, demotes it when needed, then removes it from the Swarm. ${tasks}${destination} ${managers}`,
-                confirmLabel: 'Remove node',
+                title: `Delete ${name} from the cluster?`,
+                consequence: `The API drains the node, demotes it when needed, then deletes it from the Swarm. ${tasks}${destination} ${managers}`,
+                confirmLabel: 'Delete node',
                 requiresTypedName: true,
                 blocked: impact.after < 1 || movingTasks > 0,
             }
@@ -202,8 +202,8 @@ export function refusalReason(
         (action === 'demote' || action === 'remove') &&
         node.swarmRole === 'manager'
     )
-        return 'This is the last manager. Demoting or removing it would leave the cluster unable to accept any change.'
+        return 'This is the last manager. Demoting or deleting it would leave the cluster unable to accept any change.'
     if (action === 'remove' && movingTasks > 0)
-        return `This node still hosts ${String(movingTasks)} running ${movingTasks === 1 ? 'task' : 'tasks'}. Drain it and wait for the tasks to move before removing it.`
+        return `This node still hosts ${String(movingTasks)} running ${movingTasks === 1 ? 'task' : 'tasks'}. Drain it and wait for the tasks to move before deleting it.`
     return 'This action is refused by the quorum guard.'
 }

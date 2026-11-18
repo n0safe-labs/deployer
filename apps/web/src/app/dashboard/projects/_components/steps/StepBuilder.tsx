@@ -81,8 +81,9 @@ function BuildMethodPicker({
                         )}
                     >
                         <Icon
+                            aria-hidden
                             className={cn(
-                                'mt-0.5 size-3.5 shrink-0',
+                                'mt-0.5 size-4 shrink-0',
                                 selected
                                     ? 'text-primary'
                                     : 'text-muted-foreground'
@@ -97,7 +98,7 @@ function BuildMethodPicker({
                             </span>
                         </span>
                         {selected && (
-                            <Check className="text-primary ml-auto size-3 shrink-0" />
+                            <Check aria-hidden className="text-primary ml-auto size-4 shrink-0" />
                         )}
                     </button>
                 )
@@ -121,7 +122,7 @@ export function StepBuilder({ form }: { form: CreateServiceFormApi }) {
                     {/* Detection hint — compact one-liner */}
                     {hints && (
                         <Alert className="border-primary/30 bg-primary/5 py-2">
-                            <Sparkles className="text-primary size-3.5" />
+                            <Sparkles aria-hidden className="text-primary size-4" />
                             <AlertTitle className="text-xs">
                                 Build detection
                             </AlertTitle>
@@ -172,7 +173,7 @@ export function StepBuilder({ form }: { form: CreateServiceFormApi }) {
 
                     {method === 'external' ? (
                         <Alert>
-                            <Container className="size-4" />
+                            <Container aria-hidden className="size-4" />
                             <AlertTitle className="text-xs">
                                 No build step
                             </AlertTitle>

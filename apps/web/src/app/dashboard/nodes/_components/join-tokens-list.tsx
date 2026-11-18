@@ -41,7 +41,7 @@ export function JoinTokensList() {
             throw new Error('That token is not one this node issued')
         }
         toast.success('Join token revoked', {
-            description: 'The agent refuses it from now on.',
+            description: 'The node refuses it from now on.',
         })
     }
 
@@ -95,7 +95,7 @@ export function JoinTokensList() {
                             className="flex flex-wrap items-center justify-between gap-2 p-2.5 text-sm"
                         >
                             <span className="flex items-center gap-2">
-                                <KeyRound className="text-muted-foreground size-3.5" />
+                                <KeyRound aria-hidden className="text-muted-foreground size-4" />
                                 <span className="font-mono text-xs">
                                     {item.id.slice(0, 8)}
                                 </span>
@@ -117,7 +117,7 @@ export function JoinTokensList() {
                                     title={
                                         revoke.isPending
                                             ? 'Revoking…'
-                                            : 'The agent refuses this token from now on.'
+                                            : 'The node refuses this token from now on.'
                                     }
                                     onClick={() => {
                                         setRevokeTarget({
@@ -139,7 +139,7 @@ export function JoinTokensList() {
                 title="Revoke this join token?"
                 objectName={revokeTarget?.short ?? ''}
                 confirmLabel="Revoke token"
-                consequence="the mesh agent refuses it from now on. A node that has not joined with it yet cannot use it, and a lost token cannot be shown again."
+                consequence="the node refuses it from now on. A node that has not joined with it yet cannot use it, and a lost token cannot be shown again."
                 pending={revoke.isPending}
                 onOpenChange={(open) => {
                     if (!open) setRevokeTarget(null)

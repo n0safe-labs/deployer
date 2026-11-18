@@ -95,7 +95,7 @@ function KeyList({ label, keys }: { label: string; keys: string[] }) {
     return (
         <div className="mt-2 border-t pt-2">
             <p className="text-muted-foreground flex items-center gap-1 text-xs font-medium">
-                <KeyRound className="size-3" /> {label} ({String(keys.length)})
+                <KeyRound aria-hidden className="size-4" /> {label} ({String(keys.length)})
             </p>
             <p className="mt-1 font-mono text-xs break-words">
                 {keys.join(', ')}
@@ -235,21 +235,21 @@ export function StepReview({
                                     variant="outline"
                                     className="gap-1 text-xs"
                                 >
-                                    <GitBranch className="size-3" />{' '}
+                                    <GitBranch aria-hidden className="size-4" />{' '}
                                     {provider.providerId}
                                 </Badge>
                                 <Badge
                                     variant="outline"
                                     className="gap-1 text-xs"
                                 >
-                                    <Rocket className="size-3" />{' '}
+                                    <Rocket aria-hidden className="size-4" />{' '}
                                     {runner.runnerId}
                                 </Badge>
                                 <Badge
                                     variant="outline"
                                     className="gap-1 text-xs"
                                 >
-                                    <Package className="size-3" />{' '}
+                                    <Package aria-hidden className="size-4" />{' '}
                                     {stringifyValue(build.method ?? 'auto')}
                                 </Badge>
                                 {basic.tags?.map((t) => (
@@ -267,7 +267,7 @@ export function StepReview({
                         {/* ── Source ── */}
                         <ReviewSection
                             title={`Source — ${provider.providerId}`}
-                            icon={<GitBranch className="size-3.5" />}
+                            icon={<GitBranch aria-hidden className="size-4" />}
                         >
                             <div className="grid gap-x-4 gap-y-1 sm:grid-cols-2">
                                 {Boolean(pc.providerAppId) && (
@@ -321,7 +321,7 @@ export function StepReview({
                         {/* ── Build ── */}
                         <ReviewSection
                             title={`Build — ${stringifyValue(build.method ?? 'auto')}`}
-                            icon={<Package className="size-3.5" />}
+                            icon={<Package aria-hidden className="size-4" />}
                         >
                             {hasBuildFields ? (
                                 <div className="grid gap-x-4 gap-y-1 sm:grid-cols-2">
@@ -371,7 +371,7 @@ export function StepReview({
                         {/* ── Runner ── */}
                         <ReviewSection
                             title={`Runner — ${runner.runnerId}`}
-                            icon={<Server className="size-3.5" />}
+                            icon={<Server aria-hidden className="size-4" />}
                             badge={
                                 isOrchestrator
                                     ? `${String(subServices.length)} sub-service${subServices.length === 1 ? '' : 's'}`
@@ -390,7 +390,7 @@ export function StepReview({
                                 )}
                                 {'strategy' in rc && (
                                     <Row
-                                        label="Rollout strategy"
+                                        label="Deployment strategy"
                                         value={rc.strategy}
                                     />
                                 )}
@@ -464,7 +464,7 @@ export function StepReview({
                         {perSubService && (
                             <div className="space-y-2">
                                 <h4 className="text-muted-foreground flex items-center gap-1.5 text-xs font-semibold tracking-wider uppercase">
-                                    <Layers className="size-3.5" /> Services to
+                                    <Layers aria-hidden className="size-4" /> Services to
                                     deploy
                                     <Badge
                                         variant="outline"
@@ -488,7 +488,7 @@ export function StepReview({
                         {/* ── Network & health ── */}
                         <ReviewSection
                             title="Network & health"
-                            icon={<Globe className="size-3.5" />}
+                            icon={<Globe aria-hidden className="size-4" />}
                         >
                             {perSubService ? (
                                 <p className="text-muted-foreground text-xs">
@@ -566,7 +566,7 @@ export function StepReview({
                         {!perSubService && (
                             <ReviewSection
                                 title="Domains"
-                                icon={<Lock className="size-3.5" />}
+                                icon={<Lock aria-hidden className="size-4" />}
                             >
                                 {customDomains.length === 0 &&
                                 bindings.length === 0 ? (
@@ -605,7 +605,7 @@ export function StepReview({
                         platformEnvKeys.length > 0 ? (
                             <ReviewSection
                                 title="Advanced"
-                                icon={<Activity className="size-3.5" />}
+                                icon={<Activity aria-hidden className="size-4" />}
                             >
                                 <div className="grid gap-x-4 gap-y-1 sm:grid-cols-2">
                                     {advanced.resourceLimits?.memory && (
@@ -631,7 +631,7 @@ export function StepReview({
                         ) : null}
 
                         <p className="text-muted-foreground text-center text-xs">
-                            <Sparkles className="mr-1 inline size-3" />
+                            <Sparkles aria-hidden className="mr-1 inline size-4" />
                             Empty fields will be filled with sensible defaults
                             on the server.
                         </p>

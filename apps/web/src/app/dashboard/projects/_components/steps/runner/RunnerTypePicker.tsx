@@ -37,7 +37,7 @@ export function RunnerTypePicker({
                     >
                         {selected && (
                             <span className="bg-primary text-primary-foreground absolute top-1.5 right-1.5 flex size-3.5 items-center justify-center rounded-full">
-                                <Check className="size-2.5" />
+                                <Check aria-hidden className="size-4" />
                             </span>
                         )}
                         <Icon className="text-muted-foreground group-hover:text-foreground size-4" />

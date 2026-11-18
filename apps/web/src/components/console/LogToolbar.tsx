@@ -190,14 +190,14 @@ export function LogToolbar({
                 disabled={matchCount === 0}
                 onClick={onPrevMatch}
             >
-                <ChevronUp aria-hidden size={14} />
+                <ChevronUp aria-hidden className="size-4" />
             </ToolButton>
             <ToolButton
                 label="Next match"
                 disabled={matchCount === 0}
                 onClick={onNextMatch}
             >
-                <ChevronDown aria-hidden size={14} />
+                <ChevronDown aria-hidden className="size-4" />
             </ToolButton>
 
             <div
@@ -296,9 +296,9 @@ export function LogToolbar({
                     onClick={onCopy}
                 >
                     {copied ? (
-                        <Check aria-hidden size={14} />
+                        <Check aria-hidden className="size-4" />
                     ) : (
-                        <Copy aria-hidden size={14} />
+                        <Copy aria-hidden className="size-4" />
                     )}
                     {copied ? 'Copied' : 'Copy'}
                 </ToolButton>
@@ -307,7 +307,7 @@ export function LogToolbar({
                     disabled={!hasLines}
                     onClick={onDownload}
                 >
-                    <Download aria-hidden size={14} />
+                    <Download aria-hidden className="size-4" />
                     Download
                 </ToolButton>
                 <ToolButton
@@ -315,7 +315,7 @@ export function LogToolbar({
                     disabled={!hasLines}
                     onClick={onClear}
                 >
-                    <Trash2 aria-hidden size={14} />
+                    <Trash2 aria-hidden className="size-4" />
                     Clear
                 </ToolButton>
             </div>

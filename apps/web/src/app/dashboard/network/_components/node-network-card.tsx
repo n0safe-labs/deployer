@@ -41,7 +41,7 @@ export function NodeNetworkCard({ nodeId }: { nodeId: string }) {
         <Card>
             <CardHeader>
                 <CardTitle className="flex items-center gap-2">
-                    <Waypoints className="size-4" />
+                    <Waypoints aria-hidden className="size-4" />
                     Network
                 </CardTitle>
                 <CardDescription>

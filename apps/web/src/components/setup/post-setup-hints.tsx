@@ -29,14 +29,14 @@ interface HintDef {
 const HINTS: HintDef[] = [
     {
         id: 'scanning',
-        icon: <ScanSearch className="h-4 w-4" />,
+        icon: <ScanSearch aria-hidden className="size-4" />,
         run(next, router) {
             toast('Configure image scanning?', {
                 description:
                     'Enable automatic vulnerability scanning for new container images. You can configure per-project filters.',
                 duration: 20_000,
                 position: 'bottom-right',
-                icon: <ScanSearch className="h-4 w-4" />,
+                icon: <ScanSearch aria-hidden className="size-4" />,
                 action: {
                     label: 'Configure',
                     onClick: () => {
@@ -45,7 +45,7 @@ const HINTS: HintDef[] = [
                     },
                 },
                 cancel: {
-                    label: 'Skip',
+                    label: 'Cancel',
                     onClick: () => {
                         next('dismissed')
                     },
@@ -58,14 +58,14 @@ const HINTS: HintDef[] = [
     },
     {
         id: 'notifications',
-        icon: <Bell className="h-4 w-4" />,
+        icon: <Bell aria-hidden className="size-4" />,
         run(next, router) {
             toast('Set up notification channels?', {
                 description:
                     'Get alerted via email or webhook on deployment status changes, new scan findings, and mesh health events.',
                 duration: 20_000,
                 position: 'bottom-right',
-                icon: <Bell className="h-4 w-4" />,
+                icon: <Bell aria-hidden className="size-4" />,
                 action: {
                     label: 'Configure',
                     onClick: () => {
@@ -74,7 +74,7 @@ const HINTS: HintDef[] = [
                     },
                 },
                 cancel: {
-                    label: 'Skip',
+                    label: 'Cancel',
                     onClick: () => {
                         next('dismissed')
                     },
@@ -87,14 +87,14 @@ const HINTS: HintDef[] = [
     },
     {
         id: 'domain',
-        icon: <Globe className="h-4 w-4" />,
+        icon: <Globe aria-hidden className="size-4" />,
         run(next, router) {
             toast('Claim a custom domain?', {
                 description:
                     "Point your own domain to the platform. Supports automatic SSL via Let's Encrypt.",
                 duration: 20_000,
                 position: 'bottom-right',
-                icon: <Globe className="h-4 w-4" />,
+                icon: <Globe aria-hidden className="size-4" />,
                 action: {
                     label: 'Set up',
                     onClick: () => {
@@ -103,7 +103,7 @@ const HINTS: HintDef[] = [
                     },
                 },
                 cancel: {
-                    label: 'Later',
+                    label: 'Cancel',
                     onClick: () => {
                         next('dismissed')
                     },
@@ -116,14 +116,14 @@ const HINTS: HintDef[] = [
     },
     {
         id: 'fleet',
-        icon: <Cog className="h-4 w-4" />,
+        icon: <Cog aria-hidden className="size-4" />,
         run(next, router) {
             toast('Add worker nodes?', {
                 description:
                     'Scale your mesh by adding remote nodes. Workers handle deployments and can be located anywhere.',
                 duration: 20_000,
                 position: 'bottom-right',
-                icon: <Cog className="h-4 w-4" />,
+                icon: <Cog aria-hidden className="size-4" />,
                 action: {
                     label: 'Add nodes',
                     onClick: () => {
@@ -132,7 +132,7 @@ const HINTS: HintDef[] = [
                     },
                 },
                 cancel: {
-                    label: 'Not now',
+                    label: 'Cancel',
                     onClick: () => {
                         next('dismissed')
                     },

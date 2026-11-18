@@ -47,7 +47,7 @@ function ElsewhereLink({
     const Link = route.Link
     return (
         <Link className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1.5 underline underline-offset-4">
-            <Icon className="size-3.5" aria-hidden />
+            <Icon aria-hidden className="size-4" />
             {title}
         </Link>
     )

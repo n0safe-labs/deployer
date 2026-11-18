@@ -166,9 +166,9 @@ export function LogsViewer({
                         className="data-[state=on]:border-primary/40 data-[state=on]:bg-primary/15 h-8 gap-1.5"
                     >
                         {streamingEnabled ? (
-                            <Pause className="h-3.5 w-3.5" />
+                            <Pause aria-hidden className="size-4" />
                         ) : (
-                            <Play className="h-3.5 w-3.5" />
+                            <Play aria-hidden className="size-4" />
                         )}
                         {streamingEnabled ? 'Pause' : 'Resume'}
                     </Toggle>
@@ -181,7 +181,7 @@ export function LogsViewer({
                     onPressedChange={setIsWrapEnabled}
                     className="data-[state=on]:border-primary/40 data-[state=on]:bg-primary/15 h-8 gap-1.5"
                 >
-                    <WrapText className="h-3.5 w-3.5" />
+                    <WrapText aria-hidden className="size-4" />
                     Wrap
                 </Toggle>
 

@@ -22,7 +22,7 @@ export function SearchTrigger() {
             className="group border-border/60 bg-background/60 text-muted-foreground hover:border-border hover:bg-background/90 focus-visible:ring-ring inline-flex size-11 shrink-0 items-center justify-center gap-2 rounded-lg border text-sm transition-colors focus-visible:ring-2 focus-visible:ring-offset-1 focus-visible:outline-none md:h-8 md:w-full md:max-w-64 md:justify-start md:px-2.5"
             aria-label="Open command palette"
         >
-            <Search className="size-4 shrink-0 md:size-3.5" aria-hidden />
+            <Search className="size-4 shrink-0 md:size-4" aria-hidden />
             <span className="hidden flex-1 truncate text-left text-xs md:block">
                 Search…
             </span>

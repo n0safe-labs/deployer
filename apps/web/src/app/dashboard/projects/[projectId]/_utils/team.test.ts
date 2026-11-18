@@ -108,9 +108,9 @@ describe('team helpers', () => {
             image: null,
         })
         expect(memberIdentity('u2', index).name).toBe('grace@example.com')
-        expect(memberIdentity('u3', index).name).toBe('Teammate')
+        expect(memberIdentity('u3', index).name).toBe('Unknown person')
         expect(memberIdentity('missing', index)).toEqual({
-            name: 'Teammate',
+            name: 'Unknown person',
             email: null,
             image: null,
         })

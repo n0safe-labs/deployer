@@ -109,10 +109,10 @@ export function SecurityTab({
                         {streamStatus === 'streaming' ? (
                             <Loader2
                                 aria-hidden
-                                className="h-3.5 w-3.5 animate-spin"
+                                className="size-4 animate-spin"
                             />
                         ) : (
-                            <RefreshCw aria-hidden className="h-3.5 w-3.5" />
+                            <RefreshCw aria-hidden className="size-4" />
                         )}
                         Rescan
                     </Button>

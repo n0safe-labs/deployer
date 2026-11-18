@@ -102,7 +102,7 @@ function TestOutcome({
         return (
             <div className="space-y-0.5 text-xs">
                 <span className="text-status-pending flex items-center gap-1">
-                    <AlertTriangle className="size-3.5" aria-hidden />
+                    <AlertTriangle className="size-4" aria-hidden />
                     changed since the test — retest
                 </span>
                 <span className="text-muted-foreground block">tested {at}</span>
@@ -117,12 +117,12 @@ function TestOutcome({
         <div className="space-y-0.5 text-xs">
             {result.delivered ? (
                 <span className="flex items-center gap-1">
-                    <Check className="size-3.5" aria-hidden />
+                    <Check className="size-4" aria-hidden />
                     delivered{status}
                 </span>
             ) : (
                 <span className="flex items-center gap-1" title={result.error}>
-                    <X className="size-3.5" aria-hidden />
+                    <X className="size-4" aria-hidden />
                     <span className="max-w-48 truncate">
                         failed{status}
                         {result.error === undefined ? '' : ` · ${result.error}`}

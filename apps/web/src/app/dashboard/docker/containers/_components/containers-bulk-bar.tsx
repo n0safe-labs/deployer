@@ -88,7 +88,7 @@ export function ContainersBulkBar({
                     disabled={busy}
                     onClick={onClearSelection}
                 >
-                    <X />
+                    <X aria-hidden />
                 </Button>
             </div>
         </div>

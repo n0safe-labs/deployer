@@ -48,7 +48,7 @@ export function ExposureLedger({ ingress }: { ingress: IngressState }) {
 
     const rows: { label: string; word: string; tone: Tone }[] = [
         {
-            label: 'Off this machine',
+            label: 'Off this node',
             word: exposure.reachableOffMachine ? 'yes' : 'no',
             tone: exposure.reachableOffMachine ? 'yes' : 'no',
         },

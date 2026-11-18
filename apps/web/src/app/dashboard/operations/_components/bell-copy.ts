@@ -29,7 +29,7 @@ export function bellCopy(state: {
                 ? 'The operations inbox could not be read. Open the operations inbox'
                 : 'Open the operations inbox',
             title: state.isError
-                ? 'The attention queue could not be read'
+                ? 'The inbox could not be read'
                 : 'Open the operations inbox',
         }
     }

@@ -72,7 +72,7 @@ export function ModeStep({ initialMode, onContinue }: Props) {
                     size="lg"
                 >
                     Continue
-                    <ArrowRight className="h-4 w-4" />
+                    <ArrowRight aria-hidden className="size-4" />
                 </Button>
             </div>
         </div>
@@ -154,7 +154,7 @@ function ModeCard({
                     >
                         <Check
                             className={cn(
-                                'h-3.5 w-3.5 shrink-0 transition-colors',
+                                'size-4 shrink-0 transition-colors',
                                 selected
                                     ? 'text-primary'
                                     : 'text-muted-foreground/60'

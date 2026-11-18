@@ -61,7 +61,7 @@ export function ServiceUrl({
                 className="text-primary inline-flex items-center gap-1 font-mono text-xs hover:underline"
             >
                 {state.url.replace(/^https?:\/\//, '')}
-                <ExternalLink className="size-3 shrink-0" aria-hidden />
+                <ExternalLink className="size-4 shrink-0" aria-hidden />
                 <span className="sr-only">(opens in a new tab)</span>
             </a>
             {state.source === 'deployment' ? null : (

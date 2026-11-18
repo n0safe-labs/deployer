@@ -160,7 +160,7 @@ export function LocalDatabaseStep({
             >
                 <div className="flex items-start gap-4">
                     <div className="bg-primary text-primary-foreground flex h-11 w-11 shrink-0 items-center justify-center rounded-lg">
-                        <Sparkles className="h-5 w-5" aria-hidden="true" />
+                        <Sparkles className="size-5" aria-hidden="true" />
                     </div>
                     <div className="flex min-w-0 flex-1 flex-col gap-1.5">
                         <div className="flex flex-wrap items-center gap-2">
@@ -238,7 +238,7 @@ export function LocalDatabaseStep({
                         <div className="flex items-center gap-3">
                             <div className="bg-muted text-foreground flex h-9 w-9 items-center justify-center rounded-lg">
                                 <Database
-                                    className="h-4 w-4"
+                                    className="size-4"
                                     aria-hidden="true"
                                 />
                             </div>
@@ -339,7 +339,7 @@ export function LocalDatabaseStep({
                     onClick={onBack}
                     className="gap-2"
                 >
-                    <ArrowLeft className="h-4 w-4" />
+                    <ArrowLeft aria-hidden className="size-4" />
                     Back
                 </Button>
                 <Button
@@ -351,7 +351,7 @@ export function LocalDatabaseStep({
                     }}
                 >
                     Continue
-                    <ArrowRight className="h-4 w-4" />
+                    <ArrowRight aria-hidden className="size-4" />
                 </Button>
             </div>
         </div>
@@ -424,7 +424,7 @@ function DashboardOption({
                     {title}
                     {selected ? (
                         <Check
-                            className="text-primary h-3.5 w-3.5"
+                            className="text-primary size-4"
                             aria-hidden="true"
                         />
                     ) : null}

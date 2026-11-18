@@ -53,7 +53,7 @@ export function DockerEngineError({
                             onClick={onRetry}
                             disabled={isRetrying}
                         >
-                            <RefreshCw className="size-3.5" />
+                            <RefreshCw aria-hidden className="size-4" />
                             {isRetrying ? 'Retrying…' : 'Retry'}
                         </Button>
                     ) : null}

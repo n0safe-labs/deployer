@@ -81,10 +81,10 @@ export function DockerSelectionToggle({
             className={`border-border/70 focus-visible:ring-ring/70 focus-visible:ring-offset-background flex size-4 shrink-0 items-center justify-center border text-[10px] transition-colors focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none ${shape === 'round' ? 'rounded-full' : 'rounded-lg'} ${isActive ? 'border-primary bg-primary text-primary-foreground' : 'bg-input/40 hover:bg-muted/60 text-transparent'}`}
         >
             {indeterminate ? (
-                <Minus className="size-3" />
+                <Minus aria-hidden className="size-4" />
             ) : (
-                <Check
-                    className={`size-3 ${pressed ? 'opacity-100' : 'opacity-0'}`}
+                <Check aria-hidden
+                    className={`size-4 ${pressed ? 'opacity-100' : 'opacity-0'}`}
                 />
             )}
         </button>
@@ -195,7 +195,7 @@ export function DockerExportActions<Row extends Record<string, unknown>>({
                         size="sm"
                         disabled={rows.length === 0}
                     >
-                        <Download />
+                        <Download aria-hidden />
                         Export
                     </Button>
                 </DropdownMenuTrigger>
@@ -288,9 +288,9 @@ export function DockerExpandableRowToggle({
             }}
         >
             {expanded ? (
-                <ChevronDown className="h-3.5 w-3.5" />
+                <ChevronDown aria-hidden className="size-4" />
             ) : (
-                <ChevronRight className="h-3.5 w-3.5" />
+                <ChevronRight aria-hidden className="size-4" />
             )}
         </button>
     )

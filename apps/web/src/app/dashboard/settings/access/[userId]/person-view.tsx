@@ -49,23 +49,23 @@ function DangerZone({
             </h2>
             <div className="border-destructive/40 flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3">
                 <div className="min-w-0">
-                    <p className="text-sm font-medium">Remove this account</p>
+                    <p className="text-sm font-medium">Delete this person</p>
                     <p className="text-muted-foreground max-w-prose text-sm">
-                        Deletes the account, its sessions and its API keys. A
-                        project this person owns is not deleted with it: the
-                        server refuses while one exists and names the projects,
-                        so transfer ownership first.
+                        Deletes the person&apos;s account, their sessions and
+                        their API keys. A project this person owns is not deleted
+                        with it: the server refuses while one exists and names
+                        the projects, so transfer ownership first.
                     </p>
                 </div>
                 {canDelete && !self ? (
                     <Button variant="destructive" onClick={onRemove}>
-                        Remove account
+                        Delete person
                     </Button>
                 ) : (
                     <p className="text-muted-foreground text-sm">
                         {self
-                            ? 'You cannot remove the account you are signed in with.'
-                            : 'Removing an account needs the user:delete capability.'}
+                            ? 'You cannot delete the person you are signed in with.'
+                            : 'Deleting a person needs the user:delete capability.'}
                     </p>
                 )}
             </div>

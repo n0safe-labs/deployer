@@ -144,9 +144,9 @@ export function DeploymentLogsViewer({
                         className="h-8 gap-1.5"
                     >
                         {paused ? (
-                            <Play className="size-3.5" />
+                            <Play aria-hidden className="size-4" />
                         ) : (
-                            <Pause className="size-3.5" />
+                            <Pause aria-hidden className="size-4" />
                         )}
                         {paused ? 'Resume' : 'Pause'}
                     </Toggle>
@@ -167,7 +167,7 @@ export function DeploymentLogsViewer({
                     onPressedChange={setWrap}
                     className="h-8 gap-1.5"
                 >
-                    <WrapText className="size-3.5" /> Wrap
+                    <WrapText aria-hidden className="size-4" /> Wrap
                 </Toggle>
                 <Button
                     type="button"
@@ -187,9 +187,9 @@ export function DeploymentLogsViewer({
                     }}
                 >
                     {copied ? (
-                        <Check className="size-3.5" />
+                        <Check aria-hidden className="size-4" />
                     ) : (
-                        <Copy className="size-3.5" />
+                        <Copy aria-hidden className="size-4" />
                     )}
                     {copied ? 'Copied' : 'Copy'}
                 </Button>
@@ -212,7 +212,7 @@ export function DeploymentLogsViewer({
                         URL.revokeObjectURL(url)
                     }}
                 >
-                    <Download className="size-3.5" /> Download
+                    <Download aria-hidden className="size-4" /> Download
                 </Button>
                 <span
                     className="text-muted-foreground ml-auto flex items-center gap-2 text-sm"

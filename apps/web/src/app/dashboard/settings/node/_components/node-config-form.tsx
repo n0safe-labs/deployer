@@ -217,9 +217,9 @@ export function NodeConfigForm({
                     }}
                 >
                     {revealDb ? (
-                        <EyeOff className="size-4" />
+                        <EyeOff aria-hidden className="size-4" />
                     ) : (
-                        <Eye className="size-4" />
+                        <Eye aria-hidden className="size-4" />
                     )}
                 </Button>
             </div>

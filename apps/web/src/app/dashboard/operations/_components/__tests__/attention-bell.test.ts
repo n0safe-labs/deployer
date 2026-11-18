@@ -16,7 +16,7 @@ describe('bellCopy', () => {
         expect(bellCopy({ count: undefined, isError: true })).toMatchObject({
             count: null,
             label: 'Inbox unavailable',
-            title: 'The attention queue could not be read',
+            title: 'The inbox could not be read',
         })
     })
 

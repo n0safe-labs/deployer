@@ -122,12 +122,12 @@ export function StateBand({
                         <li key={step.id} className="flex items-center gap-1.5">
                             {step.done ? (
                                 <Check
-                                    className="text-status-live size-3.5"
+                                    className="text-status-live size-4"
                                     aria-hidden
                                 />
                             ) : (
                                 <Circle
-                                    className="text-muted-foreground/60 size-3.5"
+                                    className="text-muted-foreground/60 size-4"
                                     aria-hidden
                                 />
                             )}

@@ -16,6 +16,7 @@ import { DashboardSidebarLive } from '@/components/dashboard/DashboardSidebarLiv
 import { ImpersonationBanner } from '@/components/dashboard/impersonation-banner'
 import { NodeScopePicker } from '@/components/dashboard/node-scope-picker'
 import { PageAnnouncer } from '@/components/dashboard/PageAnnouncer'
+import { RouteFocus } from '@/components/dashboard/RouteFocus'
 import { QueryErrorBoundary } from '@/components/error'
 import { NodeScopeProvider } from '@/domains/node/node-context'
 
@@ -125,6 +126,7 @@ export default function DashboardLayout({
                     </div>
 
                     {/* Global operator layers: ⌘K palette + keyboard navigation */}
+                    <RouteFocus />
                     <CommandPalette />
                     <KeyboardShortcutsProvider />
                 </PageAnnouncer>

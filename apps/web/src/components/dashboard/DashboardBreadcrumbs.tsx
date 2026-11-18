@@ -81,7 +81,7 @@ function DashboardBreadcrumbsInner() {
                         <>
                             {isFirst ? (
                                 <Home
-                                    className="size-3.5 shrink-0"
+                                    className="size-4 shrink-0"
                                     aria-hidden
                                 />
                             ) : null}
@@ -114,7 +114,7 @@ function DashboardBreadcrumbsInner() {
                                     <BreadcrumbLink asChild>
                                         <Link
                                             href={crumb.href}
-                                            className="flex min-w-0 items-center gap-1"
+                                            className="focus-visible:ring-ring/60 flex min-w-0 items-center gap-1 rounded-sm focus-visible:ring-2 focus-visible:outline-none"
                                         >
                                             {content}
                                         </Link>

@@ -94,7 +94,7 @@ export function EnvEditorToolbar({
     return (
         <div className="flex flex-wrap items-center gap-2">
             <div className="relative min-w-48 flex-1">
-                <Search className="text-muted-foreground pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2" />
+                <Search aria-hidden className="text-muted-foreground pointer-events-none absolute top-1/2 left-2 size-4 -translate-y-1/2" />
                 <Input
                     value={query}
                     onChange={(e) => {
@@ -114,7 +114,7 @@ export function EnvEditorToolbar({
                     setImportOpen(true)
                 }}
             >
-                <Upload className="size-3.5" />
+                <Upload aria-hidden className="size-4" />
                 Import .env
             </Button>
             <Button
@@ -130,7 +130,7 @@ export function EnvEditorToolbar({
                         : `${String(visibleEntries.length)} of ${String(entries.length)} match the search`
                 }
             >
-                <Download className="size-3.5" />
+                <Download aria-hidden className="size-4" />
                 Export {visibleEntries.length}{' '}
                 {visibleEntries.length === 1 ? 'key' : 'keys'}
             </Button>
@@ -160,7 +160,7 @@ export function EnvEditorToolbar({
                             Copy
                         </Button>
                         <Button onClick={downloadPreview}>
-                            <Download className="size-4" />
+                            <Download aria-hidden className="size-4" />
                             Download
                         </Button>
                     </>

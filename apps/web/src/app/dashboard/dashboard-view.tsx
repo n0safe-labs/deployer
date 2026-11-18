@@ -46,7 +46,7 @@ const COMMAND_CENTER_QUERY = z.object({
  * Command center — state now, in one screen, read top to bottom.
  *
  *   1. the state band: one level word, one aggregate sentence, one read ledger;
- *   2. `Needs you`: the server's queue, five rows, each with its owner and verb;
+ *   2. `Inbox`: the server's queue, five rows, each with its owner and verb;
  *   3. `Recent deployments`: the change stream, named for what it actually reads;
  *   4. one-liners: fleet, edge, engine — links, not panels.
  *

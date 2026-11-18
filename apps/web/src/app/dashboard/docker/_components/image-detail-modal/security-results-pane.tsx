@@ -9,6 +9,7 @@ import type {
 } from '@deployer/contracts-entities'
 import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
 import { Input } from '@n0safe-labs/ui/components/shadcn/input'
+import { useSafeQueryParamStatesFromZod } from '@n0safe-labs/use-safe-query-param-states-from-zod'
 
 import { formatDurationMs, formatPercent } from '@/lib/format'
 
@@ -19,10 +20,23 @@ import {
     filterAndSortVulnerabilities,
     type VulnerabilityScannerFilter,
     type VulnerabilitySeverityFilter,
-    type VulnerabilitySort,
 } from './scan-model'
+import {
+    securityQuerySchema,
+    SECURITY_SORT_VALUES,
+    securitySortValue,
+    vulnerabilitySort,
+    type SecuritySortValue,
+} from './security-query'
 
 const SELECT_CLASS = 'h-8 rounded border bg-background px-2 text-xs'
+
+const SORT_LABELS: Record<SecuritySortValue, string> = {
+    'severity.desc': 'Sort: severity, worst first',
+    severity: 'Sort: severity, mildest first',
+    package: 'Sort: package A→Z',
+    'package.desc': 'Sort: package Z→A',
+}
 
 type ScannerSummary = NonNullable<
     DockerImageSecurityScanSummary['scanners']
@@ -66,10 +80,16 @@ export function SecurityResultsPane({
     scannerSummaries,
     layerEfficiency,
 }: SecurityResultsPaneProps) {
-    const [search, setSearch] = useState('')
-    const [severity, setSeverity] = useState<VulnerabilitySeverityFilter>('all')
-    const [scanner, setScanner] = useState<VulnerabilityScannerFilter>('all')
-    const [sort, setSort] = useState<VulnerabilitySort>('severity-desc')
+    const [query, setQuery] = useSafeQueryParamStatesFromZod(
+        securityQuerySchema,
+        { history: 'replace' }
+    )
+    const search = query.q
+    const severity: VulnerabilitySeverityFilter =
+        query.severity === '' ? 'all' : query.severity
+    const scanner: VulnerabilityScannerFilter =
+        query.scanner === '' ? 'all' : query.scanner
+    const sort = vulnerabilitySort(query.sort)
     const [selectedRowKey, setSelectedRowKey] = useState<string | null>(null)
 
     const filtersActive =
@@ -166,7 +186,7 @@ export function SecurityResultsPane({
                     <div className="relative max-w-md min-w-58 flex-1">
                         <Search
                             aria-hidden
-                            className="text-muted-foreground pointer-events-none absolute top-2 left-2 h-4 w-4"
+                            className="text-muted-foreground pointer-events-none absolute top-2 left-2 size-4"
                         />
                         <Input
                             type="search"
@@ -175,7 +195,7 @@ export function SecurityResultsPane({
                             onChange={(
                                 event: ChangeEvent<HTMLInputElement>
                             ) => {
-                                setSearch(event.target.value)
+                                setQuery({ q: event.target.value })
                             }}
                             className="h-8 pl-8 text-xs"
                             placeholder="Search CVE, package, scanner, layer…"
@@ -186,10 +206,11 @@ export function SecurityResultsPane({
                         className={SELECT_CLASS}
                         value={severity}
                         onChange={(event) => {
-                            setSeverity(
-                                event.target
-                                    .value as VulnerabilitySeverityFilter
-                            )
+                            const value = event.target
+                                .value as VulnerabilitySeverityFilter
+                            setQuery({
+                                severity: value === 'all' ? '' : value,
+                            })
                         }}
                     >
                         <option value="all">Severity: all</option>
@@ -203,9 +224,11 @@ export function SecurityResultsPane({
                         className={SELECT_CLASS}
                         value={scanner}
                         onChange={(event) => {
-                            setScanner(
-                                event.target.value as VulnerabilityScannerFilter
-                            )
+                            const value = event.target
+                                .value as VulnerabilityScannerFilter
+                            setQuery({
+                                scanner: value === 'all' ? '' : value,
+                            })
                         }}
                     >
                         <option value="all">Scanner: all</option>
@@ -220,19 +243,18 @@ export function SecurityResultsPane({
                     <select
                         aria-label="Sort findings"
                         className={SELECT_CLASS}
-                        value={sort}
+                        value={securitySortValue(query.sort)}
                         onChange={(event) => {
-                            setSort(event.target.value as VulnerabilitySort)
+                            setQuery({
+                                sort: event.target.value,
+                            })
                         }}
                     >
-                        <option value="severity-desc">
-                            Sort: severity, worst first
-                        </option>
-                        <option value="severity-asc">
-                            Sort: severity, mildest first
-                        </option>
-                        <option value="package-asc">Sort: package A→Z</option>
-                        <option value="package-desc">Sort: package Z→A</option>
+                        {SECURITY_SORT_VALUES.map((value) => (
+                            <option key={value} value={value}>
+                                {SORT_LABELS[value]}
+                            </option>
+                        ))}
                     </select>
                 </div>
             </div>

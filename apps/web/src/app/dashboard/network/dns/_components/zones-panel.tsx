@@ -88,13 +88,13 @@ export function ZonesPanel() {
 
     return (
         <div className="grid gap-4 md:grid-cols-[240px_1fr]">
-            <aside className="space-y-4" aria-label="DNS accounts and zones">
+            <aside className="space-y-4" aria-label="DNS providers and zones">
                 <section className="space-y-2">
-                    <h2 className="text-sm font-medium">Accounts</h2>
+                    <h2 className="text-sm font-medium">Providers</h2>
                     {accounts.length === 0 ? (
                         <EmptyState
-                            title="No DNS account"
-                            reason="An account with a provider token is what lets the console read or write a zone."
+                            title="No DNS provider"
+                            reason="A provider with a token is what lets the console read or write a zone."
                             action={{
                                 label: 'Add a provider',
                                 onClick: openProviders,

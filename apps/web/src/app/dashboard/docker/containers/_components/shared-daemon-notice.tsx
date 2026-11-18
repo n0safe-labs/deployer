@@ -49,7 +49,7 @@ export function SharedDaemonNotice({
 
     return (
         <Alert className="rounded-none border-x-0 border-t-0">
-            <TriangleAlert />
+            <TriangleAlert aria-hidden />
             <AlertTitle>Several nodes share one Docker engine</AlertTitle>
             <AlertDescription className="space-y-1">
                 <p>

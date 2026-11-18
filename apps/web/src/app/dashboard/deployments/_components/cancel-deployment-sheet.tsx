@@ -70,7 +70,7 @@ export function CancelDeploymentSheet({
                 if (open) return
                 close()
             }}
-            title="Cancel this deployment?"
+            title="Cancel this run?"
             description={
                 run === null
                     ? 'This run is no longer available.'

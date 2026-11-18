@@ -18,7 +18,7 @@ import { NodesSkeleton, NodesView } from './nodes-view'
 
 export const metadata = pageMetadata(
     'Nodes',
-    'Node fleet, cluster membership and capacity for every machine in the mesh'
+    'Node fleet, cluster membership and capacity for every node in the mesh'
 )
 
 export default AuthDashboardNodes.Route(

@@ -52,7 +52,7 @@ export function ActiveFilterChips({
                         }}
                         className="hover:bg-muted-foreground/15 focus-visible:ring-ring/60 rounded-full p-0.5 outline-none focus-visible:ring-2"
                     >
-                        <X className="size-3" aria-hidden />
+                        <X className="size-4" aria-hidden />
                     </button>
                 </span>
             ))}

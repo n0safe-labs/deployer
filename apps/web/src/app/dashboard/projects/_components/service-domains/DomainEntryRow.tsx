@@ -46,7 +46,7 @@ export function DomainEntryRow({
                         variant={sslEnabled ? 'outline' : 'secondary'}
                         className="gap-1"
                     >
-                        <ShieldCheck className="size-3" aria-hidden />{' '}
+                        <ShieldCheck className="size-4" aria-hidden />{' '}
                         {sslLabel(sslEnabled, sslProvider)}
                     </Badge>
                 </div>
@@ -68,7 +68,7 @@ export function DomainEntryRow({
                 title="Remove domain"
                 aria-label={`Remove ${url}`}
             >
-                <Trash2 className="size-4" />
+                <Trash2 aria-hidden className="size-4" />
             </Button>
             {confirmOpen ? (
                 <DecisionDialog

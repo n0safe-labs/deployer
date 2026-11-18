@@ -74,7 +74,7 @@ export function InboxChips({
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
             <div
                 role="group"
-                aria-label="Queue state"
+                aria-label="Inbox state"
                 className="flex flex-wrap items-center gap-1.5"
             >
                 {INBOX_STATES.map((value) => (

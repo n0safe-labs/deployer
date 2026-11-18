@@ -118,7 +118,7 @@ export function ServiceSectionNav({
                 className="text-muted-foreground hover:text-foreground -mb-px inline-flex items-center gap-1 px-2 py-2 text-sm whitespace-nowrap"
             >
                 Deployments
-                <ArrowUpRight className="size-3.5" aria-hidden />
+                <ArrowUpRight className="size-4" aria-hidden />
             </AuthDashboardDeployments.Link>
         </div>
     )

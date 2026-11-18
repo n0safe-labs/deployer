@@ -9,13 +9,13 @@ import {
     Search,
     WrapText,
 } from 'lucide-react'
-import { useSearchParams } from 'next/navigation'
 import { useEffect, useMemo, useRef, useState } from 'react'
 
 import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import { Input } from '@n0safe-labs/ui/components/shadcn/input'
 import { Toggle } from '@n0safe-labs/ui/components/shadcn/toggle'
+import { useSafeQueryParamStatesFromZod } from '@n0safe-labs/use-safe-query-param-states-from-zod'
 
 import { DockerSelectionToggle } from '@/app/dashboard/docker/_components/docker-page-utilities'
 import {
@@ -43,6 +43,13 @@ import {
     type ServiceLogLine,
 } from '../_utils/service-activity'
 
+import {
+    eventSource,
+    eventSourceParam,
+    replicaSelection,
+    serviceLogsQuerySchema,
+} from '../_models/service-logs-query'
+
 import { ReplicaSidebar } from './replica-sidebar'
 
 export const LIST_INPUT = {
@@ -56,17 +63,17 @@ export function ServiceEventsTab() {
     const params = useParams(
         AuthDashboardProjectsProjectIdServicesServiceIdLogs
     )
-    const searchParams = useSearchParams()
     const projectId = params.projectId
     const serviceId = params.serviceId
     const logsViewportRef = useRef<HTMLDivElement | null>(null)
 
-    const [logsSearchTerm, setLogsSearchTerm] = useState('')
-    const [replicaSearchTerm, setReplicaSearchTerm] = useState('')
-    const [logsSourceFilter, setLogsSourceFilter] = useState<
-        'all' | ServiceLogLine['source']
-    >('all')
-    const [logsReplicaFilter, setLogsReplicaFilter] = useState('all')
+    const [query, setQuery] = useSafeQueryParamStatesFromZod(
+        serviceLogsQuerySchema,
+        { history: 'replace' }
+    )
+    const logsSearchTerm = query.q
+    const replicaSearchTerm = query.replica
+    const logsSourceFilter = eventSource(query.source)
     const [selectedReplicaNames, setSelectedReplicaNames] = useState<
         Set<string>
     >(new Set())
@@ -128,6 +135,12 @@ export function ServiceEventsTab() {
         [serviceContainers]
     )
 
+    // Empty means "all". A name no current container carries is still a filter:
+    // the list shows the filtered empty state with a working Clear, never every
+    // row under a select that silently disagrees with the URL.
+    const logsReplicaFilter =
+        query.replicaId === '' ? 'all' : query.replicaId
+
     const filteredReplicaNames = useMemo(() => {
         const normalized = replicaSearchTerm.trim().toLowerCase()
         if (!normalized) return replicaNames
@@ -137,19 +150,12 @@ export function ServiceEventsTab() {
     }, [replicaNames, replicaSearchTerm])
 
     const preselectedReplicaNames = useMemo(() => {
-        const raw = searchParams.get('replicas')
-        if (!raw) return new Set<string>()
-
-        const requestedReplicas = raw
-            .split(',')
-            .map((name) => name.trim())
-            .filter((name) => name.length > 0)
-
+        const requestedReplicas = replicaSelection(query.replicas)
         if (requestedReplicas.length === 0) return new Set<string>()
 
         const available = new Set(replicaNames)
         return new Set(requestedReplicas.filter((name) => available.has(name)))
-    }, [replicaNames, searchParams])
+    }, [replicaNames, query.replicas])
 
     const effectiveSelectedReplicaNames = selectionTouched
         ? selectedReplicaNames
@@ -247,7 +253,9 @@ export function ServiceEventsTab() {
             <div className="grid gap-4 xl:grid-cols-[320px_minmax(0,1fr)]">
                 <ReplicaSidebar
                     searchTerm={replicaSearchTerm}
-                    onSearchTermChange={setReplicaSearchTerm}
+                    onSearchTermChange={(value) => {
+                        setQuery({ replica: value })
+                    }}
                     visibleReplicaNames={filteredReplicaNames}
                     totalReplicaCount={replicaNames.length}
                     selectedReplicaNames={effectiveSelectedReplicaNames}
@@ -306,9 +314,9 @@ export function ServiceEventsTab() {
                                     className="h-8 gap-1.5 data-[state=on]:border-amber-500/40 data-[state=on]:bg-amber-500/15 data-[state=on]:text-amber-200"
                                 >
                                     {isPaused ? (
-                                        <Play className="h-3.5 w-3.5" />
+                                        <Play aria-hidden className="size-4" />
                                     ) : (
-                                        <Pause className="h-3.5 w-3.5" />
+                                        <Pause aria-hidden className="size-4" />
                                     )}
                                     {isPaused ? 'Resume' : 'Pause'}
                                 </Toggle>
@@ -344,7 +352,7 @@ export function ServiceEventsTab() {
                                     onPressedChange={setIsWrapEnabled}
                                     className="data-[state=on]:border-primary/40 data-[state=on]:bg-primary/15 h-8 gap-1.5"
                                 >
-                                    <WrapText className="h-3.5 w-3.5" />
+                                    <WrapText aria-hidden className="size-4" />
                                     Wrap
                                 </Toggle>
 
@@ -367,9 +375,9 @@ export function ServiceEventsTab() {
                                     }}
                                 >
                                     {copied ? (
-                                        <Check className="size-3.5" />
+                                        <Check aria-hidden className="size-4" />
                                     ) : (
-                                        <Copy className="size-3.5" />
+                                        <Copy aria-hidden className="size-4" />
                                     )}
                                     {copied ? 'Copied' : 'Copy'}
                                 </Button>
@@ -413,11 +421,11 @@ export function ServiceEventsTab() {
 
                         <div className="mt-2 grid gap-2 md:grid-cols-[minmax(0,1fr)_180px_220px]">
                             <div className="relative">
-                                <Search className="text-muted-foreground pointer-events-none absolute top-2.5 left-3 h-4 w-4" />
+                                <Search aria-hidden className="text-muted-foreground pointer-events-none absolute top-2.5 left-3 size-4" />
                                 <Input
                                     value={logsSearchTerm}
                                     onChange={(event) => {
-                                        setLogsSearchTerm(event.target.value)
+                                        setQuery({ q: event.target.value })
                                     }}
                                     className="border-border/70 bg-background/70 h-9 pl-9"
                                     placeholder="Search events"
@@ -428,10 +436,11 @@ export function ServiceEventsTab() {
                                 className="border-border/70 bg-background/70 h-9 rounded-md border px-3 text-sm"
                                 value={logsSourceFilter}
                                 onChange={(event) => {
-                                    setLogsSourceFilter(
-                                        event.target.value as
-                                            'all' | ServiceLogLine['source']
-                                    )
+                                    setQuery({
+                                        source: eventSourceParam(
+                                            event.target.value
+                                        ),
+                                    })
                                 }}
                             >
                                 <option value="all">All sources</option>
@@ -444,7 +453,12 @@ export function ServiceEventsTab() {
                                 className="border-border/70 bg-background/70 h-9 rounded-md border px-3 text-sm"
                                 value={logsReplicaFilter}
                                 onChange={(event) => {
-                                    setLogsReplicaFilter(event.target.value)
+                                    setQuery({
+                                        replicaId:
+                                            event.target.value === 'all'
+                                                ? ''
+                                                : event.target.value,
+                                    })
                                 }}
                             >
                                 <option value="all">All replicas</option>
@@ -540,9 +554,11 @@ export function ServiceEventsTab() {
                                 <FilteredEmptyState
                                     label="No events match the current filters."
                                     onClear={() => {
-                                        setLogsSearchTerm('')
-                                        setLogsSourceFilter('all')
-                                        setLogsReplicaFilter('all')
+                                        setQuery({
+                                            q: '',
+                                            source: '',
+                                            replicaId: '',
+                                        })
                                         setClearedAt(null)
                                     }}
                                     className="text-slate-300"

@@ -47,7 +47,7 @@ export function DefaultErrorFallback({
                 {/* Tinted icon disc — matches PageErrorState / QueryErrorFallback. */}
                 <div className="flex justify-center">
                     <div className="bg-destructive/10 flex size-16 items-center justify-center rounded-full">
-                        <AlertCircle className="text-destructive size-8" />
+                        <AlertCircle aria-hidden className="text-destructive size-5" />
                     </div>
                 </div>
 
@@ -64,7 +64,7 @@ export function DefaultErrorFallback({
 
                 {onReset ? (
                     <Button variant="outline" size="sm" onClick={onReset}>
-                        <RotateCcw className="size-3.5" />
+                        <RotateCcw aria-hidden className="size-4" />
                         Try again
                     </Button>
                 ) : null}

@@ -129,7 +129,7 @@ export function SidebarProjectTree({ pathname }: { pathname: string }) {
                     title="New project — opens the Projects page"
                     className="text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-sidebar-ring inline-flex min-h-8 items-center gap-1 rounded-md px-1.5 py-0.5 text-xs focus-visible:ring-2 focus-visible:outline-none max-md:min-h-11"
                 >
-                    <Plus className="size-3.5" aria-hidden />
+                    <Plus className="size-4" aria-hidden />
                     New
                 </AuthDashboardProjects.Link>
             </div>
@@ -196,7 +196,7 @@ export function SidebarProjectTree({ pathname }: { pathname: string }) {
                                                 className="text-sidebar-foreground/70 hover:bg-sidebar-accent focus-visible:ring-sidebar-ring flex size-11 shrink-0 items-center justify-center rounded-md focus-visible:ring-2 focus-visible:outline-none md:size-6"
                                             >
                                                 <ChevronRight
-                                                    className="size-3.5 transition-transform group-data-[state=open]/sub:rotate-90"
+                                                    className="size-4 transition-transform group-data-[state=open]/sub:rotate-90"
                                                     aria-hidden
                                                 />
                                             </button>

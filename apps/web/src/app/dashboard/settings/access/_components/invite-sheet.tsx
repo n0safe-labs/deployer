@@ -213,9 +213,9 @@ export function InviteSheet({ onClose }: { onClose: () => void }) {
                             onClick={copy}
                         >
                             {copied ? (
-                                <Check className="mr-1.5 size-3.5" aria-hidden />
+                                <Check className="mr-1.5 size-4" aria-hidden />
                             ) : (
-                                <Copy className="mr-1.5 size-3.5" aria-hidden />
+                                <Copy className="mr-1.5 size-4" aria-hidden />
                             )}
                             {copied ? 'Copied' : 'Copy link'}
                         </Button>

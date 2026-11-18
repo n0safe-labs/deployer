@@ -438,7 +438,7 @@ export function NodesView() {
                         meshError={
                             ingress?.mesh.available === false
                                 ? (ingress.mesh.lastError ??
-                                  'The mesh agent on this node did not answer.')
+                                  'The node did not answer over the mesh.')
                                 : null
                         }
                     />
@@ -456,7 +456,7 @@ export function NodesView() {
 
                 {rows.length > 1 && tab === 'fleet' ? (
                     <p className="text-muted-foreground flex items-start gap-2 text-xs">
-                        <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+                        <Info className="mt-0.5 size-4 shrink-0" aria-hidden />
                         The registry keeps every node that ever joined, so a
                         stale or offline row is evidence, not a list bug.
                     </p>

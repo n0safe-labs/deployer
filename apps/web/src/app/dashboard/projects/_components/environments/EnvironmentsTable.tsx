@@ -88,7 +88,7 @@ export function EnvironmentsTable({
                             onRefreshStatus(env)
                         }}
                     >
-                        <RefreshCw className="size-3.5" />
+                        <RefreshCw aria-hidden className="size-4" />
                     </Button>
                 </div>
             ),
@@ -150,9 +150,9 @@ export function EnvironmentsTable({
                         }
                     >
                         {env.isActive ? (
-                            <Pause className="size-4" />
+                            <Pause aria-hidden className="size-4" />
                         ) : (
-                            <Play className="size-4" />
+                            <Play aria-hidden className="size-4" />
                         )}
                     </Button>
                     <Button
@@ -165,7 +165,7 @@ export function EnvironmentsTable({
                         title="Edit"
                         aria-label={`Edit ${env.name}`}
                     >
-                        <Pencil className="size-4" />
+                        <Pencil aria-hidden className="size-4" />
                     </Button>
                     <Button
                         variant="ghost"
@@ -177,7 +177,7 @@ export function EnvironmentsTable({
                         title="Clone"
                         aria-label={`Clone ${env.name}`}
                     >
-                        <Copy className="size-4" />
+                        <Copy aria-hidden className="size-4" />
                     </Button>
                     <Button
                         variant="ghost"
@@ -189,7 +189,7 @@ export function EnvironmentsTable({
                         title="Delete"
                         aria-label={`Delete ${env.name}`}
                     >
-                        <Trash2 className="size-4" />
+                        <Trash2 aria-hidden className="size-4" />
                     </Button>
                 </>
             )}

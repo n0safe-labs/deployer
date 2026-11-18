@@ -223,7 +223,7 @@ export function NodeDetailView() {
                     message={`No node with id ${nodeId} is registered in this mesh. It may have been revoked, or the link is stale.`}
                     secondaryAction={
                         <AuthDashboardNodes.Link className="text-primary inline-flex items-center gap-1 text-sm font-medium hover:underline">
-                            <ArrowLeft className="size-3.5" aria-hidden /> All
+                            <ArrowLeft className="size-4" aria-hidden /> All
                             nodes
                         </AuthDashboardNodes.Link>
                     }

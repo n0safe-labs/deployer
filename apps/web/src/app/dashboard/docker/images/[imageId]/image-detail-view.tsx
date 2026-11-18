@@ -1,6 +1,6 @@
 'use client'
 
-import { usePathname, useRouter } from 'next/navigation'
+import { useRouter } from 'next/navigation'
 import { useMemo, useState } from 'react'
 
 import { dockerImageInspectDetailSchema } from '@deployer/contracts-entities'
@@ -12,6 +12,7 @@ import { useDockerImageInspect } from '@/domains/docker/hooks'
 import { formatBytes } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { AuthDashboardDockerImagesImageId } from '@/routes'
+import { useSearchParams } from '@/routes/hooks'
 
 import { DockerCopyableId } from '../../_components/docker-copy-button'
 import { ImageDetailActions } from '../../_components/image-detail-modal/image-detail-actions'
@@ -95,7 +96,7 @@ export function ImageDetailView({
     }, [layerRiskById, session.vulnerabilities.length])
 
     const router = useRouter()
-    const pathname = usePathname()
+    const currentSearch = useSearchParams(AuthDashboardDockerImagesImageId)
 
     const imageRef = inspect
         ? `${inspect.registry}/${inspect.repository}${
@@ -106,7 +107,14 @@ export function ImageDetailView({
     const rescan = () => {
         setNotice('Manual image rescan requested.')
         session.startScan()
-        router.replace(`${pathname}?tab=security`, { scroll: false })
+        // Preserve the security filters already in the URL: rescanning is a
+        // navigation to the security tab, not a reset of the view.
+        router.replace(
+            AuthDashboardDockerImagesImageId(
+                { imageId },
+                { ...currentSearch, tab: 'security' }
+            )
+        )
     }
 
     if (inspectQuery.error) {
@@ -190,7 +198,7 @@ export function ImageDetailView({
                             <AuthDashboardDockerImagesImageId.Link
                                 key={value}
                                 imageId={imageId}
-                                search={{ tab: value }}
+                                search={{ ...currentSearch, tab: value }}
                                 scroll={false}
                                 aria-current={active ? 'page' : undefined}
                                 className={cn(
