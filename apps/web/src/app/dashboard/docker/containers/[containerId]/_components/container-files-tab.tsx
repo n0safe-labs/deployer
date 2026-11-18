@@ -171,7 +171,10 @@ export function ContainerFilesTab({
             <p className="text-muted-foreground text-xs">
                 {canWrite
                     ? 'Write operations (upload, rename, chmod, delete, mkdir) are not exposed from this page yet. Use the engine host or a command session.'
-                    : 'This is a read-only view: browsing and downloading need no write capability.'}
+                    : 'This is a read-only view: browsing and downloading need no write capability.'}{' '}
+                Which paths this container changed since it started is not
+                collected: the engine offers a filesystem diff, the API exposes
+                no contract for it.
             </p>
         </div>
     )

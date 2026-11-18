@@ -88,6 +88,56 @@ export function imageListInput({
     }
 }
 
+/**
+ * The dangling set, as the engine reports it to `docker.images.list`.
+ *
+ * `tag eq ''` is the API's untagged filter: the facade compares `tag ?? ''`
+ * with `eq` (`repositories/shared/list-query.ts`), and the same filter is what
+ * the page's `view=dangling` sends. `meta.total` counts the whole filtered set,
+ * not the page, so one request yields the real count; the bytes come from the
+ * returned rows only and the dialog says so when the set is larger.
+ */
+export const PRUNE_PREVIEW_LIMIT = 100
+
+export const PRUNE_PREVIEW_INPUT = {
+    query: {
+        limit: PRUNE_PREVIEW_LIMIT,
+        offset: 0,
+        filter: { tag: { operator: 'eq', value: '' } },
+    },
+} as const
+
+/** Above this many entries, a mis-click costs a batch: the prune asks for the count typed back. */
+export const PRUNE_TYPED_ABOVE = 5
+
+export interface PrunePreview {
+    /** The engine's untagged image count (`meta.total`), not the page length. */
+    count: number
+    /** Sizes the read rows report; a ceiling for the prune's byte answer, not a promise. */
+    bytes: number
+    /** Rows read — smaller than `count` when the engine holds more than one page. */
+    loaded: number
+    /** Rows whose size the engine did not report, so `bytes` understates them. */
+    unknownSizes: number
+}
+
+/**
+ * The prune preview from one list page. Nothing is extrapolated: `count` is the
+ * server's total for the filter, `bytes` sums only the sizes actually returned.
+ */
+export function summarizePrunePreview(
+    images: readonly DockerImage[],
+    total: number
+): PrunePreview {
+    let bytes = 0
+    let unknownSizes = 0
+    for (const image of images) {
+        if (image.sizeBytes === null) unknownSizes += 1
+        else bytes += image.sizeBytes
+    }
+    return { count: total, bytes, loaded: images.length, unknownSizes }
+}
+
 const PLACEHOLDER_SEGMENTS = new Set(['undefined', 'null', 'none', 'nan'])
 
 function cleanSegment(value: string): string | null {

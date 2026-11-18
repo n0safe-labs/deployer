@@ -10,7 +10,6 @@ import type {
 import type { NodeDoorClient } from '@deployer/mesh-client'
 import {
     clusterJoinGrants,
-    clusterNodeMetrics,
     clusterNodes,
     clusterSigningKeys,
     resourceOwnershipIndex,
@@ -55,19 +54,6 @@ export type SystemMeshClusterRepositoryShape = {
     readonly persistResourceIndexUpsert: (
         input: MeshResourceIndexUpsertInput
     ) => Effect.Effect<void, StorageFailure>
-    readonly persistNodeHeartbeat: (input: {
-        nodeId: string
-        serverUrl?: string | null
-        metrics: {
-            latencyMs: number
-            jitterMs: number
-            packetLossRatio: number
-            throughputMbps: number
-            reliabilityScore: number
-            weight: number
-            measuredAt: string
-        }
-    }) => Effect.Effect<void, StorageFailure>
     readonly issueJoinGrant: (input: {
         targetNodeId?: string | null
         issuedByUserId: string
@@ -168,9 +154,6 @@ const toHttpMethod = (
     value === 'DELETE'
         ? value
         : 'GET'
-
-const clamp01 = (value: number): number =>
-    Number.isNaN(value) ? 0 : Math.min(1, Math.max(0, value))
 
 export class SystemMeshClusterRepository extends Context.Service<
     SystemMeshClusterRepository,
@@ -384,60 +367,6 @@ export class SystemMeshClusterRepository extends Context.Service<
                         })
                     )
                 }
-            })
-        }
-
-        persistNodeHeartbeat(
-            input: Parameters<
-                SystemMeshClusterRepositoryShape['persistNodeHeartbeat']
-            >[0]
-        ): ReturnType<
-            SystemMeshClusterRepositoryShape['persistNodeHeartbeat']
-        > {
-            return Effect.gen({ self: this }, function* () {
-                const serverUrl =
-                    input.serverUrl ?? `https://${input.nodeId}.mesh.internal`
-                yield* storage(this.database, (db) =>
-                    db
-                        .insert(clusterNodes)
-                        .values({
-                            nodeId: input.nodeId,
-                            serverUrl,
-                            status: 'active',
-                            healthy: true,
-                            lastSeenAt: new Date(input.metrics.measuredAt),
-                        })
-                        .onConflictDoUpdate({
-                            target: clusterNodes.nodeId,
-                            set: {
-                                serverUrl,
-                                status: 'active',
-                                healthy: true,
-                                lastSeenAt: new Date(input.metrics.measuredAt),
-                                updatedAt: new Date(),
-                            },
-                        })
-                )
-
-                yield* storage(this.database, (db) =>
-                    db.insert(clusterNodeMetrics).values({
-                        nodeId: input.nodeId,
-                        metrics: {
-                            cpuUsage: clamp01(input.metrics.packetLossRatio),
-                            memoryUsage: clamp01(
-                                1 - input.metrics.reliabilityScore
-                            ),
-                            activeStreams: Math.round(
-                                input.metrics.throughputMbps
-                            ),
-                            queueDepth: Math.round(
-                                input.metrics.latencyMs + input.metrics.jitterMs
-                            ),
-                            errorRate: clamp01(input.metrics.packetLossRatio),
-                        },
-                        reportedAt: new Date(input.metrics.measuredAt),
-                    })
-                )
             })
         }
 

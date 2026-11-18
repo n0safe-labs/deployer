@@ -7,16 +7,85 @@ import { Input } from '@n0safe-labs/ui/components/shadcn/input'
 
 import type { DockerContainerInspectDetail } from '@deployer/contracts-entities'
 
+import { Time } from '@/components/dashboard/relative-time'
 import { useCan } from '@/lib/access/permissions'
 
 import { useContainerTerminal } from '../../../_hooks/use-container-terminal'
+import { useContainerExecHistory } from '../../_hooks/use-container-exec-history'
 
+import type { ContainerExecHistory } from '../../_hooks/use-container-exec-history'
+
+const EXEC_LABELS: Record<string, string> = {
+    exec_create: 'Session opened',
+    exec_start: 'Command started',
+    exec_die: 'Command finished',
+}
+
+/**
+ * Exec history — the engine records every `exec_*` event and the activity table
+ * keeps it, so the last sessions are readable per container. The operator is
+ * not part of any contract: the rows say what ran and when, never who.
+ */
+function ExecHistorySection({ history }: { history: ContainerExecHistory }) {
+    return (
+        <section className="space-y-2 border-t pt-3">
+            <h2 className="text-sm font-medium">Recent exec sessions</h2>
+            {history.hasError ? (
+                <div className="space-y-2 text-sm" role="alert">
+                    <p className="text-muted-foreground">
+                        The exec history could not be read. The engine events
+                        are still recorded; the table read failed.
+                    </p>
+                    <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={history.refetch}
+                    >
+                        Try again
+                    </Button>
+                </div>
+            ) : history.isLoading ? (
+                <p className="text-muted-foreground text-sm">Reading…</p>
+            ) : history.rows.length === 0 ? (
+                <p className="text-muted-foreground text-sm">
+                    No exec event has been recorded for this container.
+                </p>
+            ) : (
+                <ul className="divide-border/60 divide-y text-sm">
+                    {history.rows.map((event) => (
+                        <li
+                            key={event.id}
+                            className="flex items-baseline gap-2 py-1.5"
+                        >
+                            <span className="tabular-nums">
+                                <Time iso={event.occurredAt} />
+                            </span>
+                            <span>
+                                {EXEC_LABELS[event.action] ?? event.action}
+                            </span>
+                            {event.message ? (
+                                <span className="text-muted-foreground ml-auto font-mono text-xs break-all">
+                                    {event.message}
+                                </span>
+                            ) : null}
+                        </li>
+                    ))}
+                </ul>
+            )}
+            <p className="text-muted-foreground text-xs">
+                The engine records that a command ran, not who ran it: the
+                operator is not collected.
+            </p>
+        </section>
+    )
+}
 
 /**
  * Command runner — the terminal contracts (open, input, stream, close) already
- * exist, so exec keeps a tab. There is no exec history contract: the panel says
- * so and shows only the live session's scrollback. A stopped container or a
- * caller without `container:exec` gets a sentence, not a disabled box.
+ * exist, so exec keeps a tab. A stopped container or a caller without
+ * `container:exec` gets a sentence, not a disabled box; the recorded history
+ * stays readable in both cases.
  */
 export function ContainerExecTab({
     id,
@@ -35,6 +104,7 @@ export function ContainerExecTab({
         inspectDetail,
         onRequestTerminalTab: () => undefined,
     })
+    const history = useContainerExecHistory(id, true)
     const [draft, setDraft] = useState('')
 
     const activeSession =
@@ -44,40 +114,49 @@ export function ContainerExecTab({
 
     if (!isLive)
         return (
-            <p className="text-muted-foreground max-w-prose text-sm">
-                This container is not running. A command runner needs a live
-                process; start the container from the list and this tab becomes
-                available.
-            </p>
+            <div className="space-y-6">
+                <p className="text-muted-foreground max-w-prose text-sm">
+                    This container is not running. A command runner needs a live
+                    process; start the container from the list and this tab
+                    becomes available.
+                </p>
+                <ExecHistorySection history={history} />
+            </div>
         )
 
     if (!canExec)
         return (
-            <p className="text-muted-foreground max-w-prose text-sm">
-                Running commands needs the <code>container:exec</code>{' '}
-                capability. Ask an owner of this node to grant it.
-            </p>
+            <div className="space-y-6">
+                <p className="text-muted-foreground max-w-prose text-sm">
+                    Running commands needs the <code>container:exec</code>{' '}
+                    capability. Ask an owner of this node to grant it.
+                </p>
+                <ExecHistorySection history={history} />
+            </div>
         )
 
     if (terminal.openError)
         return (
-            <div className="space-y-2 text-sm" role="alert">
-                <p>The shell could not be opened.</p>
-                <p className="text-muted-foreground">
-                    {terminal.openError instanceof Error
-                        ? terminal.openError.message
-                        : 'The Docker engine rejected the session.'}
-                </p>
-                <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => {
-                        terminal.createSession()
-                    }}
-                >
-                    Try again
-                </Button>
+            <div className="space-y-6">
+                <div className="space-y-2 text-sm" role="alert">
+                    <p>The shell could not be opened.</p>
+                    <p className="text-muted-foreground">
+                        {terminal.openError instanceof Error
+                            ? terminal.openError.message
+                            : 'The Docker engine rejected the session.'}
+                    </p>
+                    <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                            terminal.createSession()
+                        }}
+                    >
+                        Try again
+                    </Button>
+                </div>
+                <ExecHistorySection history={history} />
             </div>
         )
 
@@ -221,10 +300,7 @@ export function ContainerExecTab({
                 </Button>
             </form>
 
-            <p className="text-muted-foreground text-xs">
-                Command history is not recorded on this engine. The console
-                keeps only this session&apos;s scrollback.
-            </p>
+            <ExecHistorySection history={history} />
         </div>
     )
 }

@@ -1,34 +1,31 @@
 'use client'
 
 import { Plus } from 'lucide-react'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 
 import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 
 import { EmptyState } from '@/components/dashboard'
 import { DataTableShell } from '@/components/data-table/DataTableShell'
+import { useTableSelection } from '@/components/data-table/use-table-selection'
 import { ConfirmDestructive } from '@/components/forms'
 import {
     useCloudflareCheckRecord,
     useCloudflareDeleteRecord,
 } from '@/domains/dns-providers/hooks'
 import { formatDurationSeconds } from '@/lib/format'
+import { notify } from '@/lib/notify'
 
 import { CopyButton } from '../../_components/copy-button'
+import { isEditableType, type ZoneRecordShape } from '../_utils/records'
 
-import { isEditableType, RecordForm } from './record-form'
+import { RecordForm } from './record-form'
 import { RecordStateWord, type RecordState } from './record-state'
+import { ZoneRecordsBulkBar } from './zone-records-bulk'
 
 /** The record fields this surface reads; the contract adds nothing else. */
-export interface ZoneRecordRow {
-    id: string
-    type: string
-    name: string
-    content: string
-    ttl: number
-    proxied?: boolean
-}
+export type ZoneRecordRow = ZoneRecordShape
 
 function messageOf(error: unknown): string {
     return error instanceof Error && error.message
@@ -151,8 +148,9 @@ function DeleteRecordButton({
                 consequence={
                     <span>
                         the name stops resolving through this zone. Any service
-                        that relies on <code className="font-mono">{record.name}</code>{' '}
-                        loses that route. Nothing is recreated afterwards.
+                        that relies on{' '}
+                        <code className="font-mono">{record.name}</code> loses
+                        that route. Nothing is recreated afterwards.
                     </span>
                 }
                 pending={remove.isPending}
@@ -160,6 +158,10 @@ function DeleteRecordButton({
                     await remove.mutateAsync({
                         params: { providerId, zoneId, id: record.id },
                     })
+                    notify.done(
+                        `Deleted ${label}`,
+                        'The name no longer resolves through this zone.'
+                    )
                 }}
             />
         </>
@@ -187,6 +189,8 @@ export function ZoneRecords({
     canWrite,
     filterActive,
     onClearFilters,
+    selectedIds,
+    onSelectionChange,
 }: {
     providerId: string
     zoneId: string
@@ -203,9 +207,34 @@ export function ZoneRecords({
     canWrite: boolean
     filterActive: boolean
     onClearFilters: () => void
+    /** `?sel=` — the selection lives in the URL, not in this component. */
+    selectedIds: readonly string[]
+    onSelectionChange: (ids: string[]) => void
 }) {
     const [creating, setCreating] = useState(false)
     const [editingId, setEditingId] = useState<string | null>(null)
+
+    // Only a row whose type the writer can edit may be acted on in bulk, and
+    // only while the current read still contains it (`use-table-selection`).
+    const available = useMemo(
+        () =>
+            new Set(
+                records
+                    .filter((record) => isEditableType(record.type))
+                    .map((record) => record.id)
+            ),
+        [records]
+    )
+    const selection = useTableSelection({
+        ids: selectedIds,
+        onChange: onSelectionChange,
+        available,
+    })
+    const selected = useMemo(
+        () => records.filter((record) => selection.selected.has(record.id)),
+        [records, selection.selected]
+    )
+    const writeEnabled = canWrite && !isLoading
 
     return (
         <div className="space-y-3">
@@ -216,7 +245,7 @@ export function ZoneRecords({
                 <Button
                     size="sm"
                     variant="outline"
-                    disabled={!canWrite || creating}
+                    disabled={!writeEnabled || creating}
                     aria-describedby={
                         canWrite ? undefined : 'record-write-denied'
                     }
@@ -249,6 +278,30 @@ export function ZoneRecords({
                 />
             ) : null}
 
+            {writeEnabled ? (
+                <ZoneRecordsBulkBar
+                    providerId={providerId}
+                    zoneId={zoneId}
+                    zoneName={zoneName}
+                    selected={selected}
+                    matchingCount={available.size}
+                    maxSelection={selection.cap}
+                    onClearSelection={selection.clear}
+                    onSelectAllMatching={() => {
+                        selection.selectAllMatching([...available])
+                    }}
+                    onApplied={(ids) => {
+                        selection.setSelected(
+                            new Set(
+                                [...selection.selected].filter(
+                                    (id) => !ids.includes(id)
+                                )
+                            )
+                        )
+                    }}
+                />
+            ) : null}
+
             <DataTableShell
                 label={`Records in ${zoneName}`}
                 caption={`DNS records in the zone ${zoneName}`}
@@ -260,6 +313,18 @@ export function ZoneRecords({
                 error={error}
                 onRetry={onRetry}
                 pager={{ page, pageSize, total, onPageChange }}
+                selection={
+                    writeEnabled
+                        ? {
+                              selected: selection.selected,
+                              onChange: selection.setSelected,
+                              isSelectable: (record) =>
+                                  isEditableType(record.type),
+                              rowLabel: (record) =>
+                                  `${record.type} ${record.name}`,
+                          }
+                        : undefined
+                }
                 filtered={{
                     active: filterActive,
                     onClear: onClearFilters,

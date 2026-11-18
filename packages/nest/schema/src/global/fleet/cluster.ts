@@ -158,6 +158,31 @@ export const clusterSigningKeys = pgTable(
     ]
 )
 
+/**
+ * One engine sample of a node's own resources.
+ *
+ * `metricVersion` 2 rows carry this shape. Version 1 rows were mesh link metrics
+ * written under CPU/memory names (`packetLossRatio`, `1 − reliabilityScore`), so
+ * every reader filters on the version rather than presenting them as resources.
+ */
+export type ClusterNodeResourceSample = {
+    /** Container CPU time as a fraction of the node's total CPU (0…1). */
+    cpuUsage: number
+    /** Container memory as a fraction of the node's total memory (0…1). */
+    memoryUsage: number
+    /** The CPU total the fraction was taken against; null when the engine reported none. */
+    cpuMillicores: number | null
+    /** The memory total the fraction was taken against; null when the engine reported none. */
+    memoryTotalMb: number | null
+    /** Absolute container memory, for a reader that prints bytes rather than a share. */
+    memoryUsedMb: number | null
+    /** Running containers on the node at sample time — the denominator of the sample. */
+    runningContainers: number
+}
+
+/** The `metric_version` a resource sample is written with. Older rows are not resource samples. */
+export const CLUSTER_NODE_RESOURCE_METRIC_VERSION = 2
+
 export const clusterNodeMetrics = pgTable(
     'cluster_node_metrics',
     {
@@ -165,16 +190,10 @@ export const clusterNodeMetrics = pgTable(
         nodeId: text('node_id')
             .notNull()
             .references(() => clusterNodes.nodeId, { onDelete: 'cascade' }),
-        metrics: jsonb('metrics')
-            .$type<{
-                cpuUsage: number
-                memoryUsage: number
-                activeStreams: number
-                queueDepth: number
-                errorRate?: number
-            }>()
+        metrics: jsonb('metrics').$type<ClusterNodeResourceSample>().notNull(),
+        metricVersion: integer('metric_version')
+            .default(CLUSTER_NODE_RESOURCE_METRIC_VERSION)
             .notNull(),
-        metricVersion: integer('metric_version').default(1).notNull(),
         reportedAt: timestamp('reported_at').notNull(),
         expiresAt: timestamp('expires_at'),
         createdAt: timestamp('created_at')

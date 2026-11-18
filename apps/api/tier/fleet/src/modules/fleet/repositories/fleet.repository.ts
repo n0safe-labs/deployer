@@ -1,11 +1,13 @@
-import { and, asc, desc, eq, inArray } from 'drizzle-orm'
+import { and, asc, desc, eq, gte, inArray } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import {
+    CLUSTER_NODE_RESOURCE_METRIC_VERSION,
     clusterNodes,
     clusterServerAllocations,
     clusterAdmissionRequests,
     clusterNodeMetrics,
+    type ClusterNodeResourceSample,
 } from '@deployer/nest-schema/global/fleet/cluster'
 import type { GlobalDatabaseServiceShape } from '@deployer/shared/core/modules/database/services/global-database.service'
 
@@ -45,7 +47,7 @@ export class FleetRepository extends Context.Service<
             return Effect.gen(function* () {
                 const database = yield* FleetDatabasePort
                 return yield* attempt(async () => {
-                    return database.db
+                    const servers = await database.db
                         .select({
                             nodeId: clusterNodes.nodeId,
                             serverUrl: clusterNodes.serverUrl,
@@ -56,15 +58,85 @@ export class FleetRepository extends Context.Service<
                             swarmNodeId: clusterNodes.swarmNodeId,
                             maxCpuMillicores: clusterNodes.maxCpuMillicores,
                             maxMemoryMb: clusterNodes.maxMemoryMb,
-                            cpuUsage: clusterNodeMetrics.metrics,
-                            reportedAt: clusterNodeMetrics.reportedAt,
                         })
                         .from(clusterNodes)
-                        .leftJoin(
-                            clusterNodeMetrics,
-                            eq(clusterNodeMetrics.nodeId, clusterNodes.nodeId)
-                        )
                         .orderBy(asc(clusterNodes.displayName))
+
+                    // One row per node: the NEWEST resource sample, not every
+                    // sample ever written (the table is append-only). A node with
+                    // no version-2 sample stays absent and the console prints
+                    // "no samples" instead of a legacy mesh number labelled CPU.
+                    const latest = await database.db
+                        .selectDistinctOn([clusterNodeMetrics.nodeId], {
+                            nodeId: clusterNodeMetrics.nodeId,
+                            metrics: clusterNodeMetrics.metrics,
+                            reportedAt: clusterNodeMetrics.reportedAt,
+                        })
+                        .from(clusterNodeMetrics)
+                        .where(
+                            gte(
+                                clusterNodeMetrics.metricVersion,
+                                CLUSTER_NODE_RESOURCE_METRIC_VERSION
+                            )
+                        )
+                        .orderBy(
+                            clusterNodeMetrics.nodeId,
+                            desc(clusterNodeMetrics.reportedAt)
+                        )
+
+                    const byNode = new Map<
+                        string,
+                        {
+                            metrics: ClusterNodeResourceSample
+                            reportedAt: Date
+                        }
+                    >()
+                    for (const row of latest) {
+                        byNode.set(row.nodeId, {
+                            metrics: row.metrics,
+                            reportedAt: row.reportedAt,
+                        })
+                    }
+
+                    return servers.map((server) => {
+                        const sample = byNode.get(server.nodeId)
+                        return {
+                            ...server,
+                            metrics: sample?.metrics ?? null,
+                            reportedAt: sample?.reportedAt ?? null,
+                        }
+                    })
+                })
+            })
+        }
+
+        listNodeMetricSamples(
+            nodeId: string,
+            since: Date
+        ): ReturnType<FleetRepositoryShape['listNodeMetricSamples']> {
+            return Effect.gen(function* () {
+                const database = yield* FleetDatabasePort
+                return yield* attempt(async () => {
+                    return database.db
+                        .select({
+                            reportedAt: clusterNodeMetrics.reportedAt,
+                            metrics: clusterNodeMetrics.metrics,
+                        })
+                        .from(clusterNodeMetrics)
+                        .where(
+                            and(
+                                eq(clusterNodeMetrics.nodeId, nodeId),
+                                gte(clusterNodeMetrics.reportedAt, since),
+                                gte(
+                                    clusterNodeMetrics.metricVersion,
+                                    CLUSTER_NODE_RESOURCE_METRIC_VERSION
+                                )
+                            )
+                        )
+                        .orderBy(asc(clusterNodeMetrics.reportedAt))
+                        // ponytail: a day of 30 s samples is 2 880 rows; cap the
+                        // read until the sampler cadence or window grows.
+                        .limit(2_000)
                 })
             })
         }
@@ -480,9 +552,18 @@ export type FleetRepositoryShape = {
             swarmNodeId: string | null
             maxCpuMillicores: number | null
             maxMemoryMb: number | null
-            cpuUsage: (typeof clusterNodeMetrics.$inferSelect)['metrics'] | null
+            /** The newest resource sample; null when the node never reported one. */
+            metrics: ClusterNodeResourceSample | null
             reportedAt: Date | null
         }[],
+        unknown,
+        FleetDatabasePort
+    >
+    readonly listNodeMetricSamples: (
+        nodeId: string,
+        since: Date
+    ) => Effect.Effect<
+        { reportedAt: Date; metrics: ClusterNodeResourceSample }[],
         unknown,
         FleetDatabasePort
     >

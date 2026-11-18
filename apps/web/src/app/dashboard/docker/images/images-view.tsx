@@ -31,8 +31,10 @@ import { PruneImagesDialog } from './_components/prune-images-dialog'
 import { imageColumns } from './columns'
 import {
     IMAGE_PAGE_SIZE,
+    PRUNE_PREVIEW_INPUT,
     imageListInput,
     imageListSort,
+    summarizePrunePreview,
     type DockerImageRow,
 } from './models'
 
@@ -112,6 +114,25 @@ export function ImagesView() {
     const pruneMutation = useDockerPruneImages()
     const pruneError = pruneMutation.error
         ? getErrorMessage(pruneMutation.error)
+        : null
+    // The preview reads the engine's untagged set only while the dialog is open:
+    // the count is the contract's `meta.total`, so it is the whole set, not this
+    // page, and the dialog refuses to prune until that read lands.
+    const previewQuery = useQuery({
+        ...dockerEndpoints.images.list.queryOptions({
+            input: PRUNE_PREVIEW_INPUT,
+        }),
+        enabled: pruneOpen,
+        staleTime: 0,
+    })
+    const preview = previewQuery.data
+        ? summarizePrunePreview(
+              previewQuery.data.data,
+              previewQuery.data.meta.total
+          )
+        : null
+    const previewError = previewQuery.error
+        ? getErrorMessage(previewQuery.error)
         : null
 
     const clearFilters = () => {
@@ -219,6 +240,9 @@ export function ImagesView() {
                 open={pruneOpen}
                 onOpenChange={setPruneOpen}
                 nodeName={nodeName}
+                preview={preview}
+                reading={previewQuery.isFetching}
+                previewError={previewError}
                 pending={pruneMutation.isPending}
                 error={pruneError}
                 onConfirm={async () => {

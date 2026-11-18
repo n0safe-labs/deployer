@@ -4,6 +4,7 @@ import { useSafeQueryParamStatesFromZod } from '@n0safe-labs/use-safe-query-para
 
 import { PageFrame } from '@/components/dashboard'
 import { useIngress } from '@/domains/reachability/hooks'
+import { useCan } from '@/lib/access/permissions'
 import { cn } from '@/lib/utils'
 
 import { LaneRecords } from './_components/lane-records'
@@ -30,6 +31,7 @@ export function NetworkDnsView() {
         history: 'push',
     })
     const ingress = useIngress()
+    const canWrite = useCan('dns.provider:write')
 
     const records = ingress.data?.dns ?? []
     const attention = records.filter((record) => record.status !== 'synced')
@@ -65,7 +67,7 @@ export function NetworkDnsView() {
                                 setQuery({ tab: tab.id })
                             }}
                             className={cn(
-                                'focus-visible:ring-ring inline-flex h-8 shrink-0 items-center rounded-lg px-3 text-sm font-medium whitespace-nowrap transition-colors focus-visible:ring-offset-1 focus-visible:outline-none focus-visible:ring-2',
+                                'focus-visible:ring-ring inline-flex h-8 shrink-0 items-center rounded-lg px-3 text-sm font-medium whitespace-nowrap transition-colors focus-visible:ring-2 focus-visible:ring-offset-1 focus-visible:outline-none',
                                 active
                                     ? 'bg-primary/10 text-primary ring-primary/20 ring-1'
                                     : 'text-muted-foreground hover:bg-muted/50 hover:text-foreground'
@@ -89,7 +91,8 @@ export function NetworkDnsView() {
                 <p className="text-muted-foreground max-w-prose text-sm">
                     Planned from the enabled lanes. The reconciler writes these
                     through the account that owns each zone; one it cannot write
-                    is printed with the exact record to create.
+                    is printed with the exact record to create, and can be
+                    adopted into the zone chosen in Zones.
                 </p>
                 <LaneRecords
                     records={records}
@@ -97,6 +100,14 @@ export function NetworkDnsView() {
                     error={ingress.error}
                     onRetry={() => {
                         void ingress.refetch()
+                    }}
+                    adopt={{
+                        providerId: query.provider,
+                        zoneId: query.zone,
+                        canWrite,
+                        onDone: () => {
+                            void ingress.refetch()
+                        },
                     }}
                 />
             </section>

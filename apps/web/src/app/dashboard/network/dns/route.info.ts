@@ -20,5 +20,11 @@ export const Route = {
         /** Exact record name the provider filters by. */
         q: z.string().default(''),
         page: z.number().int().min(1).default(1),
+        /**
+         * The selected record ids (`wave-3/17` `?sel=`). A selection, not a
+         * filter: it survives reload and a copied link, and the read prunes ids
+         * the current page no longer contains.
+         */
+        sel: z.array(z.string()).default([]),
     }),
 }

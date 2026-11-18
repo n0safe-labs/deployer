@@ -1,6 +1,5 @@
 'use client'
 
-
 import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import { Input } from '@n0safe-labs/ui/components/shadcn/input'
@@ -27,6 +26,7 @@ import {
 import { useCan } from '@/lib/access/permissions'
 import { cn } from '@/lib/utils'
 
+import { isEditableType } from '../_utils/records'
 import { DNS_RECORD_TYPES, Route as dnsRoute } from '../route.info'
 
 import {
@@ -34,7 +34,6 @@ import {
     providerWord,
     type ProviderSummary,
 } from './provider-summary'
-import { isEditableType } from './record-form'
 import { ZoneRecords } from './zone-records'
 
 const PAGE_SIZE = 50
@@ -117,6 +116,7 @@ export function ZonesPanel() {
                                                     provider: account.id,
                                                     zone: '',
                                                     page: 1,
+                                                    sel: [],
                                                 })
                                             }}
                                             className={cn(
@@ -132,7 +132,9 @@ export function ZonesPanel() {
                                                 </span>
                                                 <Status
                                                     model="provider"
-                                                    value={providerWord(account)}
+                                                    value={providerWord(
+                                                        account
+                                                    )}
                                                     size="sm"
                                                 />
                                             </span>
@@ -159,7 +161,7 @@ export function ZonesPanel() {
                         providerId={selected.id}
                         zoneId={query.zone}
                         onSelect={(zoneId) => {
-                            setQuery({ zone: zoneId, page: 1 })
+                            setQuery({ zone: zoneId, page: 1, sel: [] })
                         }}
                         onManageAccounts={openProviders}
                     />
@@ -181,7 +183,7 @@ export function ZonesPanel() {
                         providerId={selected.id}
                         zoneId={query.zone}
                         onSelectZone={(zoneId) => {
-                            setQuery({ zone: zoneId, page: 1 })
+                            setQuery({ zone: zoneId, page: 1, sel: [] })
                         }}
                         onManageAccounts={openProviders}
                         canWrite={canWrite}
@@ -377,14 +379,11 @@ function ZoneRecordBrowser({
                         value={query.type}
                         onValueChange={(next) => {
                             if (next === 'any' || isEditableType(next)) {
-                                setQuery({ type: next, page: 1 })
+                                setQuery({ type: next, page: 1, sel: [] })
                             }
                         }}
                     >
-                        <SelectTrigger
-                            id="record-filter-type"
-                            className="w-36"
-                        >
+                        <SelectTrigger id="record-filter-type" className="w-36">
                             <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
@@ -418,7 +417,7 @@ function ZoneRecordBrowser({
                         size="sm"
                         variant="ghost"
                         onClick={() => {
-                            setQuery({ type: 'any', q: '', page: 1 })
+                            setQuery({ type: 'any', q: '', page: 1, sel: [] })
                         }}
                     >
                         Clear filters
@@ -441,12 +440,16 @@ function ZoneRecordBrowser({
                     void records.refetch()
                 }}
                 onPageChange={(page) => {
-                    setQuery({ page })
+                    setQuery({ page, sel: [] })
                 }}
                 canWrite={canWrite}
                 filterActive={filterActive}
                 onClearFilters={() => {
-                    setQuery({ type: 'any', q: '', page: 1 })
+                    setQuery({ type: 'any', q: '', page: 1, sel: [] })
+                }}
+                selectedIds={query.sel}
+                onSelectionChange={(sel) => {
+                    setQuery({ sel })
                 }}
             />
         </div>

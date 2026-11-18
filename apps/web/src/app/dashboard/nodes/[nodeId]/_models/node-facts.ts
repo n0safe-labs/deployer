@@ -35,8 +35,10 @@ export interface NodeDetail {
     metrics: {
         cpuUsage: number
         memoryUsage: number
-        activeStreams: number
-        queueDepth: number
+        cpuMillicores: number | null
+        memoryTotalMb: number | null
+        memoryUsedMb: number | null
+        runningContainers: number
         reportedAt: string
     } | null
     /** Reserved budget summed from this node's enabled allocations. */

@@ -42,18 +42,10 @@ import { useCan } from '@/lib/access/permissions'
 import { getErrorMessage } from '@/lib/orpc/typed-errors'
 import {
     AuthDashboardNodes,
-    AuthDashboardSettingsAccountSecurity,
 } from '@/routes'
 
-/** The step-up confirmation the two secret mutations require, linked instead of named. */
-function StepUpLink() {
-    const Link = AuthDashboardSettingsAccountSecurity.Link
-    return (
-        <Link className="underline underline-offset-2">
-            verify on the security page
-        </Link>
-    )
-}
+import { RotationDeadlines } from './_components/rotation-deadlines'
+import { StepUpInline } from './_components/step-up-inline'
 
 type Status = 'current' | 'stale' | 'missing'
 
@@ -389,6 +381,8 @@ function SettingsSecretsPage() {
                 })
             )}
 
+            <RotationDeadlines />
+
             <SecretReferencePicker
                 groups={referenceGroups}
                 projectNames={projectNames}
@@ -415,8 +409,13 @@ function SettingsSecretsPage() {
                         {confirming?.kind === 'retire'
                             ? 'values sealed under this generation, and sessions and claims signed with it, stop being accepted on every node. Do this only once every node holds the current generation and the stored credentials have been resealed.'
                             : 'a new generation becomes current and every node takes it in on its next round. The current one stays accepted, so nothing is cut off. Better Auth picks it up at its next restart.'}{' '}
-                        A passkey verification in the last five minutes is
-                        required: <StepUpLink />.
+                        <StepUpInline
+                            action={
+                                confirming?.kind === 'retire'
+                                    ? 'retiring this generation'
+                                    : 'rotating the platform secret'
+                            }
+                        />
                     </>
                 }
                 confirmLabel={

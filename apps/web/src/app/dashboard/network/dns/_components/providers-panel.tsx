@@ -4,7 +4,6 @@ import { useQueryClient } from '@tanstack/react-query'
 import { Plus } from 'lucide-react'
 import { useState } from 'react'
 
-
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 
 import { EmptyState } from '@/components/dashboard'
@@ -20,6 +19,7 @@ import {
     useDNSProviders,
 } from '@/domains/dns-providers/hooks'
 import { useCan } from '@/lib/access/permissions'
+import { notify } from '@/lib/notify'
 
 import {
     AddProviderForm,
@@ -192,9 +192,7 @@ function ProviderCard({
                         {provider.features.dnsManagement
                             ? 'DNS records'
                             : 'none'}
-                        {provider.features.tunnelManagement
-                            ? ' · tunnels'
-                            : ''}
+                        {provider.features.tunnelManagement ? ' · tunnels' : ''}
                     </dd>
                 </div>
             </dl>
@@ -309,14 +307,18 @@ function RemoveProviderButton({ provider }: { provider: ProviderSummary }) {
                 consequence={
                     <span>
                         the stored token is deleted. The console can no longer
-                        read or write this provider&apos;s zones, and any edge or
-                        reconcile step that depends on it stops working. The
+                        read or write this provider&apos;s zones, and any edge
+                        or reconcile step that depends on it stops working. The
                         records already written stay at the provider.
                     </span>
                 }
                 pending={remove.isPending}
                 onConfirm={async () => {
                     await remove.mutateAsync({ params: { id: provider.id } })
+                    notify.done(
+                        `Removed ${provider.name}`,
+                        'The stored token was deleted; records already at the provider stay.'
+                    )
                 }}
             />
         </>

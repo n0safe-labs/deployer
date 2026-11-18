@@ -3,6 +3,10 @@
  * `docker node ls` through the SDK, upserts each node into the local `cluster_nodes` table, and marks previously-seen nodes
  * that vanished as `down` (drift).
  *
+ * It is also the ONE writer of `cluster_node_metrics`: after each sweep it samples the engine's own CPU/memory figures
+ * for this node (`docker info` denominators, per-container stats numerators) so the fleet read and the node history have
+ * a real measurement instead of the mesh link numbers the old heartbeat wrote under CPU/memory names.
+ *
  * Best-effort: an engine/persist failure logs a warning; the platform keeps serving from the last good snapshot. Fully
  * unit-testable with mocks.
  */
@@ -18,6 +22,8 @@ import {
 import type { SwarmClusterShape } from '@deployer/swarm'
 
 import { DatabaseNotReadyReporter } from '../../database/services/db-not-ready'
+
+import { buildNodeResourceSample } from './node-resource-sample'
 
 import type { GlobalClusterNodesRepositoryShape } from '../repositories/global-cluster-nodes.repository'
 
@@ -122,6 +128,80 @@ export class NodeInventoryService extends Context.Service<
             return Effect.forkDetach(this.enroll()).pipe(Effect.asVoid)
         }
 
+        /**
+         * One resource sample for THIS node, written to `cluster_node_metrics`.
+         *
+         * The only writer of that table: the single sample path is the engine's
+         * own figures — `docker info` for the denominators, each running
+         * container's stats for the numerator. Best-effort: the inventory sweep
+         * must keep syncing even when the engine cannot answer, and a node with
+         * no totals writes nothing (no invented 0 %).
+         */
+        private sampleOnce(): Effect.Effect<void, never, DockerEngine> {
+            const { globalClusterNodes } = this
+            return Effect.gen(function* () {
+                const engine = yield* DockerEngine
+                const info = yield* engine.info()
+                const running = yield* engine.containers.list({
+                    filters: { status: ['running'] },
+                })
+
+                let cpuPercent = 0
+                let memoryBytes = 0
+                for (const container of running) {
+                    // `health` is where the engine's CPU-delta arithmetic lives;
+                    // sampling it here keeps one formula, and a container that
+                    // answers no stats contributes nothing rather than a zero.
+                    const health = yield* engine.containers.health(
+                        container.Id
+                    )
+                    cpuPercent += health.resources.cpuUsage ?? 0
+                    memoryBytes += health.resources.memoryUsage ?? 0
+                }
+
+                const sample = buildNodeResourceSample(
+                    {
+                        cpuCount:
+                            typeof info.NCPU === 'number' ? info.NCPU : null,
+                        memoryBytes:
+                            typeof info.MemTotal === 'number'
+                                ? info.MemTotal
+                                : null,
+                    },
+                    {
+                        cpuPercent,
+                        memoryBytes,
+                        containers: running.length,
+                    }
+                )
+                if (sample === null) {
+                    yield* Effect.logDebug(
+                        'Node resource sample skipped: the engine reported no CPU/memory totals'
+                    )
+                    return
+                }
+
+                yield* globalClusterNodes
+                    .recordLocalNodeSample({
+                        ...sample,
+                        reportedAt: new Date(),
+                    })
+                    .pipe(
+                        Effect.catch((failure) =>
+                            Effect.logDebug(
+                                `Node resource sample not persisted: ${failure.message}`
+                            )
+                        )
+                    )
+            }).pipe(
+                Effect.catch((failure) =>
+                    Effect.logDebug(
+                        `Node resource sampling failed: ${failure instanceof Error ? failure.message : String(failure)}`
+                    )
+                )
+            )
+        }
+
         run(): Effect.Effect<never, never, DockerEngine> {
             const { intervalMs, startDelayMs } = this
             return Effect.gen({ self: this }, function* () {
@@ -134,6 +214,7 @@ export class NodeInventoryService extends Context.Service<
                             )
                         )
                     )
+                    yield* this.sampleOnce()
                     yield* Effect.sleep(intervalMs)
                 }
             })

@@ -7,6 +7,7 @@ import { orpc } from '@/lib/orpc'
  */
 export const fleetEndpoints = {
     listServers: orpc.nodes.listServers,
+    metricsHistory: orpc.nodes.metricsHistory,
     setServerCapacity: orpc.nodes.setServerCapacity,
     listAllocations: orpc.nodes.listAllocations,
     listMyAllocations: orpc.nodes.listMyAllocations,

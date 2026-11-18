@@ -1,15 +1,15 @@
 import { z } from 'zod'
 
 // Auto-generated flags - DO NOT EDIT manually, these are synced by dr:build
-export const page = true
-export const layout = true
+export const page = true;
+export const layout = true;
 export const Route = {
     name: 'AuthDashboardDeploymentsDeploymentId',
     params: z.object({
         deploymentId: z.string(),
     }),
     // The ledger filters this run was opened from. They are not read as filters
-    // here; they are carried back to the list by "Back to runs", so returning
+    // here;  they are carried back to the list by "Back to runs", so returning
     // restores the exact scope, search and sort instead of the whole mesh.
     search: z.object({
         project: z.string().optional(),

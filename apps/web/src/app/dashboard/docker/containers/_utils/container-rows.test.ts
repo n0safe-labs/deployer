@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import {
     actionTargets,
+    applyLiveMetrics,
     attentionOf,
     fallbackImageRef,
     filterContainerRows,
@@ -192,6 +193,30 @@ describe('actionTargets', () => {
             'paused',
         ])
         expect(actionTargets('remove', rows)).toHaveLength(3)
+    })
+})
+
+describe('applyLiveMetrics', () => {
+    it('overlays a live reading on a running row only', () => {
+        const rows = [
+            row({ id: 'run', status: 'running' }),
+            row({ id: 'off', status: 'exited', cpuPercent: 3 }),
+            row({ id: 'quiet', status: 'running' }),
+        ]
+        const merged = applyLiveMetrics(
+            rows,
+            new Map([
+                ['run', { cpu: 12, memory: 34 }],
+                ['off', { cpu: 99, memory: 99 }],
+            ])
+        )
+        expect(merged[0]?.cpuPercent).toBe(12)
+        expect(merged[0]?.memoryPercent).toBe(34)
+        // A stopped container has no current reading: its snapshot is not one.
+        expect(merged[1]?.cpuPercent).toBe(3)
+        // No event means unknown, not zero.
+        expect(merged[2]?.cpuPercent).toBeNull()
+        expect(merged[2]?.memoryPercent).toBeNull()
     })
 })
 

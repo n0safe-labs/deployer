@@ -1,10 +1,13 @@
+'use client'
+
 import type { DockerContainer } from '@deployer/contracts-entities'
 import type { DockerContainerInspectDetail } from '@deployer/contracts-entities'
 
 import { Time } from '@/components/dashboard/relative-time'
 import { formatNumber, formatPercent } from '@/lib/format'
 
-import { formatPorts } from '../../_utils/container-rows'
+import { useContainerLiveMetrics } from '../../../_hooks/use-container-live-metrics'
+import { formatPorts, isLive } from '../../_utils/container-rows'
 
 
 import type { ReactNode } from 'react'
@@ -46,9 +49,10 @@ function Ports({ ports }: { ports: DockerContainer['ports'] }) {
 }
 
 /**
- * Overview — what the container is and whether it is well. Live CPU and memory
- * come from the metric writer, which does not exist for this engine yet; the
- * panel says so instead of printing zeros (AUDIT wave-4/11 §2.3, defect 6).
+ * Overview — what the container is and whether it is well. CPU and memory are
+ * the engine's live readings (`use-container-live-metrics`); a container the
+ * metrics writer has not sampled shows `—`, never a snapshot presented as a
+ * current figure or a zero (AUDIT wave-4/11 §2.3).
  */
 export function ContainerOverviewTab({
     detail,
@@ -59,6 +63,15 @@ export function ContainerOverviewTab({
     inspectDetail: DockerContainerInspectDetail | null
     inspectLoading: boolean
 }) {
+    const liveContainer = isLive(detail)
+    const { byContainerId, lastAt } = useContainerLiveMetrics({
+        containerId: detail.id,
+        enabled: liveContainer,
+    })
+    const live = liveContainer
+        ? (byContainerId.get(detail.id) ?? null)
+        : null
+
     return (
         <div className="space-y-6">
             <section className="space-y-3">
@@ -114,23 +127,30 @@ export function ContainerOverviewTab({
                 <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
                     <Fact label="CPU share">
                         <span className="tabular-nums">
-                            {formatPercent(detail.cpuPercent, {
-                                scale: 'percent',
-                            })}
+                            {formatPercent(live?.cpu, { scale: 'percent' })}
                         </span>
                     </Fact>
                     <Fact label="Memory share">
                         <span className="tabular-nums">
-                            {formatPercent(detail.memoryPercent, {
-                                scale: 'percent',
-                            })}
+                            {formatPercent(live?.memory, { scale: 'percent' })}
                         </span>
+                    </Fact>
+                    <Fact label="Last sample">
+                        {live && lastAt ? (
+                            <Time iso={lastAt} />
+                        ) : (
+                            <span className="text-muted-foreground">
+                                No sample received
+                            </span>
+                        )}
                     </Fact>
                 </dl>
                 <p className="text-muted-foreground text-sm">
-                    Live CPU and memory are not collected on this engine yet.
-                    The values above are the only reading the engine reports;
-                    where it reports nothing this page shows — rather than 0.
+                    {live
+                        ? 'Live CPU and memory come from the engine metrics stream, one sample per interval — not a stored history.'
+                        : liveContainer
+                          ? 'No current sample is available for this container, so the panel shows — rather than a snapshot that would read as current.'
+                          : 'This container is not running, so the engine reports no current CPU or memory for it.'}
                 </p>
             </section>
 

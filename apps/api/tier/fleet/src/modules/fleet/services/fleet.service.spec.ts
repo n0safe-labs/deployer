@@ -56,7 +56,7 @@ function mkServerRow(overrides: Record<string, unknown> = {}) {
         swarmNodeId: 'swarm-1',
         maxCpuMillicores: 4000,
         maxMemoryMb: 8192,
-        cpuUsage: null,
+        metrics: null,
         reportedAt: null,
         ...overrides,
     }
@@ -216,9 +216,7 @@ describe('FleetService', () => {
         })
 
         it('reports metrics as null when none were reported', async () => {
-            repo.listServersWithMetrics.mockResolvedValue([
-                mkServerRow({ cpuUsage: null }),
-            ])
+            repo.listServersWithMetrics.mockResolvedValue([mkServerRow()])
 
             const { items } = await run(service.listServers())
 
@@ -226,10 +224,17 @@ describe('FleetService', () => {
             expect(items[0]?.lastSeenAt).toBe('2026-09-17T10:00:00.000Z')
         })
 
-        it('defaults missing metric fields to zero rather than undefined', async () => {
+        it('passes the engine sample through with its own timestamp', async () => {
             repo.listServersWithMetrics.mockResolvedValue([
                 mkServerRow({
-                    cpuUsage: { cpuUsage: 12 },
+                    metrics: {
+                        cpuUsage: 0.12,
+                        memoryUsage: 0.4,
+                        cpuMillicores: 4000,
+                        memoryTotalMb: 8192,
+                        memoryUsedMb: 3276,
+                        runningContainers: 3,
+                    },
                     reportedAt: iso('2026-09-17T11:00:00.000Z'),
                 }),
             ])
@@ -237,10 +242,12 @@ describe('FleetService', () => {
             const { items } = await run(service.listServers())
 
             expect(items[0]?.metrics).toEqual({
-                cpuUsage: 12,
-                memoryUsage: 0,
-                activeStreams: 0,
-                queueDepth: 0,
+                cpuUsage: 0.12,
+                memoryUsage: 0.4,
+                cpuMillicores: 4000,
+                memoryTotalMb: 8192,
+                memoryUsedMb: 3276,
+                runningContainers: 3,
                 reportedAt: '2026-09-17T11:00:00.000Z',
             })
         })

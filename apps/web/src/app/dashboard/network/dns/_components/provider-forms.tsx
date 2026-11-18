@@ -20,6 +20,7 @@ import {
     useReplaceDNSProviderToken,
     useUpdateDNSProvider,
 } from '@/domains/dns-providers/hooks'
+import { notify } from '@/lib/notify'
 
 import type { ProviderSummary } from './provider-summary'
 
@@ -47,8 +48,7 @@ function messageOf(error: unknown): string {
 export function AddProviderForm({ onClose }: { onClose: () => void }) {
     const create = useCreateDNSProvider()
     const [name, setName] = useState('')
-    const [providerType, setProviderType] =
-        useState<ProviderType>('cloudflare')
+    const [providerType, setProviderType] = useState<ProviderType>('cloudflare')
     const [apiToken, setApiToken] = useState('')
     const [accountEmail, setAccountEmail] = useState('')
     const [failure, setFailure] = useState<string | null>(null)
@@ -61,8 +61,14 @@ export function AddProviderForm({ onClose }: { onClose: () => void }) {
                 providerType,
                 apiToken,
                 accountEmail:
-                    accountEmail.trim() === '' ? undefined : accountEmail.trim(),
+                    accountEmail.trim() === ''
+                        ? undefined
+                        : accountEmail.trim(),
             })
+            notify.done(
+                `Added ${name}`,
+                'The token was verified before it was stored.'
+            )
             onClose()
         } catch (error) {
             setFailure(messageOf(error))
@@ -205,9 +211,17 @@ export function ReplaceTokenForm({
                 params: { id: provider.id },
                 body: { apiToken },
             })
+            notify.done(
+                `Token replaced for ${provider.name}`,
+                'The new token answered before it was stored.'
+            )
             onClose()
         } catch (error) {
-            setFailure(messageOf(error))
+            // The API verifies before it writes: a rejection is a no-op, and the
+            // operator needs to know that, not fear they just broke the edge.
+            setFailure(
+                `The new token was rejected, so the current token is still in use — ${messageOf(error)}`
+            )
         }
     }
 
@@ -306,6 +320,7 @@ export function ProviderSettingsForm({
                     features: { dnsManagement, tunnelManagement },
                 },
             })
+            notify.done(`Saved ${name}`, 'Account settings updated.')
             onClose()
         } catch (error) {
             setFailure(messageOf(error))
@@ -346,10 +361,7 @@ export function ProviderSettingsForm({
                     disabled={update.isPending}
                     onCheckedChange={setIsActive}
                 />
-                <label
-                    htmlFor={activeId}
-                    className="text-sm font-normal"
-                >
+                <label htmlFor={activeId} className="text-sm font-normal">
                     Active — the reconciler and the edge may use this account
                 </label>
             </div>
@@ -373,10 +385,7 @@ export function ProviderSettingsForm({
                     disabled={update.isPending}
                     onCheckedChange={setTunnelManagement}
                 />
-                <label
-                    htmlFor={tunnelsId}
-                    className="text-sm font-normal"
-                >
+                <label htmlFor={tunnelsId} className="text-sm font-normal">
                     Manage tunnels
                 </label>
             </div>

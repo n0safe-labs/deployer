@@ -34,11 +34,31 @@ export const fleetAdmissionRequestStatusSchema = z.enum([
 ])
 
 export const fleetNodeMetricSchema = z.object({
+    /** Container CPU as a fraction of the node's total CPU (0…1), sampled from the engine. */
     cpuUsage: z.number().min(0).max(1),
+    /** Container memory as a fraction of the node's total memory (0…1). */
     memoryUsage: z.number().min(0).max(1),
-    activeStreams: z.number().int().min(0),
-    queueDepth: z.number().int().min(0),
+    /** The CPU total the fraction was taken against; null when the engine reported none. */
+    cpuMillicores: z.number().int().min(0).nullable(),
+    memoryTotalMb: z.number().int().min(0).nullable(),
+    memoryUsedMb: z.number().int().min(0).nullable(),
+    /** Running containers at sample time — the denominator behind the fractions. */
+    runningContainers: z.number().int().min(0),
     reportedAt: z.string(),
+})
+
+/** One bucket of the node's sampled resources; a bucket with no sample is `null`, never `0`. */
+const fleetNodeMetricPointSchema = z.object({
+    at: z.string(),
+    cpuUsage: z.number().min(0).max(1).nullable(),
+    memoryUsage: z.number().min(0).max(1).nullable(),
+})
+
+const fleetNodeMetricsHistorySchema = z.object({
+    nodeId: z.string(),
+    windowMinutes: z.number().int().min(5).max(1_440),
+    /** Oldest first, one row per bucket; a missing reading is `null` so the chart draws a gap. */
+    points: z.array(fleetNodeMetricPointSchema),
 })
 
 export const fleetServerSummarySchema = z.object({
@@ -308,11 +328,35 @@ export const fleetSetServerCapacityContract = fleetServerSummaryOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+/**
+ * The node's own resource history: the samples the writer recorded, bucketed so
+ * the console never has to re-derive time arithmetic. A node with no writer
+ * reports an empty list, never fabricated points.
+ */
+const fleetNodeMetricsHistoryOps = standard.zod(
+    fleetNodeMetricsHistorySchema,
+    'fleetNodeMetricsHistory'
+)
+
+const listFleetMetricsQuerySchema = z.object({
+    serverNodeId: z.string(),
+    windowMinutes: z.number().int().min(5).max(1_440).default(60),
+})
+
+export const fleetListMetricsHistoryContract = fleetNodeMetricsHistoryOps
+    .list()
+    .path('/servers/metrics')
+    .input(listFleetMetricsQuerySchema)
+    .output((b) => b.body(fleetNodeMetricsHistorySchema))
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 export const nodesContract = oc
     .meta(openapi({ tags: ['Nodes'], prefix: '/nodes' }))
     .router({
         listServers: fleetListServersContract,
         setServerCapacity: fleetSetServerCapacityContract,
+        metricsHistory: fleetListMetricsHistoryContract,
         listAllocations: fleetListAllocationsContract,
         listMyAllocations: fleetListMyAllocationsContract,
         upsertAllocation: fleetUpsertAllocationContract,

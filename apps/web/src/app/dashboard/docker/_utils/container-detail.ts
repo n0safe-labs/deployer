@@ -1,11 +1,7 @@
 import type {
     DockerContainer,
     DockerContainerInspectDetail,
-    DockerContainerMetricPoint,
 } from '@deployer/contracts-entities'
-
-export const METRIC_CHART_WINDOW_SIZE = 40
-export const METRIC_HISTORY_LIMIT = 120
 
 export type ContainerOrchestrator = 'compose' | 'swarm' | 'kubernetes'
 export type LayerStatus = 'verified' | 'cached' | 'warning' | 'pending'
@@ -68,66 +64,6 @@ export function buildFallbackContainer(
         createdAt: generatedAt,
         updatedAt: generatedAt,
     }
-}
-
-/** Flat 24-minute baseline built from the container's current CPU/memory, replaced as live points arrive. */
-export function buildBaseMetrics(
-    detail: Pick<DockerContainer, 'cpuPercent' | 'memoryPercent'>,
-    now = Date.now()
-): DockerContainerMetricPoint[] {
-    const cpu = detail.cpuPercent ?? 0
-    const memory = detail.memoryPercent ?? 0
-    return Array.from({ length: 24 }).map((_, index) => ({
-        at: new Date(now - (23 - index) * 60_000).toISOString(),
-        cpu,
-        memory,
-        networkRxKb: 0,
-        networkTxKb: 0,
-        ioReadKb: 0,
-        ioWriteKb: 0,
-    }))
-}
-
-export function summarizeMetrics(points: DockerContainerMetricPoint[]) {
-    const cpu = points.map((point) => point.cpu)
-    const memory = points.map((point) => point.memory)
-    const rx = points.map((point) => point.networkRxKb)
-    const tx = points.map((point) => point.networkTxKb)
-    const peak = (series: number[]) =>
-        series.length > 0 ? Math.max(...series) : 0
-    const current = (series: number[]) => series[series.length - 1] ?? 0
-    const total = (series: number[]) =>
-        series.reduce((sum, value) => sum + value, 0)
-
-    return {
-        cpuPeak: peak(cpu),
-        memPeak: peak(memory),
-        rxPeak: peak(rx),
-        txPeak: peak(tx),
-        cpuCurrent: current(cpu),
-        memCurrent: current(memory),
-        rxCurrent: current(rx),
-        txCurrent: current(tx),
-        rxTotal: total(rx),
-        txTotal: total(tx),
-    }
-}
-
-export function buildMetricChartData(points: DockerContainerMetricPoint[]) {
-    const parse = (timestamp: string): number => {
-        const parsed = Date.parse(timestamp)
-        return Number.isNaN(parsed) ? 0 : parsed
-    }
-
-    return [...points]
-        .sort((left, right) => parse(left.at) - parse(right.at))
-        .slice(-METRIC_CHART_WINDOW_SIZE)
-        .map((point, index) => ({
-            tick: `${point.at.slice(11, 19)}.${point.at.slice(20, 21)}`,
-            index,
-            cpu: Number(point.cpu.toFixed(1)),
-            memory: Number(point.memory.toFixed(1)),
-        }))
 }
 
 export function resolveOrchestrator(

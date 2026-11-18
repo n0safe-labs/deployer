@@ -1,17 +1,24 @@
 'use client'
 
+import { useState } from 'react'
+
 import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
+import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 
 import type { IngressState } from '@deployer/fleet-contracts/modules/reachability/index'
 
 import { EmptyState } from '@/components/dashboard'
 import { DataTableShell } from '@/components/data-table/DataTableShell'
+import {
+    useCloudflareCheckRecord,
+    useCloudflareZones,
+} from '@/domains/dns-providers/hooks'
 import { AuthDashboardNetwork } from '@/routes'
-
 
 import { CopyButton } from '../../_components/copy-button'
 import { LANE_COPY } from '../../_components/network-copy'
 
+import { AdoptRecordPanel, type AdoptedAnswers } from './adopt-record'
 import { RecordStateWord, type RecordState } from './record-state'
 
 type LaneRecord = IngressState['dns'][number]
@@ -22,11 +29,22 @@ const STATE: Record<LaneRecord['status'], RecordState> = {
     error: 'failed',
 }
 
+function messageOf(error: unknown): string {
+    return error instanceof Error && error.message
+        ? error.message
+        : 'The zone could not be read.'
+}
+
 /**
  * The record sets the lanes planned, read-only: the reconciler writes them
  * through the account that owns each zone, so this table is evidence, not a
  * writer. `manual` carries the exact record to create; `failed` carries the
  * provider's message.
+ *
+ * The one exception is adoption: when a zone is selected (`?provider=&zone=`)
+ * and the operator may write, a record the reconciler could not converge can be
+ * adopted here — with the zone's current answers read first, so an existing
+ * value is Keep-or-Replace rather than an overwrite (`wave-3/16` §4 #4).
  */
 export function LaneRecords({
     records,
@@ -34,19 +52,76 @@ export function LaneRecords({
     isFetching,
     error,
     onRetry,
+    adopt,
 }: {
     records: readonly LaneRecord[]
     isLoading: boolean
     isFetching?: boolean
     error: unknown
     onRetry: () => void
+    adopt?: {
+        providerId: string
+        zoneId: string
+        canWrite: boolean
+        /** The zone changed: re-read the lane records. */
+        onDone: () => void
+    }
 }) {
+    const check = useCloudflareCheckRecord()
+    const zones = useCloudflareZones(adopt?.providerId ?? undefined)
+    const [adopting, setAdopting] = useState<string | null>(null)
+    const [checked, setChecked] = useState<AdoptedAnswers | null>(null)
+    const [checkError, setCheckError] = useState<string | null>(null)
+
+    const zone =
+        adopt === undefined
+            ? undefined
+            : zones.data?.zones.find((entry) => entry.id === adopt.zoneId)
+
+    function keyOf(record: LaneRecord): string {
+        return `${record.lane}:${record.name}`
+    }
+
+    function checkAgain(record: LaneRecord) {
+        if (adopt === undefined) return
+        setChecked(null)
+        setCheckError(null)
+        check.mutate(
+            {
+                params: { providerId: adopt.providerId, zoneId: adopt.zoneId },
+                query: { recordName: record.name, recordType: record.type },
+            },
+            {
+                onSuccess: (answer) => {
+                    setChecked(answer)
+                },
+                onError: (cause) => {
+                    setCheckError(messageOf(cause))
+                },
+            }
+        )
+    }
+
+    function toggle(record: LaneRecord) {
+        const key = keyOf(record)
+        if (adopting === key) {
+            setAdopting(null)
+            setChecked(null)
+            setCheckError(null)
+            return
+        }
+        setAdopting(key)
+        setChecked(null)
+        setCheckError(null)
+        checkAgain(record)
+    }
+
     return (
         <DataTableShell
             label="Lane records"
             caption="The DNS records the enabled lanes need, as last reported"
             rows={records}
-            rowKey={(record) => `${record.lane}:${record.name}`}
+            rowKey={keyOf}
             mobileFamily="B"
             isLoading={isLoading}
             isFetching={isFetching}
@@ -61,6 +136,65 @@ export function LaneRecords({
                         href: AuthDashboardNetwork(),
                     }}
                 />
+            }
+            rowActionsHeader={
+                !adopt?.canWrite ? undefined : 'Action'
+            }
+            rowActions={
+                !adopt?.canWrite
+                    ? undefined
+                    : (record) => {
+                          if (record.status === 'synced') return null
+                          if (zone === undefined) {
+                              return (
+                                  <span className="text-muted-foreground text-xs">
+                                      Choose a zone in Zones to adopt this
+                                      record
+                                  </span>
+                              )
+                          }
+                          return (
+                              <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  aria-expanded={adopting === keyOf(record)}
+                                  disabled={check.isPending}
+                                  onClick={() => {
+                                      toggle(record)
+                                  }}
+                              >
+                                  Adopt…
+                              </Button>
+                          )
+                      }
+            }
+            subRow={(record) =>
+                adopt === undefined ||
+                !adopt.canWrite ||
+                zone === undefined ||
+                adopting !== keyOf(record) ? null : (
+                    <AdoptRecordPanel
+                        providerId={adopt.providerId}
+                        zoneId={adopt.zoneId}
+                        zoneName={zone.name}
+                        planned={{
+                            name: record.name,
+                            type: record.type,
+                            contents: record.contents,
+                        }}
+                        checked={checked}
+                        checkError={checkError}
+                        checking={check.isPending}
+                        onClose={() => {
+                            setAdopting(null)
+                            setChecked(null)
+                        }}
+                        onRetry={() => {
+                            checkAgain(record)
+                        }}
+                        onDone={adopt.onDone}
+                    />
+                )
             }
             columns={[
                 {

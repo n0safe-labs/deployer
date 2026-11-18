@@ -7,6 +7,7 @@ import {
 } from '@deployer/nest-schema/global/fleet/cluster'
 
 import { FleetInvalid, FleetNotFound } from '../../../core/fleet.errors'
+import { bucketNodeSamples } from './node-metrics-history'
 
 import type { FleetRepositoryShape } from '../repositories/fleet.repository'
 
@@ -40,9 +41,6 @@ const toServerSummary = <M>(
         allocationSummary: summary,
     }
 }
-
-/** The metric columns are nullable in the database even though the row type says `number`. */
-const metricValue = (value: number | null | undefined): number => value ?? 0
 
 const toAllocation = (row: AllocationRow, serverUrl: string | null) => {
     return {
@@ -92,7 +90,7 @@ export class FleetServiceImpl {
             const rows = yield* this.repository.listServersWithMetrics()
 
             const items = rows.map((row) => {
-                const metrics = row.cpuUsage
+                const sample = row.metrics
                 return {
                     nodeId: row.nodeId,
                     serverUrl: row.serverUrl,
@@ -105,17 +103,19 @@ export class FleetServiceImpl {
                     swarmNodeId: row.swarmNodeId ?? null,
                     maxCpuMillicores: row.maxCpuMillicores,
                     maxMemoryMb: row.maxMemoryMb,
-                    metrics: metrics
-                        ? {
-                              cpuUsage: metricValue(metrics.cpuUsage),
-                              memoryUsage: metricValue(metrics.memoryUsage),
-                              activeStreams: metricValue(metrics.activeStreams),
-                              queueDepth: metricValue(metrics.queueDepth),
-                              reportedAt: row.reportedAt
-                                  ? row.reportedAt.toISOString()
-                                  : new Date().toISOString(),
-                          }
-                        : null,
+                    // No sample and no timestamp is `null`, never a figure dated "now".
+                    metrics:
+                        sample !== null && row.reportedAt !== null
+                            ? {
+                                  cpuUsage: sample.cpuUsage,
+                                  memoryUsage: sample.memoryUsage,
+                                  cpuMillicores: sample.cpuMillicores,
+                                  memoryTotalMb: sample.memoryTotalMb,
+                                  memoryUsedMb: sample.memoryUsedMb,
+                                  runningContainers: sample.runningContainers,
+                                  reportedAt: row.reportedAt.toISOString(),
+                              }
+                            : null,
                     allocationSummary: {
                         services: 0,
                         cpuMillicores: 0,
@@ -158,6 +158,28 @@ export class FleetServiceImpl {
                     pageSize: Math.max(items.length, 1),
                     hasMore: false,
                 },
+            }
+        })
+    }
+
+    /**
+     * The node's sampled resource history, bucketed for a chart. Reads the one
+     * table the sampler writes (`cluster_node_metrics`, version 2) and never
+     * synthesises a point: an empty window is an empty list.
+     */
+    metricsHistory(input: { serverNodeId: string; windowMinutes?: number }) {
+        return Effect.gen({ self: this }, function* () {
+            const windowMinutes = input.windowMinutes ?? 60
+            const end = new Date()
+            const start = new Date(end.getTime() - windowMinutes * 60_000)
+            const samples = yield* this.repository.listNodeMetricSamples(
+                input.serverNodeId,
+                start
+            )
+            return {
+                nodeId: input.serverNodeId,
+                windowMinutes,
+                points: bucketNodeSamples(samples, { end, windowMinutes }),
             }
         })
     }
@@ -446,6 +468,7 @@ export class FleetServiceImpl {
 export type FleetServiceShape = Pick<
     FleetServiceImpl,
     | 'listServers'
+    | 'metricsHistory'
     | 'setServerCapacity'
     | 'listAllocations'
     | 'listMyAllocations'

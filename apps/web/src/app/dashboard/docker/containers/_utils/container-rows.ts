@@ -76,6 +76,28 @@ export function toContainerRow(
     }
 }
 
+/**
+ * Overlay the latest live metric reading on the rows it describes. Only a live
+ * container can have current CPU/memory: a stopped one keeps a snapshot that
+ * would read as a current figure, so its live columns stay empty. A container
+ * the writer has not reported keeps `null`, never `0`.
+ */
+export function applyLiveMetrics(
+    rows: readonly ContainerRow[],
+    latest: ReadonlyMap<string, { cpu: number; memory: number }>
+): ContainerRow[] {
+    if (latest.size === 0) return [...rows]
+    return rows.map((row) => {
+        const reading = isLive(row) ? latest.get(row.id) : undefined
+        if (!reading) return row
+        return {
+            ...row,
+            cpuPercent: reading.cpu,
+            memoryPercent: reading.memory,
+        }
+    })
+}
+
 export interface Attention {
     /** 0 is worst; ties fall back to the most recently updated row. */
     rank: number

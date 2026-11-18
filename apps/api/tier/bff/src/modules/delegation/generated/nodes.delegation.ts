@@ -50,6 +50,14 @@ export class NodesDelegationController {
 		});
 	}
 
+	@Implement(nodesContract.metricsHistory)
+	metricsHistory() {
+		return procedure(nodesContract.metricsHistory).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("fleet", nodesContract).metricsHistory(input);
+		});
+	}
+
 	@Implement(nodesContract.setServerCapacity)
 	setServerCapacity() {
 		return procedure(nodesContract.setServerCapacity).effect(function* ({ input }) {

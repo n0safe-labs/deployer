@@ -42,6 +42,17 @@ export class FleetController {
             })
     }
 
+    @Implement(nodesContract.metricsHistory)
+    metricsHistory() {
+        return procedure(nodesContract.metricsHistory)
+            .use(requireAuth())
+            .use(accessRequired(Node.can('read')))
+            .effect(function* ({ input }) {
+                const fleet = yield* FleetService
+                return yield* fleet.metricsHistory(input)
+            })
+    }
+
     @Implement(nodesContract.setServerCapacity)
     setServerCapacity() {
         return procedure(nodesContract.setServerCapacity)

@@ -29,6 +29,7 @@ import { useDirtyGuard } from '@/components/forms/use-dirty-guard'
 import { useClusterTasks } from '@/domains/cluster/hooks'
 import {
     useDeleteFleetAllocation,
+    useFleetMetricsHistory,
     useSetFleetServerCapacity,
     useUpsertFleetAllocation,
 } from '@/domains/fleet/hooks'
@@ -41,6 +42,8 @@ import {
     formatMemory as memoryText,
 } from '../../_utils/capacity'
 import { movingTaskCount } from '../../_utils/node-lifecycle-guard'
+
+import { NodeUsageHistory } from './node-usage-history'
 
 import type { AllocationRow, NodeDetail } from '../_models/node-facts'
 
@@ -778,6 +781,9 @@ export function NodeCapacityTab({
         (row) => !row.isEnabled
     )
     const metrics = node.metrics
+    // The node's own pressure history: the same table the fleet row's newest
+    // sample comes from, read for the last hour and bucketed by the API.
+    const history = useFleetMetricsHistory({ serverNodeId: node.nodeId })
     const overCommitted =
         (node.maxCpuMillicores !== null &&
             node.maxCpuMillicores - node.allocationSummary.cpuMillicores < 0) ||
@@ -912,23 +918,19 @@ export function NodeCapacityTab({
                 </div>
 
                 <p className="text-muted-foreground text-xs">
-                    {metrics === null ? (
-                        'The node has never reported a measurement, so the tick is absent — not zero.'
-                    ) : (
-                        <>
-                            Measured <Time iso={metrics.reportedAt} />:{' '}
-                            {formatPercent(metrics.cpuUsage, {
-                                scale: 'fraction',
-                            })}{' '}
-                            CPU,{' '}
-                            {formatPercent(metrics.memoryUsage, {
-                                scale: 'fraction',
-                            })}{' '}
-                            memory, {formatNumber(metrics.activeStreams)} active
-                            streams.
-                        </>
-                    )}
+                    {metrics === null
+                        ? 'The node has never reported a measurement, so the tick is absent — not zero.'
+                        : `The tick is the newest engine sample, taken ${formatPercent(metrics.cpuUsage, { scale: 'fraction' })} CPU and ${formatPercent(metrics.memoryUsage, { scale: 'fraction' })} memory.`}
                 </p>
+
+                <NodeUsageHistory
+                    points={history.data?.points}
+                    windowMinutes={history.data?.windowMinutes ?? 60}
+                    latest={metrics}
+                    isLoading={history.isLoading}
+                    isError={history.isError}
+                    onRetry={() => void history.refetch()}
+                />
             </section>
 
             <section className="space-y-3">

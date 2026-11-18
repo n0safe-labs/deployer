@@ -19,7 +19,9 @@ import {
     useCloudflareCreateRecord,
     useCloudflareUpdateRecord,
 } from '@/domains/dns-providers/hooks'
+import { notify } from '@/lib/notify'
 
+import { contentError, isEditableType } from '../_utils/records'
 import { DNS_RECORD_TYPES, type DnsRecordType } from '../route.info'
 
 export interface EditableRecord {
@@ -29,10 +31,6 @@ export interface EditableRecord {
     content: string
     ttl: number
     proxied?: boolean
-}
-
-export function isEditableType(type: string): type is DnsRecordType {
-    return DNS_RECORD_TYPES.some((allowed) => allowed === type)
 }
 
 function messageOf(error: unknown): string {
@@ -97,11 +95,21 @@ export function RecordForm({
                     params: { providerId, zoneId },
                     body,
                 })
+                notify.done(
+                    `Created ${type} ${name}`,
+                    `Written to ${zoneName}.`
+                )
             } else {
+                // `PATCH` on the same id: the row keeps its identity, so nothing
+                // that resolves the name sees it disappear (`wave-3/16` §4 #1).
                 await update.mutateAsync({
                     params: { providerId, zoneId, id: record.id },
                     body,
                 })
+                notify.done(
+                    `Updated ${type} ${name}`,
+                    `Edited in place in ${zoneName}.`
+                )
             }
             onClose()
         } catch (error) {
@@ -146,7 +154,7 @@ export function RecordForm({
                 </Select>
                 <p className="text-muted-foreground text-xs">
                     {editing
-                        ? 'The type cannot change; a different type is a new record.'
+                        ? 'Saved over this record: the type and the name stay, and nothing is deleted first.'
                         : 'A, AAAA, CNAME or TXT.'}
                 </p>
             </div>
@@ -182,9 +190,7 @@ export function RecordForm({
                             : 'The text value.'
                 }
                 required
-                validate={(value) =>
-                    value.trim() === '' ? 'A record needs a value.' : undefined
-                }
+                validate={(value) => contentError(type, value)}
             >
                 <Input
                     value={content}

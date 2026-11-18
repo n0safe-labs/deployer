@@ -26,7 +26,9 @@ import type {
 import type { ReactNode } from 'react'
 
 const UNKNOWN_RESOURCES =
-    'The engine did not report CPU or memory usage for this container.'
+    'No CPU or memory reading for this container: the engine reported none, or it is not running.'
+const RESOURCES_SOURCE =
+    'CPU share · memory share, from the engine metrics stream. Tinted above 80%.'
 
 function ResourcesCell({ row }: { row: ContainerRow }) {
     if (row.cpuPercent === null && row.memoryPercent === null)
@@ -35,10 +37,11 @@ function ResourcesCell({ row }: { row: ContainerRow }) {
                 —
             </span>
         )
+    const hot = (row.cpuPercent ?? 0) >= 80 || (row.memoryPercent ?? 0) >= 80
     return (
         <span
-            className="tabular-nums"
-            title="CPU share · memory share of the container limit"
+            className={hot ? 'text-destructive tabular-nums' : 'tabular-nums'}
+            title={RESOURCES_SOURCE}
         >
             {formatPercent(row.cpuPercent, { scale: 'percent' })} ·{' '}
             {formatPercent(row.memoryPercent, { scale: 'percent' })}
