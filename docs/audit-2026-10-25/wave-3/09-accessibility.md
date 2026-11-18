@@ -3,7 +3,7 @@
 Baseline: wave-1 [13](../13-accessibility.md), wave-2 [26](../proposals/26-accessibility-programme.md)
 and [50](../proposals/50-states-resilience.md), plus `src/e2e/a11y.e2e.spec.ts`. Wave 2 landed the
 single `<main tabIndex={-1}>` per shell, skip link, inlined `SidebarInset` `div`, rail `aria-current`,
-sign-in `h1` and `scope="col"`. What remains lives in `CardTitle`, `Command`, `Table`,
+sign-in `h1` and `scope="col"`; what remains lives in `CardTitle`, `Command`, `Table`,
 `DataTableColumnHeader`, `Field` and one CSS block, so every page inherits it. Contrast is computed
 from the OKLCH tokens in `vendor/packages/ui/src/styles/globals.css`.
 
@@ -19,9 +19,6 @@ mid-incident, so accessibility *is* the interaction model, not a checklist appen
   clears 3:1; decoration does not need to.
 - **Floors.** 12 px / 1.45 text, 4.5:1, 24 × 24 targets (44 × 44 coarse), motion ≤120 ms and
   removable, no information by colour alone.
-
-These are also *modes*: focus mode, high contrast and reduced motion are preferences, not stylesheets
-bolted on. The operator is keyboard-only or screen-reader, deciding whether to roll back.
 
 ## 2. Page organisation: the semantic layer
 
@@ -40,19 +37,16 @@ body
 
 Budgets: one `main`, ≤1 `banner`, ≤3 named `nav`; `PageHeader` owns the single `h1` per entity layout,
 auth's card title is its `h1`, `SetupWizard` owns setup's; no tab renders a second `PageHeader`; no
-level skips. `CardTitle` is a `div` (`card.tsx:36`), so analytics, settings and security cards
-contribute no headings: make `h2` the default with an `as` prop. Every `<nav>` is named with
-`aria-current="page"` on its active link (`SectionNav.tsx:45-62`); the rail is still `SidebarContent`
-in a `div` (`DashboardSidebar.tsx:209`) and `service-config-subnav.tsx:59` is unnamed.
+level skips. `CardTitle` is a `div` (`card.tsx:36`), so make `h2` the default with an `as` prop. Every
+`<nav>` is named with `aria-current="page"` on its active link (`SectionNav.tsx:45-62`); the rail is
+still `SidebarContent` in a `div` (`DashboardSidebar.tsx:209`), `service-config-subnav.tsx:59` unnamed.
 
-### Focus order and traps
+### Focus, traps and keyboard coverage
 
 Skip link → `main` → rail → breadcrumbs → scope → ⌘K → page actions → content. A route change today
 keeps focus on the last click and announces nothing: focus the new `h1` and announce the title once.
 `HeaderLiveStatus.tsx:75-77` is a read-only indicator in the tab order; remove it. Traps stay
-Radix-owned: trap, Escape, labelled title, return to trigger. No hand-rolled trap.
-
-### Keyboard coverage: every action
+Radix-owned: trap, Escape, labelled title, return to trigger; no hand-rolled trap.
 
 | Action class | Today | Target |
 |---|---|---|
@@ -63,9 +57,6 @@ Radix-owned: trap, Escape, labelled title, return to trigger. No hand-rolled tra
 | Forms | none | `⌘Enter` submits, focuses first invalid |
 | Streams | none | `p` pauses follow, announces buffer count |
 
-If a pointer can do it a key can reach it; if a key can destroy it, the key leads into confirmation.
-Every binding registers in the one registry (39), including the table cursor.
-
 ### Forms and error association
 
 `FormField` already injects `aria-invalid`/`aria-describedby`
@@ -73,32 +64,29 @@ Every binding registers in the one registry (39), including the table cursor.
 one rule: **an error lives in the field, never in a toast**. Required fields get `aria-required` plus a
 visible marker; submit focuses the first invalid; `select`/`textarea` come into `FormField`, then
 `admin/providers/_components/text-field.tsx` and `docker/.../form-primitives.tsx` are deleted. A save
-bar may report outcome; it may not be the only place a field explains itself.
+bar may report outcome, never be the only place a field explains itself.
 
-### Tables
+### Tables and charts
 
 Name every table (sr-only `<caption>` or `aria-label` on the `<table>`), default `scope="col"` on
-`TableHead`, make the identifying cell `<th scope="row">`, put `aria-sort` on sortable headers, and
-give a clipped scrollport `tabIndex={0}` plus a label. Three regions need it: `nodes-table.tsx:92-101`,
-`deployments-table.tsx:73-102`, and every `DataTable` (`data-table.tsx:1502` labels a `div`, not the
+`TableHead`, make the identifying cell `<th scope="row">`, put `aria-sort` on sortable headers, and give
+a clipped scrollport `tabIndex={0}` plus a label. Three regions need it: `nodes-table.tsx:92-101`,
+`deployments-table.tsx:73-102` and every `DataTable` (`data-table.tsx:1502` labels a `div`, not the
 table). `aria-selected` on a `<tr>` (`data-table.tsx:1792,1870,1944`) is invalid for role `row`: use
-`data-state` plus a selection announcement. `containers-table.tsx:60-84` is the model.
+`data-state` plus an announcement. `containers-table.tsx:60-84` is the model.
 
-### Charts
-
-A chart is a picture of a table. `ChartFrame` requires a `summary` sentence **or** a data table, and
-the table toggle is a real control, not a hover affordance. Only `deployment-activity-card.tsx:104-105`
-qualifies; `reports-panel.tsx` and `docker/.../overview-tab.tsx` have neither. `Sparkline` stays
-`aria-hidden` with its value as text. No chart ships as canvas-only colour.
+A chart is a picture of a table. `ChartFrame` requires a `summary` sentence **or** a data table, and the table
+toggle is a real control, not a hover affordance. Only `deployment-activity-card.tsx:104-105` qualifies;
+`reports-panel.tsx` and `docker/.../overview-tab.tsx` have neither. `Sparkline` is `aria-hidden`, value as text.
 
 ### Live regions: one channel
 
 One `aria-live="polite" aria-atomic="false"` sr-only node in the shell plus `announce()`, throttled to
 one message per 2 s. Primitives go silent; call sites decide what is worth saying: filter result count,
-bulk selection, palette count, stream paused/lost, a save with no visible focus target. `role="alert"`
-stays only where content is **replaced**. Logs are `role="log"` and pause on `p`. 44 files still declare
-`role="status"`; delete the primitive ones (`HeaderLiveStatus.tsx:75-76`, `PageHeader.tsx:111`,
-`StatStrip.tsx:107`, `freshness.tsx:88`, `Skeletons.tsx:37,85,130`, `PageStates.tsx:44`).
+bulk selection, palette count, stream paused/lost. `role="alert"` stays only where content is
+**replaced**; logs are `role="log"` and pause on `p`. 44 files still declare `role="status"`; delete the
+primitive ones (`HeaderLiveStatus.tsx:75-76`, `PageHeader.tsx:111`, `StatStrip.tsx:107`, `freshness.tsx:88`,
+`Skeletons.tsx:37,85,130`, `PageStates.tsx:44`).
 
 ### Contrast targets (computed)
 
@@ -116,9 +104,7 @@ token at 10–12 % over the surface behind them.
 | HC light | border `.46`; muted-fg `.38`; ring `.48` | — | **6.04 · 8.47 · 6.68** |
 | HC dark | border `.62`; muted-fg `.86`; ring `.80` | — | **5.57 · 13.58 · 9.77** |
 
-Correction to wave 2: dark `--border` `.47` is 2.97:1 on `--card`, not 3.02; `.48` is the floor. HC
-muted-fg on `--muted` (5.87) stays on background/card. `StatStrip`'s `tone → bg-status-*` mapping is
-the same class of bug and becomes `text-status-*`.
+`StatStrip`'s `tone → bg-status-*` mapping is the same class of bug and becomes `text-status-*`.
 
 ### Reduced motion and target sizes
 
@@ -158,49 +144,36 @@ rows to 44; sub-24 targets (project-tree "New", inline `text-xs` row actions) ar
 
 ## 5. Implementation plan
 
-The kit is `@n0safe-labs/ui`; `vendor/` is a generated mirror, so primitives change upstream and the
-shell inlines them until a release ships (the `SidebarInset` precedent).
+The kit is `@n0safe-labs/ui`; `vendor/` is a mirror, so primitives change upstream and the shell inlines
+them until a release ships (the `SidebarInset` precedent).
 
-1. **Contracts (P0, S).** Rendered contract test for shell, table and form; replace the regex spec.
-   Accept: it fails on today's tree.
+1. **Contracts (P0, S).** Rendered contract test for shell, table and form; replace the regex spec — accepts by failing today.
 2. **Tokens, motion, targets (P1, S).** Border light `.62` / dark `.48`, danger and busy `.48`, chart-3
-   `.62`, universal motion suppression, coarse-pointer block, `data-contrast`/`data-motion`.
-   Accept: computed-pair test green.
+   `.62`, universal motion suppression, coarse-pointer block. Accept: contrast test green.
 3. **Semantics (P2, S).** `CardTitle` → `h2`; `Table` label, `scope`, row header, focusable scrollport;
-   `Command label`; `aria-sort`; rail `<nav>`; named subnav; one tab stop per nav item. Accept: one
-   `main`, named tables, named ⌘K field.
+   `Command label`; `aria-sort`; rail `<nav>`, named subnav. Accept: one `main`, named tables.
 4. **Focus (P3, S).** Route-change focus + title announcement; setup step focus; first-invalid focus;
    header indicator out of tab order. Accept: a client navigation focuses `h1` once.
-5. **Announcements (P4, M).** Announcer + call sites (filters, selection, palette count, stream paused);
-   delete primitive regions. Accept: none in primitives; one change → one message.
+5. **Announcements (P4, M).** Announcer + call sites; delete primitive regions. Accept: one message per
+   change, none in primitives.
 6. **Forms (P5, M).** `FormField` covers `select`/`textarea`; migrate settings, environment dialog,
    service config, roles, node config. Accept: no toast-only validation.
 7. **Charts (P6, M).** `ChartFrame` with required summary + table toggle; convert the three unlabelled
    surfaces. Accept: no chart without a text alternative.
-8. **Capabilities + gate (P7, M).** Focus mode, skip map, prefs, keyboard cursor, HC theme; add
-   `@playwright/test` + `@axe-core/playwright` (only new deps) and gate 12 routes at `serious`+.
-   Accept: zero serious violations in CI.
+8. **Capabilities + gate (P7, M).** Focus mode, skip map, prefs, cursor, HC theme; add
+   `@playwright/test` + `@axe-core/playwright` and gate 12 routes at `serious`+. Accept: zero in CI.
 
 ## 6. Acceptance criteria
 
-1. One `main`, one `h1`, ≤1 `banner`, every `<nav>` named with `aria-current`; asserted for
-   `/auth/signin`, `/setup`, `/dashboard/nodes`.
-2. A client navigation focuses the new `h1` and announces the title once; the header indicator
-   announces nothing on refetch.
-3. Every `<Table>` has a name, `scope`, `aria-sort` on sortable columns and a row header; a clipped
-   scrollport is focusable and labelled.
-4. An empty required submit yields `aria-invalid`, `aria-describedby` and an in-field `role="alert"`,
-   with focus on that field — no toast.
-5. Every chart renders a summary and a reachable table; reduced motion suppresses all entrance
-   animation including setup log lines.
-6. `--border` ≥3:1 on background and card in both themes; every status/badge pair ≥4.5:1; HC ≥7:1
-   text, ≥6:1 borders and ring; no target under 24 px, none under 44 px at coarse pointer.
+1. One `main`, one `h1`, ≤1 `banner`, every `<nav>` named with `aria-current`; asserted for `/auth/signin`, `/setup`, `/dashboard/nodes`.
+2. A client navigation focuses the new `h1` and announces the title once; refetch announces nothing.
+3. Every `<Table>` has a name, `scope`, `aria-sort` on sortable columns and a row header; a clipped scrollport is focusable and labelled.
+4. An empty required submit yields `aria-invalid`, `aria-describedby` and an in-field `role="alert"`, with focus on that field — no toast.
+5. Every chart renders a summary and a reachable table; reduced motion suppresses all entrance animation including setup log lines.
+6. `--border` ≥3:1 on background and card in both themes; status pairs ≥4.5:1; HC ≥7:1 text and ≥6:1 edges; no target under 24 px, none under 44 px at coarse pointer.
 
 ## Cross-slice notes
 
-- **03 motion** owns timings; this slice owns the guarantee that they can be removed.
-- **06 data display** owns table/chart layout; the semantics contracts are defined here.
-- **07 forms** owns field layout; the association rules here are binding.
+- **03 / 06 / 07** own motion timing, table/chart layout and field layout; the guarantees and association rules here bind them.
 - **08 states** owns the announcer; this slice deletes the primitive `role="status"`s.
-- **10 mobile** owns the 44 px layer; the coarse-pointer block is its only home.
-- **39 power-user** owns the binding registry; new bindings (table cursor, `p`) register there.
+- **10 mobile** owns the 44 px layer, its only home; **39** owns the binding registry, including the cursor and `p`.
