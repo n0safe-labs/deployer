@@ -67,14 +67,13 @@ so the object has no address (`containers-view.tsx:279`, `images-view.tsx:357`).
 | `/operations` | `type: z.string()` | other schema: `state` + `type` enum (`_models/inbox-view.ts:17-20`) | `state` undeclared, `type` loosened |
 
 `/docker/images`, `/docker/storage`, `/auth/signin`, `/setup`, `/environments/compare`
-and `(internal)/error/{env,healthCheck}` read what they declare. **37 references from
-outside the target page's own directory** point at routes this wave deletes — 34 the
-`/admin/**` cluster, the rest the project/settings strips and the auth chain.
+and `(internal)/error/{env,healthCheck}` read what they declare. **Deleted-route links:**
+34 references from outside `/admin/**` point in, plus 26 at the other cut paths
+(`services` 8, `team` 2, `compare` 3, `users` 4, `roles` 4, `forgot` 3, `reset` 2).
 
 ## 3. Target specification — the 58 routes, and which ship today
 
-`✓` page at that URL today · `◐` page exists, target anatomy/params missing · `✗` no
-page. `Exits` = what you can click to leave. Tabs the map calls routes are rows.
+`✓` exists today · `◐` exists, contract missing · `✗` absent. `Exits` = what can you click to leave.
 
 | # | Route | From | Auth | Perm | Data | Exits | Ships |
 |---|---|---|---|---|---|---|---|
@@ -137,7 +136,7 @@ page. `Exits` = what you can click to leave. Tabs the map calls routes are rows.
 | 57 | `not-found` | — | public | — | — | signin, `/` | ✓ |
 | 58 | `/operations?admission=` | L | session | — | ✓ | sheet close | ✗ |
 
-**27 ship, 8 ship with the contract missing (◐), 23 do not exist.** The 22 page files
+**29 ship, 8 ship with the contract missing (◐), 21 do not exist.** The 22 page files
 behind the 11 deleted paths all still exist and are still linked: project `services`,
 project `team`, environments `compare`, `settings/users`, `settings/roles`, 12 ×
 `admin/**`, `webhooks`, `auth/error`, `auth/forgot-password`, `auth/reset-password`,
