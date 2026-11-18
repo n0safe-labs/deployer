@@ -7,7 +7,7 @@ import { z } from 'zod'
 
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 
-import { EmptyState, PageFrame } from '@/components/dashboard'
+import { DesktopOnly, EmptyState, PageFrame } from '@/components/dashboard'
 import {
     DataTableShell,
     type DataTableSort,
@@ -155,17 +155,31 @@ export function ImagesView() {
                 </>
             }
             actions={
-                <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => {
-                        pruneMutation.reset()
-                        setPruneOpen(true)
-                    }}
+                /*
+                 * Prune is a bulk delete of everything untagged (wave-4/39
+                 * §3.1): the preview is a table of digests, and there is no
+                 * undo. Readable on a phone, refused on one.
+                 */
+                <DesktopOnly
+                    note={
+                        <span>
+                            Pruning needs a desktop — the preview is a table of
+                            digests and there is no undo.
+                        </span>
+                    }
                 >
-                    <Trash2 aria-hidden />
-                    Prune dangling images…
-                </Button>
+                    <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => {
+                            pruneMutation.reset()
+                            setPruneOpen(true)
+                        }}
+                    >
+                        <Trash2 aria-hidden />
+                        Prune dangling images…
+                    </Button>
+                </DesktopOnly>
             }
         >
             <div className="space-y-3">

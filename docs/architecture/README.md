@@ -5,7 +5,7 @@
 > (orchestrator pipeline) and the deleted `api-bff-orchestrator.md`.
 > **Scope:** node lifecycle, CLI onboarding, configurator, api services + BFF,
 > networking/DNS, swarm, boot sequences.
-> **Branch:** `rewrite-v3`
+> **Branch:** `ui-wave-2` (console rework; the architecture series began on `rewrite-v3`)
 
 This series describes what Deployer is becoming. Read them in order; each one is
 standalone but assumes the vocabulary of the previous.
@@ -28,6 +28,7 @@ standalone but assumes the vocabulary of the previous.
 | 14 | [The boot orchestrator](./14-orchestrator.md) | Who decides setup vs tier, owns the phase, and gates every app |
 | 15 | [Configurator](./15-configurator.md) | Hosted UI + outbound tunnel; what the relay may and may not see |
 | 16 | [Web data](./16-web-data.md) | Server loader → hydration → cacheComponents cache policy |
+| 17 | [Console contracts](./17-console-contracts.md) | URL grammar, `DataTableShell`, page frame/PPR holes, dialog tiers, capability gates, node metrics, focus/panes |
 | — | [Access requirements](./access-requirements.md) | How a procedure declares and proves what it needs: typed `accessRequired` in the controller, resources as plugins, roles as data, one policy writer |
 | — | [Effect + oRPC conventions](./effect-orpc-conventions.md) | Services, middleware, errors, lifecycle: how to write each Nest concept in Effect |
 
@@ -37,7 +38,8 @@ Three changes define the new architecture:
 
 **1. Setup is not a server.** Today `apps/setup` is a second NestJS app that
 serves a wizard, holds a gate that compose waits on, and hands the entry port over
-before exiting. That app is deleted. Onboarding becomes a **CLI flow**
+before exiting. That app is being retired — `apps/setup` still exists in the tree.
+Onboarding becomes a **CLI flow**
 (`deployer start` on a node that has never been configured) that talks to a
 **configurator** — the versioned browser UI plus a pass-through relay. The
 configurator is **not a platform service** (a fresh node has nothing to host it):

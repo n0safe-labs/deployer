@@ -67,9 +67,9 @@ Confirm compliance with project architecture patterns:
 
 ### Next.js & Routing
 - [ ] Declarative routing used (no manual `href` strings)
-- [ ] Route definitions include `page.info.ts` files
+- [ ] Route definitions include `route.info.ts` files
 - [ ] Generated routes updated (`apps/web/src/routes/index.ts`)
-- [ ] App Router patterns followed (Next.js 15)
+- [ ] App Router patterns followed (Next.js 16)
 - [ ] N/A - No routing changes
 
 ## 🧪 Testing & Quality

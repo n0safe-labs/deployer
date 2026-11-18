@@ -65,7 +65,7 @@ function makeService() {
         resolveIncident: () => Effect.void,
         findDelivery: () => Effect.succeed(null),
         recordDelivery: () => Effect.void,
-        recentDeliveries: () => Effect.succeed([]),
+        listDeliveries: () => Effect.succeed([]),
         resolveEventContext: () =>
             Effect.succeed({
                 projectId: null,
@@ -78,7 +78,12 @@ function makeService() {
     }
     const dispatcher: NotificationDispatcherShape = {
         handle: () => Effect.void,
-        testChannel: () => Effect.succeed({ delivered: true, statusCode: 200 }),
+        testChannel: () =>
+            Effect.succeed({
+                delivered: true,
+                statusCode: 200,
+                testedAt: new Date(),
+            }),
     }
     return {
         service: new NotificationChannelsService.live(repository, dispatcher),

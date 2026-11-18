@@ -67,10 +67,18 @@ awaits `connection()` — which is what marks the route dynamic under
 
 ```tsx
 page(
-    { stream: true, loader: ({ queryClient }) => { void prefetchAll(queryClient, [ … ]) } },
+    {
+        fallback: <DeploymentsSkeleton />,
+        loader: ({ queryClient }) => { void prefetchAll(queryClient, [ … ]) },
+    },
     (props) => <View {...props} />
 )
 ```
+
+There is no `stream` flag: `page()` always installs the Suspense boundary
+(`fallback`, or `null`), and the loader is always started, never awaited.
+`fallback` is the page's own `PageFrame` shape, not a grey block — see
+[17 — Console contracts](./17-console-contracts.md) §3.
 
 `dehydrate` runs with `shouldDehydrateQuery: q => q.status !== 'error'`, so the
 queries are serialized **pending, promises included**, into the RSC stream. The
@@ -110,15 +118,26 @@ into the client.
 ## 16.2.3 State that survives a refresh lives in the URL
 
 A filter, a view mode, a page number the operator chose is **URL state**, not
-component state: it must survive a reload, a share, and the back button. Declare
-it in the route's `route.info.ts` (`search: z.object({...})`), read it from the
-route wrapper's validated `searchParams`, and use it to build the loader's
-`queryOptions({ input })` — so the server prefetches exactly what the URL asks
-for, and the client's first render matches without a second request.
+component state: it must survive a reload, a share, and the back button.
 
-`usePersistedViewState` remains for preferences that are not part of the address
-(column density, a collapsed panel): persisting those in the URL makes every
-toggle a navigation.
+- Declare the keys the route accepts in `route.info.ts` (`search: z.object({...})`).
+- For a **list**, read and write them only through `useListQuery`
+  (`lib/query/use-list-query.ts`): it owns the grammar, the history mode (filters
+  replace, `page`/`view` push) and the chips. The loader cannot know the filters,
+  so it prefetches the default input and the client fetches the scoped URL with
+  the **same** input builder the view uses — one derivation, one query key.
+- For a single-object route, read the validated `searchParams` in the route
+  wrapper and build the loader's `queryOptions({ input })` from them, so the
+  server prefetches exactly what the URL asks for.
+
+`usePersistedViewState` (`components/dashboard/persisted-state.ts`) remains for
+preferences that are not part of the address (column density, a collapsed
+panel). Never filters: a filter in localStorage is invisible in a shared link and
+disagrees with the URL after Back. Persisting a filter makes every toggle a
+navigation, which is why it is in the URL instead.
+
+The pane pair (`?pane=<kind>:<id>`, `?compare=`) is written through nuqs as well
+(`lib/query/panes.ts`); a secondary surface is never `useState`.
 
 ## 16.2.4 What the shell actually contains
 
@@ -154,13 +173,13 @@ Nothing above `children` may read request data. Four rules produce those numbers
    list shows row-shaped bones, never the words "Loading…".
 4. **`page({ fallback })` is the page's frame, not a grey block.** `PageFrame`
    renders the SAME `PageHeader` the view renders (no type ramp to jump), then a
-   toolbar line and one content block of the height the table or card grid takes.
+   body reserve at `contentShape`'s height (plus a toolbar line when `strip`).
    A fallback that draws header *bones* below a real header shows two headers; a
    fallback with no block leaves the page empty until data lands.
 
 Consequence: no global loading screen. `app/loading.tsx` returns `null` (the
-boundary is load-bearing, the spinner was not), and `(app)/layout.tsx` renders
-`children` directly instead of behind a `Loader`.
+boundary is load-bearing, the spinner was not), and the root `app/layout.tsx`
+renders `children` directly instead of behind a `Loader`.
 
 Two URL reads used to defeat that and were removed:
 
@@ -235,3 +254,4 @@ not exist at request time. Those stay in the client and keep their loading state
 
 - [14 — The boot orchestrator](./14-orchestrator.md)
 - [15 — Configurator](./15-configurator.md)
+- [17 — Console contracts](./17-console-contracts.md)

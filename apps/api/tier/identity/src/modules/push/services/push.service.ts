@@ -38,7 +38,12 @@ export type DeliveryOutcome = {
 export type PushNotification = {
     readonly title: string
     readonly body: string
+    /** Deep link opened on tap; a notification without one cannot be acted on. */
     readonly url?: string
+    /** One incident = one tag: a repeat replaces the notification in place. */
+    readonly tag?: string
+    /** A recovery closes the notification its `tag` opened instead of adding one. */
+    readonly close?: boolean
 }
 
 /** What a push use case can fail with: its own refusals, or the database. */

@@ -1,10 +1,14 @@
 import { PageFrame } from '@/components/dashboard'
 import { notificationEndpoints } from '@/domains/notifications/endpoints'
 import { page } from '@/lib/server/loader'
-import { prefetch } from '@/lib/server/query'
+import { prefetch, prefetchInfinite } from '@/lib/server/query'
 import { AuthDashboardOperationsDelivery } from '@/routes'
 
 import { DELIVERY_FRAME_DESCRIPTION } from './_utils/delivery-copy'
+import {
+    DELIVERY_ATTEMPT_WINDOW,
+    deliveryInfiniteOptions,
+} from './_utils/delivery-query'
 import { OperationsDeliveryView } from './delivery-view'
 
 /**
@@ -33,6 +37,12 @@ export default AuthDashboardOperationsDelivery.Route(
                 await prefetch(
                     queryClient,
                     notificationEndpoints.list.queryOptions({ input: {} })
+                )
+                // The grid's "last attempt" and the ledger read the same first
+                // page, under the same infinite key the view uses.
+                await prefetchInfinite(
+                    queryClient,
+                    deliveryInfiniteOptions({ limit: DELIVERY_ATTEMPT_WINDOW })
                 )
             },
         },

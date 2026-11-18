@@ -63,7 +63,7 @@ export function RailRow({
                 asChild
                 isActive={active}
                 tooltip={destination.label}
-                className="max-md:h-11"
+                className="max-md:h-11 [@media(pointer:coarse)]:h-11"
             >
                 <Link
                     href={destination.href}
@@ -153,7 +153,7 @@ export function SectionLabel({ section }: { section: Section }) {
         <SidebarGroupLabel asChild>
             <Link
                 href={section.landing}
-                className="hover:text-sidebar-foreground max-md:min-h-11"
+                className="hover:text-sidebar-foreground max-md:min-h-11 [@media(pointer:coarse)]:min-h-11"
             >
                 <section.icon className="mr-1 size-4" aria-hidden />
                 {section.label}

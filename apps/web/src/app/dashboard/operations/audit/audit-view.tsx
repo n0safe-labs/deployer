@@ -277,25 +277,16 @@ function OperationsAuditPage() {
             : `${formatRelative(date, at)} · ${formatAbsolute(date)}`
 
     const columns: DataTableColumn<AuditRow>[] = [
-        {
-            id: 'when',
-            header: 'When',
-            nowrap: true,
-            priority: 1,
-            cell: (row) => (
-                <time
-                    dateTime={row.createdAt.toISOString()}
-                    title={relativeTitle(row.createdAt)}
-                    className="font-mono text-xs whitespace-nowrap"
-                >
-                    {formatTime(row.createdAt)}
-                </time>
-            ),
-        },
+        /*
+         * The action is the first column so the card projection below `md` reads
+         * as one sentence with the time beside it (wave-4/39 §3.3 family B); the
+         * desktop order follows the same array, and an audit line leads with what
+         * happened rather than when.
+         */
         {
             id: 'what',
             header: 'What happened',
-            priority: 2,
+            priority: 1,
             cell: (row) => (
                 <>
                     <p className="text-sm">
@@ -309,6 +300,21 @@ function OperationsAuditPage() {
                         {row.action}
                     </p>
                 </>
+            ),
+        },
+        {
+            id: 'when',
+            header: 'When',
+            nowrap: true,
+            priority: 2,
+            cell: (row) => (
+                <time
+                    dateTime={row.createdAt.toISOString()}
+                    title={relativeTitle(row.createdAt)}
+                    className="font-mono text-xs whitespace-nowrap"
+                >
+                    {formatTime(row.createdAt)}
+                </time>
             ),
         },
         {
@@ -495,7 +501,7 @@ function OperationsAuditPage() {
             <DataTableShell
                 label="Audit events"
                 caption="Audit events, newest first"
-                mobileFamily="C"
+                mobileFamily="B"
                 columns={columns}
                 rows={rows}
                 rowKey={(row) => String(row.id)}

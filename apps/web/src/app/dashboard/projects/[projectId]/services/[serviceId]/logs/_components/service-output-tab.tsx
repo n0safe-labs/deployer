@@ -444,7 +444,7 @@ export function ServiceOutputTab({
                 role="log"
                 aria-label={`Output of ${selectedContainer?.name ?? 'this service'}`}
                 tabIndex={0}
-                className={`border-border/60 max-h-[60vh] min-h-72 overflow-auto rounded-xl border bg-[#070b14] px-4 py-3 font-mono text-[13px] leading-5 text-slate-200 ${isWrapEnabled ? 'break-words whitespace-pre-wrap' : 'whitespace-pre'}`}
+                className={`border-border/60 max-h-[60dvh] min-h-72 overflow-auto rounded-xl border bg-[#070b14] px-4 py-3 font-mono text-[13px] leading-5 text-slate-200 ${isWrapEnabled ? 'break-words whitespace-pre-wrap' : 'whitespace-pre'}`}
                 onScroll={(event) => {
                     const element = event.currentTarget
                     const atBottom =

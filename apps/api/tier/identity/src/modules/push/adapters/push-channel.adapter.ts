@@ -1,8 +1,9 @@
 import { Effect } from 'effect'
 
-import type {
-    ChannelAdapter,
-    DeliveryOutcome,
+import {
+    isRecoveryEvent,
+    type ChannelAdapter,
+    type DeliveryOutcome,
 } from '@deployer/shared/core/modules/notifications/index'
 
 import type { DeliveryReport } from '../domain/push.types'
@@ -40,6 +41,12 @@ export function makePushChannelAdapter(push: {
                     .sendToUsers(target.userIds, {
                         title: message.title,
                         body: message.body,
+                        // The tag is the incident key: a repeat or its recovery
+                        // replaces the same notification instead of stacking.
+                        tag: message.resourceKey,
+                        ...(isRecoveryEvent(message.eventType)
+                            ? { close: true }
+                            : {}),
                         ...(message.link === null ? {} : { url: message.link }),
                     })
                     .pipe(

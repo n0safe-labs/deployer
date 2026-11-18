@@ -207,6 +207,29 @@ dominance:
 | two days of access | any grant with `expires_at` |
 | only my own | condition `owner`, for personal resources (API keys) |
 
+### 6.6 The web gate: a capability, never a name
+
+The console applies the same catalogue, never a second policy:
+
+- `useCan('service:deploy')` decides whether a control renders;
+  `requireCapability(granted, …)` is for the paths that cannot branch (an event
+  handler, a mutation guard) and throws `CapabilityDenied` instead of returning
+  silently.
+- The set comes from `resolveCapabilities`: session grants if the server sent
+  them, else the `GET /roles` row the session role names (a custom role
+  resolves without a new endpoint), else the built-in declaration for the first
+  paint. A role name is never treated as a grant.
+- `usePlatformRoleValue` returns a role name for a label only.
+  `useIsPlatformAdmin` is a deprecation shim for `useCan('settings:manage')`;
+  `useCanManageNetwork` and `usePlatformRole` are deleted.
+- The gate is **not** the boundary. Hiding a control is UX; every service still
+  refuses on its own (`accessRequired`, `requirePlatformRole`). A hidden button
+  is not a security control.
+
+Code: `apps/web/src/lib/access/permissions.ts`, `capabilities.ts`,
+`platform-role.ts`. Contract: [17 — Console contracts](./17-console-contracts.md)
+§5.
+
 ## 7. Topology: who owns what, who decides
 
 ```mermaid

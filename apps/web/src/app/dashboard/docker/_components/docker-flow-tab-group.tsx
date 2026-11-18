@@ -1,6 +1,8 @@
 'use client'
 
 import type { LucideIcon } from 'lucide-react'
+import { useEffect, useRef } from 'react'
+
 import type { ReactNode } from 'react'
 
 export interface DockerFlowTabItem<T extends string> {
@@ -21,8 +23,22 @@ export function DockerFlowTabGroup<T extends string>({
     activeTab,
     onTabChange,
 }: DockerFlowTabGroupProps<T>) {
+    const containerRef = useRef<HTMLDivElement | null>(null)
+
+    // The strip scrolls on a phone; the active step must not sit off-screen
+    // (wave-4/39 defect 11).
+    useEffect(() => {
+        const active = containerRef.current?.querySelector(
+            '[aria-current="page"]'
+        )
+        active?.scrollIntoView({ block: 'nearest', inline: 'center' })
+    }, [activeTab])
+
     return (
-        <div className="bg-muted/10 flex shrink-0 items-center gap-2 overflow-x-auto border-b px-1">
+        <div
+            ref={containerRef}
+            className="bg-muted/10 flex shrink-0 items-center gap-2 overflow-x-auto border-b px-1"
+        >
             {tabs.map((tab, index) => {
                 const Icon = tab.icon
 
@@ -30,7 +46,10 @@ export function DockerFlowTabGroup<T extends string>({
                     <div key={tab.value} className="contents">
                         <button
                             type="button"
-                            className={`flex items-center gap-2 border-b-2 px-4 py-2.5 text-sm font-medium transition-colors ${activeTab === tab.value ? 'border-primary text-foreground' : 'text-muted-foreground hover:text-foreground border-transparent'}`}
+                            aria-current={
+                                activeTab === tab.value ? 'page' : undefined
+                            }
+                            className={`flex items-center gap-2 border-b-2 px-4 py-2.5 text-sm font-medium transition-colors [@media(pointer:coarse)]:min-h-11 ${activeTab === tab.value ? 'border-primary text-foreground' : 'text-muted-foreground hover:text-foreground border-transparent'}`}
                             onClick={() => {
                                 onTabChange(tab.value)
                             }}

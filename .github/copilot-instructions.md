@@ -17,12 +17,14 @@ Read the ones matching your current task before writing code.
 | [`frontend-react-uiux.instructions.md`](./instructions/frontend-react-uiux.instructions.md) | web app / ui pkg | React & Next.js patterns, UI/UX standards |
 
 **Non-negotiables regardless of task:** zero type assertions, Zod validates all external data,
-ORPC for all data access, logger instead of `console.*`, MCP tools before bash, tests must pass
-before commit. Details in the files above.
+ORPC for all data access, logger instead of `console.*`, tests must pass
+before commit. Details in the files above. (The `repo://` MCP repo-manager is not in this tree;
+use the files and Bun scripts directly.)
 
-**Verification commands:** lint with `bun lint`, run the full gate with `bun check --no-script`
-(compile → lint → type-check → test). Do **not** run `eslint` or `tsc` directly — the
-scripts handle build order, memory flags and per-workspace config that the raw CLIs skip.
+**Verification commands:** lint with `bun lint`, type-check with `bun check --no-script`,
+run the full gate with `bun check` (it runs the root `check` script: compile → lint → test →
+type-check). Do **not** run `eslint` or `tsc` directly — the scripts handle build order,
+memory flags and per-workspace config that the raw CLIs skip.
 
 ---
 

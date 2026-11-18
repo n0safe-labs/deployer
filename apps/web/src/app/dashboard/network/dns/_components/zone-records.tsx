@@ -6,7 +6,7 @@ import { useMemo, useState } from 'react'
 import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 
-import { EmptyState } from '@/components/dashboard'
+import { EmptyState, useDesktop } from '@/components/dashboard'
 import { DataTableShell } from '@/components/data-table/DataTableShell'
 import { useTableSelection } from '@/components/data-table/use-table-selection'
 import { ConfirmDestructive } from '@/components/forms'
@@ -213,6 +213,12 @@ export function ZoneRecords({
 }) {
     const [creating, setCreating] = useState(false)
     const [editingId, setEditingId] = useState<string | null>(null)
+    /**
+     * Record authoring is desktop-only (wave-4/39 §3.1): one wrong A or CNAME
+     * value is an outage, and the row editor opens under the row it changes.
+     * The zone stays readable on a phone — no checkbox, no row menu, no bulk bar.
+     */
+    const desktop = useDesktop()
 
     // Only a row whose type the writer can edit may be acted on in bulk, and
     // only while the current read still contains it (`use-table-selection`).
@@ -235,6 +241,8 @@ export function ZoneRecords({
         [records, selection.selected]
     )
     const writeEnabled = canWrite && !isLoading
+    /** The write path the *phone* gets: none. */
+    const authoring = writeEnabled && desktop
 
     return (
         <div className="space-y-3">
@@ -242,21 +250,28 @@ export function ZoneRecords({
                 <p className="text-muted-foreground text-sm">
                     Records in <code className="font-mono">{zoneName}</code>
                 </p>
-                <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={!writeEnabled || creating}
-                    aria-describedby={
-                        canWrite ? undefined : 'record-write-denied'
-                    }
-                    onClick={() => {
-                        setEditingId(null)
-                        setCreating(true)
-                    }}
-                >
-                    <Plus className="mr-1.5 size-4" aria-hidden />
-                    New record
-                </Button>
+                {authoring ? (
+                    <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={creating}
+                        onClick={() => {
+                            setEditingId(null)
+                            setCreating(true)
+                        }}
+                    >
+                        <Plus className="mr-1.5 size-4" aria-hidden />
+                        New record
+                    </Button>
+                ) : canWrite ? (
+                    <p
+                        id="record-edit-desktop-only"
+                        className="text-muted-foreground text-xs"
+                    >
+                        Editing records needs a desktop — a mistyped value is an
+                        outage.
+                    </p>
+                ) : null}
                 {canWrite ? null : (
                     <p
                         id="record-write-denied"
@@ -278,7 +293,7 @@ export function ZoneRecords({
                 />
             ) : null}
 
-            {writeEnabled ? (
+            {authoring ? (
                 <ZoneRecordsBulkBar
                     providerId={providerId}
                     zoneId={zoneId}
@@ -314,7 +329,7 @@ export function ZoneRecords({
                 onRetry={onRetry}
                 pager={{ page, pageSize, total, onPageChange }}
                 selection={
-                    writeEnabled
+                    authoring
                         ? {
                               selected: selection.selected,
                               onChange: selection.setSelected,
@@ -335,7 +350,7 @@ export function ZoneRecords({
                         reason="Create the record a lane or service needs, or check that the provider token can see this zone."
                         action={{
                             label: 'Add a record',
-                            can: canWrite,
+                            can: authoring,
                             onClick: () => {
                                 setCreating(true)
                             },
@@ -356,7 +371,7 @@ export function ZoneRecords({
                     ) : null
                 }
                 rowActions={
-                    canWrite
+                    authoring
                         ? (record) => {
                               if (!isEditableType(record.type)) {
                                   return (

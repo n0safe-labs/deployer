@@ -16,8 +16,7 @@ import {
     SidebarMenuSubItem,
 } from '@n0safe-labs/ui/components/shadcn/sidebar'
 
-import { useProject, useProjectList } from '@/domains/project/hooks'
-import { useServiceList } from '@/domains/service/hooks'
+import { useProject } from '@/domains/project/hooks'
 import {
     AuthDashboardProjects,
     AuthDashboardProjectsProjectId,
@@ -25,17 +24,7 @@ import {
 } from '@/routes'
 
 import { useStoredStringList } from './persisted-state'
-
-interface NamedRow {
-    id: string
-    name: string
-}
-interface ServiceRow extends NamedRow {
-    parentId?: string | null
-    parent_id?: string | null
-    projectId?: string
-    project_id?: string
-}
+import { useShellCatalogue, type ShellProject } from './shell-catalogue'
 
 /** The pins slot: `{kind,id}` land in wave 3, the rail only reads it. */
 const PINNED_PROJECTS_KEY = 'deployer.sidebar.pinnedProjects'
@@ -49,8 +38,6 @@ const PINNED_PROJECTS_KEY = 'deployer.sidebar.pinnedProjects'
 const MAX_PROJECT_ROWS = 3
 /** Services under an expanded project: a peek, not a second inventory. */
 const MAX_SERVICE_ROWS = 3
-/** One page of names is enough to fill the slot and resolve its pins. */
-const PROJECT_PAGE_LIMIT = 20
 
 /**
  * The live project tree, drawn under the Workloads rows.
@@ -65,40 +52,33 @@ export function SidebarProjectTree({ pathname }: { pathname: string }) {
     const [pinned] = useStoredStringList(PINNED_PROJECTS_KEY)
     const [expandedProject, setExpandedProject] = useState<string | null>(null)
 
-    const { data: projectsData, isPending } = useProjectList({
-        query: { limit: PROJECT_PAGE_LIMIT, offset: 0 },
-    })
-    const { data: servicesData } = useServiceList({
-        query: { limit: PROJECT_PAGE_LIMIT, offset: 0 },
-    })
-
-    const page = projectsData as
-        | { data?: NamedRow[]; meta?: { total?: number } }
-        | undefined
-    const allProjects = useMemo(() => page?.data ?? [], [page])
-    const total = page?.meta?.total ?? allProjects.length
-    const services = useMemo(
-        () =>
-            (servicesData as { data?: ServiceRow[] } | undefined)?.data ?? [],
-        [servicesData]
-    )
-
     // The project that owns the current route is always one of the rows, even
     // when it fell off the first page of names.
     const activeProjectId =
         /^\/dashboard\/projects\/([^/]+)/.exec(pathname)?.[1] ?? null
     const { data: activeProject } = useProject(activeProjectId ?? '')
+
+    // ONE shell read for the rail, the trail and this tree (`shell-catalogue`):
+    // 20 project names + 20 service names, whatever route you are on.
+    const {
+        projects: allProjects,
+        services,
+        projectTotal: total,
+        isPending,
+    } = useShellCatalogue()
     const openProject = expandedProject ?? activeProjectId
 
     const rows = useMemo(() => {
-        const byId = new Map(allProjects.map((project) => [project.id, project]))
+        const byId = new Map<string, ShellProject>(
+            allProjects.map((project) => [project.id, project])
+        )
         if (activeProject != null) {
             byId.set(activeProject.id, {
                 id: activeProject.id,
                 name: activeProject.name,
             })
         }
-        const ordered: NamedRow[] = []
+        const ordered: ShellProject[] = []
         const add = (id: string | undefined) => {
             if (id === undefined || ordered.length >= MAX_PROJECT_ROWS) return
             const project = byId.get(id)
@@ -155,10 +135,8 @@ export function SidebarProjectTree({ pathname }: { pathname: string }) {
                         const projectServices = services
                             .filter(
                                 (s) =>
-                                    (s.projectId === project.id ||
-                                        s.project_id === project.id) &&
-                                    s.parentId == null &&
-                                    s.parent_id == null
+                                    s.projectId === project.id &&
+                                    s.parentId == null
                             )
                             .slice(0, MAX_SERVICE_ROWS)
                         const href = AuthDashboardProjectsProjectId({

@@ -82,4 +82,19 @@ export class NotificationChannelsController {
                 return yield* channels.test(input.params.id)
             })
     }
+
+    /**
+     * The attempt ledger: what was sent, what was suppressed and what a test
+     * answered. Reads the rows the dispatcher writes; nothing is inferred.
+     */
+    @Implement(pushContract.channels.deliveries)
+    deliveries() {
+        return procedure(pushContract.channels.deliveries)
+            .use(requireAuth())
+            .use(accessRequired(Push.can('stats')))
+            .effect(function* ({ input }) {
+                const channels = yield* NotificationChannelsService
+                return yield* channels.deliveries(input)
+            })
+    }
 }

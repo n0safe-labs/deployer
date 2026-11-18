@@ -15,7 +15,10 @@ import {
 
 import { Time } from '@/components/dashboard/relative-time'
 import { usePushActions, usePushNotifications } from '@/domains/push/hooks'
-import { usePushNotificationSupport } from '@/domains/push/utils'
+import {
+    ensurePushWorker,
+    usePushNotificationSupport,
+} from '@/domains/push/utils'
 import { notify } from '@/lib/notify'
 
 // Helper to convert VAPID key from base64 to Uint8Array
@@ -84,6 +87,13 @@ export function PushNotificationSettings() {
 
     const isGranted = permission === 'granted'
 
+    // Register the worker before anyone subscribes: a push with no worker has
+    // nowhere to land, and the browser cannot show it.
+    useEffect(() => {
+        if (!isSupported) return
+        void ensurePushWorker()
+    }, [isSupported])
+
     // Subscription state
     const [isSubscribed, setIsSubscribed] = useState(false)
     const [currentSubscription, setCurrentSubscription] =
@@ -139,10 +149,11 @@ export function PushNotificationSettings() {
                 return
             }
 
-            const registration =
-                await navigator.serviceWorker.getRegistration('/')
-            if (!registration) {
-                throw new Error('Service worker not registered')
+            const registration = await ensurePushWorker()
+            if (registration === null) {
+                throw new Error(
+                    'The push service worker could not be registered'
+                )
             }
             await navigator.serviceWorker.ready
 

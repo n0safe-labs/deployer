@@ -47,6 +47,21 @@
        keeps "no signal" legible as text (8.3) and 1.35 from the secondary ink. */
     --status-idle: oklch(0.400 0.030 292);
 
+    /* The row surface is a surface, so text on it must clear 4.5 there too
+       (37 D4): --primary and the status lamps are one step darker than the
+       vendor values, so a link or a word on a *muted* row still reads, and a
+       status word inside its own fill does too (37 D5). `contrast:check`
+       measures both. */
+    --primary: oklch(0.510 0.225 304);
+    --status-live: oklch(0.470 0.130 152);
+    --status-danger: oklch(0.510 0.200 22);
+    --status-busy: oklch(0.490 0.145 252);
+
+    /* Disabled is a colour, not an alpha (37 §3.5): opacity-50 composited to
+       1.76. Inert chrome keeps a visible surface, inert text stays readable. */
+    --disabled-foreground: oklch(0.470 0.020 292);
+    --disabled-surface: oklch(0.930 0.008 295);
+
     /* Chart ramp aliased to the status family (green/amber/blue/red), lightness
        staggered so the closest pair is 1.40 rather than the old 1.05. chart-5 is
        the neutral "other" series. */
@@ -101,6 +116,15 @@
     /* Was identical to --muted-foreground (1.00). .640 is dimmer than the other
        lamps, still 5.95 as text, 1.36 from the secondary ink. */
     --status-idle: oklch(0.640 0.022 296);
+    /* Red costs luminance: at chroma .18 no lightness clears 4.5 inside its
+       own 12% fill, so dark danger is a lighter, slightly less saturated red. */
+    --status-danger: oklch(0.800 0.140 26);
+    /* One step up so a link or a pill on a card tint still clears 4.5 (4.45). */
+    --primary: oklch(0.760 0.210 305);
+
+    /* Same two disabled roles, inverted for the dark chassis. */
+    --disabled-foreground: oklch(0.620 0.022 296);
+    --disabled-surface: oklch(0.205 0.014 294);
 
     /* Same four hues, lightness inverted for a dark chassis; closest pair 1.34. */
     --chart-1: oklch(0.682 0.130 156);
@@ -108,4 +132,195 @@
     --chart-3: oklch(0.615 0.130 246);
     --chart-4: oklch(0.560 0.150 20);
     --chart-5: var(--status-idle);
+}
+
+/* ══ High contrast: `data-contrast="more"` on <html> (09 §4 #5) ══════════════
+ *
+ * Floors: text 7:1, every meaning-bearing edge 6:1. Only the tokens that do
+ * not already clear them are restated. The light block excludes `.dark` on
+ * purpose: both selectors have the same specificity as `:root`, so without the
+ * guard the light values would win inside the dark theme.
+ *
+ * Chart series are deliberately not restated: pushing four hues past 6:1 on the
+ * card collapses their pairwise separation below 1.3, and "two series are the
+ * same colour" is a worse failure than "series are only 3:1". Series keep the
+ * normal ramp; the text and the frame around them get the extra contrast.
+ */
+:root:not(.dark)[data-contrast='more'] {
+    --border: oklch(0.440 0.030 293);
+    --control-border: oklch(0.440 0.030 293);
+    --input: var(--control-border);
+    --sidebar-border: oklch(0.660 0.030 289);
+    --ring: oklch(0.480 0.225 304);
+
+    --muted-foreground: oklch(0.380 0.030 292);
+    --foreground: oklch(0.170 0.030 292);
+    --accent-text: oklch(0.400 0.170 305);
+    --primary: oklch(0.400 0.225 304);
+    --destructive: oklch(0.380 0.220 25);
+
+    --status-live: oklch(0.360 0.130 152);
+    --status-pending: oklch(0.390 0.115 68);
+    --status-danger: oklch(0.370 0.200 22);
+    --status-busy: oklch(0.380 0.145 252);
+    --status-idle: oklch(0.380 0.030 292);
+
+    --disabled-foreground: oklch(0.380 0.020 292);
+    --disabled-surface: oklch(0.930 0.008 295);
+}
+
+.dark[data-contrast='more'] {
+    --border: oklch(0.680 0.030 294);
+    --control-border: oklch(0.680 0.030 294);
+    --input: var(--control-border);
+    --sidebar-border: oklch(0.680 0.030 289);
+    --ring: oklch(0.800 0.195 304);
+
+    --muted-foreground: oklch(0.860 0.026 296);
+    --accent-text: oklch(0.800 0.130 305);
+    --primary: oklch(0.780 0.210 305);
+    --destructive: oklch(0.800 0.170 26);
+
+    --status-live: oklch(0.750 0.145 156);
+    --status-pending: oklch(0.740 0.135 82);
+    --status-danger: oklch(0.800 0.170 26);
+    --status-busy: oklch(0.740 0.125 246);
+    --status-idle: oklch(0.760 0.022 296);
+
+    --disabled-foreground: oklch(0.780 0.022 296);
+    --disabled-surface: oklch(0.205 0.014 294);
+}
+
+/* ══ One cursor ═════════════════════════════════════════════════════════════
+ *
+ * The vendor base layer puts `outline-ring/50` on *every* element (1.65 on the
+ * light card) and the button primitive added `ring-ring/50` on top (37 D9), so
+ * keyboard focus was half-transparent on the most-used control. One opaque
+ * 2 px ring, 1 px offset, at every focusable thing, from the one token.
+ *
+ * `[tabindex='-1']` is excluded: those are programmatic focus targets (the
+ * route-change h1, `<main>`), not stops on the tab path, and ringing the page
+ * title after every navigation is noise, not a cursor.
+ *
+ * This file is unlayered, so these declarations outrank the utilities that set
+ * `focus-visible:outline-none` — the ring cannot be removed by a call site.
+ */
+:where(
+        a[href],
+        button,
+        input,
+        select,
+        textarea,
+        summary,
+        [role='button'],
+        [role='tab'],
+        [role='option'],
+        [role='menuitem'],
+        [role='menuitemcheckbox'],
+        [role='switch'],
+        [role='checkbox'],
+        [role='radio'],
+        [role='slider'],
+        [role='combobox'],
+        [contenteditable='true'],
+        [tabindex]:not([tabindex='-1'])
+    ):focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 1px;
+}
+
+[data-contrast='more']
+    :where(
+        a[href],
+        button,
+        input,
+        select,
+        textarea,
+        summary,
+        [role='button'],
+        [role='tab'],
+        [role='option'],
+        [role='menuitem'],
+        [role='switch'],
+        [role='checkbox'],
+        [role='radio'],
+        [contenteditable='true'],
+        [tabindex]:not([tabindex='-1'])
+    ):focus-visible {
+    outline-width: 3px;
+}
+
+/* ══ Disabled (37 D8 / §3.5) ═══════════════════════════════════════════════
+ *
+ * `disabled:opacity-50` is not a colour: it composited to 1.76 in light. The
+ * primitive uses `--disabled-surface` + `--disabled-foreground` instead; this
+ * base rule stops any remaining alpha from halving the text and keeps the edge
+ * compliant for fields and selects.
+ */
+:where(:disabled, [data-disabled='true']) {
+    opacity: 1;
+    color: var(--disabled-foreground);
+    border-color: var(--control-border);
+    cursor: not-allowed;
+}
+
+/* The vendor button asks for `disabled:opacity-50`, which is the 1.76 defect.
+   An inert button keeps a readable surface instead. Matched by its slot, so a
+   ghost, outline or destructive button all read as "not available" the same
+   way, and no call site has to remember. */
+:where(button:disabled, [data-slot='button']:disabled) {
+    background-color: var(--disabled-surface);
+    color: var(--disabled-foreground);
+    border-color: var(--control-border);
+}
+
+
+/*
+ * Coarse pointers — the one 44 px layer (wave-3/10, wave-4/39 §3.4, §6.2).
+ *
+ * A fingertip does not shrink with the viewport, so this is keyed on
+ * `pointer: coarse` and not on width: a 1024 px tablet gets the same 44 px rows
+ * as a 375 px phone. `min-height`/`min-width` beat the control's own `h-8`
+ * because a used dimension is never below its minimum, so no per-page override
+ * has to be deleted — fine pointers keep 24–32 px and nothing drifts per route.
+ *
+ * 16 px is the input size iOS refuses to zoom on. The zoom is one-way: a 13 px
+ * field zooms in on focus and never zooms back out.
+ */
+@media (pointer: coarse) {
+    :root {
+        --tap-min: 2.75rem;
+    }
+
+    [data-slot='button'],
+    [data-slot='input'],
+    [data-slot='select-trigger'],
+    [data-slot='dropdown-menu-item'],
+    [data-slot='select-item'] {
+        min-height: var(--tap-min);
+    }
+
+    /*
+     * A tab is `calc(100% - 1px)` of its list, so growing the trigger alone
+     * would overflow a 36 px strip. Grow the strip instead and the tab follows.
+     */
+    [data-slot='tabs-list'] {
+        min-height: calc(var(--tap-min) + 0.125rem);
+    }
+
+    [data-slot='button'][data-size^='icon'],
+    [data-slot='button'][data-size='xs'] {
+        min-width: var(--tap-min);
+    }
+
+    [data-slot='input'],
+    [data-slot='textarea'],
+    [data-slot='select-trigger'] {
+        font-size: 1rem;
+    }
+
+    /* 16 px box, 40×32 invisible hit area. 28 px of bleed = 44×44. */
+    [data-slot='checkbox']::after {
+        inset: -0.875rem;
+    }
 }

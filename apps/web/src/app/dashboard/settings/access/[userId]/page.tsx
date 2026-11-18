@@ -1,4 +1,4 @@
-import { PageFrame } from '@/components/dashboard'
+import { PageFrame, RequiresDesktop } from '@/components/dashboard'
 import { pageMetadata } from '@/lib/page-metadata'
 import { page } from '@/lib/server/loader'
 import { AuthDashboardSettingsAccessUserId } from '@/routes'
@@ -30,6 +30,20 @@ export default AuthDashboardSettingsAccessUserId.Route(
                 />
             ),
         },
-        (props) => <PersonView userId={props.params.userId} />
+        (props) => (
+            /*
+             * One account's administration: role changes, session revocation,
+             * suspend and removal (wave-4/39 §3.1). The person's facts are
+             * readable from the card at `/settings/access`; the destructive
+             * half is desktop-only.
+             */
+            <RequiresDesktop
+                eyebrow="Settings · Access"
+                title="Account administration needs a desktop"
+                reason="This page changes a person's role, revokes their sessions and can remove the account. The phone shows who they are in the list; it does not hold the buttons that take their access away."
+            >
+                <PersonView userId={props.params.userId} />
+            </RequiresDesktop>
+        )
     )
 )

@@ -6,13 +6,16 @@ import {
 } from './errors'
 import { NOTIFIABLE_EVENT_TYPES, type ChannelKind } from './types'
 
-import type { NotificationDispatcherShape } from './dispatcher'
+import type {
+    ChannelTestReport,
+    NotificationDispatcherShape,
+} from './dispatcher'
 import type {
     ChannelPatch,
+    DeliveryAttemptRow,
     NotificationChannelRow,
     NotificationRepositoryShape,
 } from './repository'
-import type { DeliveryOutcome } from './types'
 import type { StorageFailure } from '../database/storage'
 
 export type NotificationChannelView = {
@@ -85,6 +88,71 @@ const viewOf = (row: NotificationChannelRow): NotificationChannelView => ({
     updatedAt: row.updatedAt,
 })
 
+export type DeliveryLedgerInput = {
+    readonly channelId?: string | undefined
+    readonly cursor?: string | undefined
+    readonly limit?: number | undefined
+}
+
+export type DeliveryLedgerEntry = {
+    readonly id: string
+    readonly channelId: string
+    readonly channelName: string | null
+    /** `test` and `suppressed` are derived from durable facts, not a stored flag. */
+    readonly kind: 'alert' | 'test' | 'suppressed'
+    readonly eventType: string | null
+    readonly status: 'delivered' | 'failed' | 'suppressed'
+    readonly statusCode: number | null
+    readonly error: string | null
+    readonly createdAt: Date
+}
+
+export type DeliveryLedgerPage = {
+    readonly deliveries: DeliveryLedgerEntry[]
+    readonly nextCursor: string | null
+}
+
+export const DEFAULT_LEDGER_LIMIT = 25
+
+/** Cursor = the last row's id: one opaque handle, resolved by the database. */
+export function encodeDeliveryCursor(row: { readonly id: string }): string {
+    return row.id
+}
+
+/**
+ * A test row has no incident, so it has no event: that is the only reliable
+ * distinction between a test and an alert, and it is a database fact.
+ */
+const deliveryViewOf = (row: DeliveryAttemptRow): DeliveryLedgerEntry => ({
+    id: row.id,
+    channelId: row.channelId,
+    channelName: row.channelName,
+    kind:
+        row.eventType === null
+            ? 'test'
+            : row.status === 'suppressed'
+              ? 'suppressed'
+              : 'alert',
+    eventType: row.eventType,
+    status: row.status,
+    statusCode: row.statusCode,
+    error: row.error,
+    createdAt: row.createdAt,
+})
+
+/** An unreadable cursor restarts the ledger rather than failing the read. */
+export function parseDeliveryCursor(
+    cursor: string | undefined
+): { readonly id: string } | null {
+    if (cursor === undefined) return null
+    const id = cursor.trim()
+    return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+        id
+    )
+        ? { id }
+        : null
+}
+
 const invalid = (reason: string) => new NotificationChannelInvalid({ reason })
 
 const fail = (reason: string) => Effect.fail(invalid(reason))
@@ -142,9 +210,13 @@ export type NotificationChannelsServiceShape = {
     readonly test: (
         channelId: string
     ) => Effect.Effect<
-        DeliveryOutcome,
+        ChannelTestReport,
         StorageFailure | NotificationChannelNotFound
     >
+    /** The attempt ledger: every real send, every failed send, every suppression. */
+    readonly deliveries: (
+        input: DeliveryLedgerInput
+    ) => Effect.Effect<DeliveryLedgerPage, StorageFailure>
 }
 
 /**
@@ -277,10 +349,37 @@ export class NotificationChannelsService extends Context.Service<
         test(
             channelId: string
         ): Effect.Effect<
-            DeliveryOutcome,
+            ChannelTestReport,
             StorageFailure | NotificationChannelNotFound
         > {
             return this.dispatcher.testChannel(channelId)
+        }
+
+        deliveries(
+            input: DeliveryLedgerInput
+        ): Effect.Effect<DeliveryLedgerPage, StorageFailure> {
+            const { repository } = this
+            const limit = Math.min(
+                Math.max(input.limit ?? DEFAULT_LEDGER_LIMIT, 1),
+                100
+            )
+            return Effect.map(
+                repository.listDeliveries({
+                    limit,
+                    channelId: input.channelId ?? null,
+                    before: parseDeliveryCursor(input.cursor),
+                }),
+                (rows) => {
+                    const last = rows[rows.length - 1]
+                    return {
+                        deliveries: rows.map(deliveryViewOf),
+                        nextCursor:
+                            last === undefined || rows.length < limit
+                                ? null
+                                : encodeDeliveryCursor(last),
+                    }
+                }
+            )
         }
     }
 }

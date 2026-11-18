@@ -137,6 +137,9 @@ function List({
     return (
         <ol
             aria-label={label}
+            // Horizontal timelines scroll; with no focusable child the region
+            // needs its own tab stop (axe scrollable-region-focusable).
+            tabIndex={orientation === 'horizontal' ? 0 : undefined}
             className={cn(
                 'border-border',
                 orientation === 'vertical'

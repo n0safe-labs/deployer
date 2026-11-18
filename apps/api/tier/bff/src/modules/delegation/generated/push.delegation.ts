@@ -129,4 +129,12 @@ export class PushDelegationController {
 			return yield* clients.effectFor("identity", pushContract).channels.test(input);
 		});
 	}
+
+	@Implement(pushContract.channels.deliveries)
+	channels_deliveries() {
+		return procedure(pushContract.channels.deliveries).effect(function* ({ input }) {
+			const clients = yield* ServiceClients;
+			return yield* clients.effectFor("identity", pushContract).channels.deliveries(input);
+		});
+	}
 }

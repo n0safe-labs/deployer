@@ -1,3 +1,4 @@
+import { RequiresDesktop } from '@/components/dashboard'
 import { ContentReserve } from '@/components/dashboard/Skeletons'
 import { projectEndpoints } from '@/domains/project/endpoints'
 import { page } from '@/lib/server/loader'
@@ -45,6 +46,19 @@ export default AuthDashboardProjectsProjectIdSettings.Route(
         (_props: {
             params: { projectId: string }
             searchParams: { section: SettingsSection }
-        }) => <DashboardProjectSettingsView />
+        }) => (
+            /*
+             * Desktop-only (wave-4/39 §3.1): general, access, domains and the
+             * danger zone are destructive or credential-bearing. The project
+             * overview stays readable on a phone; settings do not.
+             */
+            <RequiresDesktop
+                eyebrow="Project settings"
+                title="Project settings need a desktop"
+                reason="Renaming the project, changing who can reach it, moving its domains and deleting it are one settings record with a danger zone. None of that belongs in a thumb's reach."
+            >
+                <DashboardProjectSettingsView />
+            </RequiresDesktop>
+        )
     )
 )

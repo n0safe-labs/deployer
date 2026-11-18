@@ -101,7 +101,7 @@ export function InboxItemRow({
                     </span>
                 </p>
             </div>
-            <div className="ml-auto flex shrink-0 items-center gap-1.5 self-center">
+            <div className="ml-auto flex shrink-0 items-center gap-1.5 self-center [@media(pointer:coarse)]:gap-2">
                 {action.kind === 'sheet' ? (
                     <Button
                         size="sm"

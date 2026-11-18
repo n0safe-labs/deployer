@@ -4,15 +4,41 @@ Follow the root `AGENTS.md` first. This file adds Web-specific guidance.
 
 ## Scope Rules
 
-- **LLM mandatory rule**: before creating, moving, or editing files under `apps/web/src/**`, read `v3/apps/web/ARCHITECTURE.md` and follow it as the canonical structure guide for this folder.
-- Enforce feature-local structure for non-trivial route features: `_models` (Zod-first schemas + inferred types), `_hooks`, `_components`, `_data-table` (`columns.tsx`, `filter-config.ts`), and `_utils` (pure helpers).
-- Keep filters in `_data-table/filter-config.ts`, table columns in `_data-table/columns.tsx`, and feature-specific schemas/types in `_models/*`.
+- **LLM mandatory rule**: before creating, moving, or editing files under `apps/web/src/**`, read `apps/web/ARCHITECTURE.md` and follow it as the canonical structure guide for this folder.
+- Enforce feature-local structure for non-trivial route features: `_models` (Zod-first schemas + inferred types), `_hooks`, `_components`, and `_utils` (pure helpers). A `_data-table/` folder exists only where a feature genuinely needs one.
+- List filters live in the URL grammar (`lib/query` + `components/dashboard/filters`), never in a local filter store; table columns belong to the route's `_components/`.
 - Always use the declarative routing system; do not hardcode `href` or manual `fetch()` to API.
 - After route structure changes, run `bun run web -- dr:build`.
 
+## Console Contracts (read before editing a dashboard route)
+
+The dashboard has one primitive per job. The full contract is
+[`docs/architecture/17-console-contracts.md`](../../docs/architecture/17-console-contracts.md);
+`UI-PRINCIPLES.md` is the review bar.
+
+| Job | Import | Never |
+|---|---|---|
+| Page frame + header | `PageFrame` (`components/dashboard/PageFrame`) | a second `h1`, a root `max-w-*` on a view, header bones in a fallback |
+| List URL state | `useListQuery` + `FilterBar` (`lib/query`, `components/dashboard/filters`) | a `useState` filter, localStorage filters, a second reader for the same keys |
+| Table | `DataTableShell` (`components/data-table/DataTableShell`) | a raw shadcn `Table` for a list; a count from `rows.length` |
+| Loading | `PageFrame` fallback, `DeferredLoading`, `PendingRegion` | a generic `PageSkeleton`, a spinner for a refetch, `role="status"` on chrome |
+| Errors/empty | `PageError`, `EmptyState` / `FilteredEmptyState` | a page-sized alert, an inert empty, an error shown only when empty |
+| Dialog | `DecisionDialog` (3 tiers), `FormSheet` for forms | a form in a modal, a confirm whose cancel says anything but Cancel |
+| Access | `useCan` / `requireCapability` (`lib/access/permissions`) | `role === 'admin'`, a hidden control the owner cannot resolve |
+| Second surface | `?pane=`/`?compare=` + `PaneGrid` (`lib/query/panes`) | pane state in `useState`; a compare route |
+
+Fields use `FormField`; a section's save uses `FormSaveBar`. Times use `Time`
+(relative row, absolute `title`); numbers use `lib/format`; status uses
+`components/dashboard/status/Status` (deep import until the legacy
+`status.tsx` is deleted).
+
 ## Quick Context via MCP
 
-- Inspect this app:
+The `repo://` MCP resources are not available in this tree (no
+`packages/mcp-repo-manager`). Read `apps/web/package.json`, `apps/web/ARCHITECTURE.md`
+and the root `AGENTS.md` directly.
+
+- Inspect this app (historical):
     - `repo://app/web/package.json`
     - `repo://app/web/dependencies`
     - `repo://graph/uses/web` and `repo://graph/used-by/web`

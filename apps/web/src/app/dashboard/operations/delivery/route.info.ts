@@ -11,5 +11,9 @@ export const Route = {
     search: z.object({
         channel: z.string().default(''),
         remove: z.string().default(''),
+        /** `grid` configures channels; `ledger` reads what was actually sent. */
+        tab: z.enum(['grid', 'ledger']).default('grid'),
+        /** Narrow the ledger to one channel; empty is every channel. */
+        attemptChannel: z.string().default(''),
     }),
 }

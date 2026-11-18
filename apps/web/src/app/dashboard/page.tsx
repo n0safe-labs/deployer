@@ -14,11 +14,11 @@ import type { Metadata } from 'next'
 /**
  * Command center.
  *
- * Four reads are prefetched — the queue, the cluster snapshot, the node
- * inventory and the five newest deployments — because they are what the band,
- * the queue and the stream paint on the first frame. Everything else (ingress,
- * engine snapshot, the first-run ticks) is a region that loads behind its own
- * reserve, so an unread one never blocks the level word.
+ * Two reads block the first frame — the fleet (the verdict) and the open queue —
+ * because they are what the band's level word and the queue paint. Everything
+ * else (the cluster snapshot, the five newest deployments, ingress, the engine
+ * snapshot, the first-run ticks) is a region that loads behind its own reserve,
+ * so an unread one never blocks the level word.
  *
  * The fallback paints no page header: the state band is the first content, and a
  * header above it is exactly the 78 px of chrome the audit deleted.
@@ -35,16 +35,22 @@ export default AuthDashboard.Route(
                 </PageBody>
             ),
             loader: async ({ queryClient }) => {
-                // A failed prefetch must not fail the render: each region carries
-                // its own error state and the band reports the source as unread.
+                // Two BLOCKING reads, one budget word each (`wave-4/40` §3):
+                // the verdict (fleet) and the queue (what needs you). Everything
+                // else is a region — it hydrates when its own prefetch lands and
+                // never holds the first frame.
                 await prefetchAll(queryClient, [
                     attentionEndpoints.list.queryOptions({
                         input: { query: { state: 'open' } },
                     }),
-                    clusterEndpoints.getSnapshot.queryOptions({ input: {} }),
                     clusterEndpoints.listNodes.queryOptions({
                         input: { includeDown: true },
                     }),
+                ])
+                // A failed prefetch must not fail the render: each region carries
+                // its own error state and the band reports the source as unread.
+                void prefetchAll(queryClient, [
+                    clusterEndpoints.getSnapshot.queryOptions({ input: {} }),
                     deploymentEndpoints.list.queryOptions({
                         input: { query: { limit: 5, offset: 0 } },
                     }),

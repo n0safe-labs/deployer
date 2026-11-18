@@ -24,7 +24,7 @@ export function AttentionBell() {
 
     return (
         <AuthDashboardOperations.Link
-            className="hover:bg-accent focus-visible:bg-accent focus-visible:outline-ring inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-sm transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2"
+            className="hover:bg-accent focus-visible:bg-accent focus-visible:outline-ring inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-sm transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 [@media(pointer:coarse)]:h-11"
             aria-label={copy.ariaLabel}
             title={copy.title}
         >

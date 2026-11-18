@@ -1,4 +1,4 @@
-import { PageFrame } from '@/components/dashboard'
+import { PageFrame, RequiresDesktop } from '@/components/dashboard'
 import { pageMetadata } from '@/lib/page-metadata'
 import { page } from '@/lib/server/loader'
 import { AuthDashboardSettingsAccessRolesRoleId } from '@/routes'
@@ -24,6 +24,18 @@ export default AuthDashboardSettingsAccessRolesRoleId.Route(
                 />
             ),
         },
-        (props) => <RoleEditorView roleId={props.params.roleId} />
+        (props) => (
+            /*
+             * Editing a role is the permission matrix (wave-4/39 §3.1). A phone
+             * can read the role list; it cannot safely toggle grants.
+             */
+            <RequiresDesktop
+                eyebrow="Settings · Access · Roles"
+                title="Editing a role needs a desktop"
+                reason="Grants are a matrix of capabilities by resource. On a phone the columns are off-screen, so a toggle is a guess. Open the role list on a desktop to change it."
+            >
+                <RoleEditorView roleId={props.params.roleId} />
+            </RequiresDesktop>
+        )
     )
 )

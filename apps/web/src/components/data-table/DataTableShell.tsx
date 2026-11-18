@@ -99,7 +99,11 @@ export interface DataTableShellProps<T> {
     /** Sort order to render. Omit to keep headers plain even with `sortKey`. */
     sort?: DataTableSort
     onSortChange?: (next: DataTableSort) => void
-    /** Selection on `<tr>`; `aria-selected` only exists when this is passed. */
+    /**
+     * Selection on `<tr>` renders a checkbox column and marks the row with
+     * `data-state="selected"`. `aria-selected` is not used: it is prohibited on
+     * a `row` inside a plain `table`, and the checkbox is the state.
+     */
     selection?: DataTableSelection<T>
     /** Column budget, clamped to 7. Crossing it drops the lowest priority. */
     maxColumns?: number
@@ -473,7 +477,6 @@ export function DataTableShell<T>({
                     data-row-index={index}
                     data-cursor={active ? '' : undefined}
                     data-state={selected ? 'selected' : undefined}
-                    aria-selected={selection ? selected : undefined}
                     className={
                         active
                             ? 'bg-muted/50 shadow-[inset_2px_0_0_0_var(--ring)]'
@@ -500,7 +503,7 @@ export function DataTableShell<T>({
                     {rowActions ? (
                         <TableCell className={bodyCellClass(1)}>
                             <div
-                                className="flex justify-end gap-1"
+                                className="flex justify-end gap-1 [@media(pointer:coarse)]:gap-2"
                                 data-row-actions=""
                             >
                                 {rowActions(row)}
@@ -718,7 +721,7 @@ export function DataTableShell<T>({
                 className={cn(
                     'focus-visible:outline-ring max-w-full overflow-auto rounded-xl focus-visible:outline-2 focus-visible:-outline-offset-2',
                     showCards && 'hidden md:block',
-                    (stickyHeader || windowed) && 'max-h-[70vh]',
+                    (stickyHeader || windowed) && 'max-h-[70dvh]',
                     isFetching && !showSkeleton && 'opacity-60 transition-opacity',
                     showSkeleton &&
                         !skeletonVisible &&

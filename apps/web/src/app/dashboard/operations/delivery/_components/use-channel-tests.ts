@@ -6,30 +6,21 @@ import {
     useTestNotificationChannel,
     type NotificationChannel,
 } from '@/domains/notifications/hooks'
+import { notify } from '@/lib/notify'
 import { getErrorMessage } from '@/lib/orpc/typed-errors'
-
-/** The outcome of one real send, plus when this session sent it. */
-export interface ChannelTestResult {
-    delivered: boolean
-    statusCode?: number
-    error?: string
-    testedAt: string
-}
-
-const EMPTY: Record<string, ChannelTestResult> = {}
 
 /**
  * One owner for the row test buttons and "Test all".
  *
- * The API stores no verified flag and exposes no attempt ledger yet, so a
- * result is session-local by contract, not by choice: the footer says so.
- * Sequencing (never parallel) is deliberate — a channel adapter may rate-limit,
+ * The result is NOT kept here: the API writes a ledger row before the procedure
+ * returns, and the mutation invalidates the ledger. A reload therefore still
+ * shows the attempt (33 §4.8) — this hook only owns which button is busy.
+ *
+ * Sequencing (never parallel) is deliberate: a channel adapter may rate-limit,
  * and the operator reads results in row order.
  */
 export function useChannelTests() {
     const test = useTestNotificationChannel()
-    const [results, setResults] =
-        useState<Record<string, ChannelTestResult>>(EMPTY)
     const [testingId, setTestingId] = useState<string | null>(null)
     const [testingAll, setTestingAll] = useState(false)
 
@@ -44,23 +35,14 @@ export function useChannelTests() {
                     params: { id: channel.id },
                     body: channel,
                 })
-                setResults((current) => ({
-                    ...current,
-                    [channel.id]: {
-                        ...result,
-                        testedAt: new Date().toISOString(),
-                    },
-                }))
                 return result.delivered
             } catch (error) {
-                setResults((current) => ({
-                    ...current,
-                    [channel.id]: {
-                        delivered: false,
-                        error: getErrorMessage(error),
-                        testedAt: new Date().toISOString(),
-                    },
-                }))
+                // The failure is also a ledger row; the toast is only the
+                // immediate answer for the button that was pressed.
+                notify.failed(
+                    `Test to ${channel.name} did not run`,
+                    getErrorMessage(error)
+                )
                 return false
             } finally {
                 setTestingId(null)
@@ -82,5 +64,5 @@ export function useChannelTests() {
         [run]
     )
 
-    return { results, testingId, testingAll, run, runAll }
+    return { testingId, testingAll, run, runAll }
 }

@@ -12,6 +12,7 @@ import { Toaster } from '@n0safe-labs/ui/components/shadcn/sonner'
 import ThemeProvider from '@n0safe-labs/ui/components/theme-provider'
 import { cn } from '@n0safe-labs/ui/lib/utils'
 
+import { CONTRAST_BOOT_SCRIPT } from '@/components/a11y/contrast-boot'
 import { TanStackDevTools } from '@/components/devtools/TanStackDevTools'
 import { PostSetupHints } from '@/components/setup/post-setup-hints'
 import AuthProviders from '@/utils/providers/AuthProviders/index'
@@ -133,6 +134,12 @@ export default function RootLayout({
             )}
         >
             <head>
+                {/* High contrast is an attribute, not a class: it runs before
+                    paint so a returning high-contrast user never sees the
+                    normal frame first (components/a11y/contrast-boot.ts). */}
+                <Script id="contrast-boot" strategy="beforeInteractive">
+                    {CONTRAST_BOOT_SCRIPT}
+                </Script>
                 {/* The manifest is `/manifest.webmanifest`, emitted from
                     `app/manifest.ts` and linked by Next automatically. */}
                 {process.env.NODE_ENV === 'development' && env?.REACT_SCAN && (

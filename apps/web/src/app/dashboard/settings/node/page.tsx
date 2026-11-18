@@ -1,4 +1,4 @@
-import { PageFrame } from '@/components/dashboard'
+import { PageFrame, RequiresDesktop } from '@/components/dashboard'
 import { meshEndpoints } from '@/domains/mesh/endpoints'
 import { setupEndpoints } from '@/domains/setup/endpoints'
 import { page } from '@/lib/server/loader'
@@ -56,7 +56,18 @@ export default AuthDashboardSettingsNode.Route(
             },
         },
         (_props: typeof AuthDashboardSettingsNode.$Infer.Props) => (
-            <SettingsNodeView />
+            /*
+             * Node configuration is the box's own file, database URL and
+             * restart control (wave-4/39 §3.1). It is the surface that can take
+             * the node down, so the phone refuses it.
+             */
+            <RequiresDesktop
+                eyebrow="Settings · Node"
+                title="Node configuration needs a desktop"
+                reason="This page writes the node's configuration file, its database URL and its restart. A mistyped line here takes the node offline, so it is refused on a phone."
+            >
+                <SettingsNodeView />
+            </RequiresDesktop>
         )
     )
 )

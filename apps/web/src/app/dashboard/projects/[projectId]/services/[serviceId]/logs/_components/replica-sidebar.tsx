@@ -63,7 +63,7 @@ export function ReplicaSidebar({
                 </div>
             </div>
 
-            <div className="max-h-[60vh] space-y-1 overflow-auto px-2 py-2">
+            <div className="max-h-[60dvh] space-y-1 overflow-auto px-2 py-2 xl:max-h-[60vh]">
                 {visibleReplicaNames.map((replicaName) => {
                     const isSelected = selectedReplicaNames.has(replicaName)
                     return (

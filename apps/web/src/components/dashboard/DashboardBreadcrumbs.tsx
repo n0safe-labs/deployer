@@ -14,11 +14,12 @@ import {
     BreadcrumbSeparator,
 } from '@n0safe-labs/ui/components/shadcn/breadcrumb'
 
-import { useProjectList } from '@/domains/project/hooks'
-import { useServiceList } from '@/domains/service/hooks'
+import { useProject } from '@/domains/project/hooks'
+import { useService } from '@/domains/service/hooks'
 import { cn } from '@/lib/utils'
 
 import { buildBreadcrumbs } from './breadcrumbs-model'
+import { readName, useShellCatalogue } from './shell-catalogue'
 
 /**
  * DashboardBreadcrumbs — breadcrumb trail for the dashboard header.
@@ -35,33 +36,31 @@ export function DashboardBreadcrumbs() {
 
 function DashboardBreadcrumbsInner() {
     const pathname = usePathname()
-    const { data: projectsData } = useProjectList({
-        query: { limit: 50, offset: 0 },
-    })
-    const { data: servicesData } = useServiceList({
-        query: { limit: 50, offset: 0 },
-    })
+
+    // ONE shell page — the same 20 + 20 names the rail tree reads — plus a point
+    // read for the project/service this route names. No 50-row windows, no second
+    // copy of the same entities under a different key (`wave-4/40` §3).
+    const { projects, services } = useShellCatalogue()
+    const projectId =
+        /^\/dashboard\/projects\/([^/]+)/.exec(pathname)?.[1] ?? ''
+    const serviceId =
+        /^\/dashboard\/projects\/[^/]+\/services\/([^/]+)/.exec(pathname)?.[1] ??
+        ''
+    const project = useProject(projectId)
+    const service = useService(serviceId)
 
     const names = useMemo(() => {
         const map = new Map<string, string>()
-        const projects =
-            (
-                projectsData as
-                    | { data?: { id: string; name?: string | null }[] }
-                    | undefined
-            )?.data ?? []
-        for (const p of projects)
-            if (p.name) map.set(`projects:${p.id}`, p.name)
-        const services =
-            (
-                servicesData as
-                    | { data?: { id: string; name?: string | null }[] }
-                    | undefined
-            )?.data ?? []
-        for (const sv of services)
-            if (sv.name) map.set(`services:${sv.id}`, sv.name)
+        for (const p of projects) map.set(`projects:${p.id}`, p.name)
+        for (const sv of services) map.set(`services:${sv.id}`, sv.name)
+        const projectName = readName(project.data)
+        if (projectId !== '' && projectName !== undefined)
+            map.set(`projects:${projectId}`, projectName)
+        const serviceName = readName(service.data)
+        if (serviceId !== '' && serviceName !== undefined)
+            map.set(`services:${serviceId}`, serviceName)
         return map
-    }, [projectsData, servicesData])
+    }, [projects, services, project.data, projectId, service.data, serviceId])
 
     const breadcrumbs = buildBreadcrumbs(pathname, (kind, id) =>
         names.get(`${kind}:${id}`)

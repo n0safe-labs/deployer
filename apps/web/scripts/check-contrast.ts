@@ -20,10 +20,7 @@ import { dirname, resolve as resolvePath } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 type Rgb = [number, number, number]
-type ThemeName = 'light' | 'dark'
 type Tokens = Record<string, string>
-
-const THEMES: ThemeName[] = ['light', 'dark']
 
 /** `oklch(L[%] C H)` -> gamut-clipped LINEAR sRGB (what luminance needs). */
 function oklchToLinear(input: string): Rgb {
@@ -55,10 +52,15 @@ function contrastRatio(a: Rgb, b: Rgb): number {
 }
 
 /** Pull `--name: value;` out of the `:root` and `.dark` blocks only. */
-function readBlocks(css: string, source: string): Record<ThemeName, Tokens> {
-    const block = (selector: RegExp, label: string): Tokens => {
+type Block = 'light' | 'dark' | 'hcLight' | 'hcDark'
+
+function readBlocks(css: string, source: string): Record<Block, Tokens> {
+    const block = (selector: RegExp, label: string, required: boolean): Tokens => {
         const match = selector.exec(css)
-        if (!match) throw new Error(`${source} is missing its ${label} block`)
+        if (!match) {
+            if (required) throw new Error(`${source} is missing its ${label} block`)
+            return {}
+        }
         const tokens: Tokens = {}
         for (const decl of match[1]!.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g))
             // Stored without the `--` so checks read as `['foreground','card']`.
@@ -66,13 +68,24 @@ function readBlocks(css: string, source: string): Record<ThemeName, Tokens> {
         return tokens
     }
     return {
-        light: block(/(?:^|\n):root\s*\{([\s\S]*?)\n\}/, ':root'),
-        dark: block(/(?:^|\n)\.dark\s*\{([\s\S]*?)\n\}/, '.dark'),
+        light: block(/(?:^|\n):root\s*\{([\s\S]*?)\n\}/, ':root', true),
+        dark: block(/(?:^|\n)\.dark\s*\{([\s\S]*?)\n\}/, '.dark', true),
+        // High contrast lives only in the app layer; the vendor has no such block.
+        hcLight: block(
+            /(?:^|\n):root:not\(\.dark\)\[data-contrast='more'\]\s*\{([\s\S]*?)\n\}/,
+            'high-contrast light',
+            false
+        ),
+        hcDark: block(
+            /(?:^|\n)\.dark\[data-contrast='more'\]\s*\{([\s\S]*?)\n\}/,
+            'high-contrast dark',
+            false
+        ),
     }
 }
 
 /** Follow `var(--x)` chains within a theme block. */
-function makeResolver(tokens: Tokens, theme: ThemeName) {
+function makeResolver(tokens: Tokens, theme: string) {
     const cache = new Map<string, Rgb>()
     const resolve = (name: string, seen: string[] = []): Rgb => {
         const cached = cache.get(name)
@@ -99,11 +112,16 @@ interface Check {
     fg: string
     bg: string
     min: number
+    /** When set, the background is the fg token at this alpha over `bg`. */
+    alpha?: number
 }
 
 const TEXT = 4.5
 const NON_TEXT = 3
 const SERIES = 1.3
+/** High contrast: text 7, every meaning-bearing edge 6 (09 §2). */
+const HC_TEXT = 7
+const HC_NON_TEXT = 6
 
 const STATUSES = ['live', 'pending', 'danger', 'busy', 'idle'] as const
 const CHART = ['chart-1', 'chart-2', 'chart-3', 'chart-4'] as const
@@ -146,6 +164,38 @@ const TEXT_CHECKS: Check[] = [
             bg,
         }))
     ),
+    // Disabled is a colour pair, never an alpha (37 §3.5). A control can sit on
+    // the page, in a card or on its own inert surface — not on a row.
+    { label: 'primary / muted', fg: 'primary', bg: 'muted' },
+    ...(['background', 'card', 'disabled-surface'] as const).map((bg) => ({
+        label: `disabled-foreground / ${bg}`,
+        fg: 'disabled-foreground',
+        bg,
+    })),
+].map((c) => ({ ...c, min: TEXT }))
+
+/**
+ * Tint pairs (37 D5): a status word inside its own 12 % fill. The audited
+ * surfaces are the card and the page — a pill is placed on those, and the light
+ * theme used to pass on one and fail on the other (4.84 vs 4.43).
+ */
+const TINT_CHECKS: Check[] = [
+    ...(['background', 'card'] as const).map((bg) => ({
+        label: `primary on primary/10 over ${bg}`,
+        fg: 'primary',
+        bg,
+        alpha: 0.1,
+    })),
+    // Idle is "no signal": a quiet grey with no tinted fill of its own. Its
+    // plain pairs are asserted above; a tint would only race --muted-foreground.
+    ...(['live', 'pending', 'danger', 'busy'] as const).flatMap((s) =>
+        (['background', 'card'] as const).map((bg) => ({
+            label: `status-${s} on 12%/12% over ${bg}`,
+            fg: `status-${s}`,
+            bg,
+            alpha: 0.12,
+        }))
+    ),
 ].map((c) => ({ ...c, min: TEXT }))
 
 const NON_TEXT_CHECKS: Check[] = [
@@ -160,14 +210,16 @@ const NON_TEXT_CHECKS: Check[] = [
     { label: 'ring / background', fg: 'ring', bg: 'background' },
     { label: 'ring / card', fg: 'ring', bg: 'card' },
     { label: 'sidebar-border / sidebar', fg: 'sidebar-border', bg: 'sidebar' },
-    ...CHART.flatMap((c): Check[] =>
-        ['background', 'card'].map((bg) => ({
-            label: `${c} / ${bg}`,
-            fg: c,
-            bg,
-        }))
-    ),
 ].map((c) => ({ ...c, min: NON_TEXT }))
+
+/** Series colour against the surface it is drawn on (37 §6 #6: >=3 on card). */
+const CHART_CHECKS: Check[] = CHART.flatMap((c): Check[] =>
+    ['background', 'card'].map((bg) => ({
+        label: `${c} / ${bg}`,
+        fg: c,
+        bg,
+    }))
+).map((c) => ({ ...c, min: NON_TEXT }))
 
 const SERIES_CHECKS: Check[] = CHART.flatMap((a, i) =>
     CHART.slice(i + 1).map((b) => ({
@@ -228,28 +280,55 @@ interface Failure {
     min: number
 }
 
-function run(blocks: Record<ThemeName, Tokens>): Failure[] {
+interface ThemeSpec {
+    name: string
+    tokens: Tokens
+    text: number
+    nonText: number
+    /** Tint pairs and chart series are waived in high contrast — see theme.css. */
+    tint: boolean
+    series: boolean
+}
+
+/** Alpha-composite a token over a surface, in linear space (what `mix()` does). */
+const composite = (fg: Rgb, bg: Rgb, alpha: number): Rgb => [
+    fg[0] * alpha + bg[0] * (1 - alpha),
+    fg[1] * alpha + bg[1] * (1 - alpha),
+    fg[2] * alpha + bg[2] * (1 - alpha),
+]
+
+function run(themes: ThemeSpec[]): Failure[] {
     const failures: Failure[] = []
 
     const check = (
         theme: string,
         resolveAlias: (name: string) => Rgb,
-        c: Check
+        c: Check,
+        min: number
     ): void => {
-        const ratio = contrastRatio(resolveAlias(c.fg), resolveAlias(c.bg))
-        const ok = ratio >= c.min
+        const bg =
+            c.alpha === undefined
+                ? resolveAlias(c.bg)
+                : composite(resolveAlias(c.fg), resolveAlias(c.bg), c.alpha)
+        const ratio = contrastRatio(resolveAlias(c.fg), bg)
+        const ok = ratio >= min
         console.log(
-            `${ok ? 'ok  ' : 'FAIL'} ${theme.padEnd(5)} ${ratio.toFixed(2).padStart(6)} >=${c.min.toFixed(1)}  ${c.label}`
+            `${ok ? 'ok  ' : 'FAIL'} ${theme.padEnd(7)} ${ratio.toFixed(2).padStart(6)} >=${min.toFixed(1)}  ${c.label}`
         )
-        if (!ok) failures.push({ theme, label: c.label, ratio, min: c.min })
+        if (!ok) failures.push({ theme, label: c.label, ratio, min })
     }
 
-    for (const theme of THEMES) {
-        const tokens = blocks[theme]
-        const resolveAlias = makeResolver(tokens, theme)
-        for (const c of [...TEXT_CHECKS, ...NON_TEXT_CHECKS, ...SERIES_CHECKS])
-            check(theme, resolveAlias, c)
-        check(theme, resolveAlias, IDLE_SEPARATION)
+    for (const spec of themes) {
+        const { name, tokens, text, nonText } = spec
+        const resolveAlias = makeResolver(tokens, name)
+        for (const c of TEXT_CHECKS) check(name, resolveAlias, c, text)
+        for (const c of NON_TEXT_CHECKS) check(name, resolveAlias, c, nonText)
+        if (spec.tint) for (const c of TINT_CHECKS) check(name, resolveAlias, c, text)
+        if (spec.series) {
+            for (const c of CHART_CHECKS) check(name, resolveAlias, c, nonText)
+            for (const c of SERIES_CHECKS) check(name, resolveAlias, c, SERIES)
+            check(name, resolveAlias, IDLE_SEPARATION, SERIES)
+        }
 
         // --input must be the retired alias: the control edge is --control-border.
         if (
@@ -259,7 +338,7 @@ function run(blocks: Record<ThemeName, Tokens>): Failure[] {
             ) !== 1
         ) {
             failures.push({
-                theme,
+                theme: name,
                 label: '--input is not --control-border (border-input would be non-compliant)',
                 ratio: 0,
                 min: 1,
@@ -267,8 +346,8 @@ function run(blocks: Record<ThemeName, Tokens>): Failure[] {
         }
     }
 
-    const consoleResolve = makeResolver(blocks.light, 'light')
-    for (const c of CONSOLE_CHECKS) check('console', consoleResolve, c)
+    const consoleResolve = makeResolver(themes[0]!.tokens, 'light')
+    for (const c of CONSOLE_CHECKS) check('console', consoleResolve, c, c.min)
 
     return failures
 }
@@ -287,12 +366,43 @@ const basePath = resolvePath(
  */
 const base = readBlocks(readFileSync(basePath, 'utf8'), basePath)
 const layer = readBlocks(readFileSync(themePath, 'utf8'), themePath)
-const merged: Record<ThemeName, Tokens> = {
-    light: { ...base.light, ...layer.light },
-    dark: { ...base.dark, ...layer.dark },
-}
+const light: Tokens = { ...base.light, ...layer.light }
+const dark: Tokens = { ...base.dark, ...layer.dark }
 
-const failures = run(merged)
+const failures = run([
+    {
+        name: 'light',
+        tokens: light,
+        text: TEXT,
+        nonText: NON_TEXT,
+        tint: true,
+        series: true,
+    },
+    {
+        name: 'dark',
+        tokens: dark,
+        text: TEXT,
+        nonText: NON_TEXT,
+        tint: true,
+        series: true,
+    },
+    {
+        name: 'hc-lt',
+        tokens: { ...light, ...layer.hcLight },
+        text: HC_TEXT,
+        nonText: HC_NON_TEXT,
+        tint: false,
+        series: false,
+    },
+    {
+        name: 'hc-dk',
+        tokens: { ...dark, ...layer.hcDark },
+        text: HC_TEXT,
+        nonText: HC_NON_TEXT,
+        tint: false,
+        series: false,
+    },
+])
 
 if (failures.length > 0) {
     console.error(

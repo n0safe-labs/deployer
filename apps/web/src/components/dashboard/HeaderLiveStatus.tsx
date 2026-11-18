@@ -73,7 +73,7 @@ export function HeaderLiveStatus() {
     return (
         <Tooltip>
             <TooltipTrigger asChild>
-                <span className="border-border/60 bg-background/60 text-foreground inline-flex shrink-0 items-center gap-2 rounded-full border px-2.5 py-1 text-xs font-medium max-md:min-h-11 max-md:px-3">
+                <span className="border-border/60 bg-background/60 text-foreground inline-flex shrink-0 items-center gap-2 rounded-full border px-2.5 py-1 text-xs font-medium max-md:min-h-11 max-md:px-3 [@media(pointer:coarse)]:min-h-11">
                     <StatusDot tone={copy.tone} pulse={isPending} />
                     <span className="sr-only sm:not-sr-only">{copy.label}</span>
                     <span className="sr-only">{copy.explanation}</span>

@@ -90,15 +90,15 @@ colocated tests reduce cognitive load; ORPC contract tests validate both ends of
 
 ### V. Declarative Routing & Type-Safe Navigation
 
-Frontend routing MUST use the declarative routing system with `page.info.ts` metadata. Routes
+Frontend routing MUST use the declarative routing system with `route.info.ts` metadata. Routes
 are generated as type-safe Link components and fetch functions, eliminating manual href strings.
 
 **Rules:**
-- ✅ Every page/API route has `page.info.ts` with metadata (or `route.info.ts` for API routes)
+- ✅ Every route has `route.info.ts` with metadata (`page` / `layout` flags, `params`, `search`)
 - ✅ Routes regenerated after structural changes: `bun run web -- dr:build`
 - ✅ All navigation uses `<Route.Link>` components, never raw `<a href>` tags
 - ✅ API calls use generated fetch functions with typed parameters, never manual `fetch()`
-- ✅ Routes provide type-safe params via `useParams()` and `useSearchParams()` hooks
+- ✅ URL state is declared in `route.info.ts` and read through the validated route props; list filters go through `useListQuery`
 
 **Rationale:** Eliminates broken links and 404 errors; type-safe params prevent runtime errors;
 automatic generation ensures no manual URL maintenance; refactoring routes updates all usages.

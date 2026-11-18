@@ -21,6 +21,8 @@ import {
     toggleEvent,
     type NotificationEvent,
 } from '@/domains/notifications/events'
+import type { NotificationDelivery } from '@deployer/identity-contracts'
+
 import {
     useUpdateNotificationChannel,
     type NotificationChannel,
@@ -28,8 +30,6 @@ import {
 import { formatTime } from '@/lib/format/date'
 import { notify } from '@/lib/notify'
 import { getErrorMessage } from '@/lib/orpc/typed-errors'
-
-import type { ChannelTestResult } from './use-channel-tests'
 
 /**
  * One cell = one PATCH, with its own mutation instance.
@@ -81,51 +81,61 @@ function EventCell({
 }
 
 /**
- * What the last test proved, and nothing more.
+ * What the last recorded attempt proved, and nothing more.
  *
- * A result older than the channel's `updatedAt` describes a target that has
- * been edited since, so it renders "changed since the test" instead of delivery.
+ * The row is the API's ledger row: a result older than the channel's `updatedAt`
+ * describes a target that has been edited since, so it renders "changed since
+ * the test" instead of delivery.
  */
 function TestOutcome({
     channel,
-    result,
+    attempt,
 }: {
     channel: NotificationChannel
-    result: ChannelTestResult
+    attempt: NotificationDelivery
 }) {
     const changedSince =
         new Date(channel.updatedAt).getTime() >
-        new Date(result.testedAt).getTime()
-    const at = formatTime(result.testedAt)
+        new Date(attempt.createdAt).getTime()
+    const at = formatTime(attempt.createdAt)
+    const status =
+        attempt.statusCode === null
+            ? ''
+            : ` · HTTP ${String(attempt.statusCode)}`
 
     if (changedSince) {
         return (
             <div className="space-y-0.5 text-xs">
                 <span className="text-status-pending flex items-center gap-1">
                     <AlertTriangle className="size-4" aria-hidden />
-                    changed since the test — retest
+                    changed since the attempt — retest
                 </span>
-                <span className="text-muted-foreground block">tested {at}</span>
+                <span className="text-muted-foreground block">
+                    last attempt {at}
+                </span>
             </div>
         )
     }
 
-    const status =
-        result.statusCode === undefined ? '' : ` · HTTP ${String(result.statusCode)}`
-
     return (
         <div className="space-y-0.5 text-xs">
-            {result.delivered ? (
+            {attempt.status === 'delivered' ? (
                 <span className="flex items-center gap-1">
                     <Check className="size-4" aria-hidden />
                     delivered{status}
                 </span>
             ) : (
-                <span className="flex items-center gap-1" title={result.error}>
+                <span
+                    className="flex items-center gap-1"
+                    title={attempt.error ?? undefined}
+                >
                     <X className="size-4" aria-hidden />
                     <span className="max-w-48 truncate">
-                        failed{status}
-                        {result.error === undefined ? '' : ` · ${result.error}`}
+                        {attempt.status === 'suppressed'
+                            ? 'suppressed'
+                            : 'failed'}
+                        {status}
+                        {attempt.error === null ? '' : ` · ${attempt.error}`}
                     </span>
                 </span>
             )}
@@ -146,7 +156,9 @@ function TestOutcome({
  */
 export function ChannelGrid({
     channels,
-    results,
+    lastAttempts,
+    attemptsUnavailable,
+    attemptsTruncated,
     testingId,
     testingAll,
     onTest,
@@ -154,7 +166,12 @@ export function ChannelGrid({
     onRemove,
 }: {
     channels: readonly NotificationChannel[]
-    results: Record<string, ChannelTestResult>
+    /** Latest ledger row per channel id, read from the API, not from this session. */
+    lastAttempts: Record<string, NotificationDelivery>
+    /** The ledger read failed: "no attempt" would then be a claim, not a fact. */
+    attemptsUnavailable: boolean
+    /** Older attempts exist beyond the loaded window: an absent row is not proof of none. */
+    attemptsTruncated: boolean
     testingId: string | null
     testingAll: boolean
     onTest: (channel: NotificationChannel) => void
@@ -201,7 +218,7 @@ export function ChannelGrid({
                     </TableHeader>
                     <TableBody>
                         {channels.map((channel) => {
-                            const result = results[channel.id]
+                            const attempt = lastAttempts[channel.id]
                             const unknownEvents = channel.eventTypes.filter(
                                 (type) => !NOTIFIABLE_EVENT_TYPES.includes(type)
                             )
@@ -239,14 +256,18 @@ export function ChannelGrid({
                                         </Badge>
                                     </TableCell>
                                     <TableCell>
-                                        {result === undefined ? (
+                                        {attempt === undefined ? (
                                             <span className="text-muted-foreground text-xs">
-                                                never tested
+                                                {attemptsUnavailable
+                                                    ? 'attempt history unavailable'
+                                                    : attemptsTruncated
+                                                      ? 'no attempt in the last 50'
+                                                      : 'no attempt recorded'}
                                             </span>
                                         ) : (
                                             <TestOutcome
                                                 channel={channel}
-                                                result={result}
+                                                attempt={attempt}
                                             />
                                         )}
                                     </TableCell>

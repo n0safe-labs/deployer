@@ -74,7 +74,12 @@ export function CapabilityMatrix({
     }
 
     return (
-        <div className="border-border/60 max-h-[70vh] overflow-auto rounded-xl border">
+        <div
+            role="region"
+            aria-label="Platform capabilities by role (scrolls horizontally)"
+            tabIndex={0}
+            className="border-border/60 focus-visible:outline-ring max-h-[70dvh] overflow-auto rounded-xl border focus-visible:outline-2 focus-visible:-outline-offset-2"
+        >
             <table className="w-full border-collapse text-sm">
                 <caption className="sr-only">
                     Platform capabilities by role. A bar means the role grants

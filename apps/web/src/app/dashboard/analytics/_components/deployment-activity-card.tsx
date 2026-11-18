@@ -1,12 +1,10 @@
 'use client'
 
+import dynamic from 'next/dynamic'
+
 import { EmptyState } from '@/components/dashboard'
-import {
-    ChartFrame,
-    MARKER_AXIS_WIDTH,
-    type ChartRow,
-    type ChartSeries,
-} from '@/components/dashboard/chart-frame'
+import { MARKER_AXIS_WIDTH } from '@/components/dashboard/chart-geometry'
+import { ContentReserve } from '@/components/dashboard/Skeletons'
 import {
     statusLabel,
     statusToneClasses,
@@ -31,6 +29,36 @@ import { bucketLabel, bucketMs } from '../_utils/range'
 import { readingOf } from '../_utils/reading'
 
 import { RegionBody } from './region-body'
+
+import type {
+    ChartRow,
+    ChartSeries,
+} from '@/components/dashboard/chart-frame'
+
+/**
+ * `recharts` is this chunk, not the analytics page's: the reading sentence, the
+ * empty state and the run lane paint from data the page already has, and the
+ * plot swaps into a reserve of its own height (`wave-4/40` §5 feature 4).
+ *
+ * `ssr: false` is correct here — the page is client-only (the streams are the
+ * reads), and the server has no data point to render anyway.
+ */
+const ChartFrame = dynamic(
+    () =>
+        import('@/components/dashboard/chart-frame').then(
+            (mod) => mod.ChartFrame
+        ),
+    {
+        ssr: false,
+        loading: () => (
+            <ContentReserve
+                shape="detail"
+                count={1}
+                label="Loading the deployment chart…"
+            />
+        ),
+    }
+)
 
 
 /**

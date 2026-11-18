@@ -106,7 +106,7 @@ describe('DataTableShell', () => {
         expect(screen.getAllByRole('columnheader')).toHaveLength(7)
     })
 
-    it('only exposes aria-selected when selection is enabled', () => {
+    it('only marks a row selected once selection is enabled', () => {
         const { rerender } = render(
             <DataTableShell
                 label="Services"
@@ -120,7 +120,7 @@ describe('DataTableShell', () => {
         const firstRow = screen.getAllByRole('row')
         const bodyRow = firstRow[1]
         if (!bodyRow) throw new Error('expected a body row')
-        expect(bodyRow).not.toHaveAttribute('aria-selected')
+        expect(bodyRow).not.toHaveAttribute('data-state')
 
         rerender(
             <DataTableShell
@@ -141,7 +141,10 @@ describe('DataTableShell', () => {
         ).toBeChecked()
         const selectedRow = screen.getAllByRole('row')[1]
         if (!selectedRow) throw new Error('expected a body row')
-        expect(selectedRow).toHaveAttribute('aria-selected', 'true')
+        // `aria-selected` is invalid on a row in a plain table; data-state is
+        // the marker, and the checkbox carries the announced state.
+        expect(selectedRow).toHaveAttribute('data-state', 'selected')
+        expect(selectedRow).not.toHaveAttribute('aria-selected')
     })
 
     it('moves a row cursor with j/k and toggles selection with x', () => {

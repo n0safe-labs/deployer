@@ -1,6 +1,7 @@
 'use client'
 
 import { usePathname } from 'next/navigation'
+import { useEffect, useRef } from 'react'
 
 import { cn } from '@n0safe-labs/ui/lib/utils'
 
@@ -41,8 +42,22 @@ export function SectionNav({
     items: readonly SectionNavItem[]
 }) {
     const pathname = usePathname()
+    const navRef = useRef<HTMLElement | null>(null)
+
+    /**
+     * The strip scrolls horizontally on a phone, so the active section can sit
+     * outside the visible three or four (wave-4/39 defect 11). Centre it on
+     * mount and on every navigation; `block: 'nearest'` keeps the page from
+     * jumping when the strip is already in view.
+     */
+    useEffect(() => {
+        const active = navRef.current?.querySelector('[aria-current="page"]')
+        active?.scrollIntoView({ block: 'nearest', inline: 'center' })
+    }, [pathname])
+
     return (
         <nav
+            ref={navRef}
             aria-label={label}
             className="-mb-2 flex gap-1 overflow-x-auto border-b"
         >
@@ -61,7 +76,7 @@ export function SectionNav({
                             key={url}
                             aria-current={active ? 'page' : undefined}
                             className={cn(
-                                '-mb-px inline-flex items-center gap-2 rounded-sm border-b-2 px-3 py-2 text-sm whitespace-nowrap transition-colors focus-visible:ring-ring/60 focus-visible:ring-2 focus-visible:outline-none',
+                                '-mb-px inline-flex items-center gap-2 rounded-sm border-b-2 px-3 py-2 text-sm whitespace-nowrap transition-colors focus-visible:ring-ring/60 focus-visible:ring-2 focus-visible:outline-none [@media(pointer:coarse)]:min-h-11',
                                 active
                                     ? 'border-primary text-foreground font-medium'
                                     : 'text-muted-foreground hover:text-foreground border-transparent'

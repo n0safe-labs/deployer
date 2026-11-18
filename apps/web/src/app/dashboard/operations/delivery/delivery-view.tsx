@@ -1,14 +1,19 @@
 'use client'
 
+import { useInfiniteQuery } from '@tanstack/react-query'
 import { BellRing, Plus, Send } from 'lucide-react'
+import { useMemo } from 'react'
 
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
+
+import type { NotificationDelivery } from '@deployer/identity-contracts'
 
 import { DeferredLoading } from '@/components/dashboard/DeferredLoading'
 import { EmptyState } from '@/components/dashboard/EmptyState'
 import { PageFrame } from '@/components/dashboard/PageFrame'
 import { PageError, StaleMarker } from '@/components/dashboard/PageStates'
 import { DecisionDialog } from '@/components/forms'
+import { PLANNED_EVENT_TYPES } from '@/domains/notifications/events'
 import {
     useDeleteNotificationChannel,
     useNotificationChannels,
@@ -17,6 +22,7 @@ import { useCan } from '@/lib/access/permissions'
 import { formatTime } from '@/lib/format/date'
 import { notify } from '@/lib/notify'
 import { getErrorMessage } from '@/lib/orpc/typed-errors'
+import { cn } from '@/lib/utils'
 import {
     AuthDashboardOperations,
     AuthDashboardOperationsDelivery,
@@ -25,17 +31,27 @@ import { useSearchParamState } from '@/routes/hooks'
 
 import { ChannelGrid } from './_components/channel-grid'
 import { ChannelSheet } from './_components/channel-sheet'
+import { DeliveryLedger } from './_components/delivery-ledger'
 import { useChannelTests } from './_components/use-channel-tests'
 import { DELIVERY_FRAME_DESCRIPTION } from './_utils/delivery-copy'
+import {
+    DELIVERY_ATTEMPT_WINDOW,
+    deliveryInfiniteOptions,
+} from './_utils/delivery-query'
+
+const TABS = [
+    { id: 'grid', label: 'Channels' },
+    { id: 'ledger', label: 'Ledger' },
+] as const
 
 /**
  * Operations → Delivery (WEB-076).
  *
- * One grid: channels are rows, the dispatcher's events are columns. Each cell is
- * a real PATCH; "Send test" calls the channel adapter and prints the HTTP
- * answer, so a channel is never reported healthy because it was saved. Both
- * dialogs are URL-keyed (`?channel=`, `?remove=`) so Back closes them instead of
- * losing the page.
+ * Two views of one job (`wave-3/27` §4.7). Channels × events are real PATCHes;
+ * a test writes a ledger row before it returns, so "last attempt" survives a
+ * reload. The ledger lists every stored attempt — delivered, failed, suppressed
+ * — with the HTTP answer. A channel is never called "connected": only what an
+ * attempt actually answered.
  */
 function OperationsDeliveryPage() {
     const canRead = useCan('push:stats')
@@ -44,6 +60,23 @@ function OperationsDeliveryPage() {
         { history: 'push' }
     )
     const query = useNotificationChannels({ enabled: canRead })
+    // The grid's "last attempt" and the ledger read the same procedure. The
+    // builder is shared with the loader, so the prefetch hydrates this exact key.
+    const attempts = useInfiniteQuery({
+        ...deliveryInfiniteOptions({ limit: DELIVERY_ATTEMPT_WINDOW }),
+        enabled: canRead,
+    })
+    // The ledger tab reads the same builder, narrowed by `?attemptChannel=`.
+    // Unfiltered it is the SAME key as `attempts`, so nothing is fetched twice.
+    const ledger = useInfiniteQuery({
+        ...deliveryInfiniteOptions({
+            limit: DELIVERY_ATTEMPT_WINDOW,
+            ...(search.attemptChannel === ''
+                ? {}
+                : { channelId: search.attemptChannel }),
+        }),
+        enabled: canRead,
+    })
     const remove = useDeleteNotificationChannel()
     const tests = useChannelTests()
     const channels = query.data?.channels ?? []
@@ -52,6 +85,25 @@ function OperationsDeliveryPage() {
     const creating = search.channel === 'new'
     const removing = channels.find((channel) => channel.id === search.remove)
     const enabledCount = channels.filter((channel) => channel.enabled).length
+
+    const rows = useMemo(
+        () => attempts.data?.pages.flatMap((page) => page.deliveries) ?? [],
+        [attempts.data]
+    )
+
+    /** First row per channel = the newest attempt, because the API sorts descending. */
+    const lastAttempts = useMemo(() => {
+        const latest: Record<string, NotificationDelivery> = {}
+        for (const row of rows) {
+            latest[row.channelId] ??= row
+        }
+        return latest
+    }, [rows])
+
+    const ledgerRows = useMemo(
+        () => ledger.data?.pages.flatMap((page) => page.deliveries) ?? [],
+        [ledger.data]
+    )
 
     const testAll = async () => {
         const result = await tests.runAll(channels)
@@ -64,7 +116,7 @@ function OperationsDeliveryPage() {
     const description =
         query.data === undefined
             ? DELIVERY_FRAME_DESCRIPTION
-            : `${String(channels.length)} channel${channels.length === 1 ? '' : 's'} · ${String(enabledCount)} enabled · test results last for this session`
+            : `${String(channels.length)} channel${channels.length === 1 ? '' : 's'} · ${String(enabledCount)} enabled · attempts are read from the ledger, not from this session`
 
     if (!canRead) {
         return (
@@ -119,6 +171,30 @@ function OperationsDeliveryPage() {
                 </>
             }
         >
+            <nav aria-label="Delivery views" className="flex items-center gap-1">
+                {TABS.map((tab) => {
+                    const active = search.tab === tab.id
+                    return (
+                        <button
+                            key={tab.id}
+                            type="button"
+                            aria-current={active ? 'page' : undefined}
+                            onClick={() => {
+                                setSearch({ tab: tab.id })
+                            }}
+                            className={cn(
+                                'focus-visible:ring-ring inline-flex h-8 shrink-0 items-center rounded-lg px-3 text-sm font-medium whitespace-nowrap transition-colors focus-visible:ring-2 focus-visible:ring-offset-1 focus-visible:outline-none',
+                                active
+                                    ? 'bg-primary/10 text-primary ring-primary/20 ring-1'
+                                    : 'text-muted-foreground hover:bg-muted/50 hover:text-foreground'
+                            )}
+                        >
+                            {tab.label}
+                        </button>
+                    )
+                })}
+            </nav>
+
             {query.isError && channels.length === 0 ? (
                 <PageError
                     title="Could not read the notification channels"
@@ -134,7 +210,25 @@ function OperationsDeliveryPage() {
                 />
             ) : null}
 
-            {query.isPending ? (
+            {search.tab === 'ledger' ? (
+                <DeliveryLedger
+                    deliveries={ledgerRows}
+                    channels={channels}
+                    channelId={search.attemptChannel}
+                    onChannelChange={(channelId) => {
+                        setSearch({ attemptChannel: channelId })
+                    }}
+                    isLoading={ledger.isPending}
+                    isFetching={ledger.isFetching}
+                    error={ledger.error}
+                    onRetry={() => void ledger.refetch()}
+                    hasMore={ledger.hasNextPage}
+                    loadingMore={ledger.isFetchingNextPage}
+                    onLoadMore={() => {
+                        void ledger.fetchNextPage()
+                    }}
+                />
+            ) : query.isPending ? (
                 <DeferredLoading busy shape="table" rows={5} />
             ) : channels.length === 0 ? (
                 query.isError ? null : (
@@ -152,7 +246,9 @@ function OperationsDeliveryPage() {
             ) : (
                 <ChannelGrid
                     channels={channels}
-                    results={tests.results}
+                    lastAttempts={lastAttempts}
+                    attemptsUnavailable={attempts.isError}
+                    attemptsTruncated={attempts.hasNextPage}
                     testingId={tests.testingId}
                     testingAll={tests.testingAll}
                     onTest={(channel) => {
@@ -169,15 +265,20 @@ function OperationsDeliveryPage() {
 
             <footer className="border-border/60 text-muted-foreground space-y-1 border-t pt-3 text-xs">
                 <p>
+                    Not offered as switches because no producer writes them yet:{' '}
+                    {PLANNED_EVENT_TYPES.join(', ')}. A switch that governs nothing
+                    is a control whose capability cannot be resolved.
+                </p>
+                <p>
                     <BellRing
                         className="mr-1 inline size-4 align-[-0.125em]"
                         aria-hidden
                     />
-                    Not available yet: an email, Telegram or ntfy transport, a
-                    persisted attempt ledger, a stored test result, and digest or
-                    escalation rules. A channel is never labelled “connected” —
-                    only the answer the last test you sent in this session
-                    returned.
+                    Not available yet: an email, Telegram or ntfy transport, and
+                    digest or escalation rules. The ledger has no retention
+                    policy: an attempt stays until its channel is deleted. A
+                    channel is never labelled “connected” or “verified” — the
+                    ledger shows what each stored attempt actually answered.
                 </p>
                 <p>
                     The channel list is reached from the{' '}

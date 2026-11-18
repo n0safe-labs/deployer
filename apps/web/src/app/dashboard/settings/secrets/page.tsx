@@ -1,4 +1,4 @@
-import { PageFrame } from '@/components/dashboard'
+import { PageFrame, RequiresDesktop } from '@/components/dashboard'
 import { secretsEndpoints } from '@/domains/secrets/endpoints'
 import { pageMetadata } from '@/lib/page-metadata'
 import { page } from '@/lib/server/loader'
@@ -46,7 +46,18 @@ export default AuthDashboardSettingsSecrets.Route(
             },
         },
         (_props: typeof AuthDashboardSettingsSecrets.$Infer.Props) => (
-            <SettingsSecretsView />
+            /*
+             * Read the fingerprint, never rotate from a phone (wave-4/39 §3.1):
+             * the inventory rows open a rotation or retirement, and the value is
+             * copied once. Both are credential-bearing, so the page is refused.
+             */
+            <RequiresDesktop
+                eyebrow="Settings · Secrets"
+                title="Secrets need a desktop"
+                reason="Rotating or retiring a fleet secret is a credential operation with a one-time reveal. A phone can see neither the fingerprint table nor the reveal, so this page is not offered here."
+            >
+                <SettingsSecretsView />
+            </RequiresDesktop>
         )
     )
 )

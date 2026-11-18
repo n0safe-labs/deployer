@@ -88,7 +88,7 @@ export function DeliveryTable({
             rows={[...deliveries]}
             columns={columns}
             rowKey={(row) => row.id}
-            mobileFamily="C"
+            mobileFamily="B"
             density="compact"
             empty={
                 <EmptyState

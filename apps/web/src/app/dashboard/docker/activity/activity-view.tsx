@@ -120,7 +120,7 @@ export function DockerActivityView() {
                     total: feed.total,
                     onPageChange: setPage,
                 }}
-                mobileFamily="A"
+                mobileFamily="B"
                 stickyHeader
                 isLoading={feed.isLoading}
                 isFetching={feed.isFetching}

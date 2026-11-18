@@ -18,6 +18,7 @@ import { formatTime } from '@/lib/format/date'
 import { formatDuration } from '@/lib/format/time'
 import { cn } from '@/lib/utils'
 
+import { MARKER_AXIS_WIDTH } from './chart-geometry'
 import { EmptyState } from './EmptyState'
 import { statusToneClasses, statusToneFrom, type StatusTone } from './status'
 
@@ -63,8 +64,10 @@ export interface ChartMarker {
     tone?: StatusTone
 }
 
-/** Width the Y axis takes from the plot. The marker lane insets by exactly this. */
-export const MARKER_AXIS_WIDTH = 40
+/** Width the Y axis takes from the plot. The marker lane insets by exactly this.
+ * Defined in `chart-geometry.ts` so an aligning caller can read it without
+ * importing this module (and `recharts` with it). */
+export { MARKER_AXIS_WIDTH }
 
 const SERIES_COLOR: Record<ChartSeriesTone, string> = {
     live: 'var(--status-live)',
@@ -360,7 +363,14 @@ export function ChartFrame({
                 <summary className="cursor-pointer text-xs font-medium">
                     Data table
                 </summary>
-                <div className="overflow-x-auto">
+                <div
+                    className="overflow-x-auto"
+                    // Scrollable content needs a keyboard path (axe
+                    // scrollable-region-focusable); the table itself has none.
+                    role="region"
+                    aria-label={`${title}: data table`}
+                    tabIndex={0}
+                >
                     <table className="mt-2 w-full text-left text-xs">
                         <caption className="sr-only">
                             {title}: values per bucket

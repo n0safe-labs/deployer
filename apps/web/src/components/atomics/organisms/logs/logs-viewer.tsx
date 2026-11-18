@@ -220,7 +220,7 @@ export function LogsViewer({
 
             {notice}
 
-            <div className="flex min-h-0 flex-1 flex-col rounded border bg-[#070b14]">
+            <div className="flex min-h-0 flex-1 flex-col rounded border border-[var(--console-rule)] bg-[var(--console-bg)]">
                 <div
                     ref={viewportRef}
                     role="region"
@@ -232,10 +232,10 @@ export function LogsViewer({
                     }}
                 >
                     <div
-                        className={`flex w-full flex-col px-3 py-2 font-mono text-green-300 ${isWrapEnabled ? 'wrap-break-word whitespace-pre-wrap' : 'whitespace-pre'}`}
+                        className={`flex w-full flex-col px-3 py-2 font-mono text-[var(--console-fg)] ${isWrapEnabled ? 'wrap-break-word whitespace-pre-wrap' : 'whitespace-pre'}`}
                     >
                         {isLoadingHistory ? (
-                            <p className="mb-2 text-xs text-slate-400">
+                            <p className="mb-2 text-xs text-[var(--console-dim)]">
                                 {loadingHistoryMessage ?? 'Loading older logs…'}
                             </p>
                         ) : null}
@@ -243,7 +243,7 @@ export function LogsViewer({
                         {mode === 'read' &&
                         !hasMoreHistory &&
                         filteredLines.length > 0 ? (
-                            <p className="mb-2 text-xs text-slate-500">
+                            <p className="mb-2 text-xs text-[var(--console-dim)]">
                                 {noMoreHistoryMessage ??
                                     'Reached beginning of available logs.'}
                             </p>
@@ -258,7 +258,7 @@ export function LogsViewer({
                         })}
 
                         {filteredLines.length === 0 ? (
-                            <p className="text-slate-400">
+                            <p className="text-[var(--console-dim)]">
                                 {emptyMessage ??
                                     'No logs match the current filters.'}
                             </p>
@@ -267,7 +267,7 @@ export function LogsViewer({
                 </div>
 
                 {panelFooter ? (
-                    <div className="border-t border-slate-800/70 bg-[#050910]">
+                    <div className="border-t border-[var(--console-rule)] bg-[var(--console-bg)]">
                         {panelFooter}
                     </div>
                 ) : null}

@@ -220,6 +220,29 @@ export function ServiceEventsTab() {
         selectedVisibleReplicasCount > 0 &&
         selectedVisibleReplicasCount < filteredReplicaNames.length
 
+    // Shared by the desktop rail and the phone disclosure, so the two cannot
+    // drift into different selection semantics.
+    const replicaSearchTermChange = (value: string) => {
+        setQuery({ replica: value })
+    }
+    const selectAllVisible = () => {
+        setSelectionTouched(true)
+        setSelectedReplicaNames(new Set(filteredReplicaNames))
+    }
+    const clearSelection = () => {
+        setSelectionTouched(true)
+        setSelectedReplicaNames(new Set())
+    }
+    const toggleReplica = (replicaName: string, pressed: boolean) => {
+        setSelectionTouched(true)
+        setSelectedReplicaNames((previous) => {
+            const next = new Set(previous)
+            if (pressed) next.add(replicaName)
+            else next.delete(replicaName)
+            return next
+        })
+    }
+
     // Loading / error states — AFTER all hooks (Rules of Hooks: returns must
     // come after every unconditional hook call).
     if (deploymentLoading || containerLoading) {
@@ -251,34 +274,52 @@ export function ServiceEventsTab() {
                 containers — open a replica in Docker for that.
             </p>
             <div className="grid gap-4 xl:grid-cols-[320px_minmax(0,1fr)]">
-                <ReplicaSidebar
-                    searchTerm={replicaSearchTerm}
-                    onSearchTermChange={(value) => {
-                        setQuery({ replica: value })
-                    }}
-                    visibleReplicaNames={filteredReplicaNames}
-                    totalReplicaCount={replicaNames.length}
-                    selectedReplicaNames={effectiveSelectedReplicaNames}
-                    allVisibleSelected={allVisibleReplicasSelected}
-                    someVisibleSelected={someVisibleReplicasSelected}
-                    onSelectAllVisible={() => {
-                        setSelectionTouched(true)
-                        setSelectedReplicaNames(new Set(filteredReplicaNames))
-                    }}
-                    onClearSelection={() => {
-                        setSelectionTouched(true)
-                        setSelectedReplicaNames(new Set())
-                    }}
-                    onToggleReplica={(replicaName, pressed) => {
-                        setSelectionTouched(true)
-                        setSelectedReplicaNames((previous) => {
-                            const next = new Set(previous)
-                            if (pressed) next.add(replicaName)
-                            else next.delete(replicaName)
-                            return next
-                        })
-                    }}
-                />
+                {/*
+                 * The replica rail is a desktop side panel; a phone gets it as a
+                 * one-row disclosure above the reader (wave-4/39 §3.4). Closed by
+                 * default so the log pane — the reason the screen exists — is the
+                 * first thing under the title. It stays mounted on both sides of
+                 * `xl`; the hidden copy is `display:none`, so it adds no tab stop.
+                 */}
+                <details className="xl:hidden">
+                    <summary className="border-border/60 bg-card/50 min-h-11 cursor-pointer list-none rounded-xl border px-3 py-2.5 text-sm font-medium [&::-webkit-details-marker]:hidden">
+                        Replicas
+                        <span className="text-muted-foreground ml-1.5 text-xs">
+                            {effectiveSelectedReplicaNames.size} of{' '}
+                            {replicaNames.length} selected
+                        </span>
+                    </summary>
+                    <div className="mt-2">
+                        <ReplicaSidebar
+                            searchTerm={replicaSearchTerm}
+                            onSearchTermChange={replicaSearchTermChange}
+                            visibleReplicaNames={filteredReplicaNames}
+                            totalReplicaCount={replicaNames.length}
+                            selectedReplicaNames={
+                                effectiveSelectedReplicaNames
+                            }
+                            allVisibleSelected={allVisibleReplicasSelected}
+                            someVisibleSelected={someVisibleReplicasSelected}
+                            onSelectAllVisible={selectAllVisible}
+                            onClearSelection={clearSelection}
+                            onToggleReplica={toggleReplica}
+                        />
+                    </div>
+                </details>
+                <div className="hidden xl:block">
+                    <ReplicaSidebar
+                        searchTerm={replicaSearchTerm}
+                        onSearchTermChange={replicaSearchTermChange}
+                        visibleReplicaNames={filteredReplicaNames}
+                        totalReplicaCount={replicaNames.length}
+                        selectedReplicaNames={effectiveSelectedReplicaNames}
+                        allVisibleSelected={allVisibleReplicasSelected}
+                        someVisibleSelected={someVisibleReplicasSelected}
+                        onSelectAllVisible={selectAllVisible}
+                        onClearSelection={clearSelection}
+                        onToggleReplica={toggleReplica}
+                    />
+                </div>
 
                 <section className="border-border/60 bg-card/50 overflow-hidden rounded-2xl border backdrop-blur-xl">
                     <div className="border-border/60 bg-background/70 border-b px-4 py-2.5">

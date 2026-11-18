@@ -124,7 +124,7 @@ function makeRepository(channels: NotificationChannelRow[]) {
                     channelId: record.channelId,
                 })
             }),
-        recentDeliveries: () => Effect.succeed([]),
+        listDeliveries: () => Effect.succeed([]),
         resolveEventContext: () =>
             Effect.succeed({
                 projectId: null,
@@ -296,8 +296,8 @@ describe('NotificationDispatcher', () => {
         expect(send).not.toHaveBeenCalled()
     })
 
-    it('reports the real outcome of a test send', async () => {
-        const { repository } = makeRepository([channel()])
+    it('reports the real outcome of a test send and persists the attempt', async () => {
+        const { repository, deliveries } = makeRepository([channel()])
         const { dispatcher } = makeDispatcher(repository, false)
 
         const outcome = await Effect.runPromise(
@@ -305,6 +305,11 @@ describe('NotificationDispatcher', () => {
         )
 
         expect(outcome.delivered).toBe(false)
+        // A reload must still find the attempt: the row is written before the
+        // procedure returns, not kept in client state.
+        expect([...deliveries.values()]).toEqual([
+            expect.objectContaining({ status: 'failed', channelId: 'channel-1' }),
+        ])
     })
 })
 
