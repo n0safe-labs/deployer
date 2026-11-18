@@ -37,4 +37,43 @@ describe('environment variable input', () => {
             })
         ).toBe(true)
     })
+
+    it('accepts a preview override, null to keep it, and empty to remove it (PROJ-034)', () => {
+        expect(
+            accept({
+                key: 'DATABASE_URL',
+                value: 'postgres://prod',
+                previewValue: 'postgres://preview',
+            })
+        ).toBe(true)
+        expect(
+            accept({ key: 'DATABASE_URL', value: null, previewValue: null })
+        ).toBe(true)
+        expect(
+            accept({ key: 'DATABASE_URL', value: null, previewValue: '' })
+        ).toBe(true)
+    })
+
+    it('never accepts the mask sentinel as a preview value', () => {
+        expect(
+            accept({
+                key: 'DATABASE_URL',
+                value: 'postgres://prod',
+                previewValue: MASKED_ENV_VALUE,
+            })
+        ).toBe(false)
+    })
+
+    it('accepts the preview-only flag', () => {
+        const parsed = environmentVariableInputSchema.parse({
+            key: 'PREVIEW_ONLY',
+            value: 'x',
+            isPreview: true,
+        })
+        expect(parsed.isPreview).toBe(true)
+        expect(
+            environmentVariableInputSchema.parse({ key: 'K', value: 'x' })
+                .isPreview
+        ).toBe(false)
+    })
 })

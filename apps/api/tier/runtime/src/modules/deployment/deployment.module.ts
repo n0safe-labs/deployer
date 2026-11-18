@@ -108,6 +108,7 @@ import {
     startImageGarbageCollection,
 } from './services/image-garbage-collection.service'
 import { DeploymentScaleService } from './services/deployment-scale.service'
+import { DeploymentRedeployStatusService } from './services/deployment-redeploy-status.service'
 import { PreviewTeardownService } from './services/preview-teardown.service'
 import { ServiceTeardownService } from './services/service-teardown.service'
 import {
@@ -564,6 +565,11 @@ export class DeploymentDomainModule extends createModuleContext({
         {
             provide: DeploymentScaleService,
             useClass: DeploymentScaleService.live,
+        },
+        // PROJ-030: the saved config/env versus the deployment in force.
+        {
+            provide: DeploymentRedeployStatusService,
+            useClass: DeploymentRedeployStatusService.live,
         },
         // FEAT-050 / FEAT-052: the two sweeps. Each is a service plus a fork
         // registration; `host.fork` owns interruption, so shutdown awaits it.

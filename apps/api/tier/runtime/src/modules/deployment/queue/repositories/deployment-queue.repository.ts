@@ -139,6 +139,15 @@ export type DeploymentQueueRepositoryShape = {
         jobId: string,
         reason: string
     ) => Effect.Effect<DeploymentQueueJob | null, DbError>
+    /**
+     * PROJ-089: the deployment's queued job was parked for a production approval and the
+     * approval just landed. Makes the job claimable now (the sweep would announce it
+     * within its interval; this is what makes the approve action immediate). Null when no
+     * queued job exists (a cascade wave that has not reached this member yet).
+     */
+    readonly releaseApprovalHold: (
+        deploymentId: string
+    ) => Effect.Effect<DeploymentQueueJob | null, DbError>
     /** Returns every job whose lease expired to the claimable pool and gives the released rows back. */
     readonly reapExpiredLeases: (
         now?: Date
@@ -492,6 +501,26 @@ export class DeploymentQueueRepositoryImpl implements DeploymentQueueRepositoryS
                     and(
                         eq(deploymentQueueJobs.id, jobId),
                         inArray(deploymentQueueJobs.status, [...LIVE_STATUSES])
+                    )
+                )
+                .returning()
+            return row === undefined ? null : toQueueJob(row)
+        })
+    }
+
+    releaseApprovalHold(
+        deploymentId: string
+    ): ReturnType<DeploymentQueueRepositoryShape['releaseApprovalHold']> {
+        const { use } = this.database
+        return use(async (db) => {
+            const now = new Date()
+            const [row] = await db
+                .update(deploymentQueueJobs)
+                .set({ availableAt: now, updatedAt: now })
+                .where(
+                    and(
+                        eq(deploymentQueueJobs.deploymentId, deploymentId),
+                        eq(deploymentQueueJobs.status, 'queued')
                     )
                 )
                 .returning()

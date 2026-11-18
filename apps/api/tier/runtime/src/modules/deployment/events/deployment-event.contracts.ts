@@ -151,6 +151,26 @@ export const deploymentEventContracts = {
             })
         )
         .build(),
+
+    /**
+     * PROJ-089: the production approval lifecycle of a parked deployment — requested on
+     * trigger, then approved/rejected/expired. The timeline reads it beside the log rows.
+     */
+    approvalUpdated: contractBuilder()
+        .input(z.object({ deploymentId: z.string() }))
+        .output(
+            z.object({
+                deploymentId: z.string(),
+                serviceId: z.string(),
+                approvalId: z.string(),
+                status: z.enum(['pending', 'approved', 'rejected', 'expired']),
+                decidedBy: z.string().nullable(),
+                comment: z.string().nullable(),
+                expiresAt: z.string(),
+                timestamp: z.string(),
+            })
+        )
+        .build(),
 } as const
 
 export type DeploymentEventContracts = typeof deploymentEventContracts

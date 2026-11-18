@@ -18,17 +18,22 @@ export const projectUpdateEnvironmentContract = projectEnvironmentOps
                     p`/${p('id', b.entitySchema.shape.projectId)}/environments/${p('environmentId', b.entitySchema.shape.id)}`
             )
             .body(
-                z.object({
-                    name: z.string().min(1).max(100).optional(),
-                    kind: environmentKindSchema.optional(),
-                    rules: environmentRulesSchema.optional(),
-                    trigger: environmentTriggerSchema.nullable().optional(),
-                    description: z.string().optional(),
-                    domainConfig: b.entitySchema.shape.domainConfig.optional(),
-                    deploymentConfig:
-                        b.entitySchema.shape.deploymentConfig.optional(),
-                    metadata: b.entitySchema.shape.metadata.optional(),
-                })
+                // `.strict()`: an unknown key is a 400 at the boundary, not a
+                // silently dropped field the caller believes it configured.
+                z
+                    .object({
+                        name: z.string().min(1).max(100).optional(),
+                        kind: environmentKindSchema.optional(),
+                        rules: environmentRulesSchema.optional(),
+                        trigger: environmentTriggerSchema.nullable().optional(),
+                        description: z.string().optional(),
+                        domainConfig:
+                            b.entitySchema.shape.domainConfig.optional(),
+                        deploymentConfig:
+                            b.entitySchema.shape.deploymentConfig.optional(),
+                        metadata: b.entitySchema.shape.metadata.optional(),
+                    })
+                    .strict()
             )
     )
     .output((b) => b.entitySchema)

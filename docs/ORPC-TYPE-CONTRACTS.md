@@ -168,3 +168,23 @@ Two procedures, one on each side of the trigger seam:
 
 Both are declared on the same path for different methods, so the method/path pair stays
 unique; a wrong and a revoked token answer identically (403).
+
+## Production deployment approvals (`PROJ-089` / `DEPLOY-009`)
+
+### Added: 2026-11-19
+
+Four procedures on `deployment` (`svc-runtime`), exposed through the BFF delegation:
+
+- `deployment.getApproval` — `GET /deployments/{id}/approval`, the request for one attempt
+  (or `null` when it was never gated).
+- `deployment.listPendingApprovals` — `GET /deployments/approvals/pending?projectId=…`
+  (or `?serviceId=…`), the inbox. Two path segments so it is not shadowed by
+  `GET /deployments/{id}`.
+- `deployment.approve` — `POST /deployments/{id}/approve` (`{ comment?: string }`).
+- `deployment.reject` — `POST /deployments/{id}/reject` (`{ reason: string }`).
+
+A production deploy on a project with `requireApprovalForProduction` is created in the new
+`awaiting_approval` status with one `deployment_approvals` row; its queue job is written
+but parked (`availableAt` sentinel) until approval releases it. Owners and maintainers
+decide; the requester cannot approve their own attempt unless they are the project's only
+member. Requests expire after 24 h and are settled as `failed` when read or decided.

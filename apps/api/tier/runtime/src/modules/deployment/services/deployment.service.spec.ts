@@ -331,6 +331,14 @@ describe('DeploymentService', () => {
                 link: null,
             }),
             getEnvironmentVariables: vi.fn().mockResolvedValue({}),
+            // PROJ-089: the production approval gate. A spec that exercises the
+            // gate overrides these; the defaults keep every other case ungated.
+            createApproval: vi.fn().mockResolvedValue(null),
+            findApproval: vi.fn().mockResolvedValue(null),
+            settleApproval: vi.fn().mockResolvedValue(null),
+            expireOverdueApprovals: vi.fn().mockResolvedValue([]),
+            listPendingApprovals: vi.fn().mockResolvedValue([]),
+            isSoleProjectMember: vi.fn().mockResolvedValue(false),
         }
 
         mockProjectAccessService = {
@@ -385,6 +393,10 @@ describe('DeploymentService', () => {
         mockDomainRoutingService = {
             promotePreviewToStable: vi.fn(() =>
                 Effect.succeed({ promoted: true, host: null })
+            ),
+            // PROJ-070: a reused hop's URL link is completed from its mapping.
+            resolvePrimaryUrl: vi.fn(() =>
+                Effect.succeed('https://staging-api.example.com')
             ),
         }
 
@@ -4011,6 +4023,354 @@ describe('DeploymentService', () => {
 
             const run = await runRunLedger(deploymentRuns.findRun(result.runId))
             expect(run?.status).toBe('torn_down')
+        })
+
+        const DB_SERVICE = '00000000-0000-4000-8000-0000000000a3'
+
+        it("completes a reused hop's URL reference from its domain mapping", async () => {
+            const result = await service.deployPreviewRun(
+                {
+                    plan: {
+                        ...previewPlan,
+                        dependencies: previewPlan.dependencies.map(
+                            (dependency) =>
+                                dependency.key === 'db'
+                                    ? {
+                                          ...dependency,
+                                          serviceId: DB_SERVICE,
+                                      }
+                                    : dependency
+                        ),
+                        links: { db: { DATABASE_URL: '${{db.url}}' } },
+                    },
+                },
+                'user-1'
+            )
+
+            // PROJ-070: the plan carries a REF; the run stores the staging instance's
+            // real address, so the workloads that depend on it can reach it.
+            expect(
+                mockDomainRoutingService.resolvePrimaryUrl
+            ).toHaveBeenCalledWith(DB_SERVICE)
+            const run = await runRunLedger(deploymentRuns.findRun(result.runId))
+            expect(
+                (
+                    run?.plan as {
+                        links?: Record<string, Record<string, string>>
+                    }
+                ).links?.db
+            ).toEqual({ DATABASE_URL: 'https://staging-api.example.com' })
+        })
+
+        it('refuses a link reference it was not given a value for', async () => {
+            await expect(
+                service.deployPreviewRun(
+                    {
+                        plan: {
+                            ...previewPlan,
+                            links: { db: { DB_PASSWORD: '${{db.password}}' } },
+                        },
+                    },
+                    'user-1'
+                )
+            ).rejects.toThrow(/is unresolved/)
+        })
+    })
+
+    // ========================================
+    // PROJ-089 production approval gate
+    // ========================================
+
+    describe('production approval gate (PROJ-089)', () => {
+        const approvalFixture = {
+            id: 'approval-1',
+            deploymentId: 'deploy-1',
+            status: 'pending' as const,
+            requestedBy: 'user-1',
+            requestedBySystem: null,
+            requiredRole: 'maintainer',
+            decidedBy: null,
+            decidedAt: null,
+            comment: null,
+            expiresAt: new Date(Date.now() + 60_000).toISOString(),
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+        }
+
+        function requireApprovalConfiguration() {
+            const configuration = defaultResolvedRuntimeConfiguration()
+            configuration.effective.deployment.requireApprovalForProduction = true
+            mockRuntimeConfigurationAccessor.resolveForDeployment.mockReturnValue(
+                Effect.succeed(configuration)
+            )
+        }
+
+        it('parks a production deploy and holds its queue job', async () => {
+            requireApprovalConfiguration()
+            mockGitService.validateRepository.mockReturnValue(
+                Effect.succeed(true)
+            )
+            mockRepository.create.mockResolvedValue({
+                ...mockDeployment,
+                status: 'awaiting_approval',
+            })
+            mockRepository.createApproval.mockResolvedValue(approvalFixture)
+            mockRepository.findApproval.mockResolvedValue(approvalFixture)
+
+            const result = await service.triggerDeployment(
+                {
+                    serviceId: 'service-1',
+                    environment: 'production',
+                } as any,
+                'user-1'
+            )
+
+            expect(result.status).toBe('awaiting_approval')
+            expect(mockRepository.create).toHaveBeenCalledWith(
+                expect.objectContaining({ status: 'awaiting_approval' })
+            )
+            expect(mockRepository.createApproval).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    deploymentId: 'deploy-1',
+                    requestedBy: 'user-1',
+                    requiredRole: 'maintainer',
+                })
+            )
+            // The job exists (a restart keeps the plan) but is not due for 8000 years.
+            const jobs = await service.listQueueJobs({
+                deploymentId: 'deploy-1',
+                limit: 1,
+                offset: 0,
+            })
+            expect(new Date(jobs.items[0]!.availableAt).getUTCFullYear()).toBe(
+                9999
+            )
+            expect(mockDeploymentEventService.emit).toHaveBeenCalledWith(
+                'approvalUpdated',
+                { deploymentId: 'deploy-1' },
+                expect.objectContaining({ status: 'pending' })
+            )
+        })
+
+        it('does not park a staging deploy even when the project set the flag', async () => {
+            requireApprovalConfiguration()
+            mockGitService.validateRepository.mockReturnValue(
+                Effect.succeed(true)
+            )
+            mockRepository.resolveEnvironment.mockResolvedValue({
+                id: 'env-staging-1',
+                name: 'staging',
+                type: 'staging',
+                kind: 'stable',
+            })
+            mockRepository.create.mockResolvedValue({
+                ...mockDeployment,
+                environment: 'staging',
+            })
+
+            await service.triggerDeployment(
+                { serviceId: 'service-1', environment: 'staging' } as any,
+                'user-1'
+            )
+
+            expect(mockRepository.create).toHaveBeenCalledWith(
+                expect.objectContaining({ status: 'queued' })
+            )
+            expect(mockRepository.createApproval).not.toHaveBeenCalled()
+        })
+
+        it('waits for a webhook-triggered production deploy too', async () => {
+            requireApprovalConfiguration()
+            mockGitService.validateRepository.mockReturnValue(
+                Effect.succeed(true)
+            )
+            mockRepository.create.mockResolvedValue({
+                ...mockDeployment,
+                status: 'awaiting_approval',
+            })
+            mockRepository.createApproval.mockResolvedValue({
+                ...approvalFixture,
+                requestedBy: null,
+                requestedBySystem: 'system:github-push',
+            })
+
+            const result = await service.triggerDeploymentAsSystem(
+                {
+                    serviceId: 'service-1',
+                    environment: 'production',
+                } as any,
+                'github-push'
+            )
+
+            expect(result.status).toBe('awaiting_approval')
+            expect(mockRepository.createApproval).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    requestedBy: null,
+                    requestedBySystem: 'system:github-push',
+                })
+            )
+        })
+
+        it('queues the deployment when a maintainer approves', async () => {
+            mockRepository.getServiceProjectId.mockResolvedValue('proj-1')
+            mockRepository.findById.mockResolvedValue({
+                ...mockDeployment,
+                status: 'awaiting_approval',
+            })
+            mockRepository.findApproval.mockResolvedValue(approvalFixture)
+            mockRepository.settleApproval.mockResolvedValue({
+                ...approvalFixture,
+                status: 'approved',
+                decidedBy: 'user-2',
+                decidedAt: new Date().toISOString(),
+                comment: 'ship it',
+            })
+            mockRepository.updateStatus.mockResolvedValue({
+                ...mockDeployment,
+                status: 'queued',
+            })
+            mockProjectAccessService.findCollaboratorByUserAndProject.mockReturnValue(
+                Effect.succeed({ role: 'maintainer' })
+            )
+
+            const result = await service.approveDeployment(
+                'deploy-1',
+                'user-2',
+                null,
+                'ship it'
+            )
+
+            expect(result.approval.status).toBe('approved')
+            expect(mockRepository.settleApproval).toHaveBeenCalledWith(
+                'deploy-1',
+                expect.objectContaining({
+                    status: 'approved',
+                    decidedBy: 'user-2',
+                })
+            )
+            expect(mockRepository.updateStatus).toHaveBeenCalledWith(
+                'deploy-1',
+                'queued',
+                expect.objectContaining({ approvalStatus: 'approved' })
+            )
+        })
+
+        it('refuses a deployer approving and a requester approving their own deploy', async () => {
+            mockRepository.getServiceProjectId.mockResolvedValue('proj-1')
+            mockRepository.findById.mockResolvedValue({
+                ...mockDeployment,
+                status: 'awaiting_approval',
+            })
+            mockRepository.findApproval.mockResolvedValue(approvalFixture)
+            mockProjectAccessService.findCollaboratorByUserAndProject.mockReturnValue(
+                Effect.succeed({ role: 'deployer' })
+            )
+
+            await expect(
+                service.approveDeployment('deploy-1', 'user-2', null)
+            ).rejects.toThrow(RuntimeForbidden)
+
+            mockProjectAccessService.findCollaboratorByUserAndProject.mockReturnValue(
+                Effect.succeed({ role: 'maintainer' })
+            )
+            await expect(
+                service.approveDeployment('deploy-1', 'user-1', null)
+            ).rejects.toThrow(RuntimeForbidden)
+            expect(mockRepository.settleApproval).not.toHaveBeenCalled()
+        })
+
+        it('fails the deployment and cancels its job on rejection', async () => {
+            mockRepository.getServiceProjectId.mockResolvedValue('proj-1')
+            mockRepository.findById.mockResolvedValue({
+                ...mockDeployment,
+                status: 'awaiting_approval',
+            })
+            mockRepository.findApproval.mockResolvedValue(approvalFixture)
+            mockRepository.settleApproval.mockResolvedValue({
+                ...approvalFixture,
+                status: 'rejected',
+                decidedBy: 'user-2',
+                decidedAt: new Date().toISOString(),
+                comment: 'not today',
+            })
+            mockRepository.updateStatus.mockResolvedValue({
+                ...mockDeployment,
+                status: 'failed',
+            })
+            mockProjectAccessService.findCollaboratorByUserAndProject.mockReturnValue(
+                Effect.succeed({ role: 'maintainer' })
+            )
+
+            const result = await service.rejectDeployment(
+                'deploy-1',
+                'user-2',
+                null,
+                'not today'
+            )
+
+            expect(result.deployment.status).toBe('failed')
+            expect(mockRepository.updateStatus).toHaveBeenCalledWith(
+                'deploy-1',
+                'failed',
+                expect.objectContaining({ approvalStatus: 'rejected' }),
+                undefined,
+                'Production deployment rejected: not today'
+            )
+        })
+
+        it('settles an overdue request as expired instead of approving it', async () => {
+            const expired = {
+                ...approvalFixture,
+                status: 'expired' as const,
+                decidedAt: new Date().toISOString(),
+                comment: 'Approval expired without a decision',
+            }
+            mockRepository.expireOverdueApprovals.mockResolvedValue([expired])
+            mockRepository.getServiceProjectId.mockResolvedValue('proj-1')
+            mockRepository.findById.mockResolvedValue({
+                ...mockDeployment,
+                status: 'awaiting_approval',
+            })
+            mockRepository.updateStatus.mockResolvedValue({
+                ...mockDeployment,
+                status: 'failed',
+            })
+
+            const approval = await service.getDeploymentApproval(
+                'deploy-1',
+                'user-1',
+                null
+            )
+
+            expect(approval).toBeNull()
+            expect(mockRepository.updateStatus).toHaveBeenCalledWith(
+                'deploy-1',
+                'failed',
+                expect.objectContaining({ approvalStatus: 'expired' }),
+                undefined,
+                'Production approval expired without a decision'
+            )
+        })
+
+        it('scopes the approval inbox to a project the caller may read', async () => {
+            mockRepository.listPendingApprovals.mockResolvedValue([
+                {
+                    ...approvalFixture,
+                    serviceId: 'service-1',
+                    environment: 'production',
+                },
+            ])
+
+            const result = await service.listPendingApprovals(
+                { projectId: 'proj-1' },
+                'user-1',
+                null
+            )
+
+            expect(result.total).toBe(1)
+            expect(mockRepository.listPendingApprovals).toHaveBeenCalledWith({
+                projectId: 'proj-1',
+            })
         })
     })
 })

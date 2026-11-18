@@ -149,14 +149,13 @@ function toProjectRuntimeConfig(
             ? source.deploymentStrategy
             : undefined
 
-    // DEPLOY-061: the project's declared default limits were stored and ignored.
-    // They are the project-wide ceiling AND the fallback for a service that sets
-    // none (the resolver enforces the ceiling as a constraint).
-    const resourceSettings = isRecord(source.resources)
-        ? source.resources
-        : null
-    const defaultCpuLimit = resourceSettings?.defaultCpuLimit
-    const defaultMemoryLimit = resourceSettings?.defaultMemoryLimit
+    // DEPLOY-061 / PROJ-082: the project's declared default limits were stored
+    // and ignored. They are FLAT keys in `projects.settings` (the
+    // `/projects/:id/config/resource` surface writes them next to every other
+    // section), and they are the project-wide ceiling AND the fallback for a
+    // service that sets none (the resolver enforces the ceiling as a constraint).
+    const defaultCpuLimit = source.defaultCpuLimit
+    const defaultMemoryLimit = source.defaultMemoryLimit
     const cpuMillicores = parseCpuMillicores(
         typeof defaultCpuLimit === 'string' ? defaultCpuLimit : undefined
     )
@@ -307,6 +306,13 @@ function toReplicaBounds(
     return min === undefined && max === undefined ? undefined : { min, max }
 }
 
+/** A non-negative integer replica count, or `undefined` for anything else. */
+function replicaCount(value: unknown): number | undefined {
+    return typeof value === 'number' && Number.isFinite(value) && value >= 0
+        ? Math.trunc(value)
+        : undefined
+}
+
 /**
  * Merge the saved per-service count with the environment's bounds. A saved count
  * that predates the rule is CLAMPED into the bounds rather than refused: the
@@ -333,6 +339,8 @@ function toReplicas(
 type ServiceRecordInput = {
     providerId?: string | null
     builderId?: string | null
+    /** PROJ-043: the persisted desired replica count (the first-class field). */
+    replicas?: number | null
     /** Saved runner config: carries the wizard's `replicas` for a scheduler-based runner. */
     builderConfig?: Record<string, unknown> | null
     customDomains?: string[] | null
@@ -409,11 +417,8 @@ export class RuntimeConfigurationAccessorService extends Context.Service<
         }): Resolution {
             const builderConfig = input.serviceRecord?.builderConfig
             const savedReplicas =
-                typeof builderConfig?.replicas === 'number' &&
-                Number.isFinite(builderConfig.replicas) &&
-                builderConfig.replicas >= 0
-                    ? Math.trunc(builderConfig.replicas)
-                    : undefined
+                replicaCount(input.serviceRecord?.replicas) ??
+                replicaCount(builderConfig?.replicas)
             const replicas = toReplicas(
                 toReplicaBounds(input.projectSettings, input.environment),
                 savedReplicas

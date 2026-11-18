@@ -62,6 +62,14 @@ import {
 } from './templates'
 import { projectUpdateContract } from './update'
 import {
+    projectAttachVariableGroupContract,
+    projectCreateVariableGroupContract,
+    projectDeleteVariableGroupContract,
+    projectDetachVariableGroupContract,
+    projectListVariableGroupsContract,
+    projectUpdateVariableGroupContract,
+} from './variable-groups'
+import {
     projectGetAllEnvironmentStatusesContract,
     projectGetEnvironmentStatusContract,
     projectRefreshEnvironmentStatusContract,
@@ -104,6 +112,14 @@ export const projectContract = oc
         createVariableTemplate: projectCreateVariableTemplateContract,
         updateVariableTemplate: projectUpdateVariableTemplateContract,
         deleteVariableTemplate: projectDeleteVariableTemplateContract,
+        // Shared variable groups (PROJ-026): named sets attachable to services
+        // and environments; resolve as the `group` layer, below service values.
+        listVariableGroups: projectListVariableGroupsContract,
+        createVariableGroup: projectCreateVariableGroupContract,
+        updateVariableGroup: projectUpdateVariableGroupContract,
+        deleteVariableGroup: projectDeleteVariableGroupContract,
+        attachVariableGroup: projectAttachVariableGroupContract,
+        detachVariableGroup: projectDetachVariableGroupContract,
         // Configuration
         getGeneralConfig: projectGetGeneralConfigContract,
         updateGeneralConfig: projectUpdateGeneralConfigContract,
@@ -144,6 +160,7 @@ export * from './environments'
 export * from './environment-variables'
 export * from './service-environment-links'
 export * from './templates'
+export * from './variable-groups'
 export * from './config'
 export * from './utils'
 export * from './stream'

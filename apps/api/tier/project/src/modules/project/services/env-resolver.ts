@@ -3,22 +3,33 @@ import { createHash } from 'node:crypto'
 import type { ManifestEnvEntry } from '@deployer/project-contracts/modules/manifest/schemas'
 import type { ServiceDependencyTargetConfig } from '@deployer/project-contracts/modules/service/dependencies/shared'
 import type { ResolvedPreviewNode } from '@deployer/project-contracts/modules/service/preview-topology/resolve'
+import type { EnvVariableScope } from '@deployer/contracts-entities'
 
 /**
  * PURE environment resolver (PROJ-024 / EFF-258 / PROJ-164).
  *
  * ── LAYERS, LOWEST FIRST ────────────────────────────────────────────────────
- * project defaults → dependency links → environment → service → preview.
+ * project defaults → dependency links → environment → shared groups → service
+ * → preview.
  * A later layer wins per key; a key with no layer is reported as missing, never
- * defaulted. The environment layer therefore always beats a project default and
- * the service's own value beats both.
+ * defaulted. The environment layer therefore always beats a project default, a
+ * shared variable group (PROJ-026) beats the environment's own value, and the
+ * service's own value always wins over the group.
+ *
+ * The top `preview` layer is the PREVIEW scope of an environment row (PROJ-034):
+ * a row's `previewValue` override or a preview-only row. It is filled only for a
+ * preview environment, so a stable environment can never resolve one.
  *
  * ── REFERENCES ─────────────────────────────────────────────────────────────
- * A value may be a whole-value reference `${{dep.<service>.<field>}}`
- * (`${{<service>.<field>}}` is the same thing, as written on a dependency edge):
- *   - `<field>` names a variable key in the dependency's resolved env, or
+ * A value may be a whole-value reference:
+ *   - `${{dep.<service>.<field>}}` (`${{<service>.<field>}}` is the same thing,
+ *     as written on a dependency edge) where `<field>` names a variable key in
+ *     the dependency's resolved env, or
  *   - `internalUrl` → `http://<name>:<port>` (requires the dependency's port),
- *   - `url` → `https://<first custom domain>` (requires a configured domain).
+ *   - `url` → `https://<first custom domain>` (requires a configured domain),
+ *   - `${{project.<key>}}` → the project's `defaultEnvironmentVariables` entry.
+ *     A dependency actually named `project` is reachable as
+ *     `${{dep.project.<field>}}`; the bare form always means project scope.
  * Only a WHOLE value may be a reference: interpolating a value into a larger
  * string would put the dependency's value in clear. The resolved entry keeps
  * `ref` + `hash`, never the value; the release manifest stores those two.
@@ -31,13 +42,14 @@ import type { ResolvedPreviewNode } from '@deployer/project-contracts/modules/se
  */
 
 export type EnvLayerName =
-    'project' | 'dependency' | 'environment' | 'service' | 'preview'
+    'project' | 'dependency' | 'environment' | 'group' | 'service' | 'preview'
 
 /** Precedence order; also the order the response reports applied layers in. */
 export const ENV_LAYER_ORDER: readonly EnvLayerName[] = [
     'project',
     'dependency',
     'environment',
+    'group',
     'service',
     'preview',
 ]
@@ -47,6 +59,11 @@ export type EnvLayerEntry = {
     value: string
     /** Secret rows are masked and referenced; the value stays server-side. */
     isSecret?: boolean
+    /**
+     * PROJ-025: `build` reaches only the builder, `both` each, absent/`runtime`
+     * the workload. A `build` entry is not part of the runtime projection.
+     */
+    scope?: EnvVariableScope
     /** Stable reference for a stored row (`env:<variableId>`). */
     ref?: string
     description?: string | null
@@ -82,6 +99,8 @@ export type ResolvedEnvEntry = {
     key: string
     source: EnvLayerName
     isSecret: boolean
+    /** PROJ-025: `runtime` (default) or `both`; a `build`-only key is dropped. */
+    scope: EnvVariableScope
     value: string | null
     ref: string | null
     masked: string
@@ -109,6 +128,12 @@ export type EnvResolveFailure =
           key: string
           service: string
           field: string
+          detail: string
+      }
+    | {
+          code: 'missing_project_variable'
+          key: string
+          variable: string
           detail: string
       }
     | {
@@ -146,13 +171,17 @@ export function sha256(value: string): string {
 }
 
 /**
- * A whole-value reference. Two forms are accepted:
- *  - `${{dep.<service>.<field>}}` — the env layer's own form,
+ * A whole-value reference. Three forms are accepted:
+ *  - `${{dep.<service>.<field>}}` — explicit dependency scope,
  *  - `${{<service>.<field>}}` — the form `serviceDependencyTargetConfigSchema.link`
- *    documents and validates (a dependency edge names the service directly).
+ *    documents and validates (a dependency edge names the service directly),
+ *  - `${{project.<key>}}` — a project default (`defaultEnvironmentVariables`).
+ * A service named `project` is only reachable through the explicit `dep.` form,
+ * so `project.<key>` never depends on what the graph happens to contain.
  */
-const REFERENCE =
+const DEPENDENCY_REFERENCE =
     /^\$\{\{\s*(?:dep\.)?([A-Za-z0-9_-]+)\.([A-Za-z0-9_]+)\s*\}\}$/
+const PROJECT_REFERENCE = /^\$\{\{\s*project\.([A-Za-z_][A-Za-z0-9_]*)\s*\}\}$/
 
 /** Where an edge's target actually runs, after the preview hop + PROJ-164 policy. */
 export type EnvEdgeTarget =
@@ -232,6 +261,8 @@ function resolveDependencyField(input: {
     consumerKey: string
     dependency: DependencyView
     field: string
+    /** PROJ-025: the consumer key's scope — a computed ref is only runtime-safe. */
+    scope: EnvVariableScope
 }): { entry: ResolvedEnvEntry } | { failure: EnvResolveFailure } {
     const { dependency, field, consumerKey } = input
 
@@ -244,6 +275,7 @@ function resolveDependencyField(input: {
                 key: consumerKey,
                 source: 'dependency',
                 isSecret: dependencyEntry.isSecret,
+                scope: input.scope,
                 value: null,
                 ref:
                     dependencyEntry.ref ??
@@ -263,6 +295,7 @@ function resolveDependencyField(input: {
                     key: consumerKey,
                     source: 'dependency',
                     isSecret: false,
+                    scope: input.scope,
                     value: null,
                     ref: `dep:${dependency.name}:url`,
                     masked: '••••••',
@@ -287,6 +320,7 @@ function resolveDependencyField(input: {
                 key: consumerKey,
                 source: 'dependency',
                 isSecret: false,
+                scope: input.scope,
                 value: null,
                 ref: `dep:${dependency.name}:${field}`,
                 masked: '••••••',
@@ -400,9 +434,67 @@ export function resolveEnvironmentGraph(
         })
 
         const entries: ResolvedEnvEntry[] = []
+        // Project scope is read from the PROJECT layer only: a `${{project.X}}`
+        // must not silently pick up a higher layer's value for `X`.
+        const projectValues = new Map<string, string>()
+        for (const projectEntry of node.layers.project ?? []) {
+            projectValues.set(projectEntry.key, projectEntry.value)
+        }
 
         for (const [key, { entry, source }] of merged) {
-            const match = REFERENCE.exec(entry.value)
+            const scope: EnvVariableScope = entry.scope ?? 'runtime'
+            // PROJ-025: a build-only variable is never part of the runtime
+            // projection. A reference cannot become a build input either (the
+            // builder has no resolver), so it fails instead of vanishing.
+            if (scope === 'build') {
+                if (entry.value.includes('${{')) {
+                    return {
+                        ok: false,
+                        failure: {
+                            code: 'unresolved_reference',
+                            key,
+                            service: node.name,
+                            detail: `'${key}' is build-only, and a build-time variable cannot be a reference`,
+                        },
+                    }
+                }
+                continue
+            }
+
+            const projectMatch = PROJECT_REFERENCE.exec(entry.value)
+            if (projectMatch) {
+                const variable = projectMatch[1] ?? ''
+                const projectValue = projectValues.get(variable)
+                if (projectValue === undefined || projectValue === '') {
+                    const state =
+                        projectValue === undefined
+                            ? 'has no project default'
+                            : 'has an empty project default'
+                    return {
+                        ok: false,
+                        failure: {
+                            code: 'missing_project_variable',
+                            key,
+                            variable,
+                            detail: `'${key}' references project variable '${variable}', which ${state}`,
+                        },
+                    }
+                }
+                entries.push({
+                    key,
+                    source: 'project',
+                    isSecret: false,
+                    scope,
+                    value: null,
+                    ref: `project:${variable}`,
+                    masked: '••••••',
+                    hash: sha256(projectValue),
+                    manifest: { sync: false },
+                })
+                continue
+            }
+
+            const match = DEPENDENCY_REFERENCE.exec(entry.value)
             if (match) {
                 const [, dependencyRef = '', field = ''] = match
                 const dependency = dependencyViews.get(dependencyRef)
@@ -421,6 +513,7 @@ export function resolveEnvironmentGraph(
                     consumerKey: key,
                     dependency,
                     field,
+                    scope,
                 })
                 if ('failure' in result) {
                     return { ok: false, failure: result.failure }
@@ -447,6 +540,7 @@ export function resolveEnvironmentGraph(
                 key,
                 source,
                 isSecret,
+                scope,
                 value,
                 ref: isSecret ? (entry.ref ?? `env:${key}`) : null,
                 masked: isSecret ? '••••••' : entry.value,
@@ -501,10 +595,17 @@ export function resolveEnvironmentGraph(
         }
     }
 
-    const used = new Set<EnvLayerName>()
-    for (const key of present) {
-        const source = entries.find((entry) => entry.key === key)?.source
-        if (source) used.add(source)
+    // Every layer that supplied a value of the result. `environment` counts even
+    // when a group or the service overrode every key it holds: those rows are the
+    // deployment's own configuration, and the response has to name the layer that
+    // was replaced, not only the one that won (PROJ-026).
+    const used = new Set<EnvLayerName>(entries.map((entry) => entry.source))
+    if (
+        (root.layers.environment ?? []).some(
+            (entry) => entry.key !== '' && present.has(entry.key)
+        )
+    ) {
+        used.add('environment')
     }
     const layers = ENV_LAYER_ORDER.filter((layer) => used.has(layer))
 

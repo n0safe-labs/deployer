@@ -54,6 +54,25 @@ export const environmentTriggerSchema = z
         destroyOnMerge: z.boolean().default(false),
     })
     .strict()
+    .superRefine((trigger, ctx) => {
+        // A branch trigger with no pattern can never match a push; accepting it
+        // stores a control that silently does nothing.
+        if (trigger.source === 'branch' && !trigger.sourceBranch?.trim()) {
+            ctx.addIssue({
+                code: z.ZodIssueCode.custom,
+                path: ['sourceBranch'],
+                message:
+                    'source=branch requires the branch pattern it matches (e.g. feat/*).',
+            })
+        }
+        if (trigger.source === 'schedule' && !trigger.schedule?.trim()) {
+            ctx.addIssue({
+                code: z.ZodIssueCode.custom,
+                path: ['schedule'],
+                message: 'source=schedule requires a cron expression.',
+            })
+        }
+    })
 export type EnvironmentTrigger = z.infer<typeof environmentTriggerSchema>
 
 /**

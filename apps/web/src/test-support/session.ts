@@ -46,6 +46,9 @@ export function authModule() {
             signOut: () => Promise.resolve(),
             listSessions: () => Promise.resolve({ data: [], error: null }),
             useSession: () => sessionFor(scenario.role),
+            invite: {
+                list: () => Promise.resolve({ data: [], error: null }),
+            },
         },
     }
 }

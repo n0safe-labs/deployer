@@ -335,7 +335,7 @@ export class ServiceDelegationController {
     }
 
     @Implement(serviceContract.deployHook.status)
-    deployHook_status() {
+    deployHookStatus() {
         return procedure(serviceContract.deployHook.status)
             .use(
                 accessDelegated(
@@ -351,7 +351,7 @@ export class ServiceDelegationController {
     }
 
     @Implement(serviceContract.deployHook.create)
-    deployHook_create() {
+    deployHookCreate() {
         return procedure(serviceContract.deployHook.create)
             .use(
                 accessDelegated(
@@ -367,7 +367,7 @@ export class ServiceDelegationController {
     }
 
     @Implement(serviceContract.deployHook.revoke)
-    deployHook_revoke() {
+    deployHookRevoke() {
         return procedure(serviceContract.deployHook.revoke)
             .use(
                 accessDelegated(

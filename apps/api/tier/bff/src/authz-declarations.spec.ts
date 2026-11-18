@@ -116,11 +116,11 @@ describe('bff generated delegation declares access', () => {
 
     it('leaves no generated procedure undeclared', () => {
         expect(audits.flatMap((audit) => audit.undeclared)).toEqual([])
-        expect(audits.flatMap((audit) => audit.declared)).toHaveLength(411)
+        expect(audits.flatMap((audit) => audit.declared)).toHaveLength(424)
     })
 
     it('marks every generated procedure delegated, never public', () => {
         expect(audits.flatMap((audit) => audit.publicSurface)).toEqual([])
-        expect(audits.flatMap((audit) => audit.delegated)).toHaveLength(411)
+        expect(audits.flatMap((audit) => audit.delegated)).toHaveLength(424)
     })
 })

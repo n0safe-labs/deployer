@@ -1,37 +1,13 @@
 import { Context } from 'effect'
 import z from 'zod/v4'
 
-export const deploymentProviderKindSchema = z.enum([
-    'github',
-    'gitlab',
-    'upload',
-    'custom',
-])
-export type DeploymentProviderKind = z.infer<
-    typeof deploymentProviderKindSchema
->
-
-export const deploymentBuilderKindSchema = z.enum([
-    'dockerfile',
-    'docker_compose',
-    'nixpacks',
-    'buildpack',
-    'railpack',
-    'external',
-])
-export type DeploymentBuilderKind = z.infer<typeof deploymentBuilderKindSchema>
-
-export const deploymentRunnerKindSchema = z.enum([
-    'docker',
-    'dockerfile',
-    'docker_compose',
-    'nixpacks',
-    'buildpack',
-    'railpack',
-    'static',
-    'swarm',
-])
-export type DeploymentRunnerKind = z.infer<typeof deploymentRunnerKindSchema>
+import {
+    deploymentBuilderKindSchema,
+    deploymentProviderKindSchema,
+    deploymentRunnerKindSchema,
+    type DeploymentBuilderKind,
+    type DeploymentRunnerKind,
+} from '@deployer/contracts-entities'
 
 export const deploymentExecutionStateMachineInputSchema = z.object({
     provider: deploymentProviderKindSchema,
@@ -71,6 +47,7 @@ type DeploymentStrategy = z.infer<typeof deploymentStrategySchema>
 
 const rollbackStatusSchema = z.enum([
     'pending',
+    'awaiting_approval',
     'queued',
     'building',
     'deploying',

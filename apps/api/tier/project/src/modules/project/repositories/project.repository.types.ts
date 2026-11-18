@@ -63,8 +63,11 @@ export type EnvironmentCreateInput = {
     name: string
     /** The primitive KIND: stable | preview | ephemeral. */
     kind: 'stable' | 'preview' | 'ephemeral'
-    /** Legacy built-in name (back-compat), e.g. development for custom envs. */
-    type?: 'production' | 'staging' | 'preview' | 'development'
+    /**
+     * Legacy built-in name (back-compat). REQUIRED so the writer never invents
+     * one: the caller maps the environment's name/kind to it explicitly.
+     */
+    type: 'production' | 'staging' | 'preview' | 'development'
     /** Per-env rules (profiles, autoDeploy, strategy…). */
     rules?: EnvironmentRow['rules']
     /** Trigger for preview/ephemeral envs. */

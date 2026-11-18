@@ -446,6 +446,102 @@ export class ProjectDelegationController {
             })
     }
 
+    @Implement(projectContract.listVariableGroups)
+    listVariableGroups() {
+        return procedure(projectContract.listVariableGroups)
+            .use(
+                accessDelegated(
+                    'project decides this procedure; the BFF forwards the caller credentials'
+                )
+            )
+            .effect(function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('project', projectContract)
+                    .listVariableGroups(input)
+            })
+    }
+
+    @Implement(projectContract.createVariableGroup)
+    createVariableGroup() {
+        return procedure(projectContract.createVariableGroup)
+            .use(
+                accessDelegated(
+                    'project decides this procedure; the BFF forwards the caller credentials'
+                )
+            )
+            .effect(function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('project', projectContract)
+                    .createVariableGroup(input)
+            })
+    }
+
+    @Implement(projectContract.updateVariableGroup)
+    updateVariableGroup() {
+        return procedure(projectContract.updateVariableGroup)
+            .use(
+                accessDelegated(
+                    'project decides this procedure; the BFF forwards the caller credentials'
+                )
+            )
+            .effect(function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('project', projectContract)
+                    .updateVariableGroup(input)
+            })
+    }
+
+    @Implement(projectContract.deleteVariableGroup)
+    deleteVariableGroup() {
+        return procedure(projectContract.deleteVariableGroup)
+            .use(
+                accessDelegated(
+                    'project decides this procedure; the BFF forwards the caller credentials'
+                )
+            )
+            .effect(function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('project', projectContract)
+                    .deleteVariableGroup(input)
+            })
+    }
+
+    @Implement(projectContract.attachVariableGroup)
+    attachVariableGroup() {
+        return procedure(projectContract.attachVariableGroup)
+            .use(
+                accessDelegated(
+                    'project decides this procedure; the BFF forwards the caller credentials'
+                )
+            )
+            .effect(function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('project', projectContract)
+                    .attachVariableGroup(input)
+            })
+    }
+
+    @Implement(projectContract.detachVariableGroup)
+    detachVariableGroup() {
+        return procedure(projectContract.detachVariableGroup)
+            .use(
+                accessDelegated(
+                    'project decides this procedure; the BFF forwards the caller credentials'
+                )
+            )
+            .effect(function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('project', projectContract)
+                    .detachVariableGroup(input)
+            })
+    }
+
     @Implement(projectContract.getGeneralConfig)
     getGeneralConfig() {
         return procedure(projectContract.getGeneralConfig)

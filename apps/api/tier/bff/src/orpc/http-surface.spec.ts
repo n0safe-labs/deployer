@@ -53,12 +53,7 @@ const NON_CONTRACT_ROUTES: readonly string[] = [
  * change with its own decision (the catalogue is not read by any web screen today); until
  * then the gap is listed, and the list can only shrink.
  */
-const KNOWN_UNSERVED: readonly string[] = [
-    // PROJ-164: fleet executes and tears down preview RUNS as a peer with a signed system-actor
-    // claim. There is no session to forward, so the BFF must not expose them; the gap is the point.
-    'POST /deployments/previews/run',
-    'POST /deployments/previews/run/{}/teardown',
-]
+const KNOWN_UNSERVED: readonly string[] = []
 
 const srcRoot = path.resolve(import.meta.dirname, '..')
 const files = (readdirSync(srcRoot, { recursive: true }) as string[]).filter(

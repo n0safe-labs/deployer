@@ -6,6 +6,7 @@ import {
     assertPreviewRunSafe,
     injectPreviewLinks,
     isOwnedPreviewMode,
+    parsePreviewLinkReference,
     parsePreviewRunPlan,
     previewResourceName,
 } from './preview-run.plan'
@@ -138,5 +139,20 @@ describe('preview run plan (PROJ-164 consumption)', () => {
         expect(isOwnedPreviewMode('shared')).toBe(false)
         expect(isOwnedPreviewMode('staging')).toBe(false)
         expect(isOwnedPreviewMode('external')).toBe(false)
+    })
+
+    it('reads a whole-value link reference, and only that form', () => {
+        expect(parsePreviewLinkReference('${{api.url}}')).toEqual({
+            service: 'api',
+            field: 'url',
+        })
+        expect(parsePreviewLinkReference('${{dep.db.internalUrl}}')).toEqual({
+            service: 'db',
+            field: 'internalUrl',
+        })
+        // A concrete value is not a reference; an interpolated one is not a
+        // whole-value reference and must not be treated as one.
+        expect(parsePreviewLinkReference('https://api.example.com')).toBeNull()
+        expect(parsePreviewLinkReference('https://x/${{api.url}}')).toBeNull()
     })
 })

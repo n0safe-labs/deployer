@@ -117,6 +117,13 @@ export type DeploymentQueueLifecycleShape = ServiceLifecycleShape & {
         jobId: string,
         reason: string
     ) => Effect.Effect<DeploymentQueueJob | null, DbError>
+    /**
+     * PROJ-089: release a job parked for a production approval and announce it, so the
+     * worker claims it now instead of at the next sweep. Null when no queued job exists.
+     */
+    readonly releaseQueueJobHold: (
+        deploymentId: string
+    ) => Effect.Effect<DeploymentQueueJob | null, DbError>
     /** Cancels every live job of a deployment; the worker stops whichever one is executing. */
     readonly cancelJobsForDeployment: (
         deploymentId: string,
@@ -299,6 +306,17 @@ export class DeploymentQueueLifecycleImpl implements DeploymentQueueLifecycleSha
         )
     }
 
+    releaseQueueJobHold(
+        deploymentId: string
+    ): ReturnType<DeploymentQueueLifecycleShape['releaseQueueJobHold']> {
+        return Effect.gen({ self: this }, function* () {
+            const job = yield* this.queue.releaseApprovalHold(deploymentId)
+            if (job === null) return null
+            PubSub.publishUnsafe(job)(this.queuedChannel)
+            return job
+        })
+    }
+
     cancelQueueJob(
         jobId: string,
         reason: string
@@ -351,7 +369,12 @@ export class DeploymentQueueLifecycleImpl implements DeploymentQueueLifecycleSha
             const { job, deduplicated } = yield* this.queue.enqueue(stored)
             if (deduplicated) return { enqueued: true, deduplicated: true, job }
 
-            PubSub.publishUnsafe(job)(this.queuedChannel)
+            // PROJ-089: a job that is not due yet (a parked production approval, or a
+            // future `availableAt`) must not be announced as claimable. The sweep
+            // announces it when it comes due; an approval publishes it directly.
+            if (new Date(job.availableAt).getTime() <= Date.now()) {
+                PubSub.publishUnsafe(job)(this.queuedChannel)
+            }
             this.events.emit(
                 'jobEnqueued',
                 { queue: 'deployment' },

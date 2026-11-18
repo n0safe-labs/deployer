@@ -63,6 +63,29 @@ describe('project schema validation', () => {
         expect(result.success).toBe(true)
     })
 
+    it('rejects a preview policy outside the schema bounds (PROJ-071)', () => {
+        const outOfBounds = [
+            { autoCleanupDays: 0 },
+            { autoCleanupDays: 366 },
+            { maxPreviewEnvironments: 0 },
+            { maxPreviewEnvironments: 51 },
+            { autoCleanupDays: 1.5 },
+        ]
+
+        for (const settings of outOfBounds) {
+            expect(projectSettingsSchema.safeParse(settings).success).toBe(
+                false
+            )
+        }
+
+        expect(
+            projectSettingsSchema.safeParse({
+                autoCleanupDays: 1,
+                maxPreviewEnvironments: 50,
+            }).success
+        ).toBe(true)
+    })
+
     it('rejects previewEnabled mismatch with missing preview environment', () => {
         const result = projectEnvironmentSettingsSchema.safeParse({
             previewEnabled: true,

@@ -1,16 +1,22 @@
 import z from 'zod/v4'
 
+import { envVariableScopeSchema } from '@deployer/contracts-entities'
 import { environmentKindSchema } from '@deployer/contracts-common'
 
 import { manifestEnvEntrySchema } from '../../manifest/schemas'
 
 /**
- * PER-ENVIRONMENT VARIABLES (PROJ-024 / EFF-258).
+ * PER-ENVIRONMENT VARIABLES (PROJ-024 / EFF-258 / PROJ-034).
  *
  * Precedence, lowest to highest: project defaults → dependency links →
- * environment → service → preview. A key is emitted once; the highest layer
- * that sets it wins. Secret values never leave the server: a masked entry
- * carries `ref` + `hash`, never `value`.
+ * environment → shared groups → service → preview. A key is emitted once; the
+ * highest layer that sets it wins. Secret values never leave the server: a
+ * masked entry carries `ref` + `hash`, never `value`.
+ *
+ * A row may carry a PREVIEW scope (PROJ-034): `previewValue` replaces `value`
+ * when the target environment is a preview, and `isPreview` marks a row that
+ * only previews receive. Neither is ever applied to a stable environment, and a
+ * fork preview may receive nothing but preview-only rows.
  */
 
 /** Which layer produced the winning value of a key. */
@@ -18,6 +24,7 @@ export const envVariableSourceSchema = z.enum([
     'project',
     'dependency',
     'environment',
+    'group',
     'service',
     'preview',
 ])
@@ -42,6 +49,11 @@ export const resolvedEnvVariableSchema = z.object({
     key: z.string(),
     source: envVariableSourceSchema,
     isSecret: z.boolean(),
+    /**
+     * PROJ-025: `runtime` (default) or `both`. A `build`-only variable is not in
+     * this projection at all — it reaches the builder, never the workload.
+     */
+    scope: envVariableScopeSchema,
     value: z.string().nullable(),
     ref: z.string().nullable(),
     /** Display-only, safe to render. */
@@ -99,27 +111,51 @@ export const environmentVariableInputSchema = z
         /** `null` keeps the stored value (required for an unreadable secret). */
         value: z.string().nullable(),
         isSecret: z.boolean().default(false),
+        /**
+         * PROJ-034: the value a PREVIEW deployment gets instead of `value`.
+         * `null` keeps the stored override (the only way to keep a secret's,
+         * whose value is never returned), `''` removes the override.
+         */
+        previewValue: z.string().nullable().optional(),
+        /** PROJ-034: only preview environments receive this variable. */
+        isPreview: z.boolean().default(false),
         description: z.string().max(2000).nullable().optional(),
     })
     .strict()
     .superRefine((variable, ctx) => {
-        if (!variable.isSecret || variable.value === null) return
-        // A clear-text secret must never be written: the sentinel is not a
-        // value, and an empty secret would be stored (and read back) unmasked.
-        if (variable.value === MASKED_ENV_VALUE) {
-            ctx.addIssue({
-                code: 'custom',
-                path: ['value'],
-                message:
-                    'a secret cannot be the mask sentinel; send null to keep the stored value',
-            })
+        if (variable.isSecret && variable.value !== null) {
+            // A clear-text secret must never be written: the sentinel is not a
+            // value, and an empty secret would be stored (and read back) unmasked.
+            if (variable.value === MASKED_ENV_VALUE) {
+                ctx.addIssue({
+                    code: 'custom',
+                    path: ['value'],
+                    message:
+                        'a secret cannot be the mask sentinel; send null to keep the stored value',
+                })
+            }
+            if (variable.value === '') {
+                ctx.addIssue({
+                    code: 'custom',
+                    path: ['value'],
+                    message:
+                        'a secret cannot be empty; send a value, or null to keep the stored one',
+                })
+            }
         }
-        if (variable.value === '') {
+        // PROJ-034: the same rule for the preview override. An empty preview
+        // override is the "remove" signal, never a value, so only the sentinel
+        // is refused here.
+        if (
+            variable.previewValue !== null &&
+            variable.previewValue !== undefined &&
+            variable.previewValue === MASKED_ENV_VALUE
+        ) {
             ctx.addIssue({
                 code: 'custom',
-                path: ['value'],
+                path: ['previewValue'],
                 message:
-                    'a secret cannot be empty; send a value, or null to keep the stored one',
+                    'a preview value cannot be the mask sentinel; send null to keep the stored value or an empty string to remove it',
             })
         }
     })
@@ -148,6 +184,15 @@ export const environmentVariableEntrySchema = z.object({
     ref: z.string(),
     masked: z.string(),
     description: z.string().nullable(),
+    /**
+     * PROJ-034: the preview override (`null` when unset, and always `null` for
+     * a secret, whose material is never returned).
+     */
+    previewValue: z.string().nullable(),
+    /** A preview override exists, whether or not it may be read back. */
+    hasPreviewValue: z.boolean(),
+    /** Only preview environments receive this variable. */
+    isPreview: z.boolean(),
 })
 export type EnvironmentVariableEntry = z.infer<
     typeof environmentVariableEntrySchema

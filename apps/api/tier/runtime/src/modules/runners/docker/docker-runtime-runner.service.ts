@@ -356,6 +356,14 @@ export class DockerRuntimeRunner extends Context.Service<
                           Interval: workloadHealthcheck.intervalMs * 1_000_000,
                           Timeout: workloadHealthcheck.timeoutMs * 1_000_000,
                           Retries: workloadHealthcheck.retries,
+                          // PROJ-047: `StartPeriod` is optional/positive-only in the API.
+                          ...(workloadHealthcheck.startPeriodMs > 0
+                              ? {
+                                    StartPeriod:
+                                        workloadHealthcheck.startPeriodMs *
+                                        1_000_000,
+                                }
+                              : {}),
                       }
                     : null
                 const sanitizedExecutorLabels = yield* Effect.try({
@@ -427,11 +435,21 @@ export class DockerRuntimeRunner extends Context.Service<
                     NetworkMode: networkMode,
                     // DEPLOY-061: a container that crashes was previously left dead — the
                     // engine's default is "no". `unless-stopped` restarts it, and an operator
-                    // stopping it by hand still wins (unlike `always`).
-                    RestartPolicy: {
-                        Name: 'unless-stopped',
-                        MaximumRetryCount: 0,
-                    },
+                    // stopping it by hand still wins (unlike `always`). PROJ-042: a saved
+                    // service policy wins; `maxAttempts` only applies to `on-failure`.
+                    RestartPolicy:
+                        deployment.restartPolicy === 'none'
+                            ? { Name: 'no', MaximumRetryCount: 0 }
+                            : deployment.restartPolicy === 'on-failure'
+                              ? {
+                                    Name: 'on-failure',
+                                    MaximumRetryCount:
+                                        deployment.restartMaxAttempts ?? 0,
+                                }
+                              : {
+                                    Name: 'unless-stopped',
+                                    MaximumRetryCount: 0,
+                                },
                     ...(typeof deployment.cpuShares === 'number' &&
                     deployment.cpuShares > 0
                         ? {

@@ -20,6 +20,7 @@ import {
 } from '@deployer/shared/core/modules/auth/orpc/middlewares'
 
 import { DeploymentStreamOrchestratorService } from '../mesh/services/deployment-stream-orchestrator.service'
+import { DeploymentRedeployStatusService } from '../services/deployment-redeploy-status.service'
 import { DeploymentScaleService } from '../services/deployment-scale.service'
 import { DeploymentService } from '../services/deployment.service'
 import { DeployHookService } from '../triggers/deploy-hook.service'
@@ -200,6 +201,25 @@ export class DeploymentController {
             })
     }
 
+    /**
+     * PROJ-089: the approval inbox. Declared before `findById` because `pending-approvals`
+     * is the literal that `GET /deployments/:id` would otherwise capture as an id.
+     */
+    @Implement(deploymentContract.listPendingApprovals)
+    listPendingApprovals() {
+        return procedure(deploymentContract.listPendingApprovals)
+            .use(requireAuth())
+            .use(accessDeferred(READ_SCOPE_REASON))
+            .effect(function* ({ input, context }) {
+                const deployments = yield* DeploymentService
+                return yield* deployments.listPendingApprovals(
+                    input.query ?? {},
+                    callerId(context),
+                    DeploymentController.resolvePlatformRole(context)
+                )
+            })
+    }
+
     @Implement(deploymentContract.listServicePreviews)
     listServicePreviews() {
         return procedure(deploymentContract.listServicePreviews)
@@ -288,6 +308,28 @@ export class DeploymentController {
     }
 
     /**
+     * PROJ-030: does the saved config/env still match the deployment in force?
+     * A read of the service and its latest successful run, so it takes the read
+     * scope: whoever can see the service may see the badge.
+     */
+    @Implement(deploymentContract.redeployStatus)
+    redeployStatus() {
+        return procedure(deploymentContract.redeployStatus)
+            .use(requireAuth())
+            .use(accessDeferred(READ_SCOPE_REASON))
+            .effect(function* ({ input, context }) {
+                const redeploy = yield* DeploymentRedeployStatusService
+                return yield* redeploy.redeployStatus({
+                    serviceId: input.params.serviceId,
+                    environment: input.query.environment,
+                    requesterId: callerId(context),
+                    requesterPlatformRole:
+                        DeploymentController.resolvePlatformRole(context),
+                })
+            })
+    }
+
+    /**
      * DEPLOY-081: `POST /deployments/hooks/:serviceId` — the entry point a CI job
      * calls. Public by design (no session), protected by the per-service token, a
      * constant-time compare, and two sliding-window budgets. The deployment itself
@@ -358,7 +400,10 @@ export class DeploymentController {
                 return {
                     deploymentId: deployment.id,
                     status: deployment.status,
-                    message: 'Deployment queued successfully',
+                    message:
+                        deployment.status === 'awaiting_approval'
+                            ? 'Deployment is waiting for production approval'
+                            : 'Deployment queued successfully',
                 }
             })
     }
@@ -494,8 +539,58 @@ export class DeploymentController {
                 )
                 return {
                     retryDeploymentId: retry.id,
-                    message: 'Retry deployment queued successfully',
+                    message:
+                        retry.status === 'awaiting_approval'
+                            ? 'Retry deployment is waiting for production approval'
+                            : 'Retry deployment queued successfully',
                 }
+            })
+    }
+
+    @Implement(deploymentContract.getApproval)
+    getApproval() {
+        return procedure(deploymentContract.getApproval)
+            .use(requireAuth())
+            .use(accessDeferred(READ_SCOPE_REASON))
+            .effect(function* ({ input, context }) {
+                const deployments = yield* DeploymentService
+                return yield* deployments.getDeploymentApproval(
+                    input.params.id,
+                    callerId(context),
+                    DeploymentController.resolvePlatformRole(context)
+                )
+            })
+    }
+
+    @Implement(deploymentContract.approve)
+    approve() {
+        return procedure(deploymentContract.approve)
+            .use(requireAuth())
+            .use(accessDeferred(WRITE_SCOPE_REASON))
+            .effect(function* ({ input, context }) {
+                const deployments = yield* DeploymentService
+                return yield* deployments.approveDeployment(
+                    input.params.id,
+                    callerId(context),
+                    DeploymentController.resolvePlatformRole(context),
+                    input.body?.comment
+                )
+            })
+    }
+
+    @Implement(deploymentContract.reject)
+    reject() {
+        return procedure(deploymentContract.reject)
+            .use(requireAuth())
+            .use(accessDeferred(WRITE_SCOPE_REASON))
+            .effect(function* ({ input, context }) {
+                const deployments = yield* DeploymentService
+                return yield* deployments.rejectDeployment(
+                    input.params.id,
+                    callerId(context),
+                    DeploymentController.resolvePlatformRole(context),
+                    input.body.reason
+                )
             })
     }
 

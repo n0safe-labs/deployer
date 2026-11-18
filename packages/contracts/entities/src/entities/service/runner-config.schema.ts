@@ -3,6 +3,7 @@ import {
     runnerNetworkModeSchema,
     serviceRunnerStrategySchema,
 } from '@deployer/contracts-common'
+import { serviceVolumeSchema } from '../configuration/service-volume.schema'
 import { mockServiceConfigSchema } from './mock-config.schema'
 
 /**
@@ -44,6 +45,30 @@ export const composeStackRunnerConfigSchema = z
     .strict()
 
 /**
+ * PROJ-046 / DEPLOY-054: the release-phase command is a shell string the operator
+ * owns, executed in a one-shot container from the release image. "Safe" here means
+ * storable and loggable: bounded length, no control characters that would break the
+ * argv or a log line, and no blank value pretending to be a command. Newlines and
+ * tabs stay legal — `sh -lc 'a && b'` is one command, not an injection.
+ */
+function isSafeReleaseCommand(command: string): boolean {
+    if (command.trim().length === 0) return false
+    return [...command].every((char) => {
+        const code = char.codePointAt(0) ?? 0
+        return (code >= 32 && code !== 127) || code === 9 || code === 10
+    })
+}
+
+const releaseCommandSchema = z
+    .string()
+    .min(1)
+    .max(4096)
+    .refine(isSafeReleaseCommand, {
+        message: 'must be one command without control characters',
+    })
+    .optional()
+
+/**
  * Execution-level fields present on EVERY runner config.
  * `startCommand` is optional — some runners (compose/swarm) declare the
  * process command inside their manifest, not in the service config.
@@ -56,6 +81,13 @@ const executionShape = {
     args: z.array(z.string()).default([]),
     ports: z.array(z.int().positive()).default([]),
     volumeMounts: z.array(z.string()).default([]),
+    /**
+     * PROJ-044: persistent storage as a typed contract field. `volumeMounts`
+     * stays the legacy string form; both are resolved by one resolver
+     * (`resolveSavedServiceVolumes`) so a saved config keeps working. Optional:
+     * configs saved before this field exist and must keep parsing.
+     */
+    volumes: z.array(serviceVolumeSchema).optional(),
     secretRefs: z.array(z.string()).default([]),
     networkMode: runnerNetworkModeSchema,
     gracefulShutdownSeconds: z.int().min(0),
@@ -64,9 +96,9 @@ const executionShape = {
      * deployment image BEFORE the new version is started or routed (migrations). A
      * non-zero exit aborts the attempt and the previous version keeps serving.
      */
-    preDeployCommand: z.string().min(1).optional(),
+    preDeployCommand: releaseCommandSchema,
     /** DEPLOY-054: runs in a one-shot container after the new version passed its health gate; a failure fails the deployment. */
-    postDeployCommand: z.string().min(1).optional(),
+    postDeployCommand: releaseCommandSchema,
     /** DEPLOY-054: wall-clock budget for each pre/post-deploy command. Defaults to 600s. */
     lifecycleCommandTimeoutSeconds: z.int().positive().optional(),
     /**
@@ -238,6 +270,8 @@ export const staticRunnerConfigSchema = z
         args: z.array(z.string()).default([]),
         ports: z.array(z.int().positive()).default([]),
         volumeMounts: z.array(z.string()).default([]),
+        /** PROJ-044: typed persistent storage, resolved with `volumeMounts`. */
+        volumes: z.array(serviceVolumeSchema).optional(),
         secretRefs: z.array(z.string()).default([]),
         networkMode: runnerNetworkModeSchema,
         gracefulShutdownSeconds: z.int().min(0),

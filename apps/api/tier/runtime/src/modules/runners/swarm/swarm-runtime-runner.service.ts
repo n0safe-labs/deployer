@@ -528,6 +528,13 @@ export class SwarmRuntimeRunner extends Context.Service<
                           intervalMs: workloadHealthcheck.intervalMs,
                           timeoutMs: workloadHealthcheck.timeoutMs,
                           retries: workloadHealthcheck.retries,
+                          // PROJ-047: `startPeriodMs` is positive-only in the spec schema.
+                          ...(workloadHealthcheck.startPeriodMs > 0
+                              ? {
+                                    startPeriodMs:
+                                        workloadHealthcheck.startPeriodMs,
+                                }
+                              : {}),
                       }
                     : healthCheckUrl
                       ? {
@@ -649,7 +656,8 @@ export class SwarmRuntimeRunner extends Context.Service<
                 // CLUSTER-039: a limit tells the engine how much a task MAY use; only a
                 // reservation tells the SCHEDULER what it WILL use. With reservations
                 // empty the scheduler packed every task onto the least loaded node and
-                // then the tasks fought for the same cores. Same numbers, both fields.
+                // then the tasks fought for the same cores. Same numbers, both fields —
+                // unless the service declared its own reservation (PROJ-042).
                 const resources = {
                     ...(typeof deployment.cpuShares === 'number' &&
                     deployment.cpuShares > 0
@@ -671,6 +679,24 @@ export class SwarmRuntimeRunner extends Context.Service<
                                   deployment.memoryLimitBytes
                               ),
                           }
+                        : {}),
+                }
+                const reservationCpu =
+                    deployment.cpuReservationShares ?? deployment.cpuShares
+                const reservationMemory =
+                    deployment.memoryReservationBytes ??
+                    deployment.memoryLimitBytes
+                const reservations = {
+                    ...(typeof reservationCpu === 'number' && reservationCpu > 0
+                        ? {
+                              nanoCpus: Math.trunc(
+                                  reservationCpu * 1_000_000_000
+                              ),
+                          }
+                        : {}),
+                    ...(typeof reservationMemory === 'number' &&
+                    reservationMemory > 0
+                        ? { memoryBytes: Math.trunc(reservationMemory) }
                         : {}),
                 }
                 const secrets = yield* this.resolveSecretRefs(
@@ -708,7 +734,7 @@ export class SwarmRuntimeRunner extends Context.Service<
                     placementPreferences: placement.preferences,
                     placementConstraints: placement.constraints,
                     resourcesLimits: resources,
-                    resourcesReservations: resources,
+                    resourcesReservations: reservations,
                     // Each overlay is attached with the service name as its DNS alias, so
                     // sibling services and Traefik reach this deployment by the same name
                     // they already use.
@@ -721,27 +747,44 @@ export class SwarmRuntimeRunner extends Context.Service<
                         failureAction: 'rollback',
                     },
                     // DEPLOY-069: the app port the health probe and the route target.
-                    // The VIP endpoint needs it to front the tasks' port.
-                    endpointPorts: workloadHealthcheck
-                        ? [
-                              {
-                                  targetPort: workloadHealthcheck.endpointPort,
-                                  protocol: 'tcp' as const,
-                              },
-                          ]
-                        : [],
+                    // The VIP endpoint needs it to front the tasks' port; a command-only
+                    // probe has no port to publish.
+                    endpointPorts:
+                        workloadHealthcheck?.endpointPort === null ||
+                        workloadHealthcheck?.endpointPort === undefined
+                            ? []
+                            : [
+                                  {
+                                      targetPort:
+                                          workloadHealthcheck.endpointPort,
+                                      protocol: 'tcp' as const,
+                                  },
+                              ],
                     capabilitiesAdd: [],
-                    // DEPLOY-061: state the restart behaviour instead of inheriting an engine
-                    // default nobody wrote down. "any" = restart whatever exits, forever; a
-                    // crash-looping task is bounded by the orchestrator, not by a silent cap.
-                    // ponytail: not user-configurable yet — add `restartPolicy`/`maxRestarts` to
-                    // the service config when an operator needs "on-failure" per workload.
-                    restartPolicy: { condition: 'any' },
+                    // DEPLOY-061/PROJ-042: state the restart behaviour instead of inheriting
+                    // an engine default nobody wrote down. Absent a saved policy the previous
+                    // behaviour stands: "any" = restart whatever exits, forever; a crash-looping
+                    // task is bounded by the orchestrator, not by a silent cap. A saved
+                    // `maxAttempts` is what parks the task instead.
+                    restartPolicy: {
+                        condition: deployment.restartPolicy ?? 'any',
+                        ...(typeof deployment.restartMaxAttempts === 'number'
+                            ? { maxAttempts: deployment.restartMaxAttempts }
+                            : {}),
+                        ...(typeof deployment.restartDelaySeconds === 'number'
+                            ? {
+                                  delayMs: Math.trunc(
+                                      deployment.restartDelaySeconds * 1000
+                                  ),
+                              }
+                            : {}),
+                    },
                     // USER WORKLOADS keep the default VIP endpoint: they may be scaled to
                     // many replicas, so the load-balanced name is what consumers want.
                     endpointMode: 'vip',
-                    // Give workloads a window to shut down on their own terms.
-                    stopGracePeriodSeconds: 30,
+                    // Give workloads a window to shut down on their own terms (PROJ-042:
+                    // the saved `gracefulShutdownSeconds` when the service sets one).
+                    stopGracePeriodSeconds: deployment.stopGraceSeconds ?? 30,
                 }
                 const spec = toDockerServiceSpec(specInput)
 

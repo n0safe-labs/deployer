@@ -17,6 +17,8 @@ import { EventsModule } from '@deployer/shared/core/modules/events/events.module
 import { CoreEventSyncService } from '@deployer/shared/core/modules/events/services/core-event-sync.service'
 import { ProjectCoreModule } from '@deployer/shared/core/modules/project/project-core.module'
 
+import { ConfigHistoryModule } from '@/modules/config-history/config-history.module'
+import { ConfigRevisionStore } from '@/modules/config-history/repositories/config-history.repository'
 import { ProjectDomainModule } from '@/modules/project/project.module'
 
 import {
@@ -66,6 +68,7 @@ export class ServiceDomainModule extends createModuleContext(
             EventsModule,
             CoreDomainModule,
             ProjectDomainModule,
+            ConfigHistoryModule,
         ],
         controllers: [ServiceController],
         providers: [
@@ -111,7 +114,12 @@ export class ServiceDomainModule extends createModuleContext(
                 useValue: ServiceNetworkService.live,
             },
         ],
-        exports: [ServiceStore, ServiceService, ServiceEventService],
+        exports: [
+            ServiceStore,
+            ServiceService,
+            ServiceEventService,
+            ConfigRevisionStore,
+        ],
     },
     DatabasePort
 ) {}

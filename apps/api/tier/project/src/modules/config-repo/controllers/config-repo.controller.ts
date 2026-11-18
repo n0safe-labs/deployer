@@ -111,6 +111,54 @@ export class ConfigRepoController {
             })
     }
 
+    @Implement(configRepoContract.revisions)
+    revisions() {
+        return procedure(configRepoContract.revisions)
+            .use(requireAuth())
+            .use(
+                accessDeferred(
+                    'the revision ledger is per-resource and the handler proves membership on the owning project'
+                )
+            )
+            .effect(function* ({ input, context }) {
+                const actor = actorFromContext(context)
+                const configRepo = yield* ConfigRepoService
+                return yield* configRepo.revisions(input, actor)
+            })
+    }
+
+    @Implement(configRepoContract.diff)
+    diff() {
+        return procedure(configRepoContract.diff)
+            .use(requireAuth())
+            .use(
+                accessDeferred(
+                    'the revision ledger is per-resource and the handler proves membership on the owning project'
+                )
+            )
+            .effect(function* ({ input, context }) {
+                const actor = actorFromContext(context)
+                const configRepo = yield* ConfigRepoService
+                return yield* configRepo.diff(input, actor)
+            })
+    }
+
+    @Implement(configRepoContract.restore)
+    restore() {
+        return procedure(configRepoContract.restore)
+            .use(requireAuth())
+            .use(
+                accessDeferred(
+                    'a restore is a config write; the handler requires admin on the owning project and appends a new revision'
+                )
+            )
+            .effect(function* ({ input, context }) {
+                const actor = actorFromContext(context)
+                const configRepo = yield* ConfigRepoService
+                return yield* configRepo.restore(input, actor)
+            })
+    }
+
     @Implement(configRepoContract.managed)
     managed() {
         return procedure(configRepoContract.managed)

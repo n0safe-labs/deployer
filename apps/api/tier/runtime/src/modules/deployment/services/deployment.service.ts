@@ -64,6 +64,10 @@ import type {
 } from '@deployer/contracts-entities'
 import type { EffectHostShape } from '@deployer/nest-effect'
 import type { DeploymentTriggerInput } from '@deployer/runtime-contracts/modules/deployment/crud'
+import type {
+    DeploymentApproval,
+    DeploymentApprovalStatus,
+} from '@deployer/runtime-contracts/modules/deployment/approval'
 import type { DeploymentListInput } from '@deployer/runtime-contracts/modules/deployment/list'
 import type {
     DeploymentProgressEvent,
@@ -117,6 +121,13 @@ import {
 } from './environment-references'
 import { evaluateDeploymentTriggerPolicy } from './deployment-trigger.policy'
 import {
+    APPROVAL_JOB_HOLD_AVAILABLE_AT,
+    approvalExpiryFrom,
+    canDecideDeploymentApproval,
+    isApprovalExpired,
+    requiresProductionApproval,
+} from './deployment-approval.policy'
+import {
     planDeploymentCascade,
     type CascadeDependencyEdge,
 } from './deployment-cascade.policy'
@@ -134,6 +145,7 @@ import {
     assertPreviewRunSafe,
     injectPreviewLinks,
     isOwnedPreviewMode,
+    parsePreviewLinkReference,
     parsePreviewRunPlan,
     previewResourceName,
     type PreviewRunDependency,
@@ -157,6 +169,7 @@ import type { StorageProviderRegistryShape } from '../storage/storage-provider-r
 
 const CANCELLABLE_STATUSES = [
     'pending',
+    'awaiting_approval',
     'queued',
     'building',
     'deploying',
@@ -886,8 +899,410 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
             { triggeredBy, systemActor },
             environment
         )
-        await enqueueQueueJob(enqueue)
+        await enqueueApprovalAware(enqueue)
         return deployment
+    }
+
+    /**
+     * PROJ-089: enqueue ONE resolved attempt, honouring a pending production approval.
+     *
+     * A parked attempt's job is written immediately (so the plan survives a restart) but
+     * with a `availableAt` sentinel the claimant never satisfies. Approval rewrites that
+     * to "now"; a denial or expiry cancels the row. A cascade re-checks the approval when
+     * its wave is reached, so an approval granted while a dependency was building queues
+     * the member normally instead of waiting for a release that already happened.
+     */
+    async function enqueueApprovalAware(
+        enqueue: DeploymentQueueEnqueueInput
+    ): Promise<DeploymentQueueEnqueueResult | null> {
+        if (enqueue.metadata?.approvalPending !== true) {
+            return enqueueQueueJob(enqueue)
+        }
+        const deploymentId = enqueue.payload.deploymentId
+        const approval =
+            deploymentId === undefined
+                ? null
+                : await deploymentRepository.findApproval(deploymentId)
+        if (approval === null || approval.status === 'approved') {
+            return enqueueQueueJob(enqueue)
+        }
+        // Rejected or expired: the attempt is settled, its job must never run.
+        if (approval.status !== 'pending') return null
+        return enqueueQueueJob({
+            ...enqueue,
+            availableAt: APPROVAL_JOB_HOLD_AVAILABLE_AT,
+        })
+    }
+
+    // ─── PROJ-089: production approval gate ─────────────────────────────────
+
+    function approvalPhase(
+        status: DeploymentApprovalStatus
+    ): 'queued' | 'failed' {
+        return status === 'rejected' || status === 'expired'
+            ? 'failed'
+            : 'queued'
+    }
+
+    function approvalLogMessage(approval: DeploymentApproval): string {
+        switch (approval.status) {
+            case 'pending':
+                return `Production deployment is waiting for approval (expires ${approval.expiresAt})`
+            case 'approved':
+                return `Production deployment approved${approval.decidedBy ? ` by ${approval.decidedBy}` : ''}`
+            case 'rejected':
+                return `Production deployment rejected${approval.comment ? `: ${approval.comment}` : ''}`
+            case 'expired':
+                return 'Production approval expired without a decision'
+        }
+    }
+
+    /** The stream event + timeline row every approval transition leaves behind. */
+    async function recordApprovalEvent(
+        serviceId: string,
+        deploymentId: string,
+        approval: DeploymentApproval
+    ): Promise<void> {
+        deploymentEventService.emit(
+            'approvalUpdated',
+            { deploymentId },
+            {
+                deploymentId,
+                serviceId,
+                approvalId: approval.id,
+                status: approval.status,
+                decidedBy: approval.decidedBy,
+                comment: approval.comment,
+                expiresAt: approval.expiresAt,
+                timestamp: approval.decidedAt ?? approval.updatedAt,
+            }
+        )
+        await deploymentRepository.insertLog(deploymentId, {
+            level: approval.status === 'rejected' ? 'warn' : 'info',
+            message: approvalLogMessage(approval),
+            phase: approvalPhase(approval.status),
+            step: 'approval',
+            stage: 'approval',
+            correlationId: deploymentId,
+            metadata: {
+                structured: true,
+                approvalId: approval.id,
+                approvalStatus: approval.status,
+                expiresAt: approval.expiresAt,
+                ...(approval.comment ? { comment: approval.comment } : {}),
+            },
+        })
+    }
+
+    function emitApprovalStatusChanged(
+        deployment: { id: string; serviceId: string },
+        previousStatus: DeploymentStatus,
+        status: DeploymentStatus
+    ): void {
+        const timestamp = new Date().toISOString()
+        deploymentEventService.emit(
+            'statusChanged',
+            { deploymentId: deployment.id },
+            {
+                deploymentId: deployment.id,
+                status,
+                previousStatus,
+                timestamp,
+            }
+        )
+        deploymentEventService.emit(
+            'serviceStatusChanged',
+            { serviceId: deployment.serviceId },
+            {
+                serviceId: deployment.serviceId,
+                deploymentId: deployment.id,
+                status,
+                timestamp,
+            }
+        )
+    }
+
+    /**
+     * Settle every request whose deadline passed. There is no cron for approvals: the
+     * inbox, the deployment's approval read and every decision call this first, so an
+     * expired request can never be approved later and a stale one never blocks forever.
+     */
+    async function expireOverdueApprovals(): Promise<void> {
+        const expired = await deploymentRepository.expireOverdueApprovals()
+        for (const approval of expired) {
+            const deployment = await deploymentRepository.findById(
+                approval.deploymentId
+            )
+            if (deployment === null) continue
+            const settled = await deploymentRepository.updateStatus(
+                deployment.id,
+                'failed',
+                {
+                    ...(deployment.metadata ?? {}),
+                    approvalStatus: 'expired',
+                    approvalExpiredAt: new Date().toISOString(),
+                },
+                undefined,
+                'Production approval expired without a decision'
+            )
+            if (settled === null) continue
+            await host.runUnwrapped(
+                queue.cancelJobsForDeployment(deployment.id, 'approval_expired')
+            )
+            await recordApprovalEvent(
+                deployment.serviceId,
+                deployment.id,
+                approval
+            )
+            emitApprovalStatusChanged(deployment, 'awaiting_approval', 'failed')
+        }
+    }
+
+    /**
+     * The approver rule. Owners and maintainers decide; the requester cannot approve
+     * their own attempt unless they are the project's only member, and a platform
+     * admin/operator may decide any project's request (but still not their own).
+     */
+    async function assertApprovalDecisionAccess(
+        deployment: { serviceId: string },
+        approval: DeploymentApproval,
+        userId: string,
+        actorPlatformRole: PlatformRole | null
+    ): Promise<void> {
+        const isRequester = approval.requestedBy === userId
+        const projectId = await deploymentRepository.getServiceProjectId(
+            deployment.serviceId
+        )
+        if (projectId === null) {
+            throw new RuntimeNotFound({
+                reason: `Service '${deployment.serviceId}' not found`,
+            })
+        }
+        const project = await host.runUnwrapped(
+            projectAccessService.findProjectById(projectId)
+        )
+        if (project === null) {
+            throw new RuntimeNotFound({
+                reason: `Project '${projectId}' not found`,
+            })
+        }
+        // A platform operator does not need a membership row, but the second-person
+        // rule still applies to them: they cannot wave through their own request.
+        if (isPlatformOperator(actorPlatformRole)) {
+            if (
+                isRequester &&
+                !(await deploymentRepository.isSoleProjectMember(
+                    projectId,
+                    userId
+                ))
+            ) {
+                throw new RuntimeForbidden({
+                    reason: 'You cannot approve a production deployment you requested',
+                })
+            }
+            return
+        }
+        const role =
+            project.ownerId === userId
+                ? ('owner' as ProjectRole)
+                : await host
+                      .runUnwrapped(
+                          projectAccessService.findCollaboratorByUserAndProject(
+                              userId,
+                              projectId
+                          )
+                      )
+                      .then((collaborator) => collaborator?.role ?? null)
+        const soleProjectMember = isRequester
+            ? await deploymentRepository.isSoleProjectMember(projectId, userId)
+            : false
+        if (
+            !canDecideDeploymentApproval({
+                role: role as
+                    'owner' | 'maintainer' | 'deployer' | 'member' | null,
+                soleProjectMember,
+                isRequester,
+            })
+        ) {
+            throw new RuntimeForbidden({
+                reason: isRequester
+                    ? 'You cannot approve a production deployment you requested'
+                    : 'Only a project owner or maintainer can decide a production approval',
+            })
+        }
+    }
+
+    /**
+     * Approve or reject the production request that parked a deployment.
+     *
+     * Approval flips the row back to `queued` and releases its held queue job; rejection
+     * settles the row as `failed` with the reason on `errorMessage` and cancels the job.
+     * Both are guarded on `pending`, so two deciders produce one outcome.
+     */
+    async function decideDeploymentApproval(
+        deploymentId: string,
+        userId: string,
+        actorPlatformRole: PlatformRole | null,
+        decision: 'approved' | 'rejected',
+        note: string | null
+    ): Promise<{
+        deployment: Awaited<ReturnType<typeof getDeploymentById>>
+        approval: DeploymentApproval
+    }> {
+        await expireOverdueApprovals()
+        const deployment = await getDeploymentById(deploymentId)
+        if (deployment.status !== 'awaiting_approval') {
+            throw new RuntimeConflict({
+                reason: `Deployment '${deploymentId}' is not awaiting approval (status '${deployment.status}')`,
+            })
+        }
+        const pending = await deploymentRepository.findApproval(deploymentId)
+        if (pending === null || pending.status !== 'pending') {
+            throw new RuntimeConflict({
+                reason: `Deployment '${deploymentId}' has no pending approval request`,
+            })
+        }
+        if (isApprovalExpired(pending)) {
+            // The lazy expiry above already settled it; this is the race where the
+            // deadline passed between the read and here.
+            throw new RuntimeConflict({
+                reason: 'The production approval request has expired',
+            })
+        }
+        await assertApprovalDecisionAccess(
+            deployment,
+            pending,
+            userId,
+            actorPlatformRole
+        )
+        const approval = await deploymentRepository.settleApproval(
+            deploymentId,
+            {
+                status: decision,
+                decidedBy: userId,
+                comment: note,
+            }
+        )
+        if (approval === null) {
+            throw new RuntimeConflict({
+                reason: 'The production approval request was already decided',
+            })
+        }
+
+        const decidedAt = new Date().toISOString()
+        if (decision === 'approved') {
+            const queued = await deploymentRepository.updateStatus(
+                deploymentId,
+                'queued',
+                {
+                    ...(deployment.metadata ?? {}),
+                    approvalStatus: 'approved',
+                    approvalDecidedBy: userId,
+                    approvalDecidedAt: decidedAt,
+                }
+            )
+            if (queued === null) {
+                throw new RuntimeConflict({
+                    reason: `Deployment '${deploymentId}' changed state before the approval was applied`,
+                })
+            }
+            await host.runUnwrapped(queue.releaseQueueJobHold(deploymentId))
+            await recordApprovalEvent(
+                deployment.serviceId,
+                deploymentId,
+                approval
+            )
+            emitApprovalStatusChanged(deployment, 'awaiting_approval', 'queued')
+            return { deployment: queued, approval }
+        }
+
+        const rejected = await deploymentRepository.updateStatus(
+            deploymentId,
+            'failed',
+            {
+                ...(deployment.metadata ?? {}),
+                approvalStatus: 'rejected',
+                approvalDecidedBy: userId,
+                approvalDecidedAt: decidedAt,
+            },
+            undefined,
+            `Production deployment rejected${note ? `: ${note}` : ''}`
+        )
+        if (rejected === null) {
+            throw new RuntimeConflict({
+                reason: `Deployment '${deploymentId}' changed state before the rejection was applied`,
+            })
+        }
+        await host.runUnwrapped(
+            queue.cancelJobsForDeployment(deploymentId, 'approval_rejected')
+        )
+        await recordApprovalEvent(deployment.serviceId, deploymentId, approval)
+        emitApprovalStatusChanged(deployment, 'awaiting_approval', 'failed')
+        return { deployment: rejected, approval }
+    }
+
+    async function approveDeployment(
+        deploymentId: string,
+        userId: string,
+        actorPlatformRole: PlatformRole | null,
+        comment?: string
+    ) {
+        return decideDeploymentApproval(
+            deploymentId,
+            userId,
+            actorPlatformRole,
+            'approved',
+            comment ?? null
+        )
+    }
+
+    async function rejectDeployment(
+        deploymentId: string,
+        userId: string,
+        actorPlatformRole: PlatformRole | null,
+        reason: string
+    ) {
+        return decideDeploymentApproval(
+            deploymentId,
+            userId,
+            actorPlatformRole,
+            'rejected',
+            reason
+        )
+    }
+
+    async function getDeploymentApproval(
+        deploymentId: string,
+        requesterId: string,
+        actorPlatformRole: PlatformRole | null
+    ): Promise<DeploymentApproval | null> {
+        await assertReadAccess({ deploymentId }, requesterId, actorPlatformRole)
+        await expireOverdueApprovals()
+        return deploymentRepository.findApproval(deploymentId)
+    }
+
+    /** The approval inbox: pending requests for one project or one service. */
+    async function listPendingApprovals(
+        input: { projectId?: string; serviceId?: string },
+        requesterId: string,
+        actorPlatformRole: PlatformRole | null
+    ) {
+        if (input.projectId === undefined && input.serviceId === undefined) {
+            throw new RuntimeInvalid({
+                reason: 'An approval inbox is scoped to a project or a service',
+            })
+        }
+        await assertReadAccess(
+            {
+                ...(input.projectId ? { projectId: input.projectId } : {}),
+                ...(input.serviceId ? { serviceId: input.serviceId } : {}),
+            },
+            requesterId,
+            actorPlatformRole
+        )
+        await expireOverdueApprovals()
+        const items = await deploymentRepository.listPendingApprovals(input)
+        return { items, total: items.length }
     }
 
     /**
@@ -1057,11 +1472,28 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
             resolvedRuntimeConfiguration
         )
         // DEPLOY-048: resolved before anything is created; a missing build secret fails the
-        // trigger with a reason instead of producing an image without it.
+        // trigger with a reason instead of producing an image without it. PROJ-025: the same
+        // call splits the map, so a `build`-scoped key never reaches the workload.
+        //
+        // `declaredEnvironment` keeps the full map: the manifest records a ref + hash of every
+        // declared key (never a value), including build inputs, so changing one flips the
+        // redeploy-needed badge and a restore replays exactly what was declared.
+        const declaredEnvironment =
+            resolvedRuntimeConfiguration.effective.environment
         const buildInputs = resolveBuildInputs({
             builderConfig: runtimeConfigurationSeed.service.builderConfig,
-            environment: resolvedRuntimeConfiguration.effective.environment,
+            environment: declaredEnvironment,
+            scopes: runtimeConfigurationSeed.service.environmentVariableScopes,
+            secretKeys:
+                runtimeConfigurationSeed.service.secretEnvironmentVariables,
         })
+        resolvedRuntimeConfiguration = {
+            ...resolvedRuntimeConfiguration,
+            effective: {
+                ...resolvedRuntimeConfiguration.effective,
+                environment: buildInputs.runtimeEnvironment,
+            },
+        }
 
         if (
             !resolvedRuntimeConfiguration.effective.constraints
@@ -1107,16 +1539,14 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
             })
         }
 
-        // DEPLOY-061: the project's stored `defaultCpuLimit`/`defaultMemoryLimit` are a real
-        // default only when the project declares them; the resolver's own fallback numbers
-        // are not a cap the operator asked for, so they never reach the container.
-        const projectResourceDefaults =
-            runtimeConfigurationSeed.projectSettings?.resources
+        // DEPLOY-061 / PROJ-082: the project's stored `defaultCpuLimit`/`defaultMemoryLimit`
+        // are a real default only when the project declares them; the resolver's own
+        // fallback numbers are not a cap the operator asked for, so they never reach the
+        // container. Both keys are FLAT in `projects.settings`.
+        const projectSettings = runtimeConfigurationSeed.projectSettings
         const declaresProjectLimits =
-            typeof projectResourceDefaults === 'object' &&
-            projectResourceDefaults !== null &&
-            ('defaultCpuLimit' in projectResourceDefaults ||
-                'defaultMemoryLimit' in projectResourceDefaults)
+            typeof projectSettings?.defaultCpuLimit === 'string' ||
+            typeof projectSettings?.defaultMemoryLimit === 'string'
 
         settings = applyResolvedExecutionRules(settings, {
             replicas: resolvedEffective.replicas,
@@ -1220,6 +1650,16 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
         const correlationId = randomUUID()
         const deploymentId = randomUUID()
         const environmentId = environment.id
+        // PROJ-089: a production deploy behind `requireApprovalForProduction` is created
+        // PARKED. Its plan and manifest are persisted like any attempt, but the queue job
+        // is not claimable until a project maintainer approves it, and a webhook/system
+        // trigger goes through the same gate as a button.
+        const requiresApproval = requiresProductionApproval({
+            environment: requestedEnvironment,
+            requireApprovalForProduction:
+                resolvedRuntimeConfiguration.effective.deployment
+                    .requireApprovalForProduction,
+        })
         // DEPLOY-003: the manifest is built and stored ON the row before the job is
         // enqueued, so a restart between trigger and execution keeps the plan, the
         // effective config and the env snapshot refs.
@@ -1232,8 +1672,7 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
             actorSystemId: systemActor,
             parentDeploymentId: actor.parentDeploymentId ?? null,
             settings,
-            environmentVariables:
-                resolvedRuntimeConfiguration.effective.environment,
+            environmentVariables: declaredEnvironment,
         })
 
         const deployment = await deploymentRepository.create({
@@ -1245,6 +1684,7 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
             sourceType: settings.source.sourceType,
             sourceConfig: settings.source,
             releaseManifest,
+            status: requiresApproval ? 'awaiting_approval' : 'queued',
         })
 
         await deploymentRepository.insertLog(deployment.id, {
@@ -1266,7 +1706,33 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
             },
         })
 
-        await emitLifecycleQueued(deployment, null, 'Deployment queued')
+        await emitLifecycleQueued(
+            deployment,
+            null,
+            requiresApproval
+                ? 'Deployment awaiting production approval'
+                : 'Deployment queued'
+        )
+
+        if (requiresApproval) {
+            const approval = await deploymentRepository.createApproval({
+                deploymentId: deployment.id,
+                requestedBy: triggeredBy,
+                requestedBySystem: systemActor,
+                requiredRole: 'maintainer',
+                expiresAt: approvalExpiryFrom(),
+            })
+            if (approval === null) {
+                throw new RuntimeConflict({
+                    reason: `Deployment '${deployment.id}' already has an approval request`,
+                })
+            }
+            await recordApprovalEvent(
+                deployment.serviceId,
+                deployment.id,
+                approval
+            )
+        }
 
         return {
             deployment,
@@ -1345,6 +1811,7 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
                 metadata: {
                     reason: 'deployment_trigger',
                     source: 'deployment.trigger',
+                    ...(requiresApproval ? { approvalPending: true } : {}),
                     ...(actor.parentDeploymentId
                         ? { parentDeploymentId: actor.parentDeploymentId }
                         : {}),
@@ -1823,10 +2290,13 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
             triggeredBy: system === null ? userId : null,
             systemActor: system,
         }
-        // The run's links, completed from the resolved topology the plan carries.
-        // Built ONCE: the same map is injected into every deployment and persisted
-        // on the run, so a restart re-queues the values the run was planned with.
+        // The run's links, as the plan carries them. Built ONCE: the same map is
+        // injected into every deployment and persisted on the run, so a restart
+        // re-queues the values the run was planned with. A link that names a URL
+        // reference is completed just before the run is recorded, once every owned
+        // database has produced its own values (see `resolvePreviewLinkReferences`).
         const links = previewRunLinks(plan)
+        assertPreviewLinksResolvable(links)
         const dependencyByKey = new Map(
             plan.dependencies.map((dependency) => [dependency.key, dependency])
         )
@@ -1992,7 +2462,10 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
                 rootKey: plan.rootKey,
                 waves: waves.sort((a, b) => a.index - b.index),
                 queue: queueInputs,
-                links: runLinks,
+                links: await resolvePreviewLinkReferences(
+                    runLinks,
+                    dependencyByKey
+                ),
             }
             await host.runUnwrapped(
                 deploymentRuns.updateRun(runId, {
@@ -2045,13 +2518,12 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
     }
 
     /**
-     * PROJ-164: the links a preview run injects, completed from the topology the plan resolved.
+     * The links a preview run injects, as the plan states them.
      *
-     * The plan names an endpoint only for an `external` hop (`externalUrl`); every other value the
-     * preview resolver produced is already concrete. A value that is still a `${{…}}` reference is
-     * NOT injectable — writing it would hand the container the literal text, and substituting the
-     * release value would point the preview at the environment it must not touch. It fails instead,
-     * naming the variable. Nothing is ever backfilled silently.
+     * An `external` hop names an endpoint (`externalUrl`); every other value the
+     * preview resolver produced is concrete, or a whole-value reference
+     * (`${{api.url}}`) completed by {@link resolvePreviewLinkReferences} once the
+     * run knows what it created.
      */
     function previewRunLinks(
         plan: PreviewRunPlan
@@ -2067,21 +2539,88 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
         for (const [key, values] of Object.entries(plan.links)) {
             const resolved: Record<string, string> = {}
             for (const [name, value] of Object.entries(values)) {
-                if (value.includes('${{')) {
-                    const url = externalUrls.get(key)
-                    if (!url) {
-                        throw new RuntimeInvalid({
-                            reason: `Preview link '${key}.${name}' is unresolved ('${value}'); the runtime will not inject a reference, and will not fall back to the release value`,
-                        })
-                    }
-                    resolved[name] = url
-                    continue
-                }
-                resolved[name] = value
+                resolved[name] = value.includes('${{')
+                    ? (externalUrls.get(key) ?? value)
+                    : value
             }
             links[key] = resolved
         }
         return links
+    }
+
+    /**
+     * PROJ-070: refuse, before anything is created, a link the run can never complete.
+     *
+     * A `url` reference is completed from the target's mapping at the end of the
+     * run; any OTHER reference names an environment VALUE the run was never given
+     * (a secret, a custom key), and there is no point creating resources first.
+     */
+    function assertPreviewLinksResolvable(
+        links: Record<string, Record<string, string>>
+    ): void {
+        for (const [key, values] of Object.entries(links)) {
+            for (const [name, value] of Object.entries(values)) {
+                if (!value.includes('${{')) continue
+                if (parsePreviewLinkReference(value)?.field === 'url') continue
+                throw new RuntimeInvalid({
+                    reason:
+                        `Preview link '${key}.${name}' is unresolved ('${value}'); ` +
+                        "only a target URL reference ('${{<service>.url}}') can be completed, " +
+                        'and the runtime never injects an environment value it was not given',
+                })
+            }
+        }
+    }
+
+    /**
+     * PROJ-070: complete a reused hop's link from its target's domain mapping.
+     *
+     * A `staging`/`shared` dependency is the instance the project already runs, so
+     * its reachable URL is the address of that instance — the deployment needs the
+     * URL itself, not `${{api.url}}` as literal text, and substituting the release
+     * value would point the preview at an environment it must not touch.
+     *
+     * Runs once every owned database has produced its own values, so a link a
+     * created resource supplied is already concrete and is left untouched.
+     */
+    async function resolvePreviewLinkReferences(
+        links: Record<string, Record<string, string>>,
+        dependencyByKey: ReadonlyMap<string, PreviewRunDependency>
+    ): Promise<Record<string, Record<string, string>>> {
+        const resolved: Record<string, Record<string, string>> = {}
+        for (const [key, values] of Object.entries(links)) {
+            const next: Record<string, string> = {}
+            for (const [name, value] of Object.entries(values)) {
+                const reference = value.includes('${{')
+                    ? parsePreviewLinkReference(value)
+                    : null
+                if (reference === null) {
+                    next[name] = value
+                    continue
+                }
+                const dependency = dependencyByKey.get(key)
+                if (reference.field !== 'url' || !dependency?.serviceId) {
+                    // `assertPreviewLinksResolvable` already refused every other
+                    // reference; a `url` reference still needs a service to look up.
+                    throw new RuntimeInvalid({
+                        reason: `Preview link '${key}.${name}' points at a URL but the hop names no serviceId`,
+                    })
+                }
+                const url = await host.runUnwrapped(
+                    domainRoutingService.resolvePrimaryUrl(dependency.serviceId)
+                )
+                if (url === null) {
+                    throw new RuntimeInvalid({
+                        reason:
+                            `Preview link '${key}.${name}' points at the URL of '${dependency.serviceId}', ` +
+                            'which has no domain mapping to link',
+                    })
+                }
+                next[name] = url
+            }
+            resolved[key] = next
+        }
+        return resolved
     }
 
     /**
@@ -2135,20 +2674,18 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
             for (const member of runnable) {
                 const enqueue = plan.queue[member.deploymentId]
                 if (!enqueue) continue
-                await host.runUnwrapped(
-                    queue.enqueueQueueJob({
-                        ...enqueue,
-                        payload: { ...enqueue.payload, runId: plan.runId },
-                        metadata: {
-                            ...(enqueue.metadata ?? {}),
-                            run: {
-                                runId: plan.runId,
-                                waveIndex: index,
-                                key: member.key,
-                            },
+                await enqueueApprovalAware({
+                    ...enqueue,
+                    payload: { ...enqueue.payload, runId: plan.runId },
+                    metadata: {
+                        ...(enqueue.metadata ?? {}),
+                        run: {
+                            runId: plan.runId,
+                            waveIndex: index,
+                            key: member.key,
                         },
-                    })
-                )
+                    },
+                })
             }
             return
         }
@@ -2366,6 +2903,15 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
             })
         }
         const cancelledAt = new Date()
+        // PROJ-089: withdrawing a parked production deploy closes its request too, so
+        // the inbox never offers an approval for a row that is already terminal.
+        if (deployment.status === 'awaiting_approval') {
+            await deploymentRepository.settleApproval(id, {
+                status: 'rejected',
+                decidedBy: requesterId,
+                comment: reason ?? 'Deployment cancelled by its requester',
+            })
+        }
         await deploymentRepository.updateStatus(id, 'cancelled', {
             // `updateStatus` replaces `metadata`; merge so the build/artifact/container facts the deploy wrote
             // survive a cancel (every other path merges for the same reason).
@@ -2866,6 +3412,20 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
                   parentDeploymentId: id,
               })
             : undefined
+        // PROJ-089: a retry re-runs the rollout, so it is gated like a fresh trigger. The
+        // setting is read from the project row (the same source the resolver uses): a
+        // production retry asks for a second person again rather than inheriting a stale
+        // approval from the attempt that failed.
+        const retrySeed =
+            await deploymentRepository.getRuntimeConfigurationSeed(
+                deployment.serviceId
+            )
+        const retryRequiresApproval = requiresProductionApproval({
+            environment: deployment.environment,
+            requireApprovalForProduction:
+                retrySeed?.projectSettings?.['requireApprovalForProduction'] ===
+                true,
+        })
         const retry = await deploymentRepository.create({
             id: retryId,
             serviceId: deployment.serviceId,
@@ -2875,8 +3435,30 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
             sourceType: deployment.sourceType,
             sourceConfig: deployment.sourceConfig ?? undefined,
             releaseManifest: retryManifest,
+            status: retryRequiresApproval ? 'awaiting_approval' : 'queued',
         })
-        await emitLifecycleQueued(retry, null, 'Retry deployment queued')
+        await emitLifecycleQueued(
+            retry,
+            null,
+            retryRequiresApproval
+                ? 'Retry deployment awaiting production approval'
+                : 'Retry deployment queued'
+        )
+        if (retryRequiresApproval) {
+            const approval = await deploymentRepository.createApproval({
+                deploymentId: retry.id,
+                requestedBy: userId,
+                requestedBySystem: null,
+                requiredRole: 'maintainer',
+                expiresAt: approvalExpiryFrom(),
+            })
+            if (approval === null) {
+                throw new RuntimeConflict({
+                    reason: `Deployment '${retry.id}' already has an approval request`,
+                })
+            }
+            await recordApprovalEvent(retry.serviceId, retry.id, approval)
+        }
 
         // W10: enqueue the retry into the REAL queue (was a documented no-op).
         // The job runs through the same claim → build → complete flow as a
@@ -2915,8 +3497,11 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
                   )
                 : null
 
-        await enqueueQueueJob({
+        await enqueueApprovalAware({
             type: 'retry',
+            ...(retryRequiresApproval
+                ? { metadata: { approvalPending: true } }
+                : {}),
             idempotencyKey: `retry:${retry.id}`,
             payload: {
                 deploymentId: retry.id,
@@ -3611,7 +4196,20 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
             payload,
             resolved.effective.environment
         )
-        return Object.keys(environment).length > 0 ? environment : null
+        // PROJ-025: the store still holds build-only values (the builder needs
+        // them), so the runtime env is split out here too — the workload never
+        // starts with a key meant for the build. No builder config: nothing is
+        // built on this path (replay/rollback included), so a declared build
+        // secret that was deleted must not fail a restore.
+        const { runtimeEnvironment } = resolveBuildInputs({
+            builderConfig: null,
+            environment,
+            scopes: seed.service.environmentVariableScopes,
+            secretKeys: seed.service.secretEnvironmentVariables,
+        })
+        return Object.keys(runtimeEnvironment).length > 0
+            ? runtimeEnvironment
+            : null
     }
 
     async function completeQueueJob(
@@ -5161,6 +5759,10 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
             downloadDeploymentLogs,
             deleteDeployment,
             retryDeployment,
+            approveDeployment,
+            rejectDeployment,
+            getDeploymentApproval,
+            listPendingApprovals,
             getRollbackHistory,
             getDeploymentReplayEvents,
             getServiceReplayEvents,

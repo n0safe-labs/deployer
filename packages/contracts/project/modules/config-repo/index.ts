@@ -306,6 +306,69 @@ export const configRevisionSchema = z.object({
 })
 export type ConfigRevision = z.infer<typeof configRevisionSchema>
 
+// ─── Dashboard config revisions (PROJ-029) ──────────────────────────────────
+// A dashboard edit has no commit; it snapshots the resource it belongs to. The
+// git history above stays commit-shaped (the source page reads it by sha), so a
+// dashboard row has its OWN shape instead of a nullable commit in `history`.
+
+export const configResourceTypeSchema = z.enum([
+    'project',
+    'service',
+    'environment',
+])
+
+export const configResourceRevisionSchema = z.object({
+    id: z.uuid(),
+    resourceType: configResourceTypeSchema,
+    resourceId: z.uuid(),
+    operation: z.enum(['apply', 'rollback']),
+    /** For a rollback: the revision that was re-applied. */
+    rollbackOf: z.string().nullable(),
+    parentRevisionId: z.uuid().nullable(),
+    /** Fingerprint of the redacted snapshot (never the config itself). */
+    snapshotHash: z.string().nullable(),
+    appliedAt: z.string(),
+    appliedBy: z.string().nullable(),
+})
+export type ConfigResourceRevision = z.infer<
+    typeof configResourceRevisionSchema
+>
+
+export const configRevisionDiffChangeSchema = z.object({
+    /** Dotted/indexed path inside the resource snapshot, e.g. `settings.autoDeployEnabled`. */
+    path: z.string(),
+    kind: z.enum(['added', 'removed', 'changed']),
+    /** True for a credential: `before`/`after` are withheld on purpose. */
+    redacted: z.boolean(),
+    before: z.unknown(),
+    after: z.unknown(),
+})
+export type ConfigRevisionDiffChange = z.infer<
+    typeof configRevisionDiffChangeSchema
+>
+
+export const configRevisionDiffSchema = z.object({
+    from: z.uuid(),
+    to: z.uuid(),
+    resourceType: configResourceTypeSchema,
+    resourceId: z.uuid(),
+    changes: z.array(configRevisionDiffChangeSchema),
+})
+export type ConfigRevisionDiff = z.infer<typeof configRevisionDiffSchema>
+
+export const configRevisionRestoreSchema = z.object({
+    /** The NEW revision the restore appended. */
+    revisionId: z.uuid(),
+    /** The revision whose config was restored. */
+    restoredRevisionId: z.uuid(),
+    resourceType: configResourceTypeSchema,
+    resourceId: z.uuid(),
+    /** Paths left at their current value because the stored value is a secret. */
+    skippedSecrets: z.array(z.string()),
+    appliedAt: z.string(),
+})
+export type ConfigRevisionRestore = z.infer<typeof configRevisionRestoreSchema>
+
 export const configManagedSchema = z.object({
     /** Fields the applied files own, per resource (the UI write lock). */
     resources: z.array(
@@ -446,6 +509,50 @@ export const configRepoSyncContract = syncOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+const revisionsOps = standard.zod(
+    z.object({ revisions: z.array(configResourceRevisionSchema) }),
+    'configRevisions'
+)
+export const configRepoRevisionsContract = revisionsOps
+    .create()
+    .summary('Dashboard config revisions of one resource (newest first)')
+    .path('/config-repo/revisions')
+    .input((b) =>
+        b.body(
+            z.object({
+                resourceType: configResourceTypeSchema,
+                resourceId: z.uuid(),
+                limit: z.number().int().min(1).max(200).default(50),
+            })
+        )
+    )
+    .output(z.object({ revisions: z.array(configResourceRevisionSchema) }))
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+const diffOps = standard.zod(configRevisionDiffSchema, 'configRevisionDiff')
+export const configRepoDiffContract = diffOps
+    .create()
+    .summary('Field-level diff between two dashboard config revisions')
+    .path('/config-repo/diff')
+    .input((b) => b.body(z.object({ from: z.uuid(), to: z.uuid() })))
+    .output(configRevisionDiffSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+const restoreOps = standard.zod(
+    configRevisionRestoreSchema,
+    'configRevisionRestore'
+)
+export const configRepoRestoreContract = restoreOps
+    .create()
+    .summary('Restore a dashboard config revision (appends a new revision)')
+    .path('/config-repo/restore')
+    .input((b) => b.body(z.object({ revisionId: z.uuid() })))
+    .output(configRevisionRestoreSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 export const configRepoContract = oc.router({
     status: configRepoStatusContract,
     plan: configRepoPlanContract,
@@ -453,6 +560,9 @@ export const configRepoContract = oc.router({
     rollback: configRepoRollbackContract,
     drift: configRepoDriftContract,
     history: configRepoHistoryContract,
+    revisions: configRepoRevisionsContract,
+    diff: configRepoDiffContract,
+    restore: configRepoRestoreContract,
     managed: configRepoManagedContract,
     sync: configRepoSyncContract,
 })

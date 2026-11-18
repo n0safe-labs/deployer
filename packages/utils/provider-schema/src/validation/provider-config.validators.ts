@@ -7,12 +7,16 @@ export const providerConfigValidators: Record<
     github: z.object({
         repositoryUrl: z.url(),
         branch: z.string().min(1).optional(),
-        buildContext: z.string().optional(),
+        buildContext: z.string().min(1).optional(),
+        dockerfilePath: z.string().optional(),
+        rootPath: z.string().min(1).optional(),
     }),
     gitlab: z.object({
         repositoryUrl: z.url(),
         branch: z.string().min(1).optional(),
-        buildContext: z.string().optional(),
+        buildContext: z.string().min(1).optional(),
+        dockerfilePath: z.string().optional(),
+        rootPath: z.string().min(1).optional(),
     }),
     // An uploaded bundle is per-trigger work product: nothing is saved on the service.
     upload: z.object({}),

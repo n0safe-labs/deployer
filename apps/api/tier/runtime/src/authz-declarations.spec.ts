@@ -36,7 +36,7 @@ describe('runtime authz declarations', () => {
             [...audited].map(([name, audit]) => [name, audit.declared.length])
         ).toEqual([
             ['database', 13],
-            ['deployment', 57],
+            ['deployment', 62],
             ['docker', 35],
             ['dockerSwarmData', 6],
         ])

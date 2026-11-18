@@ -8,6 +8,8 @@ import {
     ValidationError,
 } from '@n0safe-labs/errors'
 
+import { DbError } from '@deployer/effect-infra'
+
 import type { RuntimeConfigurationInvalid } from '@deployer/shared/core/modules/configuration/configuration.errors'
 import {
     DomainAlreadyExistsError,
@@ -102,7 +104,57 @@ export function toFailure(cause: unknown): AttemptFailure {
                 return new ProjectConflict({ reason })
         }
     }
+    // A unique index is a conflict even when the caller never saw the row.
+    const conflict = conflictFromUniqueViolation(cause)
+    if (conflict) return conflict
     return new ProjectInfraFailure({ cause })
+}
+
+/**
+ * A Postgres unique violation is a conflict the caller can act on, not an
+ * infrastructure failure: the write lost a race the service-layer pre-check
+ * could not see. `constraint` is the index name, so the message names the thing
+ * that collided; an unknown index still answers 409 without leaking SQL.
+ */
+const UNIQUE_VIOLATION_REASONS: Record<string, string> = {
+    services_project_name_uniq:
+        'A service with this name already exists in this project',
+    environments_project_name_uniq:
+        'An environment with this name already exists in this project',
+    environments_project_slug_uniq:
+        'An environment with this slug already exists in this project',
+    service_environments_unique:
+        'This service is already linked to that environment',
+}
+
+/** Map a driver error to the domain conflict when it is a unique violation. */
+export function conflictFromUniqueViolation(
+    cause: unknown
+): ProjectConflict | null {
+    const error = cause as { code?: unknown; constraint?: unknown } | null
+    if (!error || error.code !== '23505') return null
+    return new ProjectConflict({
+        reason:
+            UNIQUE_VIOLATION_REASONS[String(error.constraint)] ??
+            'This change collides with an existing row',
+    })
+}
+
+/**
+ * The Effect form of {@link conflictFromUniqueViolation}: a write that loses a
+ * race on a unique index fails as a conflict instead of an infrastructure
+ * failure. Every other database error keeps its own type.
+ */
+export function translateUniqueViolation<A, E, R>(
+    effect: Effect.Effect<A, E, R>
+): Effect.Effect<A, E | ProjectConflict, R> {
+    return effect.pipe(
+        Effect.catchIf(
+            (error): error is E & DbError => error instanceof DbError,
+            (error) =>
+                Effect.fail(conflictFromUniqueViolation(error.cause) ?? error)
+        )
+    )
 }
 
 /**

@@ -73,10 +73,10 @@ describe('project authz declarations', () => {
         expect(
             [...audited].map(([name, audit]) => [name, audit.declared.length])
         ).toEqual([
-            ['configRepo', 8],
+            ['configRepo', 11],
             ['domain', 13],
             ['manifest', 4],
-            ['project', 47],
+            ['project', 53],
             ['service', 22],
         ])
     })
@@ -98,6 +98,9 @@ describe('project authz declarations', () => {
             'configRepo.rollback',
             'configRepo.drift',
             'configRepo.history',
+            'configRepo.revisions',
+            'configRepo.diff',
+            'configRepo.restore',
             'configRepo.managed',
             'configRepo.sync',
             'domain.checkSubdomainAvailability',

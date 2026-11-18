@@ -81,10 +81,32 @@ export const projectEnvironmentSettingsSchema = z
         }
     })
 
+/**
+ * PROJ-071: the preview policy bounds and defaults are ONE source — the write
+ * schema, the project API read defaults, the fleet's resolver and the web form
+ * all use these. A project that never saved the policy is enforced with
+ * `PROJECT_PREVIEW_POLICY_DEFAULTS`, never with a different fallback.
+ */
+export const PROJECT_PREVIEW_POLICY_BOUNDS = {
+    autoCleanupDays: { min: 1, max: 365 },
+    maxPreviewEnvironments: { min: 1, max: 50 },
+} as const
+
+export const PROJECT_PREVIEW_POLICY_DEFAULTS = {
+    autoCleanupDays: 30,
+    maxPreviewEnvironments: 10,
+} as const
+
 export const projectDeploymentSettingsSchema = z
     .object({
-        autoCleanupDays: z.int().min(1).max(365),
-        maxPreviewEnvironments: z.int().min(1).max(50),
+        autoCleanupDays: z
+            .int()
+            .min(PROJECT_PREVIEW_POLICY_BOUNDS.autoCleanupDays.min)
+            .max(PROJECT_PREVIEW_POLICY_BOUNDS.autoCleanupDays.max),
+        maxPreviewEnvironments: z
+            .int()
+            .min(PROJECT_PREVIEW_POLICY_BOUNDS.maxPreviewEnvironments.min)
+            .max(PROJECT_PREVIEW_POLICY_BOUNDS.maxPreviewEnvironments.max),
         deploymentStrategy: projectDeploymentStrategySchema,
         healthCheckTimeout: z.number().min(5).max(600),
         deploymentTimeout: z.number().min(60).max(3600),

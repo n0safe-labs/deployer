@@ -1,10 +1,16 @@
 import { Effect } from 'effect'
 
+import { changedFilesFromPush } from '@deployer/contracts-entities'
 import type { DeploymentTriggerInput } from '@deployer/runtime-contracts/modules/deployment/crud'
 import { isRecord } from '@n0safe-labs/type-guards'
 
 import { attempt } from '../../../core/effects'
 import { evaluateDeploymentTriggerPolicy } from '../services/deployment-trigger.policy'
+import {
+    resolveTriggeredEnvironment,
+    type TriggerSelector,
+    type TriggeredEnvironment,
+} from '../services/environment-trigger.resolution'
 
 import { TriggerServiceLinkPort } from './deployment-trigger.ports'
 
@@ -78,8 +84,12 @@ export class GithubPushTriggerSource implements DeploymentTriggerSource<TriggerS
             typeof payload.repository?.default_branch === 'string'
                 ? payload.repository.default_branch
                 : null
+        // PROJ-046 / DEPLOY-041: the per-commit diff lists GitHub already puts on the
+        // event; evaluating them here avoids a second API call per linked service.
+        const changedFiles = changedFilesFromPush(payload)
 
         const findLinkedServices = this.findLinkedServices
+        const triggeredEnvironmentFor = this.triggeredEnvironmentFor
         return Effect.gen(function* () {
             const links = yield* TriggerServiceLinkPort
             const linked = yield* findLinkedServices(repositoryUrl)
@@ -92,11 +102,20 @@ export class GithubPushTriggerSource implements DeploymentTriggerSource<TriggerS
 
             const inputs: DeploymentTriggerInput[] = []
             for (const service of linked) {
-                // A service tracks ONE branch (`providerConfig.branch`, falling back to the
-                // repository's default). A push to anything else is not that service's
-                // deployment — deploying it would ship untracked code to production.
+                // PROJ-072: the project's `trigger` is the branch→environment mapping.
+                // A matching trigger names the target (and is why the push may deploy
+                // a branch other than the tracked one); with no match the old rule
+                // stands: a service tracks ONE branch.
+                const triggered = yield* triggeredEnvironmentFor(
+                    service.serviceId,
+                    { source: 'branch', branch }
+                )
                 const tracked = service.branch ?? defaultBranch
-                if (tracked !== null && tracked !== branch) {
+                if (
+                    triggered === null &&
+                    tracked !== null &&
+                    tracked !== branch
+                ) {
                     yield* Effect.logInfo(
                         `push to ${repositoryUrl}@${branch} does not deploy service ${service.serviceId}: it tracks ${tracked}`
                     )
@@ -108,30 +127,33 @@ export class GithubPushTriggerSource implements DeploymentTriggerSource<TriggerS
                 // (auto-deploy / webhook / auto-sync) may all say "do not deploy this by itself".
                 // Refusing HERE keeps the webhook a 2xx skip GitHub will not retry; the same
                 // policy runs again in the trigger resolution, so nothing can route around it.
+                const environment = triggered ?? service.environment
                 const enforcement = yield* attempt(() =>
                     links.getDeploymentEnforcementSeed(
                         service.serviceId,
-                        service.environment
+                        environment
                     )
                 )
                 const decision = evaluateDeploymentTriggerPolicy({
                     origin: 'event',
-                    environmentName: service.environment,
+                    environmentName: environment,
                     environment: enforcement.environment,
                     link: enforcement.link,
                     providerConfig: service.providerConfig,
                     branch,
+                    branchPinnedByTrigger: triggered !== null,
+                    changedFiles,
                 })
                 if (!decision.allowed) {
                     yield* Effect.logInfo(
-                        `push to ${repositoryUrl}@${branch} does not deploy service ${service.serviceId}: ${decision.reason} (${decision.code})`
+                        `push to ${repositoryUrl}@${branch} does not deploy service ${service.serviceId} into ${environment}: ${decision.reason} (${decision.code})`
                     )
                     continue
                 }
 
                 inputs.push({
                     serviceId: service.serviceId,
-                    environment: service.environment,
+                    environment,
                     source: {
                         sourceType: 'github',
                         repositoryUrl,
@@ -144,6 +166,26 @@ export class GithubPushTriggerSource implements DeploymentTriggerSource<TriggerS
             return inputs.length === 0 ? null : inputs
         })
     }
+
+    /**
+     * PROJ-072: the environment this service's project maps to the event, or null
+     * when no trigger matches (the saved tracked-branch/environment answer then wins).
+     * A read failure is a no-match, never a failed push delivery: the trigger is an
+     * optional mapping, and the fallback behaviour is still correct.
+     */
+    private readonly triggeredEnvironmentFor = (
+        serviceId: string,
+        selector: TriggerSelector
+    ) =>
+        Effect.gen(function* () {
+            const links = yield* TriggerServiceLinkPort
+            const environments = yield* attempt(() =>
+                links.findEnvironmentTriggers(serviceId)
+            ).pipe(
+                Effect.catch(() => Effect.succeed([] as TriggeredEnvironment[]))
+            )
+            return resolveTriggeredEnvironment(environments, selector)
+        })
 
     /** The bridge to repo→service mapping, kept in one place so the shape is type-checked. */
     private readonly findLinkedServices = (repositoryUrl: string) => {
@@ -184,6 +226,11 @@ export class GithubPushTriggerSource implements DeploymentTriggerSource<TriggerS
         after?: unknown
         deleted?: unknown
         head_commit?: { id?: unknown } | null
+        commits?: readonly {
+            added?: readonly string[]
+            modified?: readonly string[]
+            removed?: readonly string[]
+        }[]
         repository?: {
             html_url?: unknown
             default_branch?: unknown

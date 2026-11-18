@@ -39,6 +39,11 @@ function ok(result: EnvResolution) {
     return result
 }
 
+function failureOf(result: EnvResolution) {
+    if (result.ok) throw new Error('expected a failure')
+    return result.failure
+}
+
 describe('env resolution: layer precedence (project < dependency < environment < service < preview)', () => {
     const root = node({
         serviceId: 'svc-root',
@@ -407,6 +412,13 @@ describe('env resolution: dependency links (${{dep.<service>.<field>}})', () => 
             ok: false,
             failure: { code: 'dependency_cycle' },
         })
+        const failure = failureOf(result)
+        expect(failure.code).toBe('dependency_cycle')
+        if (failure.code !== 'dependency_cycle')
+            throw new Error('expected a cycle failure')
+        expect(failure.path[0]).toBe('svc-a')
+        expect(failure.path.at(-1)).toBe('svc-a')
+        expect(failure.path).toContain('svc-b')
     })
 
     it('refuses a reference embedded inside a larger value', () => {
@@ -539,6 +551,147 @@ describe('env resolution: dependency links (${{dep.<service>.<field>}})', () => 
     })
 })
 
+describe('env resolution: project references (${{project.<key>}})', () => {
+    it('resolves a project default as ref + hash, masked, never a literal', () => {
+        const web = node({
+            serviceId: 'svc-web',
+            name: 'web',
+            layers: {
+                project: [{ key: 'ORIGIN', value: 'https://app.example.com' }],
+                service: [{ key: 'WEB_ORIGIN', value: '${{project.ORIGIN}}' }],
+            },
+        })
+        const result = ok(
+            resolveEnvironmentGraph('svc-web', new Map([['svc-web', web]]))
+        )
+        const entry = result.entries.find(
+            (candidate) => candidate.key === 'WEB_ORIGIN'
+        )
+        expect(entry).toMatchObject({
+            source: 'project',
+            value: null,
+            ref: 'project:ORIGIN',
+            masked: '••••••',
+            isSecret: false,
+            manifest: { sync: false },
+        })
+        expect(entry?.hash).toBe(sha256('https://app.example.com'))
+        // The project key itself still resolves normally.
+        expect(
+            result.entries.find((candidate) => candidate.key === 'ORIGIN')
+        ).toMatchObject({
+            source: 'project',
+            value: 'https://app.example.com',
+        })
+    })
+
+    it('reads project scope from the project layer, not a higher layer', () => {
+        const web = node({
+            serviceId: 'svc-web',
+            name: 'web',
+            layers: {
+                project: [{ key: 'MODE', value: 'project' }],
+                service: [
+                    { key: 'MODE', value: 'service' },
+                    { key: 'COPIED_MODE', value: '${{project.MODE}}' },
+                ],
+            },
+        })
+        const result = ok(
+            resolveEnvironmentGraph('svc-web', new Map([['svc-web', web]]))
+        )
+        expect(
+            result.entries.find((candidate) => candidate.key === 'COPIED_MODE')
+                ?.hash
+        ).toBe(sha256('project'))
+    })
+
+    it('fails loudly when the project has no such default', () => {
+        const web = node({
+            serviceId: 'svc-web',
+            name: 'web',
+            layers: {
+                service: [{ key: 'ORIGIN', value: '${{project.ORIGIN}}' }],
+            },
+        })
+        const result = resolveEnvironmentGraph(
+            'svc-web',
+            new Map([['svc-web', web]])
+        )
+        expect(result).toMatchObject({
+            ok: false,
+            failure: {
+                code: 'missing_project_variable',
+                key: 'ORIGIN',
+                variable: 'ORIGIN',
+            },
+        })
+    })
+
+    it('fails loudly when the referenced project default is empty', () => {
+        const web = node({
+            serviceId: 'svc-web',
+            name: 'web',
+            layers: {
+                project: [{ key: 'ORIGIN', value: '' }],
+                service: [{ key: 'URL', value: '${{project.ORIGIN}}' }],
+            },
+        })
+        const result = resolveEnvironmentGraph(
+            'svc-web',
+            new Map([['svc-web', web]])
+        )
+        const failure = failureOf(result)
+        expect(failure.code).toBe('missing_project_variable')
+        if (failure.code !== 'missing_project_variable')
+            throw new Error('expected a project reference failure')
+        expect(failure.detail).toContain('empty')
+    })
+
+    it('reaches a dependency named `project` only through `dep.project.`', () => {
+        const namedProject = node({
+            serviceId: 'svc-project',
+            name: 'project',
+            port: 4000,
+            layers: { service: [{ key: 'PORT', value: '4000' }] },
+        })
+        const web = node({
+            serviceId: 'svc-web',
+            name: 'web',
+            edges: [edge('svc-project')],
+            layers: {
+                project: [{ key: 'internalUrl', value: 'project-default' }],
+                service: [
+                    { key: 'PROJECT_SVC', value: '${{dep.project.PORT}}' },
+                    { key: 'SCOPED', value: '${{project.internalUrl}}' },
+                ],
+            },
+        })
+        const result = ok(
+            resolveEnvironmentGraph(
+                'svc-web',
+                new Map([
+                    ['svc-web', web],
+                    ['svc-project', namedProject],
+                ])
+            )
+        )
+        expect(
+            result.entries.find((candidate) => candidate.key === 'PROJECT_SVC')
+        ).toMatchObject({
+            source: 'dependency',
+            ref: 'dep:project:PORT',
+        })
+        expect(
+            result.entries.find((candidate) => candidate.key === 'SCOPED')
+        ).toMatchObject({
+            source: 'project',
+            ref: 'project:internalUrl',
+            hash: sha256('project-default'),
+        })
+    })
+})
+
 describe('edgeTarget: preview hop wins over the PROJ-164 policy', () => {
     const preview = (
         resolution: 'root' | 'linked-preview' | 'fixed' | 'mock' | 'derive',
@@ -647,5 +800,177 @@ describe('manifest projection (types imported from project-contracts, never copi
         expect(entries.TOKEN?.manifest).toEqual({ sync: false })
         expect(entries.DSN?.manifest).toEqual({ sync: false })
         expect(JSON.stringify(result)).not.toContain('postgres://db/app')
+    })
+})
+
+describe('env resolution: shared variable groups (PROJ-026)', () => {
+    it('lets a group beat the environment layer and the service beat the group', () => {
+        const root = node({
+            serviceId: 'svc-root',
+            name: 'web',
+            layers: {
+                project: [{ key: 'SHARED', value: 'project' }],
+                environment: [
+                    { key: 'SHARED', value: 'environment' },
+                    { key: 'ENV_ONLY', value: 'environment' },
+                ],
+                group: [
+                    { key: 'SHARED', value: 'group' },
+                    { key: 'ENV_ONLY', value: 'group' },
+                    { key: 'GROUP_ONLY', value: 'group' },
+                ],
+                service: [{ key: 'GROUP_ONLY', value: 'service' }],
+            },
+        })
+        const result = ok(
+            resolveEnvironmentGraph(
+                'svc-root',
+                new Map([[root.serviceId, root]])
+            )
+        )
+        const entries = Object.fromEntries(
+            result.entries.map((entry) => [entry.key, entry])
+        )
+        expect(entries.SHARED?.value).toBe('group')
+        expect(entries.SHARED?.source).toBe('group')
+        // The group beats the environment row...
+        expect(entries.ENV_ONLY?.value).toBe('group')
+        // ...and the service's own value still wins over the group.
+        expect(entries.GROUP_ONLY?.value).toBe('service')
+        expect(result.layers).toEqual(['environment', 'group', 'service'])
+    })
+
+    it('applies groups in the order the store returns them (later wins)', () => {
+        // The store orders by priority then name; the resolver must not reorder.
+        const root = node({
+            serviceId: 'svc-root',
+            name: 'web',
+            layers: {
+                group: [
+                    { key: 'REGION', value: 'eu-west-1' },
+                    { key: 'REGION', value: 'us-east-1' },
+                ],
+            },
+        })
+        const result = ok(
+            resolveEnvironmentGraph(
+                'svc-root',
+                new Map([[root.serviceId, root]])
+            )
+        )
+        expect(result.entries[0]?.value).toBe('us-east-1')
+    })
+})
+
+describe('env resolution: build vs runtime scope (PROJ-025)', () => {
+    it('drops a build-only service variable from the runtime projection', () => {
+        const root = node({
+            serviceId: 'svc-root',
+            name: 'web',
+            layers: {
+                service: [
+                    {
+                        key: 'VITE_API_URL',
+                        value: 'https://api.test',
+                        scope: 'build',
+                    },
+                    { key: 'PORT', value: '3000' },
+                ],
+            },
+        })
+        const result = ok(
+            resolveEnvironmentGraph(
+                'svc-root',
+                new Map([[root.serviceId, root]])
+            )
+        )
+
+        expect(result.entries.map((entry) => entry.key)).toEqual(['PORT'])
+        expect(result.entries[0]?.scope).toBe('runtime')
+    })
+
+    it('keeps a `both` variable and reports its scope', () => {
+        const root = node({
+            serviceId: 'svc-root',
+            name: 'web',
+            layers: {
+                service: [
+                    { key: 'NODE_ENV', value: 'production', scope: 'both' },
+                ],
+            },
+        })
+        const result = ok(
+            resolveEnvironmentGraph(
+                'svc-root',
+                new Map([[root.serviceId, root]])
+            )
+        )
+
+        expect(result.entries).toHaveLength(1)
+        expect(result.entries[0]).toMatchObject({
+            key: 'NODE_ENV',
+            scope: 'both',
+            value: 'production',
+        })
+    })
+
+    it('keeps a build-only secret out of the manifest and the value out of the read model', () => {
+        const root = node({
+            serviceId: 'svc-root',
+            name: 'web',
+            layers: {
+                service: [
+                    {
+                        key: 'NPM_TOKEN',
+                        value: 'npm_live',
+                        isSecret: true,
+                        scope: 'build',
+                    },
+                    {
+                        key: 'API_TOKEN',
+                        value: 'tok_live',
+                        isSecret: true,
+                        scope: 'runtime',
+                    },
+                ],
+            },
+        })
+        const result = ok(
+            resolveEnvironmentGraph(
+                'svc-root',
+                new Map([[root.serviceId, root]])
+            )
+        )
+
+        expect(result.entries.map((entry) => entry.key)).toEqual(['API_TOKEN'])
+        expect(JSON.stringify(result.entries)).not.toContain('npm_live')
+        expect(JSON.stringify(result.entries)).not.toContain('tok_live')
+    })
+
+    it('refuses a build-only variable that is a reference instead of dropping it silently', () => {
+        const dependency = node({ serviceId: 'svc-db', name: 'db', port: 5432 })
+        const root = node({
+            serviceId: 'svc-root',
+            name: 'web',
+            edges: [edge('svc-db')],
+            layers: {
+                service: [
+                    {
+                        key: 'DATABASE_URL',
+                        value: '${{dep.db.internalUrl}}',
+                        scope: 'build',
+                    },
+                ],
+            },
+        })
+        const result = resolveEnvironmentGraph(
+            'svc-root',
+            new Map([
+                [root.serviceId, root],
+                [dependency.serviceId, dependency],
+            ])
+        )
+
+        expect(failureOf(result).code).toBe('unresolved_reference')
     })
 })

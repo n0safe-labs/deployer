@@ -20,6 +20,10 @@ export type EnvironmentVariableRecord = {
     key: string
     value: string
     isSecret: boolean
+    /** PROJ-034: the preview override, decrypted by the schema codec. */
+    previewValue: string | null
+    /** PROJ-034: only preview environments receive the row. */
+    isPreview: boolean
     description: string | null
 }
 
@@ -27,6 +31,10 @@ export type EnvironmentVariableWrite = {
     key: string
     value: string
     isSecret: boolean
+    /** PROJ-034: `null` = no override (the caller resolves a keep). */
+    previewValue?: string | null
+    /** PROJ-034: only preview environments receive the row. */
+    isPreview?: boolean
     description?: string | null
 }
 
@@ -46,6 +54,11 @@ export type EnvServiceRecord = {
     environmentVariables: Record<string, string> | null
     /** Keys of `environmentVariables` that are write-only (PROJ-021). */
     secretEnvironmentVariables: string[] | null
+    /** PROJ-025: `key → build|runtime|both`; absent = `runtime`. */
+    environmentVariableScopes: Record<
+        string,
+        'build' | 'runtime' | 'both'
+    > | null
 }
 
 /** Drizzle implementation of the per-environment variable store (PROJ-024). */
@@ -68,6 +81,8 @@ export class EnvironmentVariableStoreImpl {
                 key: row.key,
                 value: row.value,
                 isSecret: row.isSecret,
+                previewValue: row.previewValue,
+                isPreview: row.isPreview,
                 description: row.description,
             }))
         })
@@ -108,6 +123,9 @@ export class EnvironmentVariableStoreImpl {
                                     .set({
                                         value: variable.value,
                                         isSecret: variable.isSecret,
+                                        previewValue:
+                                            variable.previewValue ?? null,
+                                        isPreview: variable.isPreview ?? false,
                                         description:
                                             variable.description ?? null,
                                         updatedAt: new Date(),
@@ -126,6 +144,8 @@ export class EnvironmentVariableStoreImpl {
                                 key: variable.key,
                                 value: variable.value,
                                 isSecret: variable.isSecret,
+                                previewValue: variable.previewValue ?? null,
+                                isPreview: variable.isPreview ?? false,
                                 description: variable.description ?? null,
                                 createdBy: actorId,
                                 createdAt: new Date(),
@@ -163,6 +183,8 @@ export class EnvironmentVariableStoreImpl {
                 key: row.key,
                 value: row.value,
                 isSecret: row.isSecret,
+                previewValue: row.previewValue,
+                isPreview: row.isPreview,
                 description: row.description,
             }))
         })
@@ -183,6 +205,8 @@ export class EnvironmentVariableStoreImpl {
                         environmentVariables: services.environmentVariables,
                         secretEnvironmentVariables:
                             services.secretEnvironmentVariables,
+                        environmentVariableScopes:
+                            services.environmentVariableScopes,
                     })
                     .from(services)
                     .where(eq(services.id, serviceId))

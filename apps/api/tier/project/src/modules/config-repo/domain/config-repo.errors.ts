@@ -53,9 +53,23 @@ export class ConfigRevisionNotFound extends domainError(
     }
 }
 
+/** A revision id (PROJ-029) does not exist in the ledger. */
+export class ConfigRevisionMissing extends domainError(
+    'ConfigRevisionMissing',
+    'not_found'
+)<{ readonly revisionId: string }>() {
+    override publicData() {
+        return { revisionId: this.revisionId }
+    }
+    override publicMessage() {
+        return `Config revision "${this.revisionId}" does not exist`
+    }
+}
+
 export type ConfigRepoFailure =
     | ConfigRepoInvalid
     | ConfigRepoConflict
     | ConfigRepoForbidden
     | ConfigRepoUnavailable
     | ConfigRevisionNotFound
+    | ConfigRevisionMissing

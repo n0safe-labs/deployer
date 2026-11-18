@@ -62,6 +62,22 @@ export class DeploymentDelegationController {
             })
     }
 
+    @Implement(deploymentContract.redeployStatus)
+    redeployStatus() {
+        return procedure(deploymentContract.redeployStatus)
+            .use(
+                accessDelegated(
+                    'runtime decides this procedure; the BFF forwards the caller credentials'
+                )
+            )
+            .effect(function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('runtime', deploymentContract)
+                    .redeployStatus(input)
+            })
+    }
+
     @Implement(deploymentContract.findById)
     findById() {
         return procedure(deploymentContract.findById)
@@ -123,6 +139,38 @@ export class DeploymentDelegationController {
                 return yield* clients
                     .effectFor('runtime', deploymentContract)
                     .teardownPreview(input)
+            })
+    }
+
+    @Implement(deploymentContract.deployPreviewRun)
+    deployPreviewRun() {
+        return procedure(deploymentContract.deployPreviewRun)
+            .use(
+                accessDelegated(
+                    'runtime decides this procedure; the BFF forwards the caller credentials'
+                )
+            )
+            .effect(function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('runtime', deploymentContract)
+                    .deployPreviewRun(input)
+            })
+    }
+
+    @Implement(deploymentContract.teardownPreviewRun)
+    teardownPreviewRun() {
+        return procedure(deploymentContract.teardownPreviewRun)
+            .use(
+                accessDelegated(
+                    'runtime decides this procedure; the BFF forwards the caller credentials'
+                )
+            )
+            .effect(function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('runtime', deploymentContract)
+                    .teardownPreviewRun(input)
             })
     }
 
@@ -395,6 +443,70 @@ export class DeploymentDelegationController {
                 return yield* clients
                     .effectFor('runtime', deploymentContract)
                     .retry(input)
+            })
+    }
+
+    @Implement(deploymentContract.getApproval)
+    getApproval() {
+        return procedure(deploymentContract.getApproval)
+            .use(
+                accessDelegated(
+                    'runtime decides this procedure; the BFF forwards the caller credentials'
+                )
+            )
+            .effect(function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('runtime', deploymentContract)
+                    .getApproval(input)
+            })
+    }
+
+    @Implement(deploymentContract.listPendingApprovals)
+    listPendingApprovals() {
+        return procedure(deploymentContract.listPendingApprovals)
+            .use(
+                accessDelegated(
+                    'runtime decides this procedure; the BFF forwards the caller credentials'
+                )
+            )
+            .effect(function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('runtime', deploymentContract)
+                    .listPendingApprovals(input)
+            })
+    }
+
+    @Implement(deploymentContract.approve)
+    approve() {
+        return procedure(deploymentContract.approve)
+            .use(
+                accessDelegated(
+                    'runtime decides this procedure; the BFF forwards the caller credentials'
+                )
+            )
+            .effect(function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('runtime', deploymentContract)
+                    .approve(input)
+            })
+    }
+
+    @Implement(deploymentContract.reject)
+    reject() {
+        return procedure(deploymentContract.reject)
+            .use(
+                accessDelegated(
+                    'runtime decides this procedure; the BFF forwards the caller credentials'
+                )
+            )
+            .effect(function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('runtime', deploymentContract)
+                    .reject(input)
             })
     }
 

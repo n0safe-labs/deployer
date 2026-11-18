@@ -12,12 +12,10 @@ import {
     previewDependencyModeSchema,
     previewDependencySeedSchema,
 } from '@deployer/runtime-contracts'
+import { resolvePreviewPolicy } from '@deployer/shared/core/modules/deployment/preview-policy'
 
 import { FleetDb } from '@/core/database/fleet-db'
 import type { PreviewDependencyEdge } from '@/modules/previews/preview-run-plan'
-
-/** Fallback only: the project's `autoCleanupDays` wins when it is set (PROJ-071). */
-const DEFAULT_PREVIEW_TTL_HOURS = 7 * 24
 
 /** DEPLOY-107: how a preview's own provisioning ended (the deployment is a separate status). */
 export type PreviewProvisioningStatus = 'provisioning' | 'ready' | 'failed'
@@ -45,12 +43,6 @@ export type ProjectPreviewRow = {
     containerImage: string | null
     createdAt: Date
     updatedAt: Date
-}
-
-/** The project-level preview policy (from the flat project settings blob). */
-export type PreviewPolicy = {
-    ttlHours: number
-    maxPreviews: number | null
 }
 
 /** The `preview_environments.metadata` column as this repository writes it. */
@@ -421,8 +413,8 @@ export class PreviewEnvironmentStoreImpl {
         fullDomain: string
         branchName?: string
         pullRequestUrl?: string
-        /** TTL from the project settings; the platform default when absent. */
-        ttlHours?: number
+        /** TTL from the project's preview policy (PROJ-071). */
+        ttlHours: number
         /** PROJ-164: the preview RUN this row belongs to, so teardown releases the whole run. */
         runId?: string
         /** DEPLOY-107: the state the row starts in, before its steps run. */
@@ -432,8 +424,9 @@ export class PreviewEnvironmentStoreImpl {
             const database = yield* FleetDb
             yield* database.use(async (db) => {
                 const now = new Date()
-                const ttlHours = input.ttlHours ?? DEFAULT_PREVIEW_TTL_HOURS
-                const expiresAt = new Date(now.getTime() + ttlHours * 3_600_000)
+                const expiresAt = new Date(
+                    now.getTime() + input.ttlHours * 3_600_000
+                )
                 const metadata = {
                     branchName: input.branchName ?? undefined,
                     pullRequestUrl: input.pullRequestUrl ?? undefined,
@@ -477,40 +470,22 @@ export class PreviewEnvironmentStoreImpl {
     /**
      * The project's preview policy: `settings.autoCleanupDays` drives the TTL and
      * `settings.maxPreviewEnvironments` caps the number of active previews
-     * (PROJ-071). Settings are a flat JSONB blob, so an absent key means the
-     * platform default.
+     * (PROJ-071). `resolvePreviewPolicy` is the same function the project API
+     * uses for the values it shows, so the stored settings are what runs.
      */
     findPolicyForService(serviceId: string) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(async (db) => {
+            const settings = yield* database.use(async (db) => {
                 const [row] = await db
                     .select({ settings: projects.settings })
                     .from(services)
                     .innerJoin(projects, eq(projects.id, services.projectId))
                     .where(eq(services.id, serviceId))
                     .limit(1)
-                const settings =
-                    row && typeof row.settings === 'object' && row.settings
-                        ? (row.settings as Record<string, unknown>)
-                        : {}
-                const autoCleanupDays = settings['autoCleanupDays']
-                const maxPreviews = settings['maxPreviewEnvironments']
-                return {
-                    ttlHours:
-                        typeof autoCleanupDays === 'number' &&
-                        Number.isFinite(autoCleanupDays) &&
-                        autoCleanupDays > 0
-                            ? Math.round(autoCleanupDays * 24)
-                            : DEFAULT_PREVIEW_TTL_HOURS,
-                    maxPreviews:
-                        typeof maxPreviews === 'number' &&
-                        Number.isFinite(maxPreviews) &&
-                        maxPreviews > 0
-                            ? Math.floor(maxPreviews)
-                            : null,
-                } satisfies PreviewPolicy
+                return row?.settings ?? null
             })
+            return resolvePreviewPolicy(settings)
         })
     }
 

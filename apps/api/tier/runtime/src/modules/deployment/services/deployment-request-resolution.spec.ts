@@ -4,6 +4,9 @@ import { RuntimeInvalid } from '../../../core/runtime.errors'
 import {
     applyResolvedExecutionRules,
     buildReleaseManifest,
+    diffDeployableConfig,
+    hashDeployableConfig,
+    hashEnvironmentVariables,
     resolveBuildInputs,
     resolveDeploymentRequest,
     type SavedServiceConfig,
@@ -122,6 +125,37 @@ describe('resolveDeploymentRequest (DEPLOY-002)', () => {
         expect(settings.runner).toBeNull()
     })
 
+    it('carries the richer probe into the effective config (PROJ-047)', () => {
+        const settings = resolveDeploymentRequest({
+            service: {
+                ...savedService(),
+                healthCheckMethod: 'HEAD',
+                healthCheckScheme: 'https',
+                healthCheckHost: 'localhost',
+                healthCheckPort: 8443,
+                healthCheckStartPeriod: 20,
+                healthCheckExpectedStatus: 204,
+                healthCheckExpectedText: 'ready',
+                healthCheckCommand: 'true',
+            },
+        })
+
+        expect(settings.effectiveConfig.healthCheck).toEqual({
+            path: '/ready',
+            intervalSeconds: 15,
+            timeoutSeconds: 5,
+            retries: 4,
+            method: 'HEAD',
+            scheme: 'https',
+            host: 'localhost',
+            port: 8443,
+            startPeriodSeconds: 20,
+            expectedStatus: 204,
+            expectedText: 'ready',
+            command: 'true',
+        })
+    })
+
     it('accepts only the upload id from the client for an upload bundle', () => {
         const settings = resolveDeploymentRequest({
             service: savedService(),
@@ -184,6 +218,75 @@ describe('resolveDeploymentRequest (DEPLOY-002)', () => {
             })
         ).toThrow(RuntimeInvalid)
     })
+
+    it('maps processes and extra port mappings into the runner spec (PROJ-048)', () => {
+        const settings = resolveDeploymentRequest({
+            service: {
+                ...savedService(),
+                processes: [
+                    { name: 'web', role: 'web', replicas: 2 },
+                    {
+                        name: 'worker',
+                        role: 'worker',
+                        command: 'bun run consumer',
+                        replicas: 1,
+                    },
+                ],
+                portMappings: [
+                    { name: 'http', containerPort: 8080, protocol: 'tcp' },
+                    {
+                        name: 'metrics',
+                        containerPort: 9090,
+                        hostPort: 19090,
+                        protocol: 'tcp',
+                    },
+                ],
+            },
+        })
+
+        // The sealed plan records what deploy consumed...
+        expect(settings.effectiveConfig).toMatchObject({
+            processes: [
+                { name: 'web', role: 'web', replicas: 2 },
+                { name: 'worker', role: 'worker', replicas: 1 },
+            ],
+            portMappings: [
+                { name: 'http', containerPort: 8080, protocol: 'tcp' },
+                {
+                    name: 'metrics',
+                    containerPort: 9090,
+                    hostPort: 19090,
+                    protocol: 'tcp',
+                },
+            ],
+        })
+        // ...and the runner receives the same topology in its own narrow spec.
+        expect(settings.runtimeRunnerOptions).toMatchObject({
+            runner: 'dockerfile',
+            processes: [
+                { name: 'web', role: 'web', replicas: 2 },
+                { name: 'worker', role: 'worker', replicas: 1 },
+            ],
+            portMappings: [
+                { name: 'http', containerPort: 8080, protocol: 'tcp' },
+                {
+                    name: 'metrics',
+                    containerPort: 9090,
+                    hostPort: 19090,
+                    protocol: 'tcp',
+                },
+            ],
+        })
+    })
+
+    it('leaves processes and port mappings off a single-process runner spec', () => {
+        const settings = resolveDeploymentRequest({ service: savedService() })
+
+        expect(settings.effectiveConfig.processes).toEqual([])
+        expect(settings.effectiveConfig.portMappings).toEqual([])
+        expect(settings.runtimeRunnerOptions).not.toHaveProperty('processes')
+        expect(settings.runtimeRunnerOptions).not.toHaveProperty('portMappings')
+    })
 })
 
 describe('resolveBuildInputs (DEPLOY-048)', () => {
@@ -200,6 +303,7 @@ describe('resolveBuildInputs (DEPLOY-048)', () => {
             // A non-string arg value is dropped, not stringified into the image.
             buildArgs: { PUBLIC_FLAG: '1' },
             buildSecrets: { NPM_TOKEN: 's3cret-value' },
+            runtimeEnvironment: { NPM_TOKEN: 's3cret-value' },
         })
     })
 
@@ -210,6 +314,162 @@ describe('resolveBuildInputs (DEPLOY-048)', () => {
                 environment: {},
             })
         ).toThrow(RuntimeInvalid)
+    })
+})
+
+describe('resolveBuildInputs build/runtime scope (PROJ-025)', () => {
+    const environment = {
+        VITE_API_URL: 'https://api.example.test',
+        NPM_TOKEN: 'npm_live_token',
+        DATABASE_URL: 'postgres://db',
+        PORT: '3000',
+    }
+
+    it('sends a build-only key to the builder and removes it from the runtime env', () => {
+        const resolved = resolveBuildInputs({
+            builderConfig: null,
+            environment,
+            scopes: { VITE_API_URL: 'build' },
+            secretKeys: [],
+        })
+
+        expect(resolved.buildArgs).toEqual({
+            VITE_API_URL: 'https://api.example.test',
+        })
+        expect(resolved.buildSecrets).toEqual({})
+        expect(resolved.runtimeEnvironment).toEqual({
+            NPM_TOKEN: 'npm_live_token',
+            DATABASE_URL: 'postgres://db',
+            PORT: '3000',
+        })
+    })
+
+    it('mounts a build-only secret as a build secret, never as an arg or a runtime value', () => {
+        const resolved = resolveBuildInputs({
+            builderConfig: null,
+            environment,
+            scopes: { NPM_TOKEN: 'build' },
+            secretKeys: ['NPM_TOKEN'],
+        })
+
+        expect(resolved.buildSecrets).toEqual({ NPM_TOKEN: 'npm_live_token' })
+        expect(resolved.buildArgs).toEqual({})
+        expect(resolved.runtimeEnvironment).not.toHaveProperty('NPM_TOKEN')
+        // The value survives JSON serialization of the runtime half only when it
+        // was never there: the payload the workload receives has no token.
+        expect(JSON.stringify(resolved.runtimeEnvironment)).not.toContain(
+            'npm_live_token'
+        )
+    })
+
+    it('passes a `both` key to each side', () => {
+        const resolved = resolveBuildInputs({
+            builderConfig: null,
+            environment,
+            scopes: { VITE_API_URL: 'both' },
+            secretKeys: [],
+        })
+
+        expect(resolved.buildArgs.VITE_API_URL).toBe('https://api.example.test')
+        expect(resolved.runtimeEnvironment.VITE_API_URL).toBe(
+            'https://api.example.test'
+        )
+    })
+
+    it('treats an absent scope as runtime and a literal builder arg as the winner', () => {
+        const resolved = resolveBuildInputs({
+            builderConfig: { buildArgs: { VITE_API_URL: 'declared' } },
+            environment,
+            scopes: { VITE_API_URL: 'build' },
+            secretKeys: [],
+        })
+
+        expect(resolved.buildArgs).toEqual({ VITE_API_URL: 'declared' })
+        expect(resolved.runtimeEnvironment.PORT).toBe('3000')
+    })
+
+    it('leaves the environment untouched when no key is scoped', () => {
+        const resolved = resolveBuildInputs({
+            builderConfig: null,
+            environment,
+        })
+
+        expect(resolved.runtimeEnvironment).toEqual(environment)
+        expect(resolved.buildArgs).toEqual({})
+        expect(resolved.buildSecrets).toEqual({})
+    })
+
+    it('refuses a scoped reference instead of baking `${{…}}` into a build arg', () => {
+        expect(() =>
+            resolveBuildInputs({
+                builderConfig: null,
+                environment: { DATABASE_URL: '${{dep.db.internalUrl}}' },
+                scopes: { DATABASE_URL: 'build' },
+                secretKeys: [],
+            })
+        ).toThrow(/build input must be a literal/)
+    })
+})
+
+describe('service replicas, reservations and restart policy (PROJ-042/043)', () => {
+    it('carries the saved replica count, reservation and restart policy into the plan', () => {
+        const settings = resolveDeploymentRequest({
+            service: {
+                ...savedService(),
+                replicas: 3,
+                restartPolicy: {
+                    condition: 'on-failure',
+                    maxAttempts: 5,
+                    delaySeconds: 10,
+                },
+                resourceLimits: {
+                    cpu: '1',
+                    memory: '1g',
+                    reservations: { cpu: '0.5', memory: '512m' },
+                },
+                builderConfig: {
+                    ...savedService().builderConfig,
+                    gracefulShutdownSeconds: 45,
+                },
+            },
+        })
+
+        expect(settings.runtimeRunnerOptions).toMatchObject({
+            replicas: 3,
+            restartPolicy: 'on-failure',
+            restartMaxAttempts: 5,
+            restartDelaySeconds: 10,
+            // The saved `gracefulShutdownSeconds` reaches the runner as the stop grace.
+            stopGraceSeconds: 45,
+            cpuShares: 1,
+            memoryLimitBytes: 1024 * 1024 * 1024,
+            cpuReservationShares: 0.5,
+            memoryReservationBytes: 512 * 1024 * 1024,
+        })
+        expect(settings.effectiveConfig).toMatchObject({
+            replicas: 3,
+            restartPolicy: {
+                condition: 'on-failure',
+                maxAttempts: 5,
+                delaySeconds: 10,
+            },
+            resources: {
+                cpu: '1',
+                memory: '1g',
+                reservations: { cpu: '0.5', memory: '512m' },
+            },
+        })
+    })
+
+    it('invents no replica count, reservation or restart policy when none is saved', () => {
+        const settings = resolveDeploymentRequest({ service: savedService() })
+        const options = settings.runtimeRunnerOptions
+
+        expect(options).not.toHaveProperty('replicas')
+        expect(options).not.toHaveProperty('restartPolicy')
+        expect(options).not.toHaveProperty('cpuReservationShares')
+        expect(options).not.toHaveProperty('memoryReservationBytes')
+        expect(settings.effectiveConfig.replicas).toBeNull()
     })
 })
 
@@ -241,6 +501,31 @@ describe('applyResolvedExecutionRules (DEPLOY-060/061)', () => {
             replicas: 2,
             cpuShares: 0.5,
             memoryLimitBytes: 512 * 1024 * 1024,
+        })
+    })
+
+    it('keeps a saved reservation when the resolved limits replace the cap', () => {
+        const settings = resolveDeploymentRequest({
+            service: {
+                ...savedService(),
+                resourceLimits: {
+                    cpu: '1',
+                    memory: '1g',
+                    reservations: { cpu: '0.25', memory: '256m' },
+                },
+            },
+        })
+
+        const applied = applyResolvedExecutionRules(settings, {
+            replicas: { min: 1, desired: 2, max: 5 },
+            resources: { cpuMillicores: 2000, memoryMb: 2048 },
+        })
+
+        expect(applied.runtimeRunnerOptions).toMatchObject({
+            cpuShares: 2,
+            memoryLimitBytes: 2048 * 1024 * 1024,
+            cpuReservationShares: 0.25,
+            memoryReservationBytes: 256 * 1024 * 1024,
         })
     })
 
@@ -317,5 +602,203 @@ describe('buildReleaseManifest (DEPLOY-003)', () => {
         expect(build('https://github.com/saved/repo')).not.toBe(
             build('https://github.com/saved/other')
         )
+    })
+})
+
+describe('redeploy-needed config hash (PROJ-030)', () => {
+    const snapshot = (
+        effectiveConfig: Record<string, unknown> = { port: 8080 },
+        environment: Record<string, string> = { API_TOKEN: 'secret-1' }
+    ) => ({
+        effectiveConfig,
+        environmentVariables: hashEnvironmentVariables(environment),
+    })
+
+    it('is stable for the same config and env regardless of key order', () => {
+        expect(
+            hashDeployableConfig(
+                snapshot(
+                    { port: 8080, cpu: '0.5', nested: { a: 1, b: 2 } },
+                    {
+                        B: 'two',
+                        A: 'one',
+                    }
+                )
+            )
+        ).toBe(
+            hashDeployableConfig({
+                effectiveConfig: {
+                    nested: { b: 2, a: 1 },
+                    cpu: '0.5',
+                    port: 8080,
+                },
+                environmentVariables: hashEnvironmentVariables({
+                    A: 'one',
+                    B: 'two',
+                }),
+            })
+        )
+    })
+
+    it('changes when a port, health check or env value changes', () => {
+        const base = snapshot()
+
+        expect(
+            hashDeployableConfig(
+                snapshot({ port: 9090 }, { API_TOKEN: 'secret-1' })
+            )
+        ).not.toBe(hashDeployableConfig(base))
+        expect(
+            hashDeployableConfig(
+                snapshot(
+                    { port: 8080, healthCheck: { path: '/ready' } },
+                    { API_TOKEN: 'secret-1' }
+                )
+            )
+        ).not.toBe(hashDeployableConfig(base))
+        expect(
+            hashDeployableConfig(
+                snapshot({ port: 8080 }, { API_TOKEN: 'secret-2' })
+            )
+        ).not.toBe(hashDeployableConfig(base))
+    })
+
+    it('ignores the per-run source ref: a new commit is not a config change', () => {
+        const saved = {
+            port: 8080,
+            source: {
+                sourceType: 'github',
+                repositoryUrl: 'https://github.com/saved/repo',
+                branch: 'main',
+            },
+        }
+        const ran = {
+            ...saved,
+            source: { ...saved.source, commitSha: 'a'.repeat(40) },
+        }
+
+        expect(hashDeployableConfig(snapshot(ran))).toBe(
+            hashDeployableConfig(snapshot(saved))
+        )
+        expect(
+            diffDeployableConfig({
+                deployed: snapshot(ran),
+                current: snapshot(saved),
+            })
+        ).toEqual({ changes: [], truncated: false })
+    })
+
+    it('names the changed config path and env key without a value', () => {
+        const diff = diffDeployableConfig({
+            deployed: snapshot({ port: 8080 }, { API_TOKEN: 'old' }),
+            current: snapshot({ port: 9090 }, { API_TOKEN: 'new' }),
+        })
+
+        expect(diff).toEqual({
+            changes: [
+                { kind: 'config', key: 'port' },
+                { kind: 'environment', key: 'API_TOKEN' },
+            ],
+            truncated: false,
+        })
+        expect(JSON.stringify(diff)).not.toContain('old')
+        expect(JSON.stringify(diff)).not.toContain('new')
+    })
+
+    it('folds a secret into a hash instead of carrying it', () => {
+        expect(
+            hashEnvironmentVariables({ API_TOKEN: 'secret' }).API_TOKEN?.hash
+        ).not.toBe('secret')
+    })
+
+    it('caps the change list and says it did', () => {
+        const deployed: Record<string, string> = {}
+        const current: Record<string, string> = {}
+        for (let index = 0; index < 5; index += 1) {
+            deployed[`K${String(index)}`] = 'a'
+            current[`K${String(index)}`] = 'b'
+        }
+
+        const diff = diffDeployableConfig({
+            deployed: snapshot({}, deployed),
+            current: snapshot({}, current),
+            limit: 2,
+        })
+
+        expect(diff.changes).toHaveLength(2)
+        expect(diff.truncated).toBe(true)
+    })
+})
+
+describe('saved runner/provider vocabulary (PROJ-041)', () => {
+    it('deploys a compose stack through the docker_compose builder and runner', () => {
+        for (const builderId of ['compose', 'orchestrator'] as const) {
+            const settings = resolveDeploymentRequest({
+                service: {
+                    ...savedService(),
+                    // No Dockerfile to find: the registry mapping, not the file
+                    // detection, is what selects the compose build.
+                    providerConfig: {
+                        ...savedService().providerConfig,
+                        dockerfilePath: '',
+                    },
+                    builderId,
+                    builderConfig: {
+                        strategy: 'rolling',
+                        networkMode: 'bridge',
+                        gracefulShutdownSeconds: 30,
+                        appName: 'acme',
+                        composeFile: 'compose.yaml',
+                        profiles: [],
+                        environment: {},
+                        declaredServices: [],
+                    },
+                },
+            })
+
+            expect(settings.builder, builderId).toBe('docker_compose')
+            expect(settings.runner, builderId).toBe('docker_compose')
+        }
+    })
+
+    it('refuses a runner id nothing executes instead of deploying it as docker', () => {
+        for (const builderId of [
+            'kubernetes',
+            'nomad',
+            'worker-runtime',
+            'static',
+            'mock',
+        ] as const) {
+            expect(
+                () =>
+                    resolveDeploymentRequest({
+                        service: { ...savedService(), builderId },
+                    }),
+                `runner '${builderId}'`
+            ).toThrow(new RegExp(`'${builderId}' cannot be deployed`))
+        }
+    })
+
+    it('names the missing static builder rather than failing inside the runner', () => {
+        expect(() =>
+            resolveDeploymentRequest({
+                service: { ...savedService(), builderId: 'static' },
+            })
+        ).toThrow(/DEPLOY-039/)
+    })
+
+    it('refuses the provider id with no source resolver', () => {
+        expect(() =>
+            resolveDeploymentRequest({
+                service: {
+                    ...savedService(),
+                    providerId: 'bitbucket',
+                    providerConfig: {
+                        ...savedService().providerConfig,
+                        sourceUrl: 'https://bitbucket.org/acme/repo.git',
+                    },
+                },
+            })
+        ).toThrow(/DEPLOY-036/)
     })
 })

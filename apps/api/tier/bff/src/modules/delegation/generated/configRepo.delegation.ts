@@ -142,6 +142,54 @@ export class ConfigRepoDelegationController {
             })
     }
 
+    @Implement(configRepoContract.revisions)
+    revisions() {
+        return procedure(configRepoContract.revisions)
+            .use(
+                accessDelegated(
+                    'project decides this procedure; the BFF forwards the caller credentials'
+                )
+            )
+            .effect(function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('project', configRepoContract)
+                    .revisions(input)
+            })
+    }
+
+    @Implement(configRepoContract.diff)
+    diff() {
+        return procedure(configRepoContract.diff)
+            .use(
+                accessDelegated(
+                    'project decides this procedure; the BFF forwards the caller credentials'
+                )
+            )
+            .effect(function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('project', configRepoContract)
+                    .diff(input)
+            })
+    }
+
+    @Implement(configRepoContract.restore)
+    restore() {
+        return procedure(configRepoContract.restore)
+            .use(
+                accessDelegated(
+                    'project decides this procedure; the BFF forwards the caller credentials'
+                )
+            )
+            .effect(function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('project', configRepoContract)
+                    .restore(input)
+            })
+    }
+
     @Implement(configRepoContract.managed)
     managed() {
         return procedure(configRepoContract.managed)

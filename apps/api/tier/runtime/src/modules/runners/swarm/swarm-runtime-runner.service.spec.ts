@@ -243,6 +243,13 @@ describe('SwarmRuntimeRunner', () => {
                     intervalSeconds: 5,
                     timeoutSeconds: 4,
                     retries: 6,
+                    method: 'GET',
+                    scheme: 'http',
+                    host: '127.0.0.1',
+                    startPeriodSeconds: 0,
+                    expectedStatus: null,
+                    expectedText: null,
+                    command: null,
                 },
             })
         )
@@ -315,6 +322,13 @@ describe('SwarmRuntimeRunner', () => {
                         intervalSeconds: 0.01,
                         timeoutSeconds: 0.01,
                         retries: 1,
+                        method: 'GET',
+                        scheme: 'http',
+                        host: '127.0.0.1',
+                        startPeriodSeconds: 0,
+                        expectedStatus: null,
+                        expectedText: null,
+                        command: null,
                     },
                     healthGateConfig: { maxRetries: 2, retryIntervalMs: 1 },
                 })
@@ -358,6 +372,42 @@ describe('SwarmRuntimeRunner', () => {
         expect(specs[1]).toMatchObject({
             Mode: { Replicated: { Replicas: 1 } },
         })
+    })
+
+    it('uses the saved reservation and restart policy when the service declares them (PROJ-042)', async () => {
+        await run(
+            service.executeRuntime({
+                ...baseInput,
+                deployment: {
+                    ...baseInput.deployment,
+                    cpuShares: 2,
+                    memoryLimitBytes: 1024 * 1024 * 1024,
+                    cpuReservationShares: 0.5,
+                    memoryReservationBytes: 256 * 1024 * 1024,
+                    restartPolicy: 'on-failure',
+                    restartMaxAttempts: 5,
+                    stopGraceSeconds: 12,
+                },
+            })
+        )
+
+        const spec = swarmServices.create.mock
+            .calls[0]?.[0] as Docker.ServiceSpec
+        expect(spec.TaskTemplate?.Resources).toEqual({
+            Limits: {
+                NanoCPUs: 2_000_000_000,
+                MemoryBytes: 1024 * 1024 * 1024,
+            },
+            Reservations: {
+                NanoCPUs: 500_000_000,
+                MemoryBytes: 256 * 1024 * 1024,
+            },
+        })
+        expect(spec.TaskTemplate?.RestartPolicy).toEqual({
+            Condition: 'on-failure',
+            MaxAttempts: 5,
+        })
+        expect(spec.TaskTemplate?.StopGracePeriod).toBe(12_000_000_000)
     })
 
     it('fails loudly instead of running nginx when the build produced no image', async () => {

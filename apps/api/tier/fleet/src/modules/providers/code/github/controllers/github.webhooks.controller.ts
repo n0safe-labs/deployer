@@ -12,6 +12,7 @@ import { Controller } from '@nestjs/common'
 import { Implement } from '@orpc/nest'
 import { Effect } from 'effect'
 
+import { changedFilesFromPush } from '@deployer/contracts-entities'
 import {
     isPullRequestWebhook,
     isInstallationWebhook,
@@ -32,11 +33,7 @@ import { guardGithubWebhook } from '@/modules/providers/middleware/github-webhoo
 
 import { GithubAppsStore } from '../repositories/github-apps.repository'
 import { DeploymentTriggerGateway } from '../services/deployment-trigger.gateway'
-import {
-    changedFilesFromPush,
-    shortRef,
-    skipMarker,
-} from '../services/deployment-gate'
+import { shortRef, skipMarker } from '../services/deployment-gate'
 import { GithubDeploymentRuleService } from '../services/github-deployment-rule.service'
 import {
     GithubPreviewReporter,

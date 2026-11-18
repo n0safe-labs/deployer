@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+    deploymentBuilderKindSchema,
+    deploymentProviderKindSchema,
+} from '@deployer/contracts-entities'
+import {
     builderConfigValidators,
     builderSchemasCatalog,
     buildersCatalog,
@@ -8,10 +12,6 @@ import {
     providerSchemasCatalog,
     providersCatalog,
 } from '@deployer/provider-schema'
-import {
-    deploymentBuilderKindSchema,
-    deploymentProviderKindSchema,
-} from '@deployer/shared/core/modules/deployment/services/deployment-provider-builder-runner-state-machine.service'
 
 /**
  * DEPLOY-123 — the catalogs must describe what the deployment pipeline can run.

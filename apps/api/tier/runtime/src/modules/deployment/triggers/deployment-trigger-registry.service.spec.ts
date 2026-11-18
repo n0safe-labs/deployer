@@ -1,6 +1,8 @@
 import { Cause, Effect, Exit } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
+import type { EnvironmentTrigger } from '@deployer/contracts-entities'
+
 import { RuntimeInvalid } from '../../../core/runtime.errors'
 
 import { ApiTriggerSource } from './api-trigger.source'
@@ -50,6 +52,14 @@ type Links = {
         serviceId: string,
         reference: string
     ) => Promise<typeof activeEnforcementSeed>
+    /** PROJ-072: optional so the pre-trigger fakes below keep their meaning. */
+    findEnvironmentTriggers?: (serviceId: string) => Promise<
+        {
+            name: string
+            kind: string
+            trigger: EnvironmentTrigger
+        }[]
+    >
 }
 const noLinks: Links = {
     findServicesBySourceUrl: () => Promise.resolve([]),
@@ -355,6 +365,54 @@ describe('GithubPushTriggerSource', () => {
         ])
     })
 
+    it('deploys to the environment whose branch trigger matches, even off the tracked branch (PROJ-072)', async () => {
+        const source = new GithubPushTriggerSource()
+        const links = {
+            findServicesBySourceUrl: vi.fn(() =>
+                Promise.resolve([
+                    { id: 'svc-1', providerConfig: { branch: 'main' } },
+                ])
+            ),
+            getDeploymentEnforcementSeed: vi.fn(() =>
+                Promise.resolve(activeEnforcementSeed)
+            ),
+            findEnvironmentTriggers: vi.fn(() =>
+                Promise.resolve([
+                    {
+                        name: 'feature-login',
+                        kind: 'preview',
+                        trigger: {
+                            source: 'branch' as const,
+                            sourceBranch: 'feat/*',
+                            destroyOnMerge: true,
+                        },
+                    },
+                ])
+            ),
+        }
+
+        const input = await run(
+            source.toTriggerInput({
+                provider: 'github',
+                eventName: 'push',
+                payload: {
+                    ref: 'refs/heads/feat/login',
+                    after: 'abc1234def',
+                    repository: { html_url: 'https://github.com/acme/app' },
+                },
+            }),
+            links
+        )
+
+        expect(input?.[0]?.environment).toBe('feature-login')
+        // The policy is asked about the TRIGGERED environment, not the pinned one:
+        // pausing/unlinking that environment must refuse the push.
+        expect(links.getDeploymentEnforcementSeed).toHaveBeenCalledWith(
+            'svc-1',
+            'feature-login'
+        )
+    })
+
     it('deploys EVERY service linked to one repository (a monorepo), in resolution order', async () => {
         const source = new GithubPushTriggerSource()
         const links = {
@@ -387,6 +445,61 @@ describe('GithubPushTriggerSource', () => {
 
         expect((input ?? []).map((entry) => entry.serviceId)).toEqual([
             'svc-api',
+            'svc-web',
+        ])
+    })
+
+    it('declines a push whose changed files match none of the service watch paths (PROJ-046)', async () => {
+        const source = new GithubPushTriggerSource()
+        const links = {
+            findServicesBySourceUrl: vi.fn(() =>
+                Promise.resolve([
+                    {
+                        id: 'svc-api',
+                        providerConfig: {
+                            branch: 'main',
+                            watchPaths: ['apps/api/**'],
+                        },
+                    },
+                    {
+                        id: 'svc-web',
+                        providerConfig: {
+                            branch: 'main',
+                            watchPaths: ['apps/web/**'],
+                        },
+                    },
+                ])
+            ),
+            getDeploymentEnforcementSeed: vi.fn(() =>
+                Promise.resolve(activeEnforcementSeed)
+            ),
+        }
+
+        const input = await run(
+            source.toTriggerInput({
+                provider: 'github',
+                eventName: 'push',
+                payload: {
+                    ref: 'refs/heads/main',
+                    after: 'abc1234def',
+                    repository: {
+                        html_url: 'https://github.com/acme/app',
+                        default_branch: 'main',
+                    },
+                    commits: [
+                        {
+                            added: ['apps/web/page.tsx'],
+                            modified: ['docs/readme.md'],
+                            removed: [],
+                        },
+                    ],
+                },
+            }),
+            links
+        )
+
+        // The monorepo filter is per service: only the one whose paths changed deploys.
+        expect((input ?? []).map((entry) => entry.serviceId)).toEqual([
             'svc-web',
         ])
     })
@@ -621,6 +734,35 @@ describe('GithubPullRequestTriggerSource', () => {
                 },
             },
         ])
+    })
+
+    it('deploys into the environment the project pull-request trigger names (PROJ-072)', async () => {
+        const source = new GithubPullRequestTriggerSource()
+
+        const input = await run(
+            source.toTriggerInput({
+                provider: 'github',
+                eventName: 'pull_request',
+                payload,
+            }),
+            {
+                ...linked,
+                findEnvironmentTriggers: vi.fn(() =>
+                    Promise.resolve([
+                        {
+                            name: 'pr-sandbox',
+                            kind: 'preview',
+                            trigger: {
+                                source: 'pull-request' as const,
+                                destroyOnMerge: true,
+                            },
+                        },
+                    ])
+                ),
+            }
+        )
+
+        expect(input?.[0]?.environment).toBe('pr-sandbox')
     })
 
     it('declines a PR whose repository matches no service', async () => {

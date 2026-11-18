@@ -23,6 +23,9 @@ import { CoreEventSyncService } from '@deployer/shared/core/modules/events/servi
 import { GitHubModule } from '@deployer/shared/core/modules/git/github/github.module'
 import { ServiceClient, type ServiceClientShape } from '@deployer/shared/server'
 
+import { ConfigHistoryModule } from '@/modules/config-history/config-history.module'
+import { ConfigRevisionStore } from '@/modules/config-history/repositories/config-history.repository'
+import { ConfigHistoryService } from '@/modules/config-history/services/config-history.service'
 import { DnsProviderGateway } from '@/modules/network/dns-provider.gateway'
 import { ServiceStore } from '@/modules/service/repositories/service.repository'
 import { PreviewTopologyService } from '@/modules/service/services/preview-topology.service'
@@ -44,6 +47,7 @@ import { ProjectController } from './controllers/project.controller'
 import { DeploymentRuleStore } from './repositories/deployment-rule.repository'
 import { EnvironmentVariableStore } from './repositories/environment-variable.repository'
 import { ProjectStore } from './repositories/project.repository'
+import { VariableGroupStore } from './repositories/variable-group.repository'
 import { WebhookStore } from './repositories/webhook.repository'
 import { DeploymentRuleService } from './services/deployment-rule.service'
 import { EnvironmentStatusService } from './services/environment-status.service'
@@ -58,6 +62,7 @@ import {
 } from './services/project-event.service'
 import { ProjectNetworkService } from './services/project-network.service'
 import { ProjectService } from './services/project.service'
+import { VariableGroupService } from './services/variable-group.service'
 import { WebhookService } from './services/webhook.service'
 
 /**
@@ -76,6 +81,7 @@ export class ProjectDomainModule extends createModuleContext(
             EventsModule,
             CoreDomainModule,
             GitHubModule,
+            ConfigHistoryModule,
         ],
         controllers: [ProjectController],
         providers: [
@@ -139,6 +145,10 @@ export class ProjectDomainModule extends createModuleContext(
                 useValue: EnvironmentVariableStore.live,
             },
             {
+                provide: VariableGroupStore,
+                useValue: VariableGroupStore.live,
+            },
+            {
                 provide: DeploymentRuleStore,
                 useValue: DeploymentRuleStore.live,
             },
@@ -147,6 +157,10 @@ export class ProjectDomainModule extends createModuleContext(
             {
                 provide: EnvironmentVariableService,
                 useValue: EnvironmentVariableService.live,
+            },
+            {
+                provide: VariableGroupService,
+                useValue: VariableGroupService.live,
             },
             {
                 provide: DeploymentRuleService,
@@ -166,6 +180,8 @@ export class ProjectDomainModule extends createModuleContext(
             DnsProvider,
             ProjectStore,
             ProjectDb,
+            ConfigHistoryService,
+            ConfigRevisionStore,
             // A domain delete releases the provider records of the services it maps: the
             // record ids live on the service row, and the domain module has no store of its own.
             ServiceStore,

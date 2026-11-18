@@ -15,8 +15,22 @@ import {
     serviceRunnerConfigUnionSchema,
 } from './runner-config.schema'
 import { implementedContractSchema } from './mock-config.schema'
+import {
+    servicePortMappingSchema,
+    serviceProcessSchema,
+    serviceTopologyIssues,
+} from './process.schema'
 import { previewSourceTemplateSchema } from '../configuration/preview-template.schema'
 import { serviceNetworkConfigSchema } from '../project/network.schema'
+
+/**
+ * PROJ-025: where a variable is consumed. `runtime` (the default when the key is
+ * absent) is the workload's container; `build` reaches only the builder — as a
+ * build arg, or as a BuildKit secret when the key is also a secret — and is
+ * removed from the runtime environment; `both` is passed to each.
+ */
+export const envVariableScopeSchema = z.enum(['build', 'runtime', 'both'])
+export type EnvVariableScope = z.infer<typeof envVariableScopeSchema>
 
 /**
  * Plain refinement-free object shape (NO superRefine, NO lazy `children`).
@@ -36,6 +50,31 @@ export const serviceObjectShape = z.object({
     builderId: serviceRunnerTypeSchema,
     builderConfig: serviceRunnerConfigUnionSchema.nullable(),
     port: z.number().int().nullable(),
+    /**
+     * PROJ-048: the process list of a multi-process service (Procfile style).
+     * `null` means the single implicit process the service has always run.
+     */
+    processes: z.array(serviceProcessSchema).nullable().optional(),
+    /** PROJ-048: extra published container ports / host-port mappings. */
+    portMappings: z.array(servicePortMappingSchema).nullable().optional(),
+    /**
+     * PROJ-043: the desired replica count. Optional in the schema only so the
+     * fixtures written before the column keep type-checking; the column is
+     * NOT NULL with a default of 1, so a read DTO always carries it.
+     */
+    replicas: z.number().int().min(0).max(100).optional(),
+    /**
+     * PROJ-042: the task restart policy and the cap on restart attempts. `null`
+     * = the runner's own default; `maxAttempts` is what parks a crash loop.
+     */
+    restartPolicy: z
+        .object({
+            condition: z.enum(['none', 'on-failure', 'any']).optional(),
+            maxAttempts: z.number().int().nonnegative().optional(),
+            delaySeconds: z.number().nonnegative().optional(),
+        })
+        .nullable()
+        .optional(),
     environmentVariables: z.record(z.string(), z.string()).nullable(),
     /**
      * Keys of `environmentVariables` whose value is SECRET (PROJ-021): those
@@ -43,17 +82,60 @@ export const serviceObjectShape = z.object({
      * Optional so the many fixtures that predate the field keep type-checking.
      */
     secretEnvironmentVariables: z.array(z.string()).nullable().optional(),
+    /**
+     * PROJ-021: per-key "last changed by/at" for the secret keys above — a
+     * timestamp and a user id, never a value. Server-written only: the create
+     * and update input schemas omit it.
+     */
+    environmentVariablesAudit: z
+        .record(z.string(), z.object({ at: z.string(), by: z.string() }))
+        .nullable()
+        .optional(),
+    /**
+     * PROJ-025: `key → build|runtime|both` for the variables above. Absent means
+     * `runtime` for every key. A `build` key is passed to the builder (never to
+     * the running container) and carried in no read model or manifest value.
+     */
+    environmentVariableScopes: z
+        .record(z.string(), envVariableScopeSchema)
+        .nullable()
+        .optional(),
     resourceLimits: z
         .object({
             memory: z.string().optional(),
             cpu: z.string().optional(),
             storage: z.string().optional(),
+            /** PROJ-042: what the scheduler may reserve, when it differs from the cap. */
+            reservations: z
+                .object({
+                    memory: z.string().optional(),
+                    cpu: z.string().optional(),
+                })
+                .optional(),
         })
         .nullable(),
     healthCheckPath: z.string().nullable(),
     healthCheckInterval: z.number().int().nullable(),
     healthCheckTimeout: z.number().int().nullable(),
     healthCheckRetries: z.number().int().nullable(),
+    /**
+     * PROJ-047: the rest of the probe, reported as the deploy applies it.
+     * Optional so DTO snapshots and fixtures that predate the fields keep
+     * type-checking; the DB defaults describe the effective value.
+     */
+    healthCheckMethod: z.enum(['GET', 'HEAD', 'POST']).nullable().optional(),
+    healthCheckScheme: z.enum(['http', 'https']).nullable().optional(),
+    healthCheckHost: z.string().nullable().optional(),
+    /** Probe port; null means the service's own `port`. */
+    healthCheckPort: z.number().int().nullable().optional(),
+    /** Seconds before failed probes count (`StartPeriod`). */
+    healthCheckStartPeriod: z.number().int().nullable().optional(),
+    /** Required HTTP status; null means "any 2xx". */
+    healthCheckExpectedStatus: z.number().int().nullable().optional(),
+    /** Required substring of the response body. */
+    healthCheckExpectedText: z.string().nullable().optional(),
+    /** Shell command run inside the container instead of an HTTP probe. */
+    healthCheckCommand: z.string().nullable().optional(),
     deploymentRetention: z
         .object({
             maxSuccessfulDeployments: z.number().optional(),
@@ -92,26 +174,38 @@ export const serviceObjectShape = z.object({
 
 /** Refined variant: validates providerConfig/builderConfig against the ids. */
 const serviceSchemaBase = serviceObjectShape.superRefine((service, ctx) => {
-    if (service.providerConfig === null) return
-
-    const providerSchema = providerConfigSchemaById[service.providerId]
-    if (!providerSchema.safeParse(service.providerConfig).success) {
+    // PROJ-048: unique process names, exactly one primary, unique ports.
+    for (const issue of serviceTopologyIssues({
+        processes: service.processes ?? null,
+        portMappings: service.portMappings ?? null,
+    })) {
         ctx.addIssue({
             code: z.ZodIssueCode.custom,
-            path: ['providerConfig'],
-            message: `providerConfig does not match providerId '${service.providerId}'.`,
+            path: [issue.field],
+            message: issue.message,
         })
     }
 
-    if (service.builderConfig === null) return
+    if (service.providerConfig !== null) {
+        const providerSchema = providerConfigSchemaById[service.providerId]
+        if (!providerSchema.safeParse(service.providerConfig).success) {
+            ctx.addIssue({
+                code: z.ZodIssueCode.custom,
+                path: ['providerConfig'],
+                message: `providerConfig does not match providerId '${service.providerId}'.`,
+            })
+        }
+    }
 
-    const runnerSchema = runnerConfigSchemaById[service.builderId]
-    if (!runnerSchema.safeParse(service.builderConfig).success) {
-        ctx.addIssue({
-            code: z.ZodIssueCode.custom,
-            path: ['builderConfig'],
-            message: `builderConfig does not match builderId '${service.builderId}'.`,
-        })
+    if (service.builderConfig !== null) {
+        const runnerSchema = runnerConfigSchemaById[service.builderId]
+        if (!runnerSchema.safeParse(service.builderConfig).success) {
+            ctx.addIssue({
+                code: z.ZodIssueCode.custom,
+                path: ['builderConfig'],
+                message: `builderConfig does not match builderId '${service.builderId}'.`,
+            })
+        }
     }
 })
 
@@ -134,6 +228,13 @@ export const serviceEffectiveConfigSchema = z.object({
             memory: z.string().optional(),
             cpu: z.string().optional(),
             storage: z.string().optional(),
+            /** PROJ-042: the scheduler reservation, when it differs from the cap. */
+            reservations: z
+                .object({
+                    memory: z.string().optional(),
+                    cpu: z.string().optional(),
+                })
+                .optional(),
         })
         .nullable(),
     /** Resolved env vars (key-by-key merge, child wins). */
@@ -145,6 +246,15 @@ export const serviceEffectiveConfigSchema = z.object({
             interval: z.number().int().nullable(),
             timeout: z.number().int().nullable(),
             retries: z.number().int().nullable(),
+            /** PROJ-047 probe fields, inherited down the chain like the timings. */
+            method: z.string().nullable().optional(),
+            scheme: z.string().nullable().optional(),
+            host: z.string().nullable().optional(),
+            port: z.number().int().nullable().optional(),
+            startPeriod: z.number().int().nullable().optional(),
+            expectedStatus: z.number().int().nullable().optional(),
+            expectedText: z.string().nullable().optional(),
+            command: z.string().nullable().optional(),
         })
         .nullable(),
     /** Resolved deployment retention (child overrides parent). */

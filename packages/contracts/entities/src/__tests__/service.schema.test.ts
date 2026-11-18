@@ -96,4 +96,103 @@ describe('service schema validation', () => {
             ).toBe(true)
         }
     })
+
+    describe('PROJ-048 processes and port mappings', () => {
+        const web = { name: 'web', role: 'web', replicas: 2 }
+        const worker = {
+            name: 'worker',
+            role: 'worker',
+            command: 'bun consumer',
+        }
+
+        it('accepts one primary web process plus a worker with extra ports', () => {
+            const result = serviceSchema.safeParse({
+                ...baseService,
+                processes: [web, worker],
+                portMappings: [
+                    { name: 'http', containerPort: 3000 },
+                    {
+                        name: 'metrics',
+                        containerPort: 9090,
+                        hostPort: 9090,
+                        protocol: 'tcp',
+                    },
+                ],
+            })
+            expect(result.success).toBe(true)
+        })
+
+        it('rejects duplicate process names', () => {
+            const result = serviceSchema.safeParse({
+                ...baseService,
+                processes: [web, { ...worker, name: 'web' }],
+            })
+            expect(result.success).toBe(false)
+            if (!result.success) {
+                expect(
+                    result.error.issues.some((issue) =>
+                        issue.message.includes("'web' is used twice")
+                    )
+                ).toBe(true)
+            }
+        })
+
+        it('rejects a declared process list without exactly one primary', () => {
+            const none = serviceSchema.safeParse({
+                ...baseService,
+                processes: [worker],
+            })
+            const two = serviceSchema.safeParse({
+                ...baseService,
+                processes: [web, { ...worker, role: 'web' }],
+            })
+            expect(none.success).toBe(false)
+            expect(two.success).toBe(false)
+        })
+
+        it('rejects a container port mapped twice for the same protocol', () => {
+            const result = serviceSchema.safeParse({
+                ...baseService,
+                portMappings: [
+                    { containerPort: 3000 },
+                    { containerPort: 3000, protocol: 'tcp' },
+                ],
+            })
+            expect(result.success).toBe(false)
+            if (!result.success) {
+                expect(
+                    result.error.issues.some((issue) =>
+                        issue.message.includes('mapped twice')
+                    )
+                ).toBe(true)
+            }
+        })
+
+        it('allows the same port number on a different protocol and rejects a duplicate name', () => {
+            const differentProtocol = serviceSchema.safeParse({
+                ...baseService,
+                portMappings: [
+                    { containerPort: 53, protocol: 'tcp' },
+                    { containerPort: 53, protocol: 'udp' },
+                ],
+            })
+            const duplicateName = serviceSchema.safeParse({
+                ...baseService,
+                portMappings: [
+                    { name: 'dns', containerPort: 53 },
+                    { name: 'dns', containerPort: 54 },
+                ],
+            })
+            expect(differentProtocol.success).toBe(true)
+            expect(duplicateName.success).toBe(false)
+        })
+
+        it('rejects a multi-process list whose process name is not a Procfile type', () => {
+            const result = serviceSchema.safeParse({
+                ...baseService,
+                processes: [web, { ...worker, name: 'Worker One' }],
+            })
+            expect(result.success).toBe(false)
+        })
+    })
 })

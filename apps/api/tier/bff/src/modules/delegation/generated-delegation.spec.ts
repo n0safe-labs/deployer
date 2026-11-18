@@ -47,7 +47,7 @@ describe('the generated delegation layer', () => {
      */
     it('forwards `input` unchanged, never a rebuilt object', () => {
         const call =
-            /\.effectFor\('[^']+',\s*[\w.]+\)\s*(?:\.[\w.]+)?\(\s*([^)]*?)\s*\)/g
+            /\.effectFor\(['"][^'"]+['"],\s*[\w.]+\)\s*(?:\.[\w.]+)?\(\s*([^)]*?)\s*\)/g
         const mismatches: string[] = []
         let calls = 0
 

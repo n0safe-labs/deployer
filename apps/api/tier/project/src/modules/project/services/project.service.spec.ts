@@ -2,7 +2,15 @@ import { Effect, Stream } from 'effect'
 import { EMPTY } from 'rxjs'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import {
+    PROJECT_PREVIEW_POLICY_DEFAULTS,
+    type EnvironmentRules,
+} from '@deployer/contracts-entities'
 import { ApprovalGuard } from '@deployer/shared/core/modules/approval/approval.guard'
+import { resolvePreviewPolicy } from '@deployer/shared/core/modules/deployment/preview-policy'
+
+import { ConfigRevisionStore } from '@/modules/config-history/repositories/config-history.repository'
+import { ConfigHistoryService } from '@/modules/config-history/services/config-history.service'
 
 import { DatabasePort } from '@project/core/database/database.port'
 import { ProjectDb } from '@project/core/database/project-db'
@@ -105,6 +113,8 @@ describe('ProjectService', () => {
         | ProjectStore
         | ProjectEventService
         | CoreEventSync
+        | ConfigHistoryService
+        | ConfigRevisionStore
         | RuntimeConfigurationAccessor
         | DatabasePort
         | ApprovalGuard
@@ -121,6 +131,12 @@ describe('ProjectService', () => {
                     ProjectEventService,
                     events as unknown as ProjectEventServiceShape
                 ),
+                // PROJ-029: every config write appends a revision; the ledger has
+                // its own spec, so recording is a no-op here.
+                Effect.provideService(ConfigHistoryService, {
+                    record: () => Effect.succeed(null),
+                } as unknown as ConfigHistoryService['Service']),
+                Effect.provideService(ConfigRevisionStore, {} as never),
                 Effect.provideService(
                     CoreEventSync,
                     core as unknown as CoreEventSyncShape
@@ -161,6 +177,10 @@ describe('ProjectService', () => {
             deleteCollaboratorByUserAndProject: vi.fn(() => Effect.void),
             findEnvironmentsByProject: vi.fn(() => Effect.succeed([])),
             findEnvironmentById: vi.fn(() => Effect.succeed(null)),
+            // PROJ-050: the rename/create paths ask for a colliding name/slug.
+            findEnvironmentNameOrSlugInProject: vi.fn(() =>
+                Effect.succeed(null)
+            ),
             countEnabledServicesForEnvironment: vi.fn(() => Effect.succeed(0)),
             countServiceEnvironmentLinks: vi.fn(() => Effect.succeed(0)),
             findEnvironmentDeploymentStatuses: vi.fn(() =>
@@ -815,6 +835,499 @@ describe('ProjectService', () => {
 
             expect(result).toEqual(mockEnvironment)
         })
+
+        it('maps a legacy name to the legacy type', async () => {
+            repository.findById.mockReturnValue(Effect.succeed(mockProject))
+
+            await run(
+                service.createEnvironment('proj-1', 'user-1', {
+                    name: 'Production',
+                    kind: 'stable',
+                })
+            )
+
+            expect(repository.createEnvironment).toHaveBeenCalledWith(
+                expect.objectContaining({ type: 'production' })
+            )
+        })
+
+        it('derives the legacy type of a custom name instead of leaving it implicit', async () => {
+            repository.findById.mockReturnValue(Effect.succeed(mockProject))
+
+            await run(
+                service.createEnvironment('proj-1', 'user-1', {
+                    name: 'qa-eu',
+                    kind: 'stable',
+                })
+            )
+            expect(repository.createEnvironment).toHaveBeenCalledWith(
+                expect.objectContaining({ type: 'development' })
+            )
+
+            await run(
+                service.createEnvironment('proj-1', 'user-1', {
+                    name: 'pr-1234',
+                    kind: 'preview',
+                })
+            )
+            expect(repository.createEnvironment).toHaveBeenLastCalledWith(
+                expect.objectContaining({ type: 'preview' })
+            )
+        })
+
+        it('persists a preview trigger typed, but refuses one on a stable env (PROJ-072)', async () => {
+            repository.findById.mockReturnValue(Effect.succeed(mockProject))
+
+            await run(
+                service.createEnvironment('proj-1', 'user-1', {
+                    name: 'pr-1234',
+                    kind: 'preview',
+                    trigger: {
+                        source: 'branch',
+                        sourceBranch: 'feat/*',
+                        destroyOnMerge: true,
+                    },
+                })
+            )
+            expect(repository.createEnvironment).toHaveBeenLastCalledWith(
+                expect.objectContaining({
+                    trigger: {
+                        source: 'branch',
+                        sourceBranch: 'feat/*',
+                        destroyOnMerge: true,
+                    },
+                })
+            )
+
+            await expect(
+                run(
+                    service.createEnvironment('proj-1', 'user-1', {
+                        name: 'production',
+                        kind: 'stable',
+                        trigger: {
+                            source: 'branch',
+                            sourceBranch: 'main',
+                            destroyOnMerge: false,
+                        },
+                    })
+                )
+            ).rejects.toBeInstanceOf(ProjectInvalid)
+        })
+
+        /** PROJ-050: name and slug address the environment; both are unique. */
+        it('refuses a duplicate environment name in the same project', async () => {
+            repository.findById.mockReturnValue(Effect.succeed(mockProject))
+            repository.findEnvironmentNameOrSlugInProject.mockReturnValue(
+                Effect.succeed({ name: 'production', slug: 'production' })
+            )
+
+            await expect(
+                run(
+                    service.createEnvironment('proj-1', 'user-1', {
+                        name: 'production',
+                        kind: 'stable',
+                    })
+                )
+            ).rejects.toBeInstanceOf(ProjectConflict)
+
+            expect(
+                repository.findEnvironmentNameOrSlugInProject
+            ).toHaveBeenCalledWith('proj-1', 'production', 'production')
+            expect(repository.createEnvironment).not.toHaveBeenCalled()
+        })
+
+        it('refuses a distinct name that maps to an existing slug', async () => {
+            repository.findById.mockReturnValue(Effect.succeed(mockProject))
+            repository.findEnvironmentNameOrSlugInProject.mockReturnValue(
+                Effect.succeed({ name: 'QA Test', slug: 'qa-test' })
+            )
+
+            await expect(
+                run(
+                    service.createEnvironment('proj-1', 'user-1', {
+                        name: 'qa-test',
+                        kind: 'stable',
+                    })
+                )
+            ).rejects.toThrow(/slug "qa-test" already exists/)
+
+            expect(repository.createEnvironment).not.toHaveBeenCalled()
+        })
+
+        it('creates an environment whose name and slug are free', async () => {
+            repository.findById.mockReturnValue(Effect.succeed(mockProject))
+
+            const result = await run(
+                service.createEnvironment('proj-1', 'user-1', {
+                    name: 'qa-eu',
+                    kind: 'stable',
+                })
+            )
+
+            expect(result).toEqual(mockEnvironment)
+            expect(repository.createEnvironment).toHaveBeenCalled()
+        })
+    })
+
+    // ========================================
+    // updateEnvironment (PROJ-065)
+    // ========================================
+
+    describe('updateEnvironment', () => {
+        const rules: EnvironmentRules = {
+            profiles: ['web'],
+            autoDeployEnabled: true,
+            deploymentStrategy: 'rolling',
+            healthGate: 'strict',
+            startupMode: 'parallel',
+            replicas: { min: 1, max: 1 },
+            trafficPolicy: {
+                maxErrorRatePercent: 5,
+                maxLatencyMs: 1000,
+                allowCrossRegionFailover: false,
+            },
+        }
+
+        it('forwards only the keys the patch sets', async () => {
+            repository.findById.mockReturnValue(Effect.succeed(mockProject))
+            repository.findEnvironmentById.mockReturnValue(
+                Effect.succeed(mockEnvironment)
+            )
+            repository.updateEnvironment.mockReturnValue(
+                Effect.succeed({ ...mockEnvironment, name: 'qa-2' })
+            )
+
+            await run(
+                service.updateEnvironment('proj-1', 'user-1', 'env-1', {
+                    name: 'qa-2',
+                })
+            )
+
+            expect(repository.updateEnvironment).toHaveBeenCalledWith('env-1', {
+                name: 'qa-2',
+            })
+        })
+
+        /** PROJ-050: a rename is subject to the same per-project uniqueness. */
+        it('refuses a rename onto another environment name or slug', async () => {
+            repository.findById.mockReturnValue(Effect.succeed(mockProject))
+            repository.findEnvironmentById.mockReturnValue(
+                Effect.succeed(mockEnvironment)
+            )
+            repository.findEnvironmentNameOrSlugInProject.mockReturnValue(
+                Effect.succeed({ name: 'staging', slug: 'staging' })
+            )
+
+            await expect(
+                run(
+                    service.updateEnvironment('proj-1', 'user-1', 'env-1', {
+                        name: 'staging',
+                    })
+                )
+            ).rejects.toBeInstanceOf(ProjectConflict)
+
+            expect(
+                repository.findEnvironmentNameOrSlugInProject
+            ).toHaveBeenCalledWith('proj-1', 'staging', 'staging', 'env-1')
+            expect(repository.updateEnvironment).not.toHaveBeenCalled()
+        })
+
+        it('allows a rename that only collides with the environment itself', async () => {
+            repository.findById.mockReturnValue(Effect.succeed(mockProject))
+            repository.findEnvironmentById.mockReturnValue(
+                Effect.succeed(mockEnvironment)
+            )
+            repository.findEnvironmentNameOrSlugInProject.mockReturnValue(
+                Effect.succeed(null)
+            )
+            repository.updateEnvironment.mockReturnValue(
+                Effect.succeed({ ...mockEnvironment, name: 'qa-2' })
+            )
+
+            await run(
+                service.updateEnvironment('proj-1', 'user-1', 'env-1', {
+                    name: 'qa-2',
+                })
+            )
+
+            expect(repository.updateEnvironment).toHaveBeenCalled()
+        })
+
+        it('keeps rules and trigger when the patch omits them', async () => {
+            repository.findById.mockReturnValue(Effect.succeed(mockProject))
+            repository.findEnvironmentById.mockReturnValue(
+                Effect.succeed(mockEnvironment)
+            )
+            repository.updateEnvironment.mockReturnValue(
+                Effect.succeed(mockEnvironment)
+            )
+
+            await run(
+                service.updateEnvironment('proj-1', 'user-1', 'env-1', {
+                    description: 'renamed',
+                })
+            )
+
+            const [, patch] = repository.updateEnvironment.mock.calls[0] as [
+                string,
+                Record<string, unknown>,
+            ]
+            expect(patch).not.toHaveProperty('rules')
+            expect(patch).not.toHaveProperty('trigger')
+        })
+
+        it('parses rules into the canonical entity shape', async () => {
+            repository.findById.mockReturnValue(Effect.succeed(mockProject))
+            repository.findEnvironmentById.mockReturnValue(
+                Effect.succeed(mockEnvironment)
+            )
+            repository.updateEnvironment.mockReturnValue(
+                Effect.succeed(mockEnvironment)
+            )
+
+            await run(
+                service.updateEnvironment('proj-1', 'user-1', 'env-1', {
+                    rules: {
+                        ...rules,
+                        replicas: { min: 2, max: 3 },
+                    },
+                })
+            )
+
+            const [, patch] = repository.updateEnvironment.mock.calls[0] as [
+                string,
+                { rules: EnvironmentRules },
+            ]
+            expect(patch.rules.replicas).toEqual({ min: 2, max: 3 })
+            expect(patch.rules.deploymentStrategy).toBe('rolling')
+        })
+
+        it('rejects an invalid rules patch before writing', async () => {
+            repository.findById.mockReturnValue(Effect.succeed(mockProject))
+            repository.findEnvironmentById.mockReturnValue(
+                Effect.succeed(mockEnvironment)
+            )
+
+            await expect(
+                run(
+                    service.updateEnvironment('proj-1', 'user-1', 'env-1', {
+                        rules: {
+                            ...rules,
+                            replicas: { min: -1, max: 1 },
+                        },
+                    })
+                )
+            ).rejects.toBeInstanceOf(ProjectInvalid)
+            expect(repository.updateEnvironment).not.toHaveBeenCalled()
+        })
+
+        it('accepts null to clear the trigger', async () => {
+            repository.findById.mockReturnValue(Effect.succeed(mockProject))
+            repository.findEnvironmentById.mockReturnValue(
+                Effect.succeed(mockEnvironment)
+            )
+            repository.updateEnvironment.mockReturnValue(
+                Effect.succeed(mockEnvironment)
+            )
+
+            await run(
+                service.updateEnvironment('proj-1', 'user-1', 'env-1', {
+                    trigger: null,
+                })
+            )
+
+            expect(repository.updateEnvironment).toHaveBeenCalledWith('env-1', {
+                trigger: null,
+            })
+        })
+
+        it('rejects a stable environment trigger (PROJ-072)', async () => {
+            repository.findById.mockReturnValue(Effect.succeed(mockProject))
+            repository.findEnvironmentById.mockReturnValue(
+                Effect.succeed(mockEnvironment)
+            )
+
+            await expect(
+                run(
+                    service.updateEnvironment('proj-1', 'user-1', 'env-1', {
+                        trigger: {
+                            source: 'branch',
+                            sourceBranch: 'main',
+                            destroyOnMerge: false,
+                        },
+                    })
+                )
+            ).rejects.toBeInstanceOf(ProjectInvalid)
+            expect(repository.updateEnvironment).not.toHaveBeenCalled()
+        })
+
+        it('rejects a branch trigger with no matching pattern (PROJ-072)', async () => {
+            repository.findById.mockReturnValue(Effect.succeed(mockProject))
+            repository.findEnvironmentById.mockReturnValue(
+                Effect.succeed({ ...mockEnvironment, kind: 'preview' })
+            )
+
+            await expect(
+                run(
+                    service.updateEnvironment('proj-1', 'user-1', 'env-1', {
+                        trigger: {
+                            source: 'branch',
+                            destroyOnMerge: false,
+                        },
+                    })
+                )
+            ).rejects.toBeInstanceOf(ProjectInvalid)
+            expect(repository.updateEnvironment).not.toHaveBeenCalled()
+        })
+    })
+
+    // ========================================
+    // Environment config write enforcement (PROJ-061)
+    // ========================================
+
+    describe('environment config writes (PROJ-061)', () => {
+        const validRules: EnvironmentRules = {
+            profiles: [],
+            autoDeployEnabled: true,
+            deploymentStrategy: 'rolling',
+            healthGate: 'strict',
+            startupMode: 'parallel',
+            replicas: { min: 1, max: 1 },
+            trafficPolicy: {
+                maxErrorRatePercent: 5,
+                maxLatencyMs: 1000,
+                allowCrossRegionFailover: false,
+            },
+        }
+
+        it('refuses an inverted replica range on update and writes nothing', async () => {
+            repository.findById.mockReturnValue(Effect.succeed(mockProject))
+            repository.findEnvironmentById.mockReturnValue(
+                Effect.succeed(mockEnvironment)
+            )
+
+            const failed = run(
+                service.updateEnvironment('proj-1', 'user-1', 'env-1', {
+                    rules: { ...validRules, replicas: { min: 3, max: 1 } },
+                })
+            )
+
+            await expect(failed).rejects.toBeInstanceOf(ProjectInvalid)
+            expect(repository.updateEnvironment).not.toHaveBeenCalled()
+        })
+
+        it('refuses an error-rate budget above 100% on update', async () => {
+            repository.findById.mockReturnValue(Effect.succeed(mockProject))
+            repository.findEnvironmentById.mockReturnValue(
+                Effect.succeed(mockEnvironment)
+            )
+
+            await expect(
+                run(
+                    service.updateEnvironment('proj-1', 'user-1', 'env-1', {
+                        rules: {
+                            ...validRules,
+                            trafficPolicy: {
+                                ...validRules.trafficPolicy,
+                                maxErrorRatePercent: 150,
+                            },
+                        },
+                    })
+                )
+            ).rejects.toBeInstanceOf(ProjectInvalid)
+            expect(repository.updateEnvironment).not.toHaveBeenCalled()
+        })
+
+        it('refuses an inverted replica range on create', async () => {
+            repository.findById.mockReturnValue(Effect.succeed(mockProject))
+
+            await expect(
+                run(
+                    service.createEnvironment('proj-1', 'user-1', {
+                        name: 'qa',
+                        kind: 'stable',
+                        rules: { ...validRules, replicas: { min: 4, max: 2 } },
+                    })
+                )
+            ).rejects.toBeInstanceOf(ProjectInvalid)
+            expect(repository.createEnvironment).not.toHaveBeenCalled()
+        })
+
+        it('refuses an enabled link whose overrides say disabled', async () => {
+            repository.findById.mockReturnValue(Effect.succeed(mockProject))
+            repository.findServiceProjectId.mockReturnValue(
+                Effect.succeed('proj-1')
+            )
+            repository.findEnvironmentById.mockReturnValue(
+                Effect.succeed(mockEnvironment)
+            )
+
+            const failed = run(
+                service.upsertServiceEnvironmentLink('proj-1', 'user-1', {
+                    serviceId: 'svc-1',
+                    environmentId: 'env-1',
+                    isEnabled: true,
+                    overrides: { disabled: true },
+                })
+            )
+
+            await expect(failed).rejects.toBeInstanceOf(ProjectInvalid)
+            expect(
+                repository.upsertServiceEnvironmentLink
+            ).not.toHaveBeenCalled()
+        })
+
+        it('refuses to clone a triggered environment as stable', async () => {
+            repository.findById.mockReturnValue(Effect.succeed(mockProject))
+            repository.findEnvironmentById.mockReturnValue(
+                Effect.succeed({
+                    ...mockEnvironment,
+                    kind: 'preview',
+                    trigger: { source: 'branch' },
+                })
+            )
+
+            await expect(
+                run(
+                    service.cloneEnvironment('proj-1', 'user-1', 'env-1', {
+                        name: 'promoted',
+                        kind: 'stable',
+                    })
+                )
+            ).rejects.toBeInstanceOf(ProjectInvalid)
+            expect(repository.createEnvironment).not.toHaveBeenCalled()
+        })
+
+        it('stores canonical overrides for a disabled link', async () => {
+            repository.findById.mockReturnValue(Effect.succeed(mockProject))
+            repository.findServiceProjectId.mockReturnValue(
+                Effect.succeed('proj-1')
+            )
+            repository.findEnvironmentById.mockReturnValue(
+                Effect.succeed(mockEnvironment)
+            )
+
+            await run(
+                service.upsertServiceEnvironmentLink('proj-1', 'user-1', {
+                    serviceId: 'svc-1',
+                    environmentId: 'env-1',
+                    isEnabled: false,
+                    overrides: {
+                        disabled: true,
+                        replicas: { min: 1, max: 2 },
+                    },
+                })
+            )
+
+            expect(
+                repository.upsertServiceEnvironmentLink
+            ).toHaveBeenCalledWith({
+                serviceId: 'svc-1',
+                environmentId: 'env-1',
+                isEnabled: false,
+                overrides: { disabled: true, replicas: { min: 1, max: 2 } },
+            })
+        })
     })
 
     describe('deleteEnvironment', () => {
@@ -1141,6 +1654,104 @@ describe('ProjectService', () => {
         })
     })
 
+    // ========================================
+    // notification config — the Slack webhook is write-only
+    // ========================================
+
+    describe('notification config', () => {
+        const slack = 'https://hooks.slack.com/services/T000/B000/abcdSECRET'
+
+        const projectWithNotifications = {
+            ...mockProject,
+            settings: {
+                enableSlackNotifications: true,
+                slackWebhookUrl: slack,
+                enableEmailNotifications: true,
+                emailRecipients: ['ops@example.com'],
+                notifyOnDeploymentFailure: true,
+                notifyOnServiceDown: false,
+            },
+        }
+
+        beforeEach(() => {
+            repository.findById.mockReturnValue(
+                Effect.succeed(projectWithNotifications)
+            )
+        })
+
+        /** A read-access caller could otherwise POST to the project's Slack channel. */
+        it('masks the stored Slack webhook on read and says whether one is set', async () => {
+            const result = await run(
+                service.getNotificationConfig('proj-1', 'user-1')
+            )
+
+            expect(result.slackWebhookConfigured).toBe(true)
+            expect(result.slackWebhookUrl).toBe('https://hooks.slack.com/…CRET')
+            expect(JSON.stringify(result)).not.toContain('abcdSECRET')
+            // The non-secret settings still read normally.
+            expect(result.enableSlackNotifications).toBe(true)
+            expect(result.emailRecipients).toEqual(['ops@example.com'])
+            expect(result.notifyOnServiceDown).toBe(false)
+        })
+
+        it('reports no webhook when none is stored', async () => {
+            repository.findById.mockReturnValue(
+                Effect.succeed({ ...mockProject, settings: {} })
+            )
+
+            const result = await run(
+                service.getNotificationConfig('proj-1', 'user-1')
+            )
+
+            expect(result.slackWebhookUrl).toBeUndefined()
+            expect(result.slackWebhookConfigured).toBe(false)
+        })
+
+        /** A form that loaded the masked value sends it back; storing it would break delivery. */
+        it('ignores a write that repeats the masked value', async () => {
+            repository.patchSettings.mockReturnValue(
+                Effect.succeed(projectWithNotifications)
+            )
+
+            const result = await run(
+                service.updateNotificationConfig('proj-1', 'user-1', {
+                    slackWebhookUrl: 'https://hooks.slack.com/…CRET',
+                    notifyOnDeploymentSuccess: true,
+                })
+            )
+
+            expect(repository.patchSettings).toHaveBeenCalledWith('proj-1', {
+                notifyOnDeploymentSuccess: true,
+            })
+            expect(result.slackWebhookUrl).toBe('https://hooks.slack.com/…CRET')
+        })
+
+        it('accepts a new webhook on write and still never echoes it', async () => {
+            const rotated = 'https://hooks.slack.com/services/T111/B111/rotated'
+            repository.patchSettings.mockReturnValue(
+                Effect.succeed({
+                    ...projectWithNotifications,
+                    settings: {
+                        ...projectWithNotifications.settings,
+                        slackWebhookUrl: rotated,
+                    },
+                })
+            )
+
+            const result = await run(
+                service.updateNotificationConfig('proj-1', 'user-1', {
+                    slackWebhookUrl: rotated,
+                })
+            )
+
+            expect(repository.patchSettings).toHaveBeenCalledWith('proj-1', {
+                slackWebhookUrl: rotated,
+            })
+            expect(result.slackWebhookConfigured).toBe(true)
+            expect(JSON.stringify(result)).not.toContain('rotated')
+        })
+    })
+
     describe('settings writes — no lost update', () => {
         /**
          * The fake is the real statement: `settings = settings || patch` on the stored row, one
@@ -1200,6 +1811,101 @@ describe('ProjectService', () => {
                 defaultCpuLimit: '2',
             })
             expect(repository.update).not.toHaveBeenCalled()
+        })
+    })
+
+    describe('preview policy settings (PROJ-071)', () => {
+        const withStoredSettings = (initial: Record<string, unknown>) => {
+            let stored = initial
+            // The write path proves access before it patches, so the fake row
+            // has to exist and reflect what was stored.
+            repository.findById.mockImplementation(() =>
+                Effect.succeed({ ...mockProject, settings: stored })
+            )
+            repository.patchSettings.mockImplementation(
+                (_id: string, patch: object) => {
+                    stored = { ...stored, ...patch }
+                    return Effect.succeed({
+                        ...mockProject,
+                        settings: stored,
+                    })
+                }
+            )
+            return () => stored
+        }
+
+        it('reports the same defaults the fleet enforces when nothing is stored', async () => {
+            const stored = withStoredSettings({})
+
+            const result = await run(
+                service.updateDeploymentConfig('proj-1', 'user-1', {})
+            )
+
+            expect(result.autoCleanupDays).toBe(
+                PROJECT_PREVIEW_POLICY_DEFAULTS.autoCleanupDays
+            )
+            expect(result.maxPreviewEnvironments).toBe(
+                PROJECT_PREVIEW_POLICY_DEFAULTS.maxPreviewEnvironments
+            )
+            // A read of the defaults is not a write of them.
+            expect(stored()).toEqual({})
+        })
+
+        it('stores exactly the values it reports, and resolution agrees with them', async () => {
+            const stored = withStoredSettings({})
+
+            const result = await run(
+                service.updateDeploymentConfig('proj-1', 'user-1', {
+                    autoCleanupDays: 14,
+                    maxPreviewEnvironments: 3,
+                })
+            )
+
+            expect(result.autoCleanupDays).toBe(14)
+            expect(result.maxPreviewEnvironments).toBe(3)
+            expect(stored()).toMatchObject({
+                autoCleanupDays: 14,
+                maxPreviewEnvironments: 3,
+            })
+            // The fleet reads the SAME blob through the SAME resolver.
+            expect(resolvePreviewPolicy(stored())).toEqual({
+                autoCleanupDays: 14,
+                ttlHours: 14 * 24,
+                maxPreviews: 3,
+            })
+        })
+
+        /**
+         * DEPLOY-106 / PROJ-073: the public-PR (fork) toggle is the setting the
+         * project previews page writes. Off by default; an explicit `true` is
+         * persisted, and an explicit `false` is stored as `false` rather than
+         * removed — the runtime fork gate reads the same key and must see the
+         * operator's choice.
+         */
+        it('defaults the fork-PR preview toggle off and stores it when a project opts in', async () => {
+            const stored = withStoredSettings({})
+
+            const before = await run(
+                service.updateDeploymentConfig('proj-1', 'user-1', {})
+            )
+            expect(before.allowForkPrPreviews).toBe(false)
+            expect(stored()).toEqual({})
+
+            const enabled = await run(
+                service.updateDeploymentConfig('proj-1', 'user-1', {
+                    allowForkPrPreviews: true,
+                })
+            )
+            expect(enabled.allowForkPrPreviews).toBe(true)
+            expect(stored()).toMatchObject({ allowForkPrPreviews: true })
+
+            const disabled = await run(
+                service.updateDeploymentConfig('proj-1', 'user-1', {
+                    allowForkPrPreviews: false,
+                })
+            )
+            expect(disabled.allowForkPrPreviews).toBe(false)
+            expect(stored()).toMatchObject({ allowForkPrPreviews: false })
         })
     })
 
