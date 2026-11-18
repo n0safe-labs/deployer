@@ -22,7 +22,8 @@ import {
 } from '@deployer/contracts-entities'
 
 import { RoleDescription } from '@/components/auth/role-matrix'
-import { PageError, PageLoading } from '@/components/dashboard/PageStates'
+import { DeferredLoading } from '@/components/dashboard/DeferredLoading'
+import { PageError } from '@/components/dashboard/PageStates'
 import {
     ConfirmDestructive,
     Form,
@@ -60,6 +61,8 @@ import {
     countOwners,
     memberIdentities,
     memberIdentity,
+    roleChangeUndo,
+    UNDO_WINDOW_MS,
 } from '../../_utils/team'
 
 import { confirmDiscardThenClose } from './discard'
@@ -153,7 +156,7 @@ export function AccessSection({
         )
     }
     if (collaborators.isLoading) {
-        return <PageLoading shape="table" rows={4} />
+        return <DeferredLoading busy shape="table" rows={4} />
     }
 
     return (
@@ -276,9 +279,60 @@ export function AccessSection({
                             })
                             .then(() => {
                                 setChanging(null)
-                                toast.success(
-                                    `${memberIdentity(target.userId, profiles).name} is now ${next}`
+                                const name = memberIdentity(
+                                    target.userId,
+                                    profiles
+                                ).name
+                                const undo = roleChangeUndo(
+                                    target.role,
+                                    next
                                 )
+                                const previousRole = target.role
+                                toast.success(`${name} is now ${next}`, {
+                                    duration: undo.canUndo
+                                        ? UNDO_WINDOW_MS
+                                        : undefined,
+                                    description: undo.explanation,
+                                    action: undo.canUndo
+                                        ? {
+                                              label: 'Undo',
+                                              onClick: () => {
+                                                  if (
+                                                      previousRole === 'owner'
+                                                  )
+                                                      return
+                                                  void update
+                                                      .mutateAsync({
+                                                          params: {
+                                                              id: projectId,
+                                                              userId: target.userId,
+                                                          },
+                                                          body: {
+                                                              role: previousRole,
+                                                          },
+                                                      })
+                                                      .then(() => {
+                                                          toast.success(
+                                                              `${name} is ${previousRole} again`
+                                                          )
+                                                      })
+                                                      .catch(
+                                                          (error: unknown) => {
+                                                              toast.error(
+                                                                  'Could not undo the role change',
+                                                                  {
+                                                                      description:
+                                                                          describe(
+                                                                              error
+                                                                          ),
+                                                                  }
+                                                              )
+                                                          }
+                                                      )
+                                              },
+                                          }
+                                        : undefined,
+                                })
                             })
                             .catch((error: unknown) => {
                                 toast.error('Failed to change the role', {

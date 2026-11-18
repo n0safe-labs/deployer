@@ -10,6 +10,7 @@ import { PageHeader } from '@/components/dashboard'
 import { PageBody } from '@/components/dashboard/PageBody'
 import { Time } from '@/components/dashboard/relative-time'
 import { useReachabilityCheck } from '@/domains/reachability/hooks'
+import { failureMessage } from '@/lib/orpc/failure'
 import { cn } from '@/lib/utils'
 import { AuthDashboardNetworkDns, AuthDashboardNodes } from '@/routes'
 
@@ -67,9 +68,7 @@ export function NetworkOverviewView() {
 }
 
 function messageOf(error: unknown): string {
-    return error instanceof Error && error.message
-        ? error.message
-        : 'The check could not run.'
+    return failureMessage(error)
 }
 
 function Lanes({ ingress }: { ingress: IngressState }) {

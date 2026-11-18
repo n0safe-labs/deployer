@@ -8,9 +8,10 @@
 import type { Deployment } from '@deployer/contracts-entities'
 import type { DeploymentTriggerSource } from '@deployer/runtime-contracts/modules/deployment/crud'
 
+import { formatDurationMs, formatPercent } from '@/lib/format'
+
 import {
     deploymentDurationMs,
-    formatDuration,
     isInProgress,
 } from '../../projects/_utils/workload'
 
@@ -20,7 +21,8 @@ const COMMIT_SHA = /^[0-9a-f]{7,40}$/i
 
 function text(value: string | null | undefined): string | null {
     const trimmed = value?.trim()
-    return trimmed ? trimmed : null
+    if (trimmed === undefined || trimmed === '') return null
+    return trimmed
 }
 
 /**
@@ -190,7 +192,7 @@ export function deploymentTimeline(run: TimelineInput): TimelineStep[] {
         detail:
             run.errorMessage ??
             (live && typeof percent === 'number'
-                ? `${String(percent)}% reported complete`
+                ? `${formatPercent(percent, { scale: 'percent' })} reported complete`
                 : null),
     })
     return steps
@@ -235,7 +237,7 @@ export function compareRuns(
         changed: (a ?? '') !== (b ?? ''),
     })
     const duration = (run: TimingSource & Pick<Deployment, 'status'>) =>
-        formatDuration(deploymentDurationMs(run, run.status, now))
+        formatDurationMs(deploymentDurationMs(run, run.status, now))
     return [
         row('Commit', shortCommit(current), shortCommit(previous)),
         row(

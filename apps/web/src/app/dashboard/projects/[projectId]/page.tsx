@@ -1,3 +1,4 @@
+import { ContentReserve } from '@/components/dashboard/Skeletons'
 import { projectEndpoints } from '@/domains/project/endpoints'
 import { hydratePrivateCached } from '@/lib/server/cache'
 import { page } from '@/lib/server/loader'
@@ -27,6 +28,13 @@ export default AuthDashboardProjectsProjectId.Route(
     page(
         {
             cache: { staleTime: 10_000, gcTime: 5 * 60_000 },
+            fallback: (
+                <ContentReserve
+                    shape="detail"
+                    count={2}
+                    label="Loading project…"
+                />
+            ),
             loader: async ({ queryClient, props }) => {
                 const projectId = props.params.projectId
                 // The client owns the error: a failed prefetch must not fail the

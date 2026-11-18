@@ -27,7 +27,15 @@ import {
     type ServiceEnvLink,
 } from './types'
 
-/** Service × environment switches. Tri-state: no link row = never configured, on, deliberately off. */
+/**
+ * Service × environment switches. Tri-state: no link row = never configured,
+ * on, deliberately off.
+ *
+ * Deliberately not a `DataTableShell`: the columns ARE the environments, so the
+ * column count is a property of the project, not of the row model, and the
+ * shell's 7-column budget would silently drop environments and their switches.
+ * It carries one labelled focusable scroll region instead.
+ */
 export function ServiceEnvironmentMatrix({
     environments,
     services,
@@ -64,8 +72,16 @@ export function ServiceEnvironmentMatrix({
         )
     }
     return (
-        <div className="overflow-x-auto">
+        <div
+            role="region"
+            aria-label="Services and the environments each deploys to (scrolls horizontally)"
+            tabIndex={0}
+            className="focus-visible:outline-ring overflow-x-auto rounded-xl focus-visible:outline-2 focus-visible:-outline-offset-2"
+        >
             <Table>
+                <caption className="sr-only">
+                    Services and the environments each deploys to
+                </caption>
                 <TableHeader>
                     <TableRow>
                         <TableHead className="min-w-45">Service</TableHead>

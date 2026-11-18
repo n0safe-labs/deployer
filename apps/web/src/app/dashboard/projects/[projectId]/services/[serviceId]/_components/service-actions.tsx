@@ -16,14 +16,6 @@ import { toast } from 'sonner'
 import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import {
-    Dialog,
-    DialogContent,
-    DialogDescription,
-    DialogFooter,
-    DialogHeader,
-    DialogTitle,
-} from '@n0safe-labs/ui/components/shadcn/dialog'
-import {
     DropdownMenu,
     DropdownMenuContent,
     DropdownMenuItem,
@@ -44,6 +36,7 @@ import { useProjectServiceEnvironmentLinks } from '@/domains/project/hooks'
 import { useToggleServiceActive } from '@/domains/service/hooks'
 import { useProjectCan } from '@/lib/access/project-permissions'
 import { formatDateTime } from '@/lib/format/date'
+import { formatDuration } from '@/lib/format/time'
 import {
     getErrorMessage,
     isDefinedORPCError,
@@ -60,7 +53,6 @@ import {
     rollbackToastCopy,
 } from '../../../../_utils/deploy-action-copy'
 import { buildTriggerSource } from '../../../../_utils/trigger-source'
-import { formatDuration } from '../../../../_utils/workload'
 import {
     describeDeploySource,
     unsavedConfigWarning,
@@ -142,7 +134,6 @@ export function ServiceActions({
     const [rollbackOpen, setRollbackOpen] = React.useState(false)
     const [switchOffOpen, setSwitchOffOpen] = React.useState(false)
     const [startedRun, setStartedRun] = React.useState<StartedRun | null>(null)
-    const [cancelRequested, setCancelRequested] = React.useState(false)
 
     const { data: envLinksData } = useProjectServiceEnvironmentLinks(projectId)
     const dirtyCount = useServiceConfigDirty(serviceId)
@@ -192,7 +183,6 @@ export function ServiceActions({
                 status: run.status,
                 environmentName: target.name,
             })
-            setCancelRequested(false)
             setDeployOpen(false)
             toast.success(`Deployment queued for ${target.name}`, {
                 description: run.message,
@@ -206,68 +196,33 @@ export function ServiceActions({
         }
     }
 
-    const cancelStartedRun = async () => {
-        if (startedRun === null) return
-        try {
-            await cancel.mutateAsync({
-                params: { id: startedRun.deploymentId },
-            })
-            setCancelRequested(true)
-            toast.success(
-                `Cancellation requested for ${startedRun.deploymentId.slice(0, 8)}`
-            )
-        } catch (err) {
-            toast.error('Could not cancel that run', {
-                description: isDefinedORPCError(err)
-                    ? getErrorMessage(err)
-                    : UNKNOWN_ORPC_ERROR_MESSAGE,
-            })
-        }
-    }
-
     const confirmCancel = async () => {
         if (running === null) return
-        try {
-            await cancel.mutateAsync({ params: { id: running.id } })
-            toast.success('Deployment cancelled', {
-                description: cancelDialogCopy({
-                    id: running.id,
-                    status: running.status ?? 'pending',
-                }).description,
-            })
-            setCancelOpen(false)
-        } catch (err) {
-            toast.error('Could not cancel the deployment', {
-                description: isDefinedORPCError(err)
-                    ? getErrorMessage(err)
-                    : UNKNOWN_ORPC_ERROR_MESSAGE,
-            })
-        }
+        await cancel.mutateAsync({ params: { id: running.id } })
+        toast.success('Deployment cancelled', {
+            description: cancelDialogCopy({
+                id: running.id,
+                status: running.status ?? 'pending',
+            }).description,
+        })
+        setCancelOpen(false)
     }
 
     const confirmRollback = async () => {
         if (restore === null) return
-        try {
-            await rollback.mutateAsync({
-                params: { id: restore.current.id },
-                body: { targetDeploymentId: restore.target.id },
-            })
-            toast.success(
-                rollbackToastCopy({ restoredId: restore.target.id }).title,
-                {
-                    description: rollbackToastCopy({
-                        restoredId: restore.target.id,
-                    }).description,
-                }
-            )
-            setRollbackOpen(false)
-        } catch (err) {
-            toast.error('Could not roll back', {
-                description: isDefinedORPCError(err)
-                    ? getErrorMessage(err)
-                    : UNKNOWN_ORPC_ERROR_MESSAGE,
-            })
-        }
+        await rollback.mutateAsync({
+            params: { id: restore.current.id },
+            body: { targetDeploymentId: restore.target.id },
+        })
+        toast.success(
+            rollbackToastCopy({ restoredId: restore.target.id }).title,
+            {
+                description: rollbackToastCopy({
+                    restoredId: restore.target.id,
+                }).description,
+            }
+        )
+        setRollbackOpen(false)
     }
 
     const setActive = async (next: boolean) => {
@@ -416,11 +371,7 @@ export function ServiceActions({
                         Run in {startedRun.environmentName}
                     </span>
                     <IdChip id={startedRun.deploymentId} label="Copy run id" />
-                    <Badge variant="outline">
-                        {cancelRequested
-                            ? 'cancellation requested'
-                            : startedRun.status}
-                    </Badge>
+                    <Badge variant="outline">{startedRun.status}</Badge>
                     <AuthDashboardDeployments.Link
                         search={{
                             project: projectId,
@@ -432,238 +383,121 @@ export function ServiceActions({
                     >
                         View
                     </AuthDashboardDeployments.Link>
-                    <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        className="h-6 px-2"
-                        disabled={
-                            !canCancel || cancel.isPending || cancelRequested
-                        }
-                        onClick={() => void cancelStartedRun()}
-                    >
-                        {cancelRequested ? 'Cancel requested' : 'Cancel'}
-                    </Button>
                 </div>
             ) : null}
 
-            <Dialog open={deployOpen} onOpenChange={setDeployOpen}>
-                <DialogContent>
-                    <DialogHeader>
-                        <DialogTitle>
-                            Deploy “{serviceName}” to{' '}
-                            {targetLabel ?? 'no environment'}?
-                        </DialogTitle>
-                        <DialogDescription>
-                            This starts one new run from the saved
-                            configuration. Nothing is cancelled and nothing
-                            already running is replaced.
-                        </DialogDescription>
-                    </DialogHeader>
-
-                    <dl className="grid gap-2 text-sm">
-                        <div className="flex items-start justify-between gap-3">
-                            <dt className="text-muted-foreground">Target</dt>
-                            <dd className="text-right font-medium">
-                                {targetLabel ?? 'No environment selected'}
-                            </dd>
-                        </div>
-                        <div className="flex items-start justify-between gap-3">
-                            <dt className="text-muted-foreground">Source</dt>
-                            <dd className="text-right">
-                                <span className="text-muted-foreground text-xs">
-                                    {SOURCE_KIND_WORD[sourceDescription.kind]}{' '}
-                                    ·{' '}
-                                </span>
-                                {sourceDescription.label}
-                            </dd>
-                        </div>
-                        <div className="flex items-start justify-between gap-3">
-                            <dt className="text-muted-foreground">
-                                Previous success
-                            </dt>
-                            <dd className="flex flex-wrap items-center justify-end gap-2 text-right">
-                                {previousSuccess === null ? (
-                                    <span className="text-muted-foreground">
-                                        None in {targetLabel ?? 'this scope'}{' '}
-                                        yet — this would be the first.
-                                    </span>
-                                ) : (
-                                    <>
-                                        <IdChip
-                                            id={previousSuccess.id}
-                                            label="Copy previous run id"
-                                        />
-                                        <Time iso={previousSuccess.createdAt} />
-                                        {previousCommit ? (
-                                            <span className="text-muted-foreground text-xs">
-                                                {previousCommit}
-                                            </span>
-                                        ) : null}
-                                    </>
-                                )}
-                            </dd>
-                        </div>
-                    </dl>
-
-                    {dirtyWarning !== null ? (
-                        <p
-                            role="status"
-                            className="border-status-pending/40 bg-status-pending/10 text-status-pending rounded-md border px-3 py-2 text-xs"
-                        >
-                            {dirtyWarning}{' '}
-                            {targetLabel !== null ? (
-                                <AuthDashboardProjectsProjectIdServicesServiceIdConfigurationGeneral.Link
-                                    projectId={projectId}
-                                    serviceId={serviceId}
-                                    className="font-medium underline underline-offset-2"
-                                >
-                                    Open configuration
-                                </AuthDashboardProjectsProjectIdServicesServiceIdConfigurationGeneral.Link>
-                            ) : null}
-                        </p>
-                    ) : null}
-
-                    <DialogFooter>
-                        <Button
-                            variant="outline"
-                            autoFocus
-                            onClick={() => {
-                                setDeployOpen(false)
-                            }}
-                        >
-                            Cancel
-                        </Button>
-                        <Button
-                            disabled={trigger.isPending || target.name === null}
-                            onClick={() => void deploy()}
-                        >
-                            {trigger.isPending ? (
-                                <Loader2 className="mr-1.5 size-4 animate-spin" />
-                            ) : null}
-                            {confirmLabel}
-                        </Button>
-                    </DialogFooter>
-                </DialogContent>
-            </Dialog>
-
-            <Dialog open={cancelOpen} onOpenChange={setCancelOpen}>
-                <DialogContent>
-                    <DialogHeader>
-                        <DialogTitle>Cancel this deployment?</DialogTitle>
-                        <DialogDescription>
-                            {running === null
-                                ? 'There is no running deployment.'
-                                : cancelDialogCopy({
-                                      id: running.id,
-                                      status: running.status ?? 'pending',
-                                  }).description}
-                        </DialogDescription>
-                    </DialogHeader>
-                    <DialogFooter>
-                        <Button
-                            variant="outline"
-                            onClick={() => {
-                                setCancelOpen(false)
-                            }}
-                        >
-                            Keep it running
-                        </Button>
-                        <Button
-                            variant="destructive"
-                            disabled={cancel.isPending || running === null}
-                            onClick={() => void confirmCancel()}
-                        >
-                            {cancel.isPending ? (
-                                <Loader2 className="mr-1.5 size-4 animate-spin" />
-                            ) : null}
-                            Cancel deployment
-                        </Button>
-                    </DialogFooter>
-                </DialogContent>
-            </Dialog>
-
-            <Dialog open={rollbackOpen} onOpenChange={setRollbackOpen}>
-                <DialogContent>
-                    <DialogHeader>
-                        <DialogTitle>
-                            Roll back to the previous version?
-                        </DialogTitle>
-                        <DialogDescription>
-                            {restore === null
-                                ? 'There is no earlier successful deployment to restore.'
-                                : 'This replaces the current run with the previous successful one. Redeploying is the way back.'}
-                        </DialogDescription>
-                    </DialogHeader>
-                    {restore !== null ? (
-                        <dl className="grid gap-2 text-sm">
-                            <div className="flex items-center justify-between gap-3">
-                                <dt className="text-muted-foreground">
-                                    Current
-                                </dt>
-                                <dd className="flex items-center gap-2">
-                                    <IdChip
-                                        id={restore.current.id}
-                                        label="Copy deployment id"
-                                    />
-                                    <Time iso={restore.current.createdAt} />
-                                </dd>
-                            </div>
-                            <div className="flex items-center justify-between gap-3">
-                                <dt className="text-muted-foreground">
-                                    Restore
-                                </dt>
-                                <dd className="flex items-center gap-2">
-                                    <IdChip
-                                        id={restore.target.id}
-                                        label="Copy deployment id"
-                                    />
-                                    <span
-                                        className="text-muted-foreground text-xs"
-                                        title={formatDateTime(
-                                            restore.target.createdAt
-                                        )}
+            <DecisionDialog
+                open={deployOpen}
+                onOpenChange={setDeployOpen}
+                level="consequence"
+                title={`Deploy “${serviceName}” to ${targetLabel ?? 'no environment'}?`}
+                objectName={targetLabel ?? 'no environment'}
+                confirmLabel={confirmLabel}
+                blockedReason={
+                    target.name === null
+                        ? 'Choose an environment for this service first.'
+                        : null
+                }
+                pending={trigger.isPending}
+                consequence={
+                    <>
+                        starts one new run from the saved configuration (
+                        {SOURCE_KIND_WORD[sourceDescription.kind]} ·{' '}
+                        {sourceDescription.label}). Previous success in this
+                        scope:{' '}
+                        {previousSuccess === null
+                            ? 'none yet — this would be the first'
+                            : `${previousSuccess.id.slice(0, 8)} from `}
+                        {previousSuccess === null ? null : (
+                            <Time iso={previousSuccess.createdAt} />
+                        )}
+                        {previousCommit === null
+                            ? ''
+                            : ` at commit ${previousCommit}`}
+                        . Nothing is cancelled and nothing already running is
+                        replaced.
+                        {dirtyWarning === null ? null : (
+                            <>
+                                {' '}
+                                {dirtyWarning}{' '}
+                                {targetLabel !== null ? (
+                                    <AuthDashboardProjectsProjectIdServicesServiceIdConfigurationGeneral.Link
+                                        projectId={projectId}
+                                        serviceId={serviceId}
+                                        className="font-medium underline underline-offset-2"
                                     >
-                                        {formatDuration(
-                                            Math.max(
-                                                0,
-                                                new Date(
-                                                    restore.current.createdAt ??
-                                                        ''
-                                                ).getTime() -
-                                                    new Date(
-                                                        restore.target
-                                                            .createdAt ?? ''
-                                                    ).getTime()
-                                            )
-                                        )}{' '}
-                                        older
-                                    </span>
-                                </dd>
-                            </div>
-                        </dl>
-                    ) : null}
-                    <DialogFooter>
-                        <Button
-                            variant="outline"
-                            onClick={() => {
-                                setRollbackOpen(false)
-                            }}
-                        >
-                            Keep current
-                        </Button>
-                        <Button
-                            disabled={rollback.isPending || restore === null}
-                            onClick={() => void confirmRollback()}
-                        >
-                            {rollback.isPending ? (
-                                <Loader2 className="mr-1.5 size-4 animate-spin" />
-                            ) : null}
-                            Roll back
-                        </Button>
-                    </DialogFooter>
-                </DialogContent>
-            </Dialog>
+                                        Open configuration
+                                    </AuthDashboardProjectsProjectIdServicesServiceIdConfigurationGeneral.Link>
+                                ) : null}
+                            </>
+                        )}
+                    </>
+                }
+                onConfirm={async () => {
+                    await deploy()
+                }}
+            />
+
+            <DecisionDialog
+                open={cancelOpen}
+                onOpenChange={setCancelOpen}
+                level="consequence"
+                title="Cancel this deployment?"
+                objectName={running === null ? 'no running run' : running.id}
+                confirmLabel="Cancel deployment"
+                cancelLabel="Keep it running"
+                blockedReason={
+                    running === null ? 'There is no running deployment.' : null
+                }
+                pending={cancel.isPending}
+                consequence={
+                    running === null
+                        ? 'There is no running deployment to cancel.'
+                        : cancelDialogCopy({
+                              id: running.id,
+                              status: running.status ?? 'pending',
+                          }).description
+                }
+                onConfirm={async () => {
+                    await confirmCancel()
+                }}
+            />
+
+            <DecisionDialog
+                open={rollbackOpen}
+                onOpenChange={setRollbackOpen}
+                level="consequence"
+                title="Roll back to the previous version?"
+                objectName={
+                    restore === null ? 'no earlier run' : restore.target.id
+                }
+                confirmLabel="Roll back"
+                cancelLabel="Keep current"
+                blockedReason={
+                    restore === null
+                        ? 'There is no earlier successful deployment to restore.'
+                        : null
+                }
+                pending={rollback.isPending}
+                consequence={
+                    restore === null
+                        ? 'There is no earlier successful deployment to restore.'
+                        : `replaces run ${restore.current.id.slice(0, 8)} with ${restore.target.id.slice(0, 8)}, which is ${formatDuration(
+                              Math.max(
+                                  0,
+                                  new Date(
+                                      restore.current.createdAt ?? ''
+                                  ).getTime() -
+                                      new Date(
+                                          restore.target.createdAt ?? ''
+                                      ).getTime()
+                              )
+                          )} older (${formatDateTime(restore.target.createdAt)}). Redeploying is the way back.`
+                }
+                onConfirm={async () => {
+                    await confirmRollback()
+                }}
+            />
 
             <DecisionDialog
                 level="consequence"

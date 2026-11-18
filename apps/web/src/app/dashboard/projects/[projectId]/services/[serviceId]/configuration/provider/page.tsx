@@ -1,3 +1,4 @@
+import { ContentReserve } from '@/components/dashboard/Skeletons'
 import { providerSchemaEndpoints } from '@/domains/provider-schema/endpoints'
 import { serviceEndpoints } from '@/domains/service/endpoints'
 import { hydrateCached } from '@/lib/server/cache'
@@ -24,6 +25,12 @@ export default AuthDashboardProjectsProjectIdServicesServiceIdConfigurationProvi
     page(
         {
             cache: { staleTime: 10_000, gcTime: 5 * 60_000 },
+            fallback: (
+                <ContentReserve
+                    shape="form"
+                    label="Loading build configuration…"
+                />
+            ),
             loader: async ({ queryClient, props }) => {
                 // The catalogue is SHARED data: cached across requests with
                 // `cacheLife('hours')` and hydrated per request. The service row is

@@ -2,7 +2,12 @@
 
 import { useMutation, useQuery } from '@tanstack/react-query'
 
+import { wrapWithInvalidations } from '@/domains/shared/helpers'
+
 import { roleEndpoints } from './endpoints'
+import { roleInvalidations } from './invalidations'
+
+const enhancedRoles = wrapWithInvalidations(roleEndpoints, roleInvalidations)
 
 export interface ManagedRole {
     id: string
@@ -28,13 +33,25 @@ export function useManagedRoles(options: { enabled?: boolean } = {}) {
 }
 
 export function useCreateRole() {
-    return useMutation(roleEndpoints.create.mutationOptions({}))
+    return useMutation(
+        roleEndpoints.create.mutationOptions({
+            onSuccess: enhancedRoles.create.withInvalidationOnSuccess(),
+        })
+    )
 }
 
 export function useUpdateRole() {
-    return useMutation(roleEndpoints.update.mutationOptions({}))
+    return useMutation(
+        roleEndpoints.update.mutationOptions({
+            onSuccess: enhancedRoles.update.withInvalidationOnSuccess(),
+        })
+    )
 }
 
 export function useDeleteRole() {
-    return useMutation(roleEndpoints.remove.mutationOptions({}))
+    return useMutation(
+        roleEndpoints.remove.mutationOptions({
+            onSuccess: enhancedRoles.remove.withInvalidationOnSuccess(),
+        })
+    )
 }

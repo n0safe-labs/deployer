@@ -51,9 +51,7 @@ export function MockRunnerFields({ form }: { form: CreateServiceFormApi }) {
                                         <Field>
                                             <FieldLabel>
                                                 Contract ref{' '}
-                                                <span className="text-destructive">
-                                                    *
-                                                </span>
+                                                <span className="text-destructive" aria-hidden="true">*</span><span className="sr-only">(required)</span>
                                             </FieldLabel>
                                             <Input
                                                 value={f.state.value}
@@ -177,9 +175,7 @@ export function MockRunnerFields({ form }: { form: CreateServiceFormApi }) {
                                             <Field>
                                                 <FieldLabel>
                                                     OpenAPI spec path{' '}
-                                                    <span className="text-destructive">
-                                                        *
-                                                    </span>
+                                                    <span className="text-destructive" aria-hidden="true">*</span><span className="sr-only">(required)</span>
                                                 </FieldLabel>
                                                 <Input
                                                     value={
@@ -220,9 +216,7 @@ export function MockRunnerFields({ form }: { form: CreateServiceFormApi }) {
                                             <Field>
                                                 <FieldLabel>
                                                     Stub mappings dir{' '}
-                                                    <span className="text-destructive">
-                                                        *
-                                                    </span>
+                                                    <span className="text-destructive" aria-hidden="true">*</span><span className="sr-only">(required)</span>
                                                 </FieldLabel>
                                                 <Input
                                                     value={
@@ -260,9 +254,7 @@ export function MockRunnerFields({ form }: { form: CreateServiceFormApi }) {
                                             <Field>
                                                 <FieldLabel>
                                                     Fixture file path{' '}
-                                                    <span className="text-destructive">
-                                                        *
-                                                    </span>
+                                                    <span className="text-destructive" aria-hidden="true">*</span><span className="sr-only">(required)</span>
                                                 </FieldLabel>
                                                 <Input
                                                     value={source?.dbPath ?? ''}

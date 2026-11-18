@@ -6,7 +6,7 @@
 
 'use client'
 
-import { useQuery, useMutation } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query'
 
 import { AuthSignin } from '@/routes'
 
@@ -32,17 +32,20 @@ function isIdUsable(id: string | undefined | null): id is string {
 
 /**
  * List users with filters
+ *
+ * A new filter/page key keeps the rows on screen while the next page lands.
  */
 export function useUserList(
     input: Parameters<typeof userEndpoints.list.call>[0],
     options?: { enabled?: boolean }
 ) {
-    return useQuery(
-        userEndpoints.list.queryOptions({
+    return useQuery({
+        ...userEndpoints.list.queryOptions({
             input,
             enabled: options?.enabled ?? true,
-        })
-    )
+        }),
+        placeholderData: keepPreviousData,
+    })
 }
 
 /**

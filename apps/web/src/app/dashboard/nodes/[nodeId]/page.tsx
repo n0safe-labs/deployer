@@ -1,3 +1,4 @@
+import { PageFrame } from '@/components/dashboard'
 import { clusterEndpoints } from '@/domains/cluster/endpoints'
 import { deploymentEndpoints } from '@/domains/deployment/endpoints'
 import { fleetEndpoints } from '@/domains/fleet/endpoints'
@@ -24,6 +25,15 @@ export default AuthDashboardNodesNodeId.Route(
     page<typeof AuthDashboardNodesNodeId.$Infer.Props>(
         {
             cache: { staleTime: 10_000, gcTime: 5 * 60_000 },
+            fallback: (
+                <PageFrame
+                    template="detail"
+                    eyebrow="Node"
+                    title="Node"
+                    shape="detail"
+                    rows={2}
+                />
+            ),
             loader: async ({ queryClient, props }) => {
                 const nodeId = props.params.nodeId
 

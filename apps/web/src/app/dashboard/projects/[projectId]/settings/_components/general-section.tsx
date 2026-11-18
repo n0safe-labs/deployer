@@ -20,7 +20,8 @@ import {
     type projectResourceConfigSchema,
 } from '@deployer/contracts-entities'
 
-import { PageError, PageLoading } from '@/components/dashboard/PageStates'
+import { DeferredLoading } from '@/components/dashboard/DeferredLoading'
+import { PageError } from '@/components/dashboard/PageStates'
 import {
     Form,
     FormField,
@@ -217,7 +218,7 @@ export function GeneralSection({ projectId }: { projectId: string }) {
         !security.data ||
         !resource.data
     ) {
-        return <PageLoading shape="form" rows={6} />
+        return <DeferredLoading busy shape="form" rows={6} />
     }
 
     return (

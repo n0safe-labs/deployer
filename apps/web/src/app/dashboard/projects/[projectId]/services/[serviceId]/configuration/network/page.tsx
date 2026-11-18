@@ -1,3 +1,4 @@
+import { ContentReserve } from '@/components/dashboard/Skeletons'
 import { dnsProviderEndpoints } from '@/domains/dns-providers/endpoints'
 import { domainEndpoints } from '@/domains/domain/endpoints'
 import { serviceEndpoints } from '@/domains/service/endpoints'
@@ -23,6 +24,9 @@ export default AuthDashboardProjectsProjectIdServicesServiceIdConfigurationNetwo
     page(
         {
             cache: { staleTime: 10_000, gcTime: 5 * 60_000 },
+            fallback: (
+                <ContentReserve shape="form" label="Loading network…" />
+            ),
             loader: async ({ queryClient, props }) => {
                 const { projectId, serviceId } = props.params
                 // The client owns the error: a failed prefetch must not fail the

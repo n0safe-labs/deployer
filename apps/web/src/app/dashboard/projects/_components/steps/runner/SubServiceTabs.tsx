@@ -167,6 +167,10 @@ export function SubServiceTabs({
                             </FieldLabel>
                             <Input
                                 type="number"
+                                min="1"
+                                max="65535"
+                                step="1"
+                                inputMode="numeric"
                                 value={svc.port ?? ''}
                                 onChange={(e) => {
                                     onPatch({
@@ -533,7 +537,9 @@ export function SubServiceTabs({
                                 </FieldLabel>
                                 <Input
                                     type="number"
+                                    min="0.1"
                                     step="0.1"
+                                    inputMode="decimal"
                                     value={svc.resources?.cpus ?? ''}
                                     onChange={(e) => {
                                         onPatchNested('resources', {

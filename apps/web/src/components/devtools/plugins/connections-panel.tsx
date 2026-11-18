@@ -7,7 +7,6 @@ import {
     AlertDescription,
     AlertTitle,
 } from '@n0safe-labs/ui/components/shadcn/alert'
-import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import {
     Card,
@@ -17,23 +16,19 @@ import {
     CardTitle,
 } from '@n0safe-labs/ui/components/shadcn/card'
 import { Skeleton } from '@n0safe-labs/ui/components/shadcn/skeleton'
-import {
-    Table,
-    TableBody,
-    TableCell,
-    TableHead,
-    TableHeader,
-    TableRow,
-} from '@n0safe-labs/ui/components/shadcn/table'
 
 import {
     AgentConnectionsCard,
     ConnectedAccountsCard,
 } from '@/components/account/security-cards'
+import { ExpiryBadge } from '@/components/dashboard/expiry-badge'
+import { Time } from '@/components/dashboard/relative-time'
+import {
+    DataTableShell,
+    type DataTableColumn,
+} from '@/components/data-table/DataTableShell'
 import {
     describeUserAgent,
-    isExpired,
-    relativeTime,
     revokeSession,
     useActiveSessions,
 } from '@/domains/account/hooks'
@@ -98,6 +93,47 @@ function SessionsCard() {
         }
     }
 
+    const columns: readonly DataTableColumn<(typeof sessions)[number]>[] = [
+        {
+            id: 'device',
+            header: 'Device',
+            priority: 1,
+            cell: (s) => (
+                <span className="font-medium">
+                    {describeUserAgent(s.userAgent)}
+                </span>
+            ),
+        },
+        {
+            id: 'ip',
+            header: 'IP',
+            priority: 2,
+            cell: (s) => (
+                <span className="font-mono text-xs">{s.ipAddress ?? '—'}</span>
+            ),
+        },
+        {
+            id: 'signed-in',
+            header: 'Signed in',
+            priority: 3,
+            cell: (s) => (
+                <span className="text-xs">
+                    <Time iso={s.createdAt} fallback="—" />
+                </span>
+            ),
+        },
+        {
+            id: 'expires',
+            header: 'Expires',
+            priority: 4,
+            cell: (s) => (
+                <span className="text-xs">
+                    <ExpiryBadge at={s.expiresAt} fallback="—" />
+                </span>
+            ),
+        },
+    ]
+
     return (
         <Card>
             <CardHeader>
@@ -108,64 +144,31 @@ function SessionsCard() {
                 </CardDescription>
             </CardHeader>
             <CardContent>
-                {sessions.length === 0 ? (
-                    <p className="text-muted-foreground text-sm">
-                        No sessions reported.
-                    </p>
-                ) : (
-                    <div className="overflow-hidden rounded-lg border">
-                        <Table>
-                            <TableHeader>
-                                <TableRow>
-                                    <TableHead>Device</TableHead>
-                                    <TableHead>IP</TableHead>
-                                    <TableHead>Signed in</TableHead>
-                                    <TableHead>Expires</TableHead>
-                                    <TableHead />
-                                </TableRow>
-                            </TableHeader>
-                            <TableBody>
-                                {sessions.map((s) => (
-                                    <TableRow key={s.id}>
-                                        <TableCell className="font-medium">
-                                            {describeUserAgent(s.userAgent)}
-                                        </TableCell>
-                                        <TableCell className="font-mono text-xs">
-                                            {s.ipAddress ?? '—'}
-                                        </TableCell>
-                                        <TableCell className="text-xs">
-                                            {relativeTime(s.createdAt, '—')}
-                                        </TableCell>
-                                        <TableCell className="text-xs">
-                                            {isExpired(s.expiresAt) ? (
-                                                <Badge variant="secondary">
-                                                    expired
-                                                </Badge>
-                                            ) : (
-                                                relativeTime(s.expiresAt, '—')
-                                            )}
-                                        </TableCell>
-                                        <TableCell>
-                                            <Button
-                                                size="sm"
-                                                variant="ghost"
-                                                disabled={busy === s.token}
-                                                aria-label="Revoke this session"
-                                                onClick={() =>
-                                                    void handleRevoke(s.token)
-                                                }
-                                            >
-                                                {busy === s.token
-                                                    ? 'Revoking…'
-                                                    : 'Revoke'}
-                                            </Button>
-                                        </TableCell>
-                                    </TableRow>
-                                ))}
-                            </TableBody>
-                        </Table>
-                    </div>
-                )}
+                <DataTableShell
+                    label="Devices"
+                    caption="Sessions that can reach this account, with the address, sign-in time and expiry of each."
+                    rows={sessions}
+                    columns={columns}
+                    rowKey={(s) => s.id}
+                    mobileFamily="A"
+                    rowActionsHeader={null}
+                    empty={
+                        <p className="text-muted-foreground text-sm">
+                            No sessions reported.
+                        </p>
+                    }
+                    rowActions={(s) => (
+                        <Button
+                            size="sm"
+                            variant="ghost"
+                            disabled={busy === s.token}
+                            aria-label="Revoke this session"
+                            onClick={() => void handleRevoke(s.token)}
+                        >
+                            {busy === s.token ? 'Revoking…' : 'Revoke'}
+                        </Button>
+                    )}
+                />
             </CardContent>
         </Card>
     )

@@ -1,6 +1,8 @@
 import { page } from '@/lib/server/loader'
 import { AuthDashboardDockerContainers } from '@/routes'
 
+import { DockerPageSkeleton } from '../_components/docker-loading-states'
+
 import { ContainersView } from './containers-view'
 
 /**
@@ -12,7 +14,13 @@ import { ContainersView } from './containers-view'
 
 export default AuthDashboardDockerContainers.Route(
     page<typeof AuthDashboardDockerContainers.$Infer.Props>(
-        {},
+        {
+            // The live store reconciles from the engine stream; the shell still
+            // reserves the list's shape so the page does not pop in.
+            fallback: (
+                <DockerPageSkeleton columns={5} label="Loading containers…" />
+            ),
+        },
         () => <ContainersView />
     )
 )

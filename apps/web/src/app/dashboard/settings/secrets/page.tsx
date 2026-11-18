@@ -32,6 +32,8 @@ export default AuthDashboardSettingsSecrets.Route(
                     eyebrow="Settings"
                     title="Secrets"
                     description="Where each secret is held across the fleet, by fingerprint. A value is never shown here. Each node generates its secrets on first boot and receives the fleet's when it joins."
+                    shape="table"
+                    rows={8}
                 />
             ),
             loader: async ({ queryClient }) => {

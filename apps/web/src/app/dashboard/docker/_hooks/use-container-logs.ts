@@ -20,8 +20,8 @@ import { STREAM_QUERY_BASE_OPTIONS } from './container-stream-options'
 import { useOnDepsChange } from './use-on-deps-change'
 
 const debugDockerModalLogs = createContextFilterDebugLogger(
-    'DockerContainerDetailModalTrigger',
-    'docker-web-modal'
+    'DockerContainerLogsTab',
+    'docker-web-logs'
 )
 
 const LIVE_LOG_PAGE_SIZE = 100

@@ -4,6 +4,7 @@ import { useCallback, useState } from 'react'
 import { toast } from 'sonner'
 
 import { useDockerRunContainerAction } from '@/domains/docker/hooks'
+import { notify } from '@/lib/notify'
 
 import {
     CONTAINER_ACTION_IDS,
@@ -96,21 +97,18 @@ export function useContainerActions({
                 )
                 await onSettled()
                 if (succeededIds.length > 0) {
-                    toast.success(
+                    notify.done(
                         `${plural(succeededIds.length)} ${CONTAINER_ACTION_META[action].pastTense}`
                     )
                     if (action === 'remove') onRemoved?.(succeededIds)
                 }
                 if (failures.length > 0) {
                     const reason: unknown = failures[0]?.reason
-                    toast.error(
+                    notify.failed(
                         `Could not ${action} ${plural(failures.length)}`,
-                        {
-                            description:
-                                reason instanceof Error
-                                    ? reason.message
-                                    : 'The Docker engine rejected the request.',
-                        }
+                        reason instanceof Error
+                            ? reason.message
+                            : 'The Docker engine rejected the request.'
                     )
                 }
             } finally {

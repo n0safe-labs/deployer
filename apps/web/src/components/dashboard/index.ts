@@ -3,7 +3,7 @@ export { DashboardSidebarSkeleton } from './DashboardSidebarSkeleton'
 export { DashboardBreadcrumbs } from './DashboardBreadcrumbs'
 export { PageHeader, PageFrame } from './PageHeader'
 export { PageErrorState } from './PageStates'
-export { PageSkeleton, TableSkeleton, LineSkeleton } from './Skeletons'
+export { TableSkeleton, LineSkeleton } from './Skeletons'
 export {
     Freshness,
     StreamReconnectBanner,

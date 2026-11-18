@@ -21,7 +21,7 @@ import {
     useFleetAdmissionRequests,
     useResolveFleetAdmissionRequest,
 } from '@/domains/fleet/hooks'
-import { formatNumber } from '@/lib/format'
+import { formatBytes, formatNumber } from '@/lib/format'
 import { notify } from '@/lib/notify'
 import { getErrorMessage } from '@/lib/orpc/typed-errors'
 
@@ -235,10 +235,9 @@ export function AdmissionSheet({
                                 Requested memory
                             </dt>
                             <dd className="tabular-nums">
-                                {formatNumber(request.requestedMemoryMb / 1024, {
-                                    digits: 1,
-                                })}{' '}
-                                GiB
+                                {formatBytes(
+                                    request.requestedMemoryMb * 1024 * 1024
+                                )}
                             </dd>
                         </div>
                         <div>

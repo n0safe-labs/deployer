@@ -40,37 +40,6 @@ export function toTime(value: DateLike): number | null {
     return Number.isNaN(t) ? null : t
 }
 
-/** "45s", "3m 05s", "2h 10m". Null for negative / unknown. */
-export function formatDuration(ms: number | null): string {
-    if (ms === null || !Number.isFinite(ms) || ms < 0) return '—'
-    const totalSeconds = Math.floor(ms / 1000)
-    if (totalSeconds < 60) return `${String(totalSeconds)}s`
-    const minutes = Math.floor(totalSeconds / 60)
-    if (minutes < 60)
-        return `${String(minutes)}m ${String(totalSeconds % 60).padStart(2, '0')}s`
-    const hours = Math.floor(minutes / 60)
-    return `${String(hours)}h ${String(minutes % 60).padStart(2, '0')}m`
-}
-
-/** "just now", "3 min ago", "2 h ago", "5 d ago". Future or unknown → "—". */
-export function formatRelative(value: DateLike, now: number): string {
-    const t = toTime(value)
-    if (t === null) return '—'
-    const diff = now - t
-    if (diff < 0) return 'just now'
-    const s = Math.floor(diff / 1000)
-    if (s < 45) return 'just now'
-    const m = Math.floor(s / 60)
-    if (m < 1) return '1 min ago'
-    if (m < 60) return `${String(m)} min ago`
-    const h = Math.floor(m / 60)
-    if (h < 24) return `${String(h)} h ago`
-    const d = Math.floor(h / 24)
-    if (d < 60) return `${String(d)} d ago`
-    const mo = Math.floor(d / 30)
-    return `${String(mo)} mo ago`
-}
-
 export interface DeploymentTimes {
     createdAt?: DateLike
     buildStartedAt?: DateLike

@@ -20,6 +20,8 @@ export default AuthDashboardSettingsAccessRoles.Route(
                     eyebrow="Settings · Access"
                     title="Roles"
                     description="One matrix: every capability the platform declares, against every platform role the catalogue holds."
+                    shape="table"
+                    rows={6}
                 />
             ),
         },

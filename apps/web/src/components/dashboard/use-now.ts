@@ -2,12 +2,15 @@
 
 import { useCallback, useSyncExternalStore } from 'react'
 
+import { now } from '@/lib/format/time'
+
 /**
  * The last tick, shared by every consumer of the clock.
  *
  * A snapshot must be a stable value between notifications, so it cannot be
  * `Date.now()` itself. Each subscription interval writes it and then notifies.
  */
+
 let current = 0
 
 /**
@@ -29,9 +32,9 @@ let current = 0
 export function useNow(intervalMs = 30_000): number {
     const subscribe = useCallback(
         (notify: () => void) => {
-            current = Date.now()
+            current = now()
             const id = window.setInterval(() => {
-                current = Date.now()
+                current = now()
                 notify()
             }, intervalMs)
             return () => {

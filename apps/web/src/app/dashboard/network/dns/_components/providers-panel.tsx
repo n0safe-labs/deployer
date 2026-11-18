@@ -8,7 +8,8 @@ import { useState } from 'react'
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 
 import { EmptyState } from '@/components/dashboard'
-import { PageError, PageLoading } from '@/components/dashboard/PageStates'
+import { DeferredLoading } from '@/components/dashboard/DeferredLoading'
+import { PageError } from '@/components/dashboard/PageStates'
 import { Time } from '@/components/dashboard/relative-time'
 import { Status } from '@/components/dashboard/status/Status'
 import { ConfirmDestructive } from '@/components/forms'
@@ -40,7 +41,9 @@ export function ProvidersPanel() {
     const canWrite = useCan('dns.provider:write')
     const [adding, setAdding] = useState(false)
 
-    if (providers.isPending) return <PageLoading shape="cards" rows={2} />
+    if (providers.isPending) {
+        return <DeferredLoading busy shape="cards" rows={2} />
+    }
     if (providers.error !== null) {
         return (
             <PageError

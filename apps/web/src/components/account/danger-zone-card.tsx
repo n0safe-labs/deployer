@@ -2,7 +2,6 @@
 
 import { Trash2 } from 'lucide-react'
 import { useState } from 'react'
-import { toast } from 'sonner'
 
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import {
@@ -12,18 +11,8 @@ import {
     CardHeader,
     CardTitle,
 } from '@n0safe-labs/ui/components/shadcn/card'
-import {
-    Dialog,
-    DialogContent,
-    DialogDescription,
-    DialogFooter,
-    DialogHeader,
-    DialogTitle,
-    DialogTrigger,
-} from '@n0safe-labs/ui/components/shadcn/dialog'
-import { Input } from '@n0safe-labs/ui/components/shadcn/input'
-import { Label } from '@n0safe-labs/ui/components/shadcn/label'
 
+import { DecisionDialog } from '@/components/forms'
 import { useDeleteSelf } from '@/domains/user/hooks'
 
 const CONFIRMATION = 'delete my account'
@@ -37,23 +26,11 @@ const CONFIRMATION = 'delete my account'
  */
 export function DangerZoneCard() {
     const [open, setOpen] = useState(false)
-    const [confirmation, setConfirmation] = useState('')
     const deleteSelf = useDeleteSelf()
-    const matches = confirmation.trim().toLowerCase() === CONFIRMATION
 
-    const remove = () => {
-        deleteSelf.mutate(
-            {},
-            {
-                onError: (error) => {
-                    toast.error(
-                        error instanceof Error
-                            ? error.message
-                            : 'The account could not be deleted'
-                    )
-                },
-            }
-        )
+    const remove = async () => {
+        await deleteSelf.mutateAsync({})
+        setOpen(false)
     }
 
     return (
@@ -69,64 +46,29 @@ export function DangerZoneCard() {
                 </CardDescription>
             </CardHeader>
             <CardContent>
-                <Dialog
-                    open={open}
-                    onOpenChange={(next) => {
-                        setOpen(next)
-                        if (!next) setConfirmation('')
+                <Button
+                    variant="destructive"
+                    onClick={() => {
+                        setOpen(true)
                     }}
                 >
-                    <DialogTrigger asChild>
-                        <Button variant="destructive">Delete my account</Button>
-                    </DialogTrigger>
-                    <DialogContent>
-                        <DialogHeader>
-                            <DialogTitle>Delete your account?</DialogTitle>
-                            <DialogDescription>
-                                You will be signed out everywhere. A passkey
-                                verification in the last five minutes is
-                                required.
-                            </DialogDescription>
-                        </DialogHeader>
-                        <div className="space-y-2 py-2">
-                            <Label htmlFor="delete-confirmation">
-                                Type <strong>{CONFIRMATION}</strong> to confirm
-                            </Label>
-                            <Input
-                                id="delete-confirmation"
-                                value={confirmation}
-                                autoComplete="off"
-                                aria-invalid={
-                                    confirmation.length > 0 && !matches
-                                        ? true
-                                        : undefined
-                                }
-                                onChange={(event) => {
-                                    setConfirmation(event.target.value)
-                                }}
-                            />
-                        </div>
-                        <DialogFooter>
-                            <Button
-                                variant="outline"
-                                onClick={() => {
-                                    setOpen(false)
-                                }}
-                            >
-                                Keep my account
-                            </Button>
-                            <Button
-                                variant="destructive"
-                                disabled={!matches || deleteSelf.isPending}
-                                onClick={remove}
-                            >
-                                {deleteSelf.isPending
-                                    ? 'Deleting…'
-                                    : 'Delete permanently'}
-                            </Button>
-                        </DialogFooter>
-                    </DialogContent>
-                </Dialog>
+                    Delete my account
+                </Button>
+                <DecisionDialog
+                    open={open}
+                    onOpenChange={setOpen}
+                    level="typed"
+                    typedValue={CONFIRMATION}
+                    title="Delete your account?"
+                    objectName="your account"
+                    consequence="you will be signed out everywhere, and the account, its sessions and its API keys are removed permanently. A passkey verification in the last five minutes is required."
+                    confirmLabel="Delete permanently"
+                    cancelLabel="Keep my account"
+                    pending={deleteSelf.isPending}
+                    onConfirm={async () => {
+                        await remove()
+                    }}
+                />
             </CardContent>
         </Card>
     )

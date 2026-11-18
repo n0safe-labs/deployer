@@ -93,7 +93,7 @@ export function OrchestratorFields({
                     <Field>
                         <FieldLabel>
                             Compose file{' '}
-                            <span className="text-destructive">*</span>
+                            <span aria-hidden="true" className="text-destructive">*</span><span className="sr-only">(required)</span>
                         </FieldLabel>
                         {candidates.length > 1 ? (
                             <div className="flex items-center gap-2">

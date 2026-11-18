@@ -11,9 +11,6 @@ import {
     DropdownMenuItem,
     DropdownMenuTrigger,
 } from '@n0safe-labs/ui/components/shadcn/dropdown-menu'
-import { TableCell, TableRow } from '@n0safe-labs/ui/components/shadcn/table'
-
-import type { ReactNode } from 'react'
 
 export interface FilterChip {
     key: string
@@ -296,31 +293,5 @@ export function DockerExpandableRowToggle({
                 <ChevronRight className="h-3.5 w-3.5" />
             )}
         </button>
-    )
-}
-
-interface DockerExpandedTableRowProps {
-    expanded: boolean
-    colSpan: number
-    children: ReactNode
-    className?: string
-    cellClassName?: string
-}
-
-export function DockerExpandedTableRow({
-    expanded,
-    colSpan,
-    children,
-    className,
-    cellClassName,
-}: DockerExpandedTableRowProps) {
-    if (!expanded) return null
-
-    return (
-        <TableRow className={className ?? 'bg-muted/15'}>
-            <TableCell colSpan={colSpan} className={cellClassName}>
-                {children}
-            </TableCell>
-        </TableRow>
     )
 }

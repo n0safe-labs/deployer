@@ -4,13 +4,8 @@ import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { useRef, useState } from 'react'
 
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
-import {
-    Dialog,
-    DialogContent,
-    DialogDescription,
-    DialogHeader,
-    DialogTitle,
-} from '@n0safe-labs/ui/components/shadcn/dialog'
+
+import { Form, FormSheet } from '@/components/forms'
 
 import { useCreateServiceForm } from './CreateService.hook'
 import { RunnerDetectionProvider } from './steps/runner-detection-context'
@@ -198,193 +193,183 @@ function WizardDialog({
     }
 
     return (
-        <Dialog
+        <FormSheet
             open
             onOpenChange={(next) => {
                 if (!next && !creating) handleClose()
             }}
+            title="Create service"
+            description="Each step validates before the next. Nothing is created until you press Create; Create and deploy is an explicit second choice."
+            pending={creating}
         >
-            <DialogContent
-                className="max-w-2xl gap-0 p-0 sm:max-w-2xl"
-                aria-describedby="wizard-step-description"
-            >
-                {/* Subscribe to live form values → reactive step filtering + per-step validation */}
-                <form.Subscribe
-                    selector={(s) => s.values}
-                    children={(values) => {
-                        // Filter steps based on the current runner state (live).
-                        const visibleSteps = (() => {
-                            const runnerId = values.runner.runnerId
-                            const subServiceCount =
-                                runnerId === 'orchestrator'
-                                    ? (
-                                          (
-                                              values.runner.config as {
-                                                  subServices?: unknown[]
-                                              }
-                                          ).subServices ?? []
-                                      ).length
-                                    : 0
-                            const hidden = hiddenStepIds(
-                                runnerId,
-                                subServiceCount
-                            )
-                            return ALL_STEPS.filter((s) => !hidden.has(s.id))
-                        })()
+            {/* Subscribe to live form values → reactive step filtering + per-step validation */}
+            <form.Subscribe
+                selector={(s) => s.values}
+                children={(values) => {
+                    // Filter steps based on the current runner state (live).
+                    const visibleSteps = (() => {
+                        const runnerId = values.runner.runnerId
+                        const subServiceCount =
+                            runnerId === 'orchestrator'
+                                ? (
+                                      (
+                                          values.runner.config as {
+                                              subServices?: unknown[]
+                                          }
+                                      ).subServices ?? []
+                                  ).length
+                                : 0
+                        const hidden = hiddenStepIds(runnerId, subServiceCount)
+                        return ALL_STEPS.filter((s) => !hidden.has(s.id))
+                    })()
 
-                        // Clamp the current step into the visible range (e.g. after a runner change).
-                        const safeStep = Math.min(
-                            step,
-                            Math.max(visibleSteps.length - 1, 0)
-                        )
-                        const current = visibleSteps[safeStep]
+                    // Clamp the current step into the visible range (e.g. after a runner change).
+                    const safeStep = Math.min(
+                        step,
+                        Math.max(visibleSteps.length - 1, 0)
+                    )
+                    const current = visibleSteps[safeStep]
 
-                        // Per-step validation — Next is disabled while the current step is invalid,
-                        // and the reasons are listed above the buttons.
-                        const stepValidation = current
-                            ? validateStep(values, current.id)
-                            : { valid: true, issues: [] }
-                        const nextDisabled = !stepValidation.valid
-                        const isLast = safeStep >= visibleSteps.length - 1
-                        const issues = stepValidation.issues
-                            .slice(0, 3)
-                            .map(friendlyIssue)
+                    // Per-step validation — Next is disabled while the current step is invalid,
+                    // and the reasons are listed above the buttons.
+                    const stepValidation = current
+                        ? validateStep(values, current.id)
+                        : { valid: true, issues: [] }
+                    const nextDisabled = !stepValidation.valid
+                    const isLast = safeStep >= visibleSteps.length - 1
+                    const issues = stepValidation.issues
+                        .slice(0, 3)
+                        .map(friendlyIssue)
 
-                        return (
-                            <form
-                                noValidate
-                                aria-label="Create service"
-                                // Enter in any field is a no-op: only an explicit Next or
-                                // Create button submits. There is no `type="submit"`
-                                // control, so implicit submission must not advance a step
-                                // or create anything (D7).
-                                onSubmit={(e) => {
-                                    e.preventDefault()
-                                }}
-                            >
-                                <DialogHeader className="space-y-2 border-b px-6 py-4 text-left">
-                                    <DialogTitle>Create service</DialogTitle>
-                                    <DialogDescription id="wizard-step-description">
-                                        Step {safeStep + 1} of{' '}
-                                        {visibleSteps.length} — {current?.label}
-                                    </DialogDescription>
-                                    <ol
-                                        className="flex flex-wrap gap-x-3 gap-y-1 text-sm"
-                                        aria-label="Steps"
-                                    >
-                                        {visibleSteps.map((s, index) => (
-                                            <li
-                                                key={s.id}
-                                                aria-current={
-                                                    index === safeStep
-                                                        ? 'step'
-                                                        : undefined
-                                                }
-                                                className={
-                                                    index === safeStep
-                                                        ? 'text-foreground font-medium'
-                                                        : index < safeStep
-                                                          ? 'text-muted-foreground'
-                                                          : 'text-muted-foreground/70'
-                                                }
-                                            >
-                                                {index + 1}. {s.label}
-                                            </li>
-                                        ))}
-                                    </ol>
-                                </DialogHeader>
+                    return (
+                        <Form
+                            mode="step"
+                            // Enter advances a valid step and nothing else. On the
+                            // last step there is no next action, so Enter is a
+                            // no-op: it can never create or deploy (D7).
+                            onStep={() => {
+                                if (nextDisabled || isLast) return
+                                setStep(safeStep + 1)
+                            }}
+                        >
+                            <div className="space-y-2 border-b pb-3">
+                                <p className="text-sm font-medium">
+                                    Step {safeStep + 1} of {visibleSteps.length}{' '}
+                                    — {current?.label}
+                                </p>
+                                <ol
+                                    className="flex flex-wrap gap-x-3 gap-y-1 text-sm"
+                                    aria-label="Steps"
+                                >
+                                    {visibleSteps.map((s, index) => (
+                                        <li
+                                            key={s.id}
+                                            aria-current={
+                                                index === safeStep
+                                                    ? 'step'
+                                                    : undefined
+                                            }
+                                            className={
+                                                index === safeStep
+                                                    ? 'text-foreground font-medium'
+                                                    : index < safeStep
+                                                      ? 'text-muted-foreground'
+                                                      : 'text-muted-foreground/70'
+                                            }
+                                        >
+                                            {index + 1}. {s.label}
+                                        </li>
+                                    ))}
+                                </ol>
+                            </div>
 
-                                <div className="max-h-[55vh] overflow-y-auto px-6 py-4">
-                                    {current?.render({ form, projectId })}
-                                </div>
+                            <div className="py-4">
+                                {current?.render({ form, projectId })}
+                            </div>
 
-                                {nextDisabled && issues.length > 0 ? (
-                                    <ul
-                                        role="alert"
-                                        className="bg-destructive/5 text-destructive space-y-0.5 border-t px-6 py-2 text-sm"
-                                    >
-                                        {issues.map((issue) => (
-                                            <li key={issue}>{issue}</li>
-                                        ))}
-                                    </ul>
-                                ) : null}
+                            {nextDisabled && issues.length > 0 ? (
+                                <ul
+                                    role="alert"
+                                    className="bg-destructive/5 text-destructive space-y-0.5 rounded-md border p-2 text-sm"
+                                >
+                                    {issues.map((issue) => (
+                                        <li key={issue}>{issue}</li>
+                                    ))}
+                                </ul>
+                            ) : null}
 
-                                <div className="flex flex-wrap items-center justify-between gap-2 border-t px-6 py-4">
+                            <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3">
+                                <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="sm"
+                                    onClick={() => {
+                                        setStep(safeStep - 1)
+                                    }}
+                                    disabled={safeStep === 0 || creating}
+                                >
+                                    <ChevronLeft className="mr-1 size-4" /> Back
+                                </Button>
+                                <div className="flex gap-2">
                                     <Button
                                         type="button"
-                                        variant="ghost"
+                                        variant="outline"
                                         size="sm"
-                                        onClick={() => {
-                                            setStep(safeStep - 1)
-                                        }}
-                                        disabled={safeStep === 0 || creating}
+                                        onClick={handleClose}
+                                        disabled={creating}
                                     >
-                                        <ChevronLeft className="mr-1 size-4" />{' '}
-                                        Back
+                                        Cancel
                                     </Button>
-                                    <div className="flex gap-2">
+                                    {!isLast ? (
                                         <Button
                                             type="button"
-                                            variant="outline"
                                             size="sm"
-                                            onClick={handleClose}
-                                            disabled={creating}
+                                            disabled={nextDisabled}
+                                            onClick={() => {
+                                                setStep(safeStep + 1)
+                                            }}
                                         >
-                                            Cancel
+                                            Next{' '}
+                                            <ChevronRight className="ml-1 size-4" />
                                         </Button>
-                                        {!isLast ? (
+                                    ) : (
+                                        <>
+                                            <Button
+                                                type="button"
+                                                variant="outline"
+                                                size="sm"
+                                                disabled={
+                                                    creating || nextDisabled
+                                                }
+                                                onClick={() => {
+                                                    void handleConfirm(false)
+                                                }}
+                                            >
+                                                Create only
+                                            </Button>
                                             <Button
                                                 type="button"
                                                 size="sm"
-                                                disabled={nextDisabled}
+                                                disabled={
+                                                    creating || nextDisabled
+                                                }
                                                 onClick={() => {
-                                                    setStep(safeStep + 1)
+                                                    void handleConfirm(true)
                                                 }}
                                             >
-                                                Next{' '}
-                                                <ChevronRight className="ml-1 size-4" />
+                                                {creating
+                                                    ? 'Creating…'
+                                                    : 'Create and deploy'}
                                             </Button>
-                                        ) : (
-                                            <>
-                                                <Button
-                                                    type="button"
-                                                    variant="outline"
-                                                    size="sm"
-                                                    disabled={
-                                                        creating || nextDisabled
-                                                    }
-                                                    onClick={() => {
-                                                        void handleConfirm(
-                                                            false
-                                                        )
-                                                    }}
-                                                >
-                                                    Create only
-                                                </Button>
-                                                <Button
-                                                    type="button"
-                                                    size="sm"
-                                                    disabled={
-                                                        creating || nextDisabled
-                                                    }
-                                                    onClick={() => {
-                                                        void handleConfirm(true)
-                                                    }}
-                                                >
-                                                    {creating
-                                                        ? 'Creating…'
-                                                        : 'Create and deploy'}
-                                                </Button>
-                                            </>
-                                        )}
-                                    </div>
+                                        </>
+                                    )}
                                 </div>
-                            </form>
-                        )
-                    }}
-                />
-            </DialogContent>
-        </Dialog>
+                            </div>
+                        </Form>
+                    )
+                }}
+            />
+        </FormSheet>
     )
 }
 

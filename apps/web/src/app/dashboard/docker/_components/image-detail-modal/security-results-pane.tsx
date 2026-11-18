@@ -10,6 +10,8 @@ import type {
 import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
 import { Input } from '@n0safe-labs/ui/components/shadcn/input'
 
+import { formatDurationMs, formatPercent } from '@/lib/format'
+
 import { DockerCopyButton } from '../docker-copy-button'
 
 import {
@@ -119,11 +121,11 @@ export function SecurityResultsPane({
                                         {summary.status}
                                     </Badge>
                                 </div>
-                                <p className="text-muted-foreground mt-1 text-xs">
+                                <p className="text-muted-foreground mt-1 text-xs tabular-nums">
                                     {summary.findingsCount} findings
                                     {summary.durationMs === null
                                         ? ''
-                                        : ` · ${String(summary.durationMs)} ms`}
+                                        : ` · ${formatDurationMs(summary.durationMs)}`}
                                 </p>
                                 {summary.error ? (
                                     <p className="text-destructive mt-1 line-clamp-2 text-xs">
@@ -144,12 +146,17 @@ export function SecurityResultsPane({
                             <p className="text-xs font-semibold tracking-wide uppercase">
                                 Layer efficiency (dive)
                             </p>
-                            <p className="text-muted-foreground mt-1 text-xs">
-                                score {layerEfficiency.efficiencyScore ?? 'n/a'}{' '}
+                            <p className="text-muted-foreground mt-1 text-xs tabular-nums">
+                                score{' '}
+                                {formatPercent(
+                                    layerEfficiency.efficiencyScore,
+                                    { scale: 'percent', fallback: 'n/a' }
+                                )}{' '}
                                 · wasted{' '}
-                                {layerEfficiency.estimatedWastedPercent ??
-                                    'n/a'}
-                                %
+                                {formatPercent(
+                                    layerEfficiency.estimatedWastedPercent,
+                                    { scale: 'percent', fallback: 'n/a' }
+                                )}
                             </p>
                         </div>
                     ) : null}

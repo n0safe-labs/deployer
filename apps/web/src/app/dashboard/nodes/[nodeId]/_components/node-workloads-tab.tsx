@@ -8,7 +8,8 @@ import type {
 } from '@deployer/contracts-entities'
 
 import { EmptyState } from '@/components/dashboard'
-import { PageError, PageLoading } from '@/components/dashboard/PageStates'
+import { DeferredLoading } from '@/components/dashboard/DeferredLoading'
+import { PageError } from '@/components/dashboard/PageStates'
 import { Status } from '@/components/dashboard/status/Status'
 import {
     DataTableShell,
@@ -205,7 +206,7 @@ export function NodeWorkloadsTab({
                     action={{ label: 'Open the fleet', href: AuthDashboardNodes() }}
                 />
             ) : isLoading ? (
-                <PageLoading shape="table" rows={4} />
+                <DeferredLoading busy shape="table" rows={4} />
             ) : error ? (
                 <PageError
                     title="Could not read this node's resources"
@@ -255,6 +256,10 @@ export function NodeWorkloadsTab({
                                 compact
                                 title="No tasks on this node"
                                 reason="Tasks appear when a Swarm service places a container here."
+                                action={{
+                                    label: 'Open services',
+                                    href: AuthDashboardServices(),
+                                }}
                             />
                         }
                     />

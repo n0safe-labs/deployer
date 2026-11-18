@@ -24,6 +24,7 @@ export default AuthDashboardOperationsDelivery.Route(
                     eyebrow="Operations"
                     title="Delivery"
                     description={DELIVERY_FRAME_DESCRIPTION}
+                    shape="cards"
                 />
             ),
             loader: async ({ queryClient }) => {

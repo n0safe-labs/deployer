@@ -11,15 +11,11 @@ import {
     CardHeader,
     CardTitle,
 } from '@n0safe-labs/ui/components/shadcn/card'
-import {
-    Table,
-    TableBody,
-    TableCell,
-    TableHead,
-    TableHeader,
-    TableRow,
-} from '@n0safe-labs/ui/components/shadcn/table'
 
+import {
+    DataTableShell,
+    type DataTableColumn,
+} from '@/components/data-table/DataTableShell'
 import { useProvisionServiceDnsRecord } from '@/domains/service/hooks'
 import {
     getErrorMessage,
@@ -51,6 +47,58 @@ export function DnsRecordsCard({
     records: readonly DnsRecordRow[]
 }) {
     const provision = useProvisionServiceDnsRecord()
+    const columns: readonly DataTableColumn<DnsRecordRow>[] = [
+        {
+            id: 'name',
+            header: 'Name',
+            priority: 1,
+            cell: (record) => (
+                <span className="font-mono text-sm">{record.name}</span>
+            ),
+        },
+        {
+            id: 'type',
+            header: 'Type',
+            priority: 2,
+            cell: (record) => <Badge variant="outline">{record.type}</Badge>,
+        },
+        {
+            id: 'content',
+            header: 'Content',
+            priority: 3,
+            cell: (record) => (
+                <span
+                    className="text-muted-foreground block max-w-64 truncate font-mono text-sm"
+                    title={record.content}
+                >
+                    {record.content}
+                </span>
+            ),
+        },
+        {
+            id: 'ttl',
+            header: 'TTL',
+            align: 'end',
+            priority: 4,
+            cell: (record) => (
+                <span className="text-muted-foreground text-sm">
+                    {record.ttl}
+                </span>
+            ),
+        },
+        {
+            id: 'proxy',
+            header: 'Proxy',
+            priority: 5,
+            cell: (record) =>
+                record.proxied ? (
+                    <Badge variant="secondary">proxied</Badge>
+                ) : (
+                    <Badge variant="outline">DNS only</Badge>
+                ),
+        },
+    ]
+
     return (
         <Card>
             <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
@@ -90,63 +138,21 @@ export function DnsRecordsCard({
                 ) : null}
             </CardHeader>
             <CardContent>
-                {records.length === 0 ? (
-                    <p className="text-muted-foreground py-6 text-center text-sm">
-                        {zoneId
-                            ? 'No records found in this zone, or the provider is unreachable. Check the provider account under Network → DNS.'
-                            : 'No zone resolved yet. Pick a provider and zone above (or set them on the project) to see records.'}
-                    </p>
-                ) : (
-                    <div className="overflow-x-auto">
-                        <Table>
-                            <TableHeader>
-                                <TableRow>
-                                    <TableHead>Name</TableHead>
-                                    <TableHead>Type</TableHead>
-                                    <TableHead>Content</TableHead>
-                                    <TableHead className="text-right">
-                                        TTL
-                                    </TableHead>
-                                    <TableHead>Proxy</TableHead>
-                                </TableRow>
-                            </TableHeader>
-                            <TableBody>
-                                {records.map((r) => (
-                                    <TableRow key={r.id}>
-                                        <TableCell className="font-mono text-sm">
-                                            {r.name}
-                                        </TableCell>
-                                        <TableCell>
-                                            <Badge variant="outline">
-                                                {r.type}
-                                            </Badge>
-                                        </TableCell>
-                                        <TableCell
-                                            className="text-muted-foreground max-w-64 truncate font-mono text-sm"
-                                            title={r.content}
-                                        >
-                                            {r.content}
-                                        </TableCell>
-                                        <TableCell className="text-muted-foreground text-right text-sm">
-                                            {r.ttl}
-                                        </TableCell>
-                                        <TableCell>
-                                            {r.proxied ? (
-                                                <Badge variant="secondary">
-                                                    proxied
-                                                </Badge>
-                                            ) : (
-                                                <Badge variant="outline">
-                                                    DNS only
-                                                </Badge>
-                                            )}
-                                        </TableCell>
-                                    </TableRow>
-                                ))}
-                            </TableBody>
-                        </Table>
-                    </div>
-                )}
+                <DataTableShell
+                    label="DNS records"
+                    caption={`Records currently published in ${zoneName || 'the selected zone'}.`}
+                    rows={records}
+                    columns={columns}
+                    rowKey={(record) => record.id}
+                    mobileFamily="A"
+                    empty={
+                        <p className="text-muted-foreground text-sm">
+                            {zoneId
+                                ? 'No records found in this zone, or the provider is unreachable. Check the provider account under Network → DNS.'
+                                : 'No zone resolved yet. Pick a provider and zone above (or set them on the project) to see records.'}
+                        </p>
+                    }
+                />
             </CardContent>
         </Card>
     )

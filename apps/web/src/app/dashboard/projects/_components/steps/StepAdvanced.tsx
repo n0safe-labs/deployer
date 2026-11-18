@@ -60,6 +60,7 @@ function EnvRowEditor({
             {items.map((entry, i) => (
                 <div key={i} className="flex items-center gap-1.5">
                     <Input
+                        aria-label={`Variable ${String(i + 1)} name`}
                         value={entry.key}
                         onChange={(e) => {
                             const nv = [...items]
@@ -73,6 +74,7 @@ function EnvRowEditor({
                     />
                     <span className="text-muted-foreground">=</span>
                     <Input
+                        aria-label={`Variable ${String(i + 1)} value`}
                         value={entry.value}
                         onChange={(e) => {
                             const nv = [...items]
@@ -354,7 +356,10 @@ export function StepAdvanced({ form }: { form: CreateServiceFormApi }) {
                                 name="advanced.resourceLimits.memory"
                                 children={(f) => (
                                     <Field>
-                                        <FieldLabel className="flex items-center gap-1 text-xs">
+                                        <FieldLabel
+                                            htmlFor="advanced-memory-limit"
+                                            className="flex items-center gap-1 text-xs"
+                                        >
                                             <MemoryStick className="size-3" />{' '}
                                             Memory limit
                                         </FieldLabel>
@@ -364,7 +369,7 @@ export function StepAdvanced({ form }: { form: CreateServiceFormApi }) {
                                                 f.handleChange(v || undefined)
                                             }}
                                         >
-                                            <SelectTrigger>
+                                            <SelectTrigger id="advanced-memory-limit">
                                                 <SelectValue placeholder="No limit" />
                                             </SelectTrigger>
                                             <SelectContent>
@@ -393,7 +398,10 @@ export function StepAdvanced({ form }: { form: CreateServiceFormApi }) {
                                 name="advanced.resourceLimits.cpu"
                                 children={(f) => (
                                     <Field>
-                                        <FieldLabel className="flex items-center gap-1 text-xs">
+                                        <FieldLabel
+                                            htmlFor="advanced-cpu-limit"
+                                            className="flex items-center gap-1 text-xs"
+                                        >
                                             <Cpu className="size-3" /> CPU limit
                                         </FieldLabel>
                                         <Select
@@ -402,7 +410,7 @@ export function StepAdvanced({ form }: { form: CreateServiceFormApi }) {
                                                 f.handleChange(v || undefined)
                                             }}
                                         >
-                                            <SelectTrigger>
+                                            <SelectTrigger id="advanced-cpu-limit">
                                                 <SelectValue placeholder="No limit" />
                                             </SelectTrigger>
                                             <SelectContent>

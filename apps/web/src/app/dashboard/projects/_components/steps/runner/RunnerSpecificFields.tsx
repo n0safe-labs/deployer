@@ -23,10 +23,13 @@ import type {
 import type { useRunnerDetection } from '../runner-detection-context'
 
 const Req = () => (
-    <span className="text-destructive" aria-hidden="true">
-        {' '}
-        *
-    </span>
+    <>
+        <span className="text-destructive" aria-hidden="true">
+            {' '}
+            *
+        </span>
+        <span className="sr-only">(required)</span>
+    </>
 )
 
 export function RunnerSpecificFields({
@@ -51,11 +54,12 @@ export function RunnerSpecificFields({
                                 undefined
                             }
                         >
-                            <FieldLabel>
+                            <FieldLabel htmlFor="runner-start-command">
                                 Start command
                                 <Req />
                             </FieldLabel>
                             <AutocompleteField
+                                id="runner-start-command"
                                 value={f.state.value ?? ''}
                                 onChange={(v) => {
                                     f.handleChange(v)
@@ -102,11 +106,12 @@ export function RunnerSpecificFields({
                         name="runner.config.namespace"
                         children={(f) => (
                             <Field>
-                                <FieldLabel>
+                                <FieldLabel htmlFor="runner-namespace">
                                     Namespace
                                     <Req />
                                 </FieldLabel>
                                 <AutocompleteField
+                                    id="runner-namespace"
                                     value={f.state.value}
                                     onChange={(v) => {
                                         f.handleChange(v)
@@ -136,11 +141,12 @@ export function RunnerSpecificFields({
                         name="runner.config.deploymentName"
                         children={(f) => (
                             <Field>
-                                <FieldLabel>
+                                <FieldLabel htmlFor="runner-deployment-name">
                                     Deployment name
                                     <Req />
                                 </FieldLabel>
                                 <RequiredInput
+                                    id="runner-deployment-name"
                                     value={f.state.value}
                                     onChange={(v) => {
                                         f.handleChange(v)
@@ -157,8 +163,11 @@ export function RunnerSpecificFields({
                         name="runner.config.replicas"
                         children={(f) => (
                             <Field>
-                                <FieldLabel>Replicas</FieldLabel>
+                                <FieldLabel htmlFor="runner-replicas">
+                                    Replicas
+                                </FieldLabel>
                                 <NumberField
+                                    id="runner-replicas"
                                     value={f.state.value}
                                     onChange={(v) => {
                                         f.handleChange(v)
@@ -176,8 +185,11 @@ export function RunnerSpecificFields({
                         name="runner.config.serviceAccountName"
                         children={(f) => (
                             <Field>
-                                <FieldLabel>Service account</FieldLabel>
+                                <FieldLabel htmlFor="runner-service-account">
+                                    Service account
+                                </FieldLabel>
                                 <Input
+                                    id="runner-service-account"
                                     value={f.state.value}
                                     onChange={(e) => {
                                         f.handleChange(e.target.value)
@@ -196,11 +208,12 @@ export function RunnerSpecificFields({
                         name="runner.config.jobName"
                         children={(f) => (
                             <Field>
-                                <FieldLabel>
+                                <FieldLabel htmlFor="runner-job-name">
                                     Job name
                                     <Req />
                                 </FieldLabel>
                                 <RequiredInput
+                                    id="runner-job-name"
                                     value={f.state.value}
                                     onChange={(v) => {
                                         f.handleChange(v)
@@ -217,11 +230,12 @@ export function RunnerSpecificFields({
                         name="runner.config.datacenter"
                         children={(f) => (
                             <Field>
-                                <FieldLabel>
+                                <FieldLabel htmlFor="runner-datacenter">
                                     Datacenter
                                     <Req />
                                 </FieldLabel>
                                 <AutocompleteField
+                                    id="runner-datacenter"
                                     value={f.state.value}
                                     onChange={(v) => {
                                         f.handleChange(v)
@@ -242,8 +256,11 @@ export function RunnerSpecificFields({
                         name="runner.config.nomadNamespace"
                         children={(f) => (
                             <Field>
-                                <FieldLabel>Nomad namespace</FieldLabel>
+                                <FieldLabel htmlFor="runner-nomad-namespace">
+                                    Nomad namespace
+                                </FieldLabel>
                                 <Input
+                                    id="runner-nomad-namespace"
                                     value={f.state.value}
                                     onChange={(e) => {
                                         f.handleChange(e.target.value)
@@ -262,11 +279,12 @@ export function RunnerSpecificFields({
                         name="runner.config.queueName"
                         children={(f) => (
                             <Field>
-                                <FieldLabel>
+                                <FieldLabel htmlFor="runner-queue-name">
                                     Queue name
                                     <Req />
                                 </FieldLabel>
                                 <AutocompleteField
+                                    id="runner-queue-name"
                                     value={f.state.value}
                                     onChange={(v) => {
                                         f.handleChange(v)
@@ -295,8 +313,11 @@ export function RunnerSpecificFields({
                         name="runner.config.concurrency"
                         children={(f) => (
                             <Field>
-                                <FieldLabel>Concurrency</FieldLabel>
+                                <FieldLabel htmlFor="runner-concurrency">
+                                    Concurrency
+                                </FieldLabel>
                                 <NumberField
+                                    id="runner-concurrency"
                                     value={f.state.value}
                                     onChange={(v) => {
                                         f.handleChange(v)
@@ -314,8 +335,11 @@ export function RunnerSpecificFields({
                         name="runner.config.maxRetries"
                         children={(f) => (
                             <Field>
-                                <FieldLabel>Max retries</FieldLabel>
+                                <FieldLabel htmlFor="runner-max-retries">
+                                    Max retries
+                                </FieldLabel>
                                 <NumberField
+                                    id="runner-max-retries"
                                     value={f.state.value}
                                     onChange={(v) => {
                                         f.handleChange(v)
@@ -338,11 +362,12 @@ export function RunnerSpecificFields({
                         name="runner.config.outputDir"
                         children={(f) => (
                             <Field>
-                                <FieldLabel>
+                                <FieldLabel htmlFor="runner-output-dir">
                                     Output directory
                                     <Req />
                                 </FieldLabel>
                                 <AutocompleteField
+                                    id="runner-output-dir"
                                     value={f.state.value}
                                     onChange={(v) => {
                                         f.handleChange(v)
@@ -374,11 +399,12 @@ export function RunnerSpecificFields({
                         name="runner.config.indexFile"
                         children={(f) => (
                             <Field>
-                                <FieldLabel>
+                                <FieldLabel htmlFor="runner-index-file">
                                     Index file
                                     <Req />
                                 </FieldLabel>
                                 <AutocompleteField
+                                    id="runner-index-file"
                                     value={f.state.value}
                                     onChange={(v) => {
                                         f.handleChange(v)
@@ -407,8 +433,11 @@ export function RunnerSpecificFields({
                         name="runner.config.errorPage"
                         children={(f) => (
                             <Field>
-                                <FieldLabel>Error page</FieldLabel>
+                                <FieldLabel htmlFor="runner-error-page">
+                                    Error page
+                                </FieldLabel>
                                 <Input
+                                    id="runner-error-page"
                                     value={f.state.value}
                                     onChange={(e) => {
                                         f.handleChange(e.target.value)

@@ -5,7 +5,7 @@ import { ArrowUpRight } from 'lucide-react'
 import { EmptyState, PageHeader, ScopeLabel } from '@/components/dashboard'
 import { useNodeStatus } from '@/domains/setup/hooks'
 import { useCan } from '@/lib/access/permissions'
-import { AuthDashboardNodesNodeId } from '@/routes'
+import { AuthDashboardNodesNodeId, AuthDashboardSettings } from '@/routes'
 
 import { DatabaseTestCard } from './_components/database-test-card'
 import { SettingsSection } from './_components/field'
@@ -38,6 +38,10 @@ function SettingsNodePage() {
                     variant="denied"
                     capability="settings:manage"
                     reason="Only an account holding this capability can change the node's configuration file."
+                    action={{
+                        label: 'Back to settings',
+                        href: AuthDashboardSettings(),
+                    }}
                 />
             ) : (
                 <>

@@ -27,7 +27,7 @@ import {
     useDeploymentLogs,
     useDeploymentStream,
 } from '@/domains/deployment/hooks'
-import { formatDateTime } from '@/lib/format/date'
+import { formatClock } from '@/lib/format/date'
 
 import { InlineError } from '../../../../../_components/workload/WorkloadStates'
 import { isInProgress } from '../../../../../_utils/workload'
@@ -96,7 +96,7 @@ export function DeploymentLogsViewer({
         () =>
             displayedLogs.map(
                 (l) =>
-                    `${formatDateTime(l.timestamp)} [${l.level}]${l.phase ? ` [${l.phase}]` : ''} ${l.message}`
+                    `${formatClock(l.timestamp)} [${l.level}]${l.phase ? ` [${l.phase}]` : ''} ${l.message}`
             ),
         [displayedLogs]
     )
@@ -220,7 +220,7 @@ export function DeploymentLogsViewer({
                 >
                     {query.isLoading
                         ? 'Loading…'
-                        : `${String(displayedLogs.length)} line${displayedLogs.length === 1 ? '' : 's'}${query.data?.hasMore ? ' · history window full' : ''}`}
+                        : `${String(displayedLogs.length)} line${displayedLogs.length === 1 ? '' : 's'} · times in UTC${query.data?.hasMore ? ' · history window full' : ''}`}
                 </span>
                 {running ? (
                     <Freshness
@@ -277,16 +277,13 @@ export function DeploymentLogsViewer({
                     aria-label="Deployment logs"
                     className={`border-border/60 max-h-96 overflow-auto rounded-md border bg-[#070b14] p-3 font-mono text-xs ${wrap ? 'break-words whitespace-pre-wrap' : 'whitespace-pre'}`}
                 >
-                    {displayedLogs.map((l, index) => (
+                    {displayedLogs.map((l) => (
                         <p
                             key={l.id}
                             className={LEVEL_CLASS[l.level] ?? 'text-slate-100'}
                         >
                             <span className="text-slate-400">
-                                {lines[index]?.slice(
-                                    0,
-                                    formatDateTime(l.timestamp).length
-                                )}
+                                {formatClock(l.timestamp)}
                             </span>{' '}
                             <span className="uppercase">[{l.level}]</span>{' '}
                             {l.phase ? (

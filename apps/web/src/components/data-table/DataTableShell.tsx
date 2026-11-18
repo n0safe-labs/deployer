@@ -15,8 +15,10 @@ import {
     TableRow,
 } from '@n0safe-labs/ui/components/shadcn/table'
 
+import { useDeferredBusy } from '@/components/dashboard/DeferredLoading'
 import { FilteredEmptyState } from '@/components/dashboard/EmptyState'
-import { getErrorMessage } from '@/lib/orpc/typed-errors'
+import { PageError, StaleMarker } from '@/components/dashboard/PageStates'
+import { failureCopy, isRecoverable } from '@/lib/orpc/failure'
 import { cn } from '@/lib/utils'
 
 /** Sort state owned by the caller (the URL); the shell only renders it. */
@@ -182,8 +184,11 @@ function sortIcon(
 /**
  * The one table renderer for list pages: caption, `scope="col"`, `aria-sort`,
  * labelled focusable scroll region, density, selection, offset pager, card
- * projection below `md`, and the five states declared once instead of
- * re-invented per route. Header survives every state, so the page never jumps.
+ * projection below `md`, and the six states declared once instead of
+ * re-invented per route (first load, empty, filtered-empty, first-load failure,
+ * stale-after-failed-refresh, rows). Header survives every state, so the page
+ * never jumps, and a failed refetch over existing rows says so instead of
+ * reading as fresh data.
  */
 export function DataTableShell<T>({
     label,
@@ -223,7 +228,20 @@ export function DataTableShell<T>({
 
     const isEmpty = rows.length === 0
     const showError = Boolean(error) && isEmpty
+    /**
+     * Rows on screen whose last refresh failed. They stay (they are still the
+     * newest successful read) but must stop reading as current data
+     * (wave-4/27 §4 defect 2, §6 acceptance 4).
+     */
+    const showStale = Boolean(error) && !isEmpty
+    const copy = error ? failureCopy(error, label.toLowerCase()) : null
+    const errorCopy = showError ? copy : null
+    /** A 403 needs a capability, not another click; every other failure retries. */
+    const canRetry = copy === null || isRecoverable(copy.action)
     const showSkeleton = isLoading && isEmpty
+    // A read that settles inside 180 ms paints rows with no skeleton flash; the
+    // reserve keeps its exact height meanwhile (wave-4/26 §3 D15).
+    const skeletonVisible = useDeferredBusy(showSkeleton)
     const showEmpty = isEmpty && !showError && !showSkeleton
 
     const selectable = selection
@@ -298,22 +316,15 @@ export function DataTableShell<T>({
     const errorCell = (
         <TableRow className="hover:bg-transparent">
             <TableCell colSpan={columnCount} className="whitespace-normal">
-                <div
-                    role="alert"
-                    className="border-destructive/40 bg-destructive/5 mx-auto flex min-h-64 max-w-xl flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3"
-                >
-                    <div>
-                        <p className="text-sm font-medium">
-                            Could not load {label.toLowerCase()}.
-                        </p>
-                        <p className="text-muted-foreground text-sm">
-                            {getErrorMessage(error)}
-                        </p>
-                    </div>
-                    {onRetry ? (
-                        <Button size="sm" variant="outline" onClick={onRetry}>
-                            Try again
-                        </Button>
+                <div className="mx-auto max-w-xl px-4 py-6">
+                    {errorCopy ? (
+                        <PageError
+                            register="blocked"
+                            title={errorCopy.title}
+                            message={errorCopy.message}
+                            retryLabel={errorCopy.actionLabel}
+                            onRetry={canRetry ? onRetry : undefined}
+                        />
                     ) : null}
                 </div>
             </TableCell>
@@ -528,26 +539,24 @@ export function DataTableShell<T>({
             data-pending={isFetching ? '' : undefined}
         >
             {showCards ? (
-                <div className="grid gap-2 md:hidden">
+                <div
+                    className={cn(
+                        'grid gap-2 md:hidden',
+                        showSkeleton &&
+                            !skeletonVisible &&
+                            'opacity-0 transition-opacity'
+                    )}
+                >
                     {showError ? (
-                        <div
-                            role="alert"
-                            className="border-destructive/40 bg-destructive/5 space-y-2 rounded-xl border px-4 py-3"
-                        >
-                            <p className="text-sm font-medium">
-                                Could not load {label.toLowerCase()}.
-                            </p>
-                            <p className="text-muted-foreground text-sm">
-                                {getErrorMessage(error)}
-                            </p>
-                            {onRetry ? (
-                                <Button
-                                    size="sm"
-                                    variant="outline"
-                                    onClick={onRetry}
-                                >
-                                    Try again
-                                </Button>
+                        <div className="px-1 py-4">
+                            {errorCopy ? (
+                                <PageError
+                                    register="blocked"
+                                    title={errorCopy.title}
+                                    message={errorCopy.message}
+                                    retryLabel={errorCopy.actionLabel}
+                                    onRetry={canRetry ? onRetry : undefined}
+                                />
                             ) : null}
                         </div>
                     ) : showEmpty ? (
@@ -557,6 +566,10 @@ export function DataTableShell<T>({
                     )}
                     {cards}
                 </div>
+            ) : null}
+
+            {showStale ? (
+                <StaleMarker onRetry={canRetry ? onRetry : undefined} />
             ) : null}
 
             <div
@@ -569,7 +582,10 @@ export function DataTableShell<T>({
                     'focus-visible:outline-ring max-w-full overflow-auto rounded-xl focus-visible:outline-2 focus-visible:-outline-offset-2',
                     showCards && 'hidden md:block',
                     stickyHeader && 'max-h-[70vh]',
-                    isFetching && 'opacity-60 transition-opacity',
+                    isFetching && !showSkeleton && 'opacity-60 transition-opacity',
+                    showSkeleton &&
+                        !skeletonVisible &&
+                        'opacity-0 transition-opacity',
                     density === 'compact'
                         ? '[--table-head-height:2rem] [--table-row-height:2rem]'
                         : '[--table-head-height:2.25rem] [--table-row-height:2.5rem]'

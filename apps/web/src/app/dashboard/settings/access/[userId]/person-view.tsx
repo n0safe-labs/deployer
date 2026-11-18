@@ -8,7 +8,8 @@ import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import type { User } from '@deployer/identity-contracts'
 
 import { EmptyState, PageFrame } from '@/components/dashboard'
-import { PageError, PageLoading } from '@/components/dashboard/PageStates'
+import { DeferredLoading } from '@/components/dashboard/DeferredLoading'
+import { PageError } from '@/components/dashboard/PageStates'
 import { useManagedRoles } from '@/domains/roles/hooks'
 import { useUser } from '@/domains/user/hooks'
 import { useCan, useCapabilities } from '@/lib/access/permissions'
@@ -95,6 +96,10 @@ function PersonContent({ userId }: { userId: string }) {
                     variant="denied"
                     capability="user:get"
                     reason="Reading one account is an account-administration read."
+                    action={{
+                        label: 'Back to people',
+                        href: AuthDashboardSettingsAccess(),
+                    }}
                 />
             </PageFrame>
         )
@@ -110,6 +115,10 @@ function PersonContent({ userId }: { userId: string }) {
                 <EmptyState
                     title="Person not found"
                     reason="That address does not name an account."
+                    action={{
+                        label: 'Back to people',
+                        href: AuthDashboardSettingsAccess(),
+                    }}
                 />
             </PageFrame>
         )
@@ -122,7 +131,7 @@ function PersonContent({ userId }: { userId: string }) {
                 eyebrow="Settings · Access"
                 title="Person"
             >
-                <PageLoading shape="detail" rows={3} />
+                <DeferredLoading busy shape="detail" rows={3} />
             </PageFrame>
         )
     }
@@ -154,6 +163,10 @@ function PersonContent({ userId }: { userId: string }) {
                 <EmptyState
                     title="Person not found"
                     reason="The account may have been removed."
+                    action={{
+                        label: 'Back to people',
+                        href: AuthDashboardSettingsAccess(),
+                    }}
                 />
             </PageFrame>
         )

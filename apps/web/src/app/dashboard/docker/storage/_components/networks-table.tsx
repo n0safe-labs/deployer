@@ -137,7 +137,8 @@ export function NetworksTable({
             empty={
                 <EmptyState
                     title="No networks on this node"
-                    reason="Docker normally always has bridge, host and none. An empty list usually means the engine could not be read."
+                    reason="No user-defined network exists yet. Docker's built-in bridge, host and none are listed separately below and always exist."
+                    docs="storage"
                 />
             }
             filtered={{

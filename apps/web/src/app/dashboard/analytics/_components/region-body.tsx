@@ -1,5 +1,6 @@
 'use client'
 
+import { useDeferredBusy } from '@/components/dashboard/DeferredLoading'
 import { PageError } from '@/components/dashboard/PageStates'
 import { ContentReserve } from '@/components/dashboard/Skeletons'
 
@@ -30,8 +31,20 @@ export function RegionBody({
     rows?: number
     children: ReactNode
 }) {
+    const shown = useDeferredBusy(loading)
     if (loading)
-        return <ContentReserve shape="detail" count={rows} label={label} />
+        return (
+            <div
+                aria-hidden={!shown || undefined}
+                className={shown ? 'opacity-100' : 'opacity-0'}
+            >
+                <ContentReserve
+                    shape="detail"
+                    count={rows}
+                    label={label}
+                />
+            </div>
+        )
     if (error)
         return (
             <PageError

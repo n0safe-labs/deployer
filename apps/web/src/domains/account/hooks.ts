@@ -519,28 +519,6 @@ export function useAgentHosts(): AccountResource<AgentHostSummary[]> {
 // Formatting helpers (shared by every surface that renders these resources)
 // ---------------------------------------------------------------------------
 
-/** Human-readable "3 minutes ago", or `fallback` for absent/invalid values. */
-export function relativeTime(
-    value: Date | string | null | undefined,
-    fallback = 'never'
-): string {
-    if (!value) return fallback
-    const date = value instanceof Date ? value : new Date(value)
-    if (Number.isNaN(date.getTime())) return fallback
-
-    const diffMs = date.getTime() - Date.now()
-    const abs = Math.abs(diffMs)
-    const minute = 60_000
-    const hour = 60 * minute
-    const day = 24 * hour
-
-    const fmt = new Intl.RelativeTimeFormat('en', { numeric: 'auto' })
-    if (abs < minute) return fmt.format(Math.round(diffMs / 1000), 'second')
-    if (abs < hour) return fmt.format(Math.round(diffMs / minute), 'minute')
-    if (abs < day) return fmt.format(Math.round(diffMs / hour), 'hour')
-    return fmt.format(Math.round(diffMs / day), 'day')
-}
-
 /** True when the value is a date in the past. */
 export function isExpired(value: Date | string | null | undefined): boolean {
     if (!value) return false

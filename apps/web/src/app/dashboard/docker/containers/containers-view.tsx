@@ -1,7 +1,6 @@
 'use client'
 
 import { useCallback, useMemo, useState } from 'react'
-import { toast } from 'sonner'
 
 import { EmptyState, PageFrame, StatusDot } from '@/components/dashboard'
 import { StaleMarker } from '@/components/dashboard/PageStates'
@@ -9,7 +8,9 @@ import { Time } from '@/components/dashboard/relative-time'
 import { useDockerRuntimeSseState } from '@/domains/docker/hooks'
 import { formatNumber } from '@/lib/format'
 import { formatSort, parseSort, useListQuery } from '@/lib/query'
+import { AuthDashboardProjects } from '@/routes'
 
+import { useDockerNode } from '../_components/docker-node-context'
 import { ContainersActionConfirm } from './_components/containers-action-confirm'
 import { ContainersBulkBar } from './_components/containers-bulk-bar'
 import { ContainersTable } from './_components/containers-table'
@@ -54,6 +55,9 @@ export function ContainersView() {
         () => new Set()
     )
     const sse = useDockerRuntimeSseState()
+    // The fleet read is already in the docker layout (`DockerScopeNotice`); the
+    // empty state names the same node the header does.
+    const { nodeName } = useDockerNode()
 
     const data = useContainersData()
     const { rows: allRows, refetch } = data
@@ -114,14 +118,10 @@ export function ContainersView() {
                 new Set([...previous].filter((id) => !ids.includes(id)))
         )
     }, [])
+    // A failed refresh is a read failure: the table's own error row reports it
+    // (§3.4 — no toast without a mutation).
     const refresh = useCallback(async () => {
-        try {
-            await refetch()
-        } catch {
-            toast.error('Could not refresh containers', {
-                description: 'The Docker engine did not answer.',
-            })
-        }
+        await refetch().catch(() => undefined)
     }, [refetch])
 
     const actions = useContainerActions({
@@ -239,13 +239,11 @@ export function ContainersView() {
                     empty={
                         <EmptyState
                             title="No containers on this node"
-                            reason="Containers started by Docker or by a deployment show up here as soon as they exist."
-                            scope="This list reads the engine you are connected to."
+                            reason="Containers started by Docker or by a deployment show up here as soon as they exist. Deploy a service, or start one directly on the engine."
+                            scope={`on ${nodeName}`}
                             action={{
-                                label: 'Refresh',
-                                onClick: () => {
-                                    void refresh()
-                                },
+                                label: 'Open projects',
+                                href: AuthDashboardProjects(),
                             }}
                         />
                     }

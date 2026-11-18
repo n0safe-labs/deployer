@@ -12,13 +12,14 @@ import type {
     NodePresence,
     NodeScheduling,
 } from '@/components/dashboard/status/vocabulary'
+import { LIVE_MS, STALE_MS } from '@/lib/format/presence'
 
 export type { NodePresence, NodeScheduling }
 
 /** A node that reported this recently counts as connected (heartbeats are far more frequent). */
-export const NODE_ONLINE_WINDOW_MS = 5 * 60_000
+export const NODE_ONLINE_WINDOW_MS = LIVE_MS
 /** Beyond this silence a node is considered gone rather than late. */
-export const NODE_STALE_WINDOW_MS = 24 * 60 * 60_000
+export const NODE_STALE_WINDOW_MS = STALE_MS
 
 /** The registry row, reduced to what decides presence. */
 export interface RegistryFacts {

@@ -1,6 +1,6 @@
 'use client'
 
-import { useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
 
 import { analyticsEndpoints } from './endpoints'
 
@@ -90,6 +90,9 @@ export function useDeploymentMetrics(
                 },
             }
         ),
+        // `?range=` / `?compare=` keeps the chart on screen and dims it while
+        // the next window streams, instead of dropping back to a reserve.
+        placeholderData: keepPreviousData,
     })
 }
 
@@ -115,6 +118,7 @@ export function useServiceHealth(services?: string[]) {
                 input: { query: { services } },
             }
         ),
+        placeholderData: keepPreviousData,
     })
 }
 

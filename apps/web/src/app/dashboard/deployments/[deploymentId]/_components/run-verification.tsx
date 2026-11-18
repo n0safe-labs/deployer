@@ -6,6 +6,7 @@ import type { Deployment, DeploymentStatus } from '@deployer/contracts-entities'
 
 
 import { Status } from '@/components/dashboard/status/Status'
+import { formatNumber, formatPercent } from '@/lib/format'
 import { formatDuration } from '@/lib/format/time'
 
 import { selectStuckAfterSuccess } from '../../../projects/_utils/stuck-after-success'
@@ -132,10 +133,12 @@ export function RunVerification({
                         </span>
                     ) : (
                         <span className="text-sm tabular-nums">
-                            {`${String(progress.overallPercent)}%`}
+                            {formatPercent(progress.overallPercent, {
+                                scale: 'percent',
+                            })}
                             {progress.completedNodes !== undefined &&
                             progress.totalNodes !== undefined
-                                ? ` · ${String(progress.completedNodes)} of ${String(progress.totalNodes)} nodes`
+                                ? ` · ${formatNumber(progress.completedNodes)} of ${formatNumber(progress.totalNodes)} nodes`
                                 : ''}
                             {progress.etaSeconds === undefined
                                 ? ''

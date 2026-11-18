@@ -1,28 +1,18 @@
 'use client'
 
-import { Check, CircleDashed, KeyRound, RefreshCw, TriangleAlert } from 'lucide-react'
+import { Check, CircleDashed, RefreshCw, TriangleAlert } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 
 import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
-import {
-    Dialog,
-    DialogContent,
-    DialogDescription,
-    DialogFooter,
-    DialogHeader,
-    DialogTitle,
-} from '@n0safe-labs/ui/components/shadcn/dialog'
 
 import { Time } from '@/components/dashboard/relative-time'
 import { useNow } from '@/components/dashboard/use-now'
+import { FormSheet } from '@/components/forms'
 import { useCreateMeshJoinToken } from '@/domains/mesh/hooks'
 import { useCan } from '@/lib/access/permissions'
-import {
-    getErrorMessage,
-    isDefinedORPCError,
-} from '@/lib/orpc/typed-errors'
+import { getErrorMessage, isDefinedORPCError } from '@/lib/orpc/typed-errors'
 
 import { CopyButton } from '../../network/_components/copy-button'
 
@@ -85,8 +75,8 @@ export function AddNodePanel({ meshNodeIds, clusterNodes }: AddNodePanelProps) {
         return (
             <div className="text-muted-foreground flex items-start gap-2 rounded-md border p-3 text-sm">
                 <TriangleAlert className="mt-0.5 size-4 shrink-0" />
-                Read-only: issuing a join token needs the platform
-                administrator capability.
+                Read-only: issuing a join token needs the platform administrator
+                capability.
             </div>
         )
     }
@@ -234,8 +224,8 @@ export function AddNodePanel({ meshNodeIds, clusterNodes }: AddNodePanelProps) {
                     ))}
                 </ul>
                 <p className="text-muted-foreground text-xs">
-                    Nothing after two minutes usually means UDP 51820 is blocked,
-                    the clock is skewed, or Docker is older than 24.
+                    Nothing after two minutes usually means UDP 51820 is
+                    blocked, the clock is skewed, or Docker is older than 24.
                 </p>
             </div>
 
@@ -283,33 +273,23 @@ export function AddNodeDialog({
 }: AddNodePanelProps & { open: boolean; onClose: () => void }) {
     if (!open) return null
     return (
-        <Dialog
+        <FormSheet
             open
             onOpenChange={(next) => {
                 if (!next) onClose()
             }}
+            title="Add a node"
+            description="A fresh machine needs only this token. It carries the swarm's credential, is shown once and expires after 15 minutes."
+            footer={
+                <Button type="button" variant="outline" onClick={onClose}>
+                    Close
+                </Button>
+            }
         >
-            <DialogContent className="sm:max-w-2xl">
-                <DialogHeader>
-                    <DialogTitle className="flex items-center gap-2">
-                        <KeyRound className="size-5" /> Add a node
-                    </DialogTitle>
-                    <DialogDescription>
-                        A fresh machine needs only this token. It carries the
-                        swarm&apos;s credential, is shown once and expires after
-                        15 minutes.
-                    </DialogDescription>
-                </DialogHeader>
-                <AddNodePanel
-                    meshNodeIds={meshNodeIds}
-                    clusterNodes={clusterNodes}
-                />
-                <DialogFooter>
-                    <Button type="button" variant="outline" onClick={onClose}>
-                        Close
-                    </Button>
-                </DialogFooter>
-            </DialogContent>
-        </Dialog>
+            <AddNodePanel
+                meshNodeIds={meshNodeIds}
+                clusterNodes={clusterNodes}
+            />
+        </FormSheet>
     )
 }

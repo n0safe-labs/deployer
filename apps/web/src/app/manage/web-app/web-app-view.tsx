@@ -27,9 +27,11 @@ import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import { Input } from '@n0safe-labs/ui/components/shadcn/input'
 import { Skeleton } from '@n0safe-labs/ui/components/shadcn/skeleton'
 
+import { DeferredLoading } from '@/components/dashboard/DeferredLoading'
 import { EmptyState } from '@/components/dashboard/EmptyState'
-import { PageError, PageLoading } from '@/components/dashboard/PageStates'
+import { PageError } from '@/components/dashboard/PageStates'
 import { StatusDot, type StatusTone } from '@/components/dashboard/status'
+import { DecisionDialog } from '@/components/forms'
 import { PublicShell } from '@/components/public/PublicShell'
 import {
     useDisableManagedWebTunnel,
@@ -145,7 +147,7 @@ function Console() {
 
     const [originInput, setOriginInput] = useState('')
     const [tunnelHostname, setTunnelHostname] = useState('')
-    const [confirmRemoveTunnel, setConfirmRemoveTunnel] = useState(false)
+    const [removeTunnelOpen, setRemoveTunnelOpen] = useState(false)
 
     const state = data
     const enabled = state?.enabled ?? false
@@ -228,7 +230,7 @@ function Console() {
             }
         >
             {isLoading && state === undefined ? (
-                <PageLoading shape="detail" rows={3} />
+                <DeferredLoading busy shape="detail" rows={3} />
             ) : null}
 
             {isError ? (
@@ -415,36 +417,14 @@ function Console() {
                                         {state.tunnel.hostname}
                                     </code>
                                     <Button
-                                        variant={
-                                            confirmRemoveTunnel
-                                                ? 'destructive'
-                                                : 'outline'
-                                        }
+                                        variant="outline"
                                         disabled={busy}
                                         onClick={() => {
-                                            if (!confirmRemoveTunnel) {
-                                                setConfirmRemoveTunnel(true)
-                                                window.setTimeout(() => {
-                                                    setConfirmRemoveTunnel(false)
-                                                }, 3000)
-                                                return
-                                            }
-                                            setConfirmRemoveTunnel(false)
-                                            run(
-                                                () =>
-                                                    disableTunnel.mutateAsync(
-                                                        {}
-                                                    ),
-                                                'Tunnel removed — app restarted'
-                                            )
+                                            setRemoveTunnelOpen(true)
                                         }}
                                     >
                                         <Trash2 className="size-4" aria-hidden />
-                                        {disableTunnel.isPending
-                                            ? 'Removing…'
-                                            : confirmRemoveTunnel
-                                              ? 'Click again to confirm'
-                                              : 'Remove tunnel'}
+                                        Remove tunnel
                                     </Button>
                                 </div>
                             )}
@@ -499,6 +479,25 @@ function Console() {
                             )}
                         </div>
                     </section>
+                    {state.tunnel === null ? null : (
+                        <DecisionDialog
+                            open={removeTunnelOpen}
+                            onOpenChange={setRemoveTunnelOpen}
+                            level="consequence"
+                            title="Remove this tunnel?"
+                            objectName={state.tunnel.hostname}
+                            confirmLabel="Remove tunnel"
+                            consequence="the public address stops serving and the tunnel connector is removed. The app keeps running locally; provision a tunnel again to restore the public address."
+                            pending={disableTunnel.isPending}
+                            onConfirm={async () => {
+                                await disableTunnel.mutateAsync({})
+                                setRemoveTunnelOpen(false)
+                                toast.success(
+                                    'Tunnel removed — app restarted'
+                                )
+                            }}
+                        />
+                    )}
                 </>
             )}
         </PublicShell>

@@ -3,6 +3,8 @@ import { page } from '@/lib/server/loader'
 import { prefetch } from '@/lib/server/query'
 import { AuthDashboardDockerActivity } from '@/routes'
 
+import { DockerPageSkeleton } from '../_components/docker-loading-states'
+
 import {
     activityListInput,
     activitySortDirection,
@@ -25,6 +27,12 @@ export default AuthDashboardDockerActivity.Route(
     page(
         {
             cache: { staleTime: 10_000, gcTime: 5 * 60_000 },
+            fallback: (
+                <DockerPageSkeleton
+                    label="Loading runtime activity…"
+                    columns={4}
+                />
+            ),
             loader: async ({ queryClient, props }) => {
                 // The client owns the error: a failed prefetch must not fail the
                 // render — the table's own error state shows it.

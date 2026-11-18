@@ -20,6 +20,7 @@ export default AuthDashboardSettingsAccessRolesNew.Route(
                     eyebrow="Settings · Access · Roles"
                     title="New role"
                     description="A custom platform role. The name is what accounts store, so it cannot change later."
+                    shape="form"
                 />
             ),
         },

@@ -229,6 +229,7 @@ export function DeploymentActivityCard({
                                 bucketWords,
                             })}
                             unit="runs"
+                            axisNote="times in UTC"
                             kind="count"
                             data={rows}
                             series={SERIES}

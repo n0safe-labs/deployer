@@ -10,14 +10,6 @@ import {
     AlertTitle,
 } from '@n0safe-labs/ui/components/shadcn/alert'
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
-import {
-    Dialog,
-    DialogContent,
-    DialogDescription,
-    DialogFooter,
-    DialogHeader,
-    DialogTitle,
-} from '@n0safe-labs/ui/components/shadcn/dialog'
 import { Input } from '@n0safe-labs/ui/components/shadcn/input'
 import { Textarea } from '@n0safe-labs/ui/components/shadcn/textarea'
 
@@ -27,6 +19,7 @@ import {
     parseEnvFile,
     type EnvEntry,
 } from '@/app/dashboard/projects/_utils/env-file'
+import { FormSheet } from '@/components/forms'
 import { downloadText, exportEnvRows, type EnvExport } from '@/lib/export'
 
 /**
@@ -142,32 +135,19 @@ export function EnvEditorToolbar({
                 {visibleEntries.length === 1 ? 'key' : 'keys'}
             </Button>
 
-            <Dialog
+            <FormSheet
                 open={preview !== null}
                 onOpenChange={(isOpen) => {
                     if (!isOpen) setPreview(null)
                 }}
-            >
-                <DialogContent className="sm:max-w-2xl">
-                    <DialogHeader>
-                        <DialogTitle>Export preview</DialogTitle>
-                        <DialogDescription>
-                            Nothing has been written yet. Review the exact file,
-                            then download or copy it.
-                            {preview && preview.secrets > 0
-                                ? ` ${String(preview.secrets)} secret value${preview.secrets === 1 ? '' : 's'} will be written empty.`
-                                : ''}
-                        </DialogDescription>
-                    </DialogHeader>
-                    <div className="space-y-2">
-                        <p className="text-muted-foreground font-mono text-xs break-all">
-                            {preview?.filename}
-                        </p>
-                        <pre className="bg-muted/40 max-h-72 overflow-auto rounded-md border p-3 font-mono text-xs whitespace-pre">
-                            {preview?.text}
-                        </pre>
-                    </div>
-                    <DialogFooter>
+                title="Export preview"
+                description={
+                    preview && preview.secrets > 0
+                        ? `Nothing has been written yet. Review the exact file, then download or copy it. ${String(preview.secrets)} secret value${preview.secrets === 1 ? '' : 's'} will be written empty.`
+                        : 'Nothing has been written yet. Review the exact file, then download or copy it.'
+                }
+                footer={
+                    <>
                         <Button
                             variant="outline"
                             onClick={() => {
@@ -183,9 +163,18 @@ export function EnvEditorToolbar({
                             <Download className="size-4" />
                             Download
                         </Button>
-                    </DialogFooter>
-                </DialogContent>
-            </Dialog>
+                    </>
+                }
+            >
+                <div className="space-y-2">
+                    <p className="text-muted-foreground font-mono text-xs break-all">
+                        {preview?.filename}
+                    </p>
+                    <pre className="bg-muted/40 max-h-72 overflow-auto rounded-md border p-3 font-mono text-xs whitespace-pre">
+                        {preview?.text}
+                    </pre>
+                </div>
+            </FormSheet>
 
             <ImportDialog
                 open={importOpen}
@@ -228,83 +217,15 @@ function ImportDialog({
     const blocked = parsed.entries.length === 0 || parsed.errors.length > 0
 
     return (
-        <Dialog
+        <FormSheet
             open={open}
             onOpenChange={(isOpen) => {
                 if (!isOpen) onClose()
             }}
-        >
-            <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
-                <DialogHeader>
-                    <DialogTitle>Import .env</DialogTitle>
-                    <DialogDescription>
-                        Paste the file contents. Existing keys are overwritten,
-                        new keys are added; nothing is saved until you press
-                        Apply and then Save.
-                    </DialogDescription>
-                </DialogHeader>
-                <div className="space-y-3">
-                    <Textarea
-                        value={text}
-                        onChange={(e) => {
-                            setText(e.target.value)
-                        }}
-                        placeholder={'DATABASE_URL=postgres://…\nAPI_KEY=…'}
-                        aria-label=".env file contents"
-                        className="min-h-40 font-mono text-xs"
-                    />
-                    {parsed.errors.length > 0 ? (
-                        <Alert variant="destructive">
-                            <AlertTitle>
-                                {parsed.errors.length} line
-                                {parsed.errors.length === 1 ? '' : 's'} could
-                                not be read
-                            </AlertTitle>
-                            <AlertDescription>
-                                <p className="mb-1">
-                                    Fix or remove them before applying:
-                                </p>
-                                <pre className="max-h-24 overflow-auto text-xs">
-                                    {parsed.errors.join('\n')}
-                                </pre>
-                            </AlertDescription>
-                        </Alert>
-                    ) : null}
-                    {parsed.duplicates.length > 0 ? (
-                        <p className="text-xs text-amber-600 dark:text-amber-400">
-                            Duplicate keys in the paste:{' '}
-                            {[...new Set(parsed.duplicates)].join(', ')} — the
-                            last value wins.
-                        </p>
-                    ) : null}
-                    {parsed.entries.length > 0 && parsed.errors.length === 0 ? (
-                        <div className="text-muted-foreground text-xs">
-                            <p>
-                                {parsed.entries.length} key
-                                {parsed.entries.length === 1
-                                    ? ''
-                                    : 's'} parsed: {merged.added} new,{' '}
-                                {merged.changed} changed, {merged.unchanged}{' '}
-                                unchanged.
-                            </p>
-                            <ul className="mt-1 max-h-32 space-y-0.5 overflow-auto font-mono">
-                                {parsed.entries.map((entry) => (
-                                    <li key={entry.key}>
-                                        {entry.key}
-                                        {isLikelySecretKey(entry.key)
-                                            ? ' = ••••••'
-                                            : ''}
-                                    </li>
-                                ))}
-                            </ul>
-                        </div>
-                    ) : null}
-                    <p className="text-muted-foreground text-xs">
-                        Multiline values are not supported: a value must stay on
-                        one line.
-                    </p>
-                </div>
-                <DialogFooter>
+            title="Import .env"
+            description="Paste the file contents. Existing keys are overwritten, new keys are added; nothing is saved until you press Apply and then Save."
+            footer={
+                <>
                     <Button variant="outline" onClick={onClose}>
                         Cancel
                     </Button>
@@ -324,8 +245,70 @@ function ImportDialog({
                             ? `${String(parsed.entries.length)} key${parsed.entries.length === 1 ? '' : 's'}`
                             : ''}
                     </Button>
-                </DialogFooter>
-            </DialogContent>
-        </Dialog>
+                </>
+            }
+        >
+            <div className="space-y-3">
+                <Textarea
+                    value={text}
+                    onChange={(e) => {
+                        setText(e.target.value)
+                    }}
+                    placeholder={'DATABASE_URL=postgres://…\nAPI_KEY=…'}
+                    aria-label=".env file contents"
+                    className="min-h-40 font-mono text-xs"
+                />
+                {parsed.errors.length > 0 ? (
+                    <Alert variant="destructive">
+                        <AlertTitle>
+                            {parsed.errors.length} line
+                            {parsed.errors.length === 1 ? '' : 's'} could not be
+                            read
+                        </AlertTitle>
+                        <AlertDescription>
+                            <p className="mb-1">
+                                Fix or remove them before applying:
+                            </p>
+                            <pre className="max-h-24 overflow-auto text-xs">
+                                {parsed.errors.join('\n')}
+                            </pre>
+                        </AlertDescription>
+                    </Alert>
+                ) : null}
+                {parsed.duplicates.length > 0 ? (
+                    <p className="text-xs text-amber-600 dark:text-amber-400">
+                        Duplicate keys in the paste:{' '}
+                        {[...new Set(parsed.duplicates)].join(', ')} — the last
+                        value wins.
+                    </p>
+                ) : null}
+                {parsed.entries.length > 0 && parsed.errors.length === 0 ? (
+                    <div className="text-muted-foreground text-xs">
+                        <p>
+                            {parsed.entries.length} key
+                            {parsed.entries.length === 1
+                                ? ''
+                                : 's'} parsed: {merged.added} new,{' '}
+                            {merged.changed} changed, {merged.unchanged}{' '}
+                            unchanged.
+                        </p>
+                        <ul className="mt-1 max-h-32 space-y-0.5 overflow-auto font-mono">
+                            {parsed.entries.map((entry) => (
+                                <li key={entry.key}>
+                                    {entry.key}
+                                    {isLikelySecretKey(entry.key)
+                                        ? ' = ••••••'
+                                        : ''}
+                                </li>
+                            ))}
+                        </ul>
+                    </div>
+                ) : null}
+                <p className="text-muted-foreground text-xs">
+                    Multiline values are not supported: a value must stay on one
+                    line.
+                </p>
+            </div>
+        </FormSheet>
     )
 }

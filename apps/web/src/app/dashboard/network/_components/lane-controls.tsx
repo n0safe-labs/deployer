@@ -3,14 +3,6 @@
 import { useState } from 'react'
 
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
-import {
-    Dialog,
-    DialogContent,
-    DialogDescription,
-    DialogFooter,
-    DialogHeader,
-    DialogTitle,
-} from '@n0safe-labs/ui/components/shadcn/dialog'
 import { Input } from '@n0safe-labs/ui/components/shadcn/input'
 import { Label } from '@n0safe-labs/ui/components/shadcn/label'
 import { Switch } from '@n0safe-labs/ui/components/shadcn/switch'
@@ -19,7 +11,7 @@ import type { EdgeProviderDescriptor } from '@deployer/contracts-entities'
 import type { UpdateIngressInput } from '@deployer/fleet-contracts/modules/reachability/contracts'
 import type { IngressState } from '@deployer/fleet-contracts/modules/reachability/index'
 
-import { ConfirmDestructive } from '@/components/forms'
+import { ConfirmDestructive, FormSheet } from '@/components/forms'
 import {
     pausePublicLane,
     resumePublicLane,
@@ -69,10 +61,7 @@ export function PrivateLaneSwitch({ ingress }: { ingress: IngressState }) {
                     {enabled ? 'On' : 'Off'}
                 </Label>
             </div>
-            <p
-                id="private-lane-cost"
-                className="text-muted-foreground text-xs"
-            >
+            <p id="private-lane-cost" className="text-muted-foreground text-xs">
                 Binds each node’s mesh address. No public address, no inbound
                 port.
             </p>
@@ -266,7 +255,8 @@ export function PublicLaneActions({ ingress }: { ingress: IngressState }) {
                     <span>
                         the provider’s edge is deleted, its DNS records are
                         removed, and the public lane becomes unconfigured.
-                        {edge === null || edge.status.resources.length === 0 ? null : (
+                        {edge === null ||
+                        edge.status.resources.length === 0 ? null : (
                             <>
                                 {' '}
                                 Removed at the provider:{' '}
@@ -276,8 +266,9 @@ export function PublicLaneActions({ ingress }: { ingress: IngressState }) {
                                 .
                             </>
                         )}
-                        {ingress.dns.filter((record) => record.lane === 'public')
-                            .length === 0 ? null : (
+                        {ingress.dns.filter(
+                            (record) => record.lane === 'public'
+                        ).length === 0 ? null : (
                             <>
                                 {' '}
                                 DNS records removed:{' '}
@@ -338,8 +329,12 @@ function ServePublicLaneDialog({
 
     const provider = providers.find((entry) => entry.id === providerId)
     const missingOption =
-        provider?.options.find((field) => field.type !== 'boolean' && field.required && (values[field.key] ?? '') === '') ??
-        null
+        provider?.options.find(
+            (field) =>
+                field.type !== 'boolean' &&
+                field.required &&
+                (values[field.key] ?? '') === ''
+        ) ?? null
     const valid =
         provider !== undefined &&
         DOMAIN.test(domain) &&
@@ -370,21 +365,43 @@ function ServePublicLaneDialog({
     }
 
     return (
-        <Dialog
+        <FormSheet
             open={open}
             onOpenChange={(next) => {
                 if (isPending) return
                 onOpenChange(next)
             }}
+            title="Serve the public lane"
+            description="One edge provider carries the whole stack. Nothing is opened on a node unless the provider you pick says so."
+            pending={isPending}
+            footer={
+                <>
+                    <Button
+                        variant="outline"
+                        disabled={isPending}
+                        onClick={() => {
+                            onOpenChange(false)
+                        }}
+                    >
+                        Cancel
+                    </Button>
+                    <Button
+                        disabled={!valid || isPending}
+                        aria-describedby={
+                            missingOption === null
+                                ? undefined
+                                : 'lane-missing-option'
+                        }
+                        onClick={() => {
+                            void submit()
+                        }}
+                    >
+                        {isPending ? 'Serving…' : 'Serve'}
+                    </Button>
+                </>
+            }
         >
-            <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
-                <DialogHeader>
-                    <DialogTitle>Serve the public lane</DialogTitle>
-                    <DialogDescription>
-                        One edge provider carries the whole stack. Nothing is
-                        opened on a node unless the provider you pick says so.
-                    </DialogDescription>
-                </DialogHeader>
+            <div className="space-y-3">
                 <fieldset className="flex flex-col gap-2" disabled={isPending}>
                     <legend className="mb-1 text-sm font-medium">
                         Edge provider
@@ -472,7 +489,9 @@ function ServePublicLaneDialog({
                                   </div>
                               ) : (
                                   <>
-                                      <Label htmlFor={`lane-option-${field.key}`}>
+                                      <Label
+                                          htmlFor={`lane-option-${field.key}`}
+                                      >
                                           {field.label}
                                           {field.required ? ' (required)' : ''}
                                       </Label>
@@ -534,38 +553,13 @@ function ServePublicLaneDialog({
                         {error}
                     </p>
                 )}
-                <DialogFooter>
-                    <Button
-                        variant="outline"
-                        autoFocus
-                        disabled={isPending}
-                        onClick={() => {
-                            onOpenChange(false)
-                        }}
-                    >
-                        Cancel
-                    </Button>
-                    <Button
-                        disabled={!valid || isPending}
-                        aria-describedby={
-                            missingOption === null
-                                ? undefined
-                                : 'lane-missing-option'
-                        }
-                        onClick={() => {
-                            void submit()
-                        }}
-                    >
-                        {isPending ? 'Serving…' : 'Serve'}
-                    </Button>
-                </DialogFooter>
                 {missingOption === null ? null : (
                     <p id="lane-missing-option" className="text-xs">
                         {missingOption.label} is required by{' '}
                         {provider?.label ?? 'this provider'}.
                     </p>
                 )}
-            </DialogContent>
-        </Dialog>
+            </div>
+        </FormSheet>
     )
 }

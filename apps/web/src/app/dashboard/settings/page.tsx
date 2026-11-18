@@ -23,6 +23,8 @@ export default AuthDashboardSettings.Route(
                     eyebrow="Settings"
                     title="Settings"
                     description="Everything you can configure about your account and this node — and where to find the settings that live elsewhere."
+                    shape="table"
+                    rows={4}
                 />
             ),
         },

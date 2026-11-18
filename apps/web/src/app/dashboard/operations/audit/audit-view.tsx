@@ -27,6 +27,7 @@ import { formatAbsolute, formatRelative } from '@/lib/format/time'
 import { notify } from '@/lib/notify'
 import { getErrorMessage } from '@/lib/orpc/typed-errors'
 import { useListQuery } from '@/lib/query'
+import { AuthDashboardOperations } from '@/routes'
 
 import { AuditActorCell } from './_components/audit-actor-cell'
 import {
@@ -391,6 +392,10 @@ function OperationsAuditPage() {
                     title="Not for this account"
                     capability="audit:read"
                     reason="Reading the audit log needs a role that grants audit:read; ask a platform administrator to grant it."
+                    action={{
+                        label: 'Back to operations',
+                        href: AuthDashboardOperations(),
+                    }}
                 />
             </PageFrame>
         )
@@ -469,6 +474,7 @@ function OperationsAuditPage() {
                     <EmptyState
                         title="No events recorded yet"
                         reason="Authentication and platform actions appear here as they happen."
+                        docs="audit"
                     />
                 }
                 rowActions={(row) => {

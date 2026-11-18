@@ -27,6 +27,7 @@ import {
 import { useDeleteService, useServiceList } from '@/domains/service/hooks'
 import { useCan } from '@/lib/access/permissions'
 import { useProjectCan } from '@/lib/access/project-permissions'
+import { installStage } from '@/lib/first-run/install-stage'
 import { formatNumber } from '@/lib/format'
 import { parseSort, useListQuery } from '@/lib/query'
 import {
@@ -332,6 +333,16 @@ export function ServicesView() {
         scopedProjectId,
     ])
 
+    const servicesTotal = servicesQuery.data?.meta.total
+    // One derivation for the first-run branch (wave-4/25 §5 #2): the counts this
+    // page already reads, and an unread count never decides.
+    const stage = installStage({
+        projects: projectsQuery.data?.meta.total,
+        services: servicesTotal,
+    })
+    const firstRun = stage === 'fleet-no-workload'
+    const noProjects = projectsQuery.data?.meta.total === 0
+
     const countLine =
         servicesQuery.isPending && total === 0
             ? 'Loading services…'
@@ -383,9 +394,7 @@ export function ServicesView() {
                         }}
                         disabled={servicesQuery.isFetching}
                     >
-                        <RefreshCw
-                            className={`mr-1.5 size-4 ${servicesQuery.isFetching ? 'animate-spin motion-reduce:animate-none' : ''}`}
-                        />
+                        <RefreshCw className="mr-1.5 size-4" aria-hidden />
                         Refresh
                     </Button>
                     <Button asChild variant="outline">
@@ -396,31 +405,33 @@ export function ServicesView() {
                 </>
             }
         >
-            <FilterBar
-                query={{
-                    params: query.params,
-                    set: query.set,
-                    clearFilters: query.clearFilters,
-                    activeFilters: filtersForBar,
-                }}
-                searchPlaceholder="Search services"
-                facets={[
-                    {
-                        key: 'project',
-                        label: 'Project',
-                        options: [
-                            { value: '', label: 'All projects' },
-                            ...(projectsQuery.data?.data ?? []).map(
-                                (project) => ({
-                                    value: project.id,
-                                    label: project.name,
-                                })
-                            ),
-                        ],
-                    },
-                ]}
-                sortOptions={SERVICES_SORT_OPTIONS}
-            />
+            {noProjects ? null : (
+                <FilterBar
+                    query={{
+                        params: query.params,
+                        set: query.set,
+                        clearFilters: query.clearFilters,
+                        activeFilters: filtersForBar,
+                    }}
+                    searchPlaceholder="Search services"
+                    facets={[
+                        {
+                            key: 'project',
+                            label: 'Project',
+                            options: [
+                                { value: '', label: 'All projects' },
+                                ...(projectsQuery.data?.data ?? []).map(
+                                    (project) => ({
+                                        value: project.id,
+                                        label: project.name,
+                                    })
+                                ),
+                            ],
+                        },
+                    ]}
+                    sortOptions={SERVICES_SORT_OPTIONS}
+                />
+            )}
 
             <DataTableShell
                 label="Services"
@@ -462,18 +473,36 @@ export function ServicesView() {
                 }}
                 empty={
                     <EmptyState
-                        title="No services yet"
-                        description="A service is one thing you deploy: a web app, an API, a worker or a compose stack."
+                        variant={firstRun ? 'first-run' : 'zero'}
+                        title={
+                            noProjects
+                                ? 'No services yet — a service lives in a project'
+                                : scopedProjectId === ''
+                                  ? 'No services yet'
+                                  : 'No services in this project yet'
+                        }
+                        reason={
+                            noProjects
+                                ? 'Create a project first; a service is one thing you deploy: a web app, an API, a worker or a compose stack.'
+                                : scopedProjectId === ''
+                                  ? 'Choose a project in the filter above to create a service in it.'
+                                  : 'A service is one thing you deploy: a web app, an API, a worker or a compose stack.'
+                        }
                         action={
-                            scopedProjectId !== '' && canCreateService
+                            noProjects
                                 ? {
-                                      label: 'Create a service',
-                                      onClick: openCreate,
-                                  }
-                                : {
-                                      label: 'Go to projects',
+                                      label: 'Create a project',
                                       href: AuthDashboardProjects({}),
                                   }
+                                : scopedProjectId !== '' && canCreateService
+                                  ? {
+                                        label: 'Create your first service',
+                                        onClick: openCreate,
+                                    }
+                                  : {
+                                        label: 'Go to projects',
+                                        href: AuthDashboardProjects({}),
+                                    }
                         }
                     />
                 }

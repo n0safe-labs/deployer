@@ -18,25 +18,16 @@ import {
     CardHeader,
     CardTitle,
 } from '@n0safe-labs/ui/components/shadcn/card'
-import {
-    Dialog,
-    DialogContent,
-    DialogDescription,
-    DialogFooter,
-    DialogHeader,
-    DialogTitle,
-} from '@n0safe-labs/ui/components/shadcn/dialog'
 import { Skeleton } from '@n0safe-labs/ui/components/shadcn/skeleton'
-import {
-    Table,
-    TableBody,
-    TableCell,
-    TableHead,
-    TableHeader,
-    TableRow,
-} from '@n0safe-labs/ui/components/shadcn/table'
 
 import { PageErrorState, PageHeader } from '@/components/dashboard'
+import { EmptyState } from '@/components/dashboard/EmptyState'
+import { Time } from '@/components/dashboard/relative-time'
+import {
+    DataTableShell,
+    type DataTableColumn,
+} from '@/components/data-table/DataTableShell'
+import { DecisionDialog } from '@/components/forms'
 import { useProjectList } from '@/domains/project/hooks'
 import { SecretReferencePicker } from '@/domains/secrets/components/secret-reference-picker'
 import {
@@ -49,7 +40,10 @@ import { collectSecretReferences } from '@/domains/secrets/references'
 import { useServiceList } from '@/domains/service/hooks'
 import { useCan } from '@/lib/access/permissions'
 import { getErrorMessage } from '@/lib/orpc/typed-errors'
-import { AuthDashboardSettingsAccountSecurity } from '@/routes'
+import {
+    AuthDashboardNodes,
+    AuthDashboardSettingsAccountSecurity,
+} from '@/routes'
 
 /** The step-up confirmation the two secret mutations require, linked instead of named. */
 function StepUpLink() {
@@ -75,6 +69,52 @@ const STATUS_VARIANT: Record<Status, 'secondary' | 'destructive' | 'outline'> =
         stale: 'destructive',
         missing: 'outline',
     }
+
+/** One row of the per-secret adoption table: a node that reported, or one that did not answer. */
+interface AdoptionRow {
+    nodeId: string
+    generation: string
+    fingerprint: string
+    adoptedAt: string | null
+    state: { label: string; variant: 'secondary' | 'destructive' | 'outline' }
+}
+
+const ADOPTION_COLUMNS: readonly DataTableColumn<AdoptionRow>[] = [
+    {
+        id: 'node',
+        header: 'Node',
+        priority: 1,
+        cell: (row) => <span className="font-mono text-xs">{row.nodeId}</span>,
+    },
+    {
+        id: 'generation',
+        header: 'Generation',
+        priority: 2,
+        cell: (row) => row.generation,
+    },
+    {
+        id: 'fingerprint',
+        header: 'Fingerprint',
+        priority: 3,
+        cell: (row) => (
+            <span className="font-mono text-xs">{row.fingerprint}</span>
+        ),
+    },
+    {
+        id: 'adopted',
+        header: 'Adopted',
+        priority: 4,
+        cell: (row) => <Time iso={row.adoptedAt} fallback="—" />,
+    },
+    {
+        id: 'state',
+        header: 'State',
+        priority: 5,
+        cell: (row) => (
+            <Badge variant={row.state.variant}>{row.state.label}</Badge>
+        ),
+    },
+]
 
 /**
  * Settings → Secrets.
@@ -146,8 +186,7 @@ function SettingsSecretsPage() {
 
     const confirm = async () => {
         if (confirming === null) return
-        try {
-            if (confirming.kind === 'rotate') {
+        if (confirming.kind === 'rotate') {
                 const result = await rotate.mutateAsync({})
                 toast.success(
                     `Generation ${String(result.generation)} is current. Nodes take it in on their next round.`
@@ -163,12 +202,22 @@ function SettingsSecretsPage() {
                             : `; not reached: ${result.unreachable.join(', ')}`
                     }`
                 )
-            }
-            setConfirming(null)
-        } catch (error) {
-            toast.error(getErrorMessage(error))
         }
+        setConfirming(null)
     }
+
+    const retireLeft =
+        confirming?.kind === 'retire' ? rowsUnder(confirming.generation) : 0
+    const retireBlocked =
+        confirming?.kind !== 'retire'
+            ? null
+            : stored.isPending
+              ? 'Counting the stored values…'
+              : stored.isError
+                ? 'The stored values could not be counted, so this cannot be retired now.'
+                : retireLeft > 0
+                  ? `${String(retireLeft)} stored value(s) are still sealed under generation ${String(confirming.generation)}. Rewrite them first: reseal-secrets --to-current --apply.`
+                  : null
 
     return (
         <div className="space-y-6">
@@ -209,6 +258,15 @@ function SettingsSecretsPage() {
 
             {inventory === undefined ? (
                 <Skeleton className="h-48 w-full" />
+            ) : inventory.adoption.length === 0 ? (
+                <EmptyState
+                    title="No secret adoption reported"
+                    reason="The API declared no secret here, so there is nothing to compare across nodes. Adoption is only drawn for secrets the platform knows."
+                    action={{
+                        label: 'Open the fleet',
+                        href: AuthDashboardNodes(),
+                    }}
+                />
             ) : (
                 inventory.adoption.map((entry) => {
                     const described = inventory.nodes
@@ -276,71 +334,55 @@ function SettingsSecretsPage() {
                                           )
                                       })()
                                     : null}
-                                <Table>
-                                    <TableHeader>
-                                        <TableRow>
-                                            <TableHead>Node</TableHead>
-                                            <TableHead>Generation</TableHead>
-                                            <TableHead>Fingerprint</TableHead>
-                                            <TableHead>Adopted</TableHead>
-                                            <TableHead>State</TableHead>
-                                        </TableRow>
-                                    </TableHeader>
-                                    <TableBody>
-                                        {entry.nodes.map((node) => (
-                                            <TableRow key={node.nodeId}>
-                                                <TableCell className="font-mono text-xs">
-                                                    {node.nodeId}
-                                                </TableCell>
-                                                <TableCell>
-                                                    {node.generation ?? '—'}
-                                                </TableCell>
-                                                <TableCell className="font-mono text-xs">
-                                                    {node.fingerprint ?? '—'}
-                                                </TableCell>
-                                                <TableCell>
-                                                    {node.adoptedAt === null
+                                <DataTableShell
+                                    label={`${entry.id} secret adoption`}
+                                    caption={`Nodes holding the ${entry.id} secret, with the generation, fingerprint and state each one reports.`}
+                                    rows={[
+                                        ...entry.nodes.map(
+                                            (node): AdoptionRow => ({
+                                                nodeId: node.nodeId,
+                                                generation:
+                                                    node.generation === null
                                                         ? '—'
-                                                        : new Date(
-                                                              node.adoptedAt
-                                                          ).toLocaleString()}
-                                                </TableCell>
-                                                <TableCell>
-                                                    <Badge
-                                                        variant={
-                                                            STATUS_VARIANT[
-                                                                node.status
-                                                            ]
-                                                        }
-                                                    >
-                                                        {
-                                                            STATUS_LABEL[
-                                                                node.status
-                                                            ]
-                                                        }
-                                                    </Badge>
-                                                </TableCell>
-                                            </TableRow>
-                                        ))}
-                                        {inventory.nodes
+                                                        : String(
+                                                              node.generation
+                                                          ),
+                                                fingerprint:
+                                                    node.fingerprint ?? '—',
+                                                adoptedAt: node.adoptedAt,
+                                                state: {
+                                                    label: STATUS_LABEL[
+                                                        node.status
+                                                    ],
+                                                    variant:
+                                                        STATUS_VARIANT[
+                                                            node.status
+                                                        ],
+                                                },
+                                            })
+                                        ),
+                                        ...inventory.nodes
                                             .filter((node) => !node.reachable)
-                                            .map((node) => (
-                                                <TableRow key={node.nodeId}>
-                                                    <TableCell className="font-mono text-xs">
-                                                        {node.nodeId}
-                                                    </TableCell>
-                                                    <TableCell colSpan={3}>
-                                                        Did not answer
-                                                    </TableCell>
-                                                    <TableCell>
-                                                        <Badge variant="outline">
-                                                            Unreachable
-                                                        </Badge>
-                                                    </TableCell>
-                                                </TableRow>
-                                            ))}
-                                    </TableBody>
-                                </Table>
+                                            .map((node): AdoptionRow => ({
+                                                nodeId: node.nodeId,
+                                                generation: '—',
+                                                fingerprint: '—',
+                                                adoptedAt: null,
+                                                state: {
+                                                    label: 'Unreachable',
+                                                    variant: 'outline',
+                                                },
+                                            })),
+                                    ]}
+                                    columns={ADOPTION_COLUMNS}
+                                    rowKey={(row) => row.nodeId}
+                                    mobileFamily="A"
+                                    empty={
+                                        <p className="text-muted-foreground text-sm">
+                                            No node reported this secret yet.
+                                        </p>
+                                    }
+                                />
                             </CardContent>
                         </Card>
                     )
@@ -352,75 +394,40 @@ function SettingsSecretsPage() {
                 projectNames={projectNames}
             />
 
-            <Dialog
+            <DecisionDialog
                 open={confirming !== null}
                 onOpenChange={(open) => {
                     if (!open) setConfirming(null)
                 }}
-            >
-                <DialogContent>
-                    <DialogHeader>
-                        <DialogTitle>
-                            {confirming?.kind === 'retire'
-                                ? `Retire generation ${String(confirming.generation)}?`
-                                : 'Rotate the platform secret?'}
-                        </DialogTitle>
-                        {confirming?.kind === 'retire' ? (
-                            <p className="text-sm">
-                                {stored.isPending
-                                    ? 'Counting the stored values…'
-                                    : stored.isError
-                                      ? 'The stored values could not be counted, so this cannot be retired now.'
-                                      : (() => {
-                                            const left = rowsUnder(
-                                                confirming.generation
-                                            )
-                                            return left === 0
-                                                ? `No stored value is sealed under generation ${String(confirming.generation)}.`
-                                                : `${String(left)} stored value(s) are still sealed under generation ${String(confirming.generation)}. Rewrite them first: reseal-secrets --to-current --apply.`
-                                        })()}
-                            </p>
-                        ) : null}
-                        <DialogDescription>
-                            {confirming?.kind === 'retire'
-                                ? 'Values sealed under this generation, and sessions and claims signed with it, stop being accepted on every node. Do this only once every node holds the current generation and the stored credentials have been resealed.'
-                                : 'A new generation becomes current and every node takes it in on its next round. The current one stays accepted, so nothing is cut off. Better Auth picks it up at its next restart.'}{' '}
-                            A passkey verification in the last five minutes is
-                            required: <StepUpLink />.
-                        </DialogDescription>
-                    </DialogHeader>
-                    <DialogFooter>
-                        <Button
-                            variant="outline"
-                            onClick={() => {
-                                setConfirming(null)
-                            }}
-                        >
-                            Cancel
-                        </Button>
-                        <Button
-                            variant={
-                                confirming?.kind === 'retire'
-                                    ? 'destructive'
-                                    : 'default'
-                            }
-                            disabled={
-                                rotate.isPending ||
-                                retire.isPending ||
-                                (confirming?.kind === 'retire' &&
-                                    (stored.isPending ||
-                                        stored.isError ||
-                                        rowsUnder(confirming.generation) > 0))
-                            }
-                            onClick={() => void confirm()}
-                        >
-                            {confirming?.kind === 'retire'
-                                ? 'Retire'
-                                : 'Rotate'}
-                        </Button>
-                    </DialogFooter>
-                </DialogContent>
-            </Dialog>
+                level="consequence"
+                title={
+                    confirming?.kind === 'retire'
+                        ? `Retire generation ${String(confirming.generation)}?`
+                        : 'Rotate the platform secret?'
+                }
+                objectName={
+                    confirming?.kind === 'retire'
+                        ? `generation ${String(confirming.generation)}`
+                        : 'the platform secret'
+                }
+                consequence={
+                    <>
+                        {confirming?.kind === 'retire'
+                            ? 'values sealed under this generation, and sessions and claims signed with it, stop being accepted on every node. Do this only once every node holds the current generation and the stored credentials have been resealed.'
+                            : 'a new generation becomes current and every node takes it in on its next round. The current one stays accepted, so nothing is cut off. Better Auth picks it up at its next restart.'}{' '}
+                        A passkey verification in the last five minutes is
+                        required: <StepUpLink />.
+                    </>
+                }
+                confirmLabel={
+                    confirming?.kind === 'retire' ? 'Retire' : 'Rotate'
+                }
+                blockedReason={retireBlocked}
+                pending={rotate.isPending || retire.isPending}
+                onConfirm={async () => {
+                    await confirm()
+                }}
+            />
         </div>
     )
 }

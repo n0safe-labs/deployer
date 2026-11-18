@@ -3,14 +3,7 @@
 import { usePathname, useRouter } from 'next/navigation'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
-import {
-    Dialog,
-    DialogContent,
-    DialogDescription,
-    DialogHeader,
-    DialogTitle,
-} from '@n0safe-labs/ui/components/shadcn/dialog'
-
+import { FormSheet } from '@/components/forms'
 import { useCapabilities } from '@/lib/access/permissions'
 
 import { openCommandPalette } from './command-palette-store'
@@ -215,45 +208,36 @@ export function KeyboardShortcutsProvider() {
                 </div>
             ) : null}
 
-            <Dialog open={helpOpen} onOpenChange={setHelpOpen}>
-                <DialogContent className="max-w-md">
-                    <DialogHeader>
-                        <DialogTitle className="text-lg font-semibold tracking-tight">
-                            Keyboard shortcuts
-                        </DialogTitle>
-                        <DialogDescription className="text-xs">
-                            Move through the console without leaving the
-                            keyboard.
-                        </DialogDescription>
-                    </DialogHeader>
-                    <div className="grid gap-3">
+            <FormSheet
+                open={helpOpen}
+                onOpenChange={setHelpOpen}
+                title="Keyboard shortcuts"
+                description="Move through the console without leaving the keyboard."
+            >
+                <div className="grid gap-3">
+                    <section className="grid gap-1">
+                        <h3 className="text-muted-foreground px-2 text-xs font-medium">
+                            Global
+                        </h3>
+                        {sections.global.map((binding) => (
+                            <ShortcutRow key={binding.id} binding={binding} />
+                        ))}
+                    </section>
+                    {sections.page.length > 0 ? (
                         <section className="grid gap-1">
                             <h3 className="text-muted-foreground px-2 text-xs font-medium">
-                                Global
+                                On this page
                             </h3>
-                            {sections.global.map((binding) => (
+                            {sections.page.map((binding) => (
                                 <ShortcutRow
                                     key={binding.id}
                                     binding={binding}
                                 />
                             ))}
                         </section>
-                        {sections.page.length > 0 ? (
-                            <section className="grid gap-1">
-                                <h3 className="text-muted-foreground px-2 text-xs font-medium">
-                                    On this page
-                                </h3>
-                                {sections.page.map((binding) => (
-                                    <ShortcutRow
-                                        key={binding.id}
-                                        binding={binding}
-                                    />
-                                ))}
-                            </section>
-                        ) : null}
-                    </div>
-                </DialogContent>
-            </Dialog>
+                    ) : null}
+                </div>
+            </FormSheet>
         </>
     )
 }

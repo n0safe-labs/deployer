@@ -1,6 +1,5 @@
 'use client'
 
-import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 
 
@@ -10,14 +9,14 @@ import { Input } from '@n0safe-labs/ui/components/shadcn/input'
 import { Textarea } from '@n0safe-labs/ui/components/shadcn/textarea'
 
 import { EmptyState, PageFrame } from '@/components/dashboard'
-import { PageError, PageLoading } from '@/components/dashboard/PageStates'
+import { DeferredLoading } from '@/components/dashboard/DeferredLoading'
+import { PageError } from '@/components/dashboard/PageStates'
 import {
     ConfirmDestructive,
     Form,
     FormField,
     FormSaveBar,
 } from '@/components/forms'
-import { roleEndpoints } from '@/domains/roles/endpoints'
 import {
     useCreateRole,
     useDeleteRole,
@@ -111,7 +110,6 @@ function RoleForm({
     const capabilities = useCapabilities()
     const held = new Set<string>(capabilities)
     const canGetUser = useCan('user:get')
-    const queryClient = useQueryClient()
     const create = useCreateRole()
     const update = useUpdateRole()
     const remove = useDeleteRole()
@@ -243,9 +241,6 @@ function RoleForm({
                     permissions: [...permissions],
                 })
                 setBaseline(baselineOf(created))
-                await queryClient.invalidateQueries({
-                    queryKey: roleEndpoints.list.key(),
-                })
                 notify.done('Role created')
                 goToRole({ roleId: created.id })
                 return
@@ -261,9 +256,6 @@ function RoleForm({
                 },
             })
             setBaseline(baselineOf(updated))
-            await queryClient.invalidateQueries({
-                queryKey: roleEndpoints.list.key(),
-            })
             notify.done('Role saved')
         } catch (error) {
             setFailure(getErrorMessage(error))
@@ -584,7 +576,7 @@ function RoleForm({
                     title="Delete this role"
                     objectName={role.label}
                     confirmLabel="Delete role"
-                    consequence="Removes the role from the catalogue. Accounts must no longer hold it."
+                    consequence="Removes the role from the catalogue. Accounts must no longer hold it. Needs a passkey verification from the last five minutes."
                     blockedReason={
                         holderTotal !== undefined && holderTotal > 0
                             ? `${formatNumber(holderTotal)} accounts still hold this role. Move them to another role first.`
@@ -596,9 +588,6 @@ function RoleForm({
                     }}
                     onConfirm={async () => {
                         await remove.mutateAsync({ params: { id: role.id } })
-                        await queryClient.invalidateQueries({
-                            queryKey: roleEndpoints.list.key(),
-                        })
                         setDeleteOpen(false)
                         notify.done('Role deleted')
                         goToRoles({})
@@ -633,6 +622,10 @@ export function RoleEditorView({ roleId }: { roleId?: string }) {
                     variant="denied"
                     capability="role:read"
                     reason="Reading the role catalogue is a platform-administration read."
+                    action={{
+                        label: 'Back to roles',
+                        href: AuthDashboardSettingsAccessRoles(),
+                    }}
                 />
             </PageFrame>
         )
@@ -649,6 +642,10 @@ export function RoleEditorView({ roleId }: { roleId?: string }) {
                     variant="denied"
                     capability="role:write"
                     reason="Creating a role changes what an account can do."
+                    action={{
+                        label: 'Back to roles',
+                        href: AuthDashboardSettingsAccessRoles(),
+                    }}
                 />
             </PageFrame>
         )
@@ -667,7 +664,7 @@ export function RoleEditorView({ roleId }: { roleId?: string }) {
                 eyebrow="Settings · Access · Roles"
                 title={roleId === undefined ? 'New role' : 'Role'}
             >
-                <PageLoading shape="form" rows={4} />
+                <DeferredLoading busy shape="form" rows={4} />
             </PageFrame>
         )
     }
@@ -703,6 +700,20 @@ export function RoleEditorView({ roleId }: { roleId?: string }) {
 
     const role = roles.find((entry) => entry.id === roleId)
     if (role === undefined) {
+        // The catalogue is refetched after every write and the caller no longer
+        // waits for it (wave-4/20 §3.1). A row missing while that read is in
+        // flight is "not yet", not "not found".
+        if (managed.isFetching) {
+            return (
+                <PageFrame
+                    template="form"
+                    eyebrow="Settings · Access · Roles"
+                    title="Role"
+                >
+                    <DeferredLoading busy shape="form" rows={4} />
+                </PageFrame>
+            )
+        }
         return (
             <PageFrame
                 template="form"
@@ -712,6 +723,10 @@ export function RoleEditorView({ roleId }: { roleId?: string }) {
                 <EmptyState
                     title="Role not found"
                     reason="The catalogue has no platform role with that id."
+                    action={{
+                        label: 'Back to roles',
+                        href: AuthDashboardSettingsAccessRoles(),
+                    }}
                 />
             </PageFrame>
         )

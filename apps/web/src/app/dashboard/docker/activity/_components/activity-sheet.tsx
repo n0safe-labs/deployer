@@ -12,6 +12,7 @@ import {
 import type { DockerRuntimeActivityEntity } from '@deployer/contracts-entities'
 
 import { Status } from '@/components/dashboard/status/Status'
+import { formatPercent } from '@/lib/format'
 import { formatAbsolute } from '@/lib/format/time'
 
 import { DockerCopyableId } from '../../_components/docker-copy-button'
@@ -142,9 +143,11 @@ function ActivityFacts({
                     />
                 </Field>
                 <Field label="Progress">
-                    {typeof activity.progress === 'number'
-                        ? `${String(activity.progress)}%`
-                        : '—'}
+                    <span className="tabular-nums">
+                        {formatPercent(activity.progress, {
+                            scale: 'percent',
+                        })}
+                    </span>
                 </Field>
                 <Field label="Stage">{activity.stage ?? '—'}</Field>
                 <Field label="Scanner">{activity.scanner ?? '—'}</Field>

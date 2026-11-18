@@ -25,6 +25,8 @@ export default AuthDashboardSettingsAccessUserId.Route(
                     eyebrow="Settings · Access"
                     title="Person"
                     description="One account, its platform capabilities, its sessions and the record of what changed."
+                    shape="detail"
+                    rows={2}
                 />
             ),
         },

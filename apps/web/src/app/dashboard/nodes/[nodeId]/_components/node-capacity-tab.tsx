@@ -15,7 +15,8 @@ import {
 import { Switch } from '@n0safe-labs/ui/components/shadcn/switch'
 
 import { EmptyState } from '@/components/dashboard'
-import { PageError, PageLoading } from '@/components/dashboard/PageStates'
+import { DeferredLoading } from '@/components/dashboard/DeferredLoading'
+import { PageError } from '@/components/dashboard/PageStates'
 import { Time } from '@/components/dashboard/relative-time'
 import {
     DataTableShell,
@@ -29,8 +30,13 @@ import {
     useSetFleetServerCapacity,
     useUpsertFleetAllocation,
 } from '@/domains/fleet/hooks'
-import { formatBytes, formatNumber, formatPercent } from '@/lib/format'
+import { formatNumber, formatPercent } from '@/lib/format'
 import { cn } from '@/lib/utils'
+
+import {
+    formatCpu as cpuText,
+    formatMemory as memoryText,
+} from '../../_utils/capacity'
 
 import type { AllocationRow, NodeDetail } from '../_models/node-facts'
 
@@ -87,16 +93,6 @@ const ALLOCATION_COLUMNS: readonly DataTableColumn<AllocationRow>[] = [
         ),
     },
 ]
-
-function cpuText(millicores: number | null): string {
-    if (millicores === null) return '—'
-    return `${formatNumber(millicores / 1000, { digits: 1 })} vCPU`
-}
-
-function memoryText(mb: number | null): string {
-    if (mb === null) return '—'
-    return formatBytes(mb * 1024 * 1024)
-}
 
 /** The Select hands back a string; a mode outside the contract is not one. */
 function isMode(value: string): value is AllocationRow['allocationMode'] {
@@ -785,7 +781,7 @@ export function NodeCapacityTab({
                 <h2 className="text-sm font-medium">Allocation</h2>
                 {allocations === undefined ? (
                     allocationsLoading ? (
-                        <PageLoading shape="table" rows={3} />
+                        <DeferredLoading busy shape="table" rows={3} />
                     ) : (
                         <PageError
                             title="Allocations not loaded"
@@ -807,7 +803,8 @@ export function NodeCapacityTab({
                                 <EmptyState
                                     compact
                                     title="No allocation on this node"
-                                    reason="Without an allocation the scheduler places nothing here; headroom then equals the ceiling."
+                                    reason="Without an allocation the scheduler places nothing here; headroom then equals the ceiling. Grant one in the editor below."
+                                    docs="fleet"
                                 />
                             }
                         />

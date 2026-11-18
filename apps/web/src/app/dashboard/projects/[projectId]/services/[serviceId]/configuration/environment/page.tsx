@@ -1,3 +1,4 @@
+import { ContentReserve } from '@/components/dashboard/Skeletons'
 import { projectEndpoints } from '@/domains/project/endpoints'
 import { serviceEndpoints } from '@/domains/service/endpoints'
 import { page } from '@/lib/server/loader'
@@ -19,6 +20,9 @@ export default AuthDashboardProjectsProjectIdServicesServiceIdConfigurationEnvir
     page(
         {
             cache: { staleTime: 10_000, gcTime: 5 * 60_000 },
+            fallback: (
+                <ContentReserve shape="form" label="Loading variables…" />
+            ),
             loader: async ({ queryClient, props }) => {
                 const { projectId, serviceId } = props.params
                 // The client owns the error: a failed prefetch must not fail the

@@ -216,4 +216,45 @@ describe('DataTableShell', () => {
 
         expect(container.querySelectorAll('article')).toHaveLength(2)
     })
+
+    it('marks rows stale when a refetch fails instead of hiding the failure', () => {
+        render(
+            <DataTableShell
+                label="Services"
+                rows={rows}
+                columns={columns}
+                rowKey={(row) => row.id}
+                error={new Error('failed to fetch')}
+                onRetry={() => {}}
+                empty={null}
+            />
+        )
+
+        // The rows are still the newest successful read — kept, and labelled.
+        expect(screen.getByText('api')).toBeInTheDocument()
+        expect(screen.getByText(/refresh failed/i)).toBeInTheDocument()
+        // One alert per surface: a stale table is a condition, not an alert.
+        expect(screen.queryByRole('alert')).toBeNull()
+    })
+
+    it('renders a blocked sentence on a first-load failure without an alert', () => {
+        render(
+            <DataTableShell
+                label="Services"
+                rows={[]}
+                columns={columns}
+                rowKey={(row) => row.id}
+                error={new Error('Unexpected token <')}
+                onRetry={() => {}}
+                empty={null}
+            />
+        )
+
+        expect(screen.getByText(/failed to load/i)).toBeInTheDocument()
+        expect(screen.queryByText(/Unexpected token/)).toBeNull()
+        expect(screen.queryByRole('alert')).toBeNull()
+        expect(
+            screen.getAllByRole('button', { name: /try again/i }).length
+        ).toBeGreaterThan(0)
+    })
 })

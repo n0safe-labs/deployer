@@ -7,7 +7,6 @@ import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import { Input } from '@n0safe-labs/ui/components/shadcn/input'
 
 import { SEARCH_DEBOUNCE_MS } from '@/components/dashboard/filters/FilterBar'
-import { cn } from '@/lib/utils'
 
 import type { ImageView } from '../models'
 
@@ -113,13 +112,7 @@ export function ImagesToolbar({
                 onClick={onRefresh}
                 disabled={isFetching}
             >
-                <RefreshCw
-                    className={cn(
-                        'size-3.5',
-                        isFetching && 'animate-spin motion-reduce:animate-none'
-                    )}
-                    aria-hidden
-                />
+                <RefreshCw className="size-3.5" aria-hidden />
                 Refresh
             </Button>
         </div>

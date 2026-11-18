@@ -10,7 +10,7 @@ import {
     CardTitle,
 } from '@n0safe-labs/ui/components/shadcn/card'
 
-import { RelativeTime } from '@/components/dashboard/relative-time'
+import { Time } from '@/components/dashboard/relative-time'
 import {
     useIngress,
     useListNodeNetworkConfigs,
@@ -73,8 +73,8 @@ export function NodeNetworkCard({ nodeId }: { nodeId: string }) {
                                 <span className="text-muted-foreground">
                                     Last handshake
                                 </span>
-                                <RelativeTime
-                                    value={member.link.latestHandshakeAt}
+                                <Time
+                                    iso={member.link.latestHandshakeAt}
                                 />
                             </div>
                         )}

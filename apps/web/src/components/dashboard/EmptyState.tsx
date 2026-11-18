@@ -11,6 +11,31 @@ import type { ReactNode } from 'react'
 /** Which absence this is. The variant decides the exit, not just the copy. */
 export type EmptyStateVariant = 'zero' | 'filtered' | 'first-run' | 'denied'
 
+/**
+ * Docs targets for the absences nothing the viewer can do changes. One map, so
+ * the "one link to the reason" cannot rot into 48 hand-written URLs. Slugs are
+ * pages that exist in `apps/doc/content/docs`.
+ */
+export const EMPTY_DOCS = {
+    fleet: 'deployment/swarm-orchestration',
+    access: 'dev/auth-access-control',
+    audit: 'dev/auth-access-control',
+    storage: 'docker/docker-compose',
+    logs: 'deployment/services-supervised',
+} as const
+
+export type EmptyDocId = keyof typeof EMPTY_DOCS
+
+/**
+ * Absolute docs link, or `undefined` when this install has no docs host — no
+ * link beats a dead one.
+ */
+export function emptyDocsHref(id: EmptyDocId): string | undefined {
+    const base = process.env.NEXT_PUBLIC_DOC_URL
+    if (base === undefined || base === '') return undefined
+    return `${base.replace(/\/+$/, '')}/docs/${EMPTY_DOCS[id]}`
+}
+
 export interface EmptyStateAction {
     label: string
     /** Click handler. Navigation belongs to the caller, which knows the route. */
@@ -38,6 +63,7 @@ export function EmptyState({
     scope,
     action,
     docsUrl,
+    docs,
     docsLabel = 'Read the docs',
     variant = 'zero',
     subject,
@@ -59,6 +85,8 @@ export function EmptyState({
     action?: EmptyStateAction
     /** When nothing the viewer can do changes it, link the reason instead. */
     docsUrl?: string
+    /** Registry spelling of `docsUrl`; ignored when `docsUrl` is set. */
+    docs?: EmptyDocId
     docsLabel?: string
     variant?: EmptyStateVariant
     /** Noun for the filtered variant: `No ${subject} match these filters`. */
@@ -101,12 +129,13 @@ export function EmptyState({
             : variant === 'denied'
               ? onRequestAccess
                   ? { label: 'Request access', onClick: onRequestAccess }
-                  : undefined
+                  : action
               : action
 
     const primary = requested?.can === false ? undefined : requested
     const isLinkStyle = variant === 'filtered' || variant === 'denied'
     const quiet = secondaryAction?.can === false ? undefined : secondaryAction
+    const docsHref = docsUrl ?? (docs ? emptyDocsHref(docs) : undefined)
 
     return (
         <div
@@ -133,7 +162,7 @@ export function EmptyState({
                     ) : null}
                 </p>
             ) : null}
-            {primary || quiet || docsUrl ? (
+            {primary || quiet || docsHref ? (
                 <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
                     {primary ? (
                         primary.href ? (
@@ -156,9 +185,9 @@ export function EmptyState({
                             </Button>
                         )
                     ) : null}
-                    {docsUrl ? (
+                    {docsHref ? (
                         <a
-                            href={docsUrl}
+                            href={docsHref}
                             target="_blank"
                             rel="noreferrer noopener"
                             className="text-muted-foreground hover:text-foreground text-sm underline underline-offset-4"

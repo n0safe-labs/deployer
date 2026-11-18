@@ -1,19 +1,8 @@
 'use client'
 
-import { ArrowRight } from 'lucide-react'
-
 import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
-import { Button } from '@n0safe-labs/ui/components/shadcn/button'
-import {
-    Dialog,
-    DialogContent,
-    DialogDescription,
-    DialogFooter,
-    DialogHeader,
-    DialogTitle,
-} from '@n0safe-labs/ui/components/shadcn/dialog'
 
-import { RoleDescription } from '@/components/auth/role-matrix'
+import { DecisionDialog } from '@/components/forms'
 
 /**
  * Role changes are consequential and hard to notice in a table, so the change
@@ -37,52 +26,32 @@ export function ChangeRoleDialog({
     onClose: () => void
 }) {
     return (
-        <Dialog
+        <DecisionDialog
+            level="consequence"
             open
             onOpenChange={(open) => {
                 if (!open) onClose()
             }}
-        >
-            <DialogContent className="sm:max-w-md">
-                <DialogHeader>
-                    <DialogTitle>Change role</DialogTitle>
-                    <DialogDescription>
-                        <strong className="text-foreground">
-                            {memberName}
-                        </strong>{' '}
-                        moves from{' '}
-                        <Badge variant="outline" className="capitalize">
-                            {from}
-                        </Badge>{' '}
-                        to{' '}
-                        <Badge variant="outline" className="capitalize">
-                            {to}
-                        </Badge>
-                        .
-                    </DialogDescription>
-                </DialogHeader>
-                <div className="flex items-center gap-2 py-2 text-sm">
-                    <span className="font-medium capitalize">{from}</span>
-                    <ArrowRight
-                        className="text-muted-foreground size-4"
-                        aria-hidden
-                    />
-                    <span className="font-medium capitalize">{to}</span>
-                </div>
-                <RoleDescription role={to} />
-                <DialogFooter>
-                    <Button
-                        variant="outline"
-                        onClick={onClose}
-                        disabled={pending}
-                    >
-                        Cancel
-                    </Button>
-                    <Button onClick={onConfirm} disabled={pending}>
-                        {pending ? 'Saving…' : `Change to ${to}`}
-                    </Button>
-                </DialogFooter>
-            </DialogContent>
-        </Dialog>
+            title="Change role"
+            objectName={memberName}
+            confirmLabel={`Change to ${to}`}
+            pendingLabel="Saving…"
+            pending={pending}
+            consequence={
+                <>
+                    moves from{' '}
+                    <Badge variant="outline" className="capitalize">
+                        {from}
+                    </Badge>{' '}
+                    to{' '}
+                    <Badge variant="outline" className="capitalize">
+                        {to}
+                    </Badge>
+                    . The new role takes effect on their next request. Undo is
+                    offered for ten seconds after the change.
+                </>
+            }
+            onConfirm={onConfirm}
+        />
     )
 }

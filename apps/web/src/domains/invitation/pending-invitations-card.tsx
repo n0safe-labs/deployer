@@ -15,6 +15,7 @@ import {
 } from '@n0safe-labs/ui/components/shadcn/card'
 
 import { Time } from '@/components/dashboard/relative-time'
+import { notify } from '@/lib/notify'
 
 import {
     useCreateInvitation,
@@ -67,9 +68,10 @@ export function PendingInvitationsCard() {
                     })
                 },
                 onError: (error) => {
-                    toast.error('Could not create the invitation', {
-                        description: error.message,
-                    })
+                    notify.failed(
+                        'Could not create the invitation',
+                        error.message
+                    )
                 },
             }
         )
@@ -81,12 +83,15 @@ export function PendingInvitationsCard() {
             { params: { id: invite.id } },
             {
                 onSuccess: () => {
-                    toast.success(`Revoked the invitation for ${invite.email}`)
+                    notify.done(
+                        `Revoked the invitation for ${invite.email}`
+                    )
                 },
                 onError: (error) => {
-                    toast.error('Could not revoke the invitation', {
-                        description: error.message,
-                    })
+                    notify.failed(
+                        `Could not revoke the invitation for ${invite.email}`,
+                        error.message
+                    )
                 },
                 onSettled: () => {
                     setBusyId(null)

@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react'
 
-import { PageSkeleton } from '@/components/dashboard/Skeletons'
+import { DeferredLoading } from '@/components/dashboard/DeferredLoading'
 import {
     useDockerContainerList,
     useDockerDeploymentList,
@@ -83,10 +83,11 @@ export function DashboardServiceLogsView() {
 
     if (deploymentLoading || containerLoading) {
         return (
-            <PageSkeleton
-                label="Loading service logs"
-                blocks={1}
-                withStrip={false}
+            <DeferredLoading
+                busy
+                shape="detail"
+                rows={1}
+                className="min-h-32"
             />
         )
     }

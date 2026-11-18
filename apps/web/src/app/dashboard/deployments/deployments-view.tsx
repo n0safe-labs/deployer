@@ -10,6 +10,7 @@ import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import type { Deployment } from '@deployer/contracts-entities'
 
 import { Freshness } from '@/components/dashboard'
+import { DeferredLoading } from '@/components/dashboard/DeferredLoading'
 import { EmptyState } from '@/components/dashboard/EmptyState'
 import { environmentLabel } from '@/components/dashboard/env-badge'
 import {
@@ -17,11 +18,7 @@ import {
     type FilterFacet,
 } from '@/components/dashboard/filters/FilterBar'
 import { PageFrame } from '@/components/dashboard/PageFrame'
-import {
-    PageError,
-    PageLoading,
-    PartialBanner,
-} from '@/components/dashboard/PageStates'
+import { PageError, PartialBanner } from '@/components/dashboard/PageStates'
 import { lookupStatus } from '@/components/dashboard/status/vocabulary'
 import { useNow } from '@/components/dashboard/use-now'
 import { DataTableShell } from '@/components/data-table/DataTableShell'
@@ -32,6 +29,7 @@ import {
     useTriggerDeployment,
 } from '@/domains/deployment/hooks'
 import { useServiceList } from '@/domains/service/hooks'
+import { installStage } from '@/lib/first-run/install-stage'
 import { listQuerySchema, useListQuery } from '@/lib/query'
 import {
     AuthDashboardProjects,
@@ -107,6 +105,8 @@ export function DeploymentsSkeleton() {
             eyebrow="Workloads"
             title="Deployments"
             description="Every deployment run across the mesh."
+            shape="table"
+            rows={8}
         />
     )
 }
@@ -148,6 +148,12 @@ export function DeploymentsView() {
         () => deploymentColumns({ services, now }),
         [services, now]
     )
+    // What this page actually read: services and runs. It cannot claim "no node"
+    // without a fleet read, so the bare stage is never returned here.
+    const stage = installStage({
+        services: servicesQuery.data?.meta.total,
+        runs: meta?.total,
+    })
     const empty = ledgerEmpty({
         node: params.node,
         // While the catalogue is still arriving, "no service exists" would be
@@ -234,7 +240,7 @@ export function DeploymentsView() {
             : `Deployment runs on node ${params.node.slice(0, 8)}, ${order}.`
 
     const body = deploymentsQuery.isLoading ? (
-        <PageLoading shape="table" rows={8} />
+        <DeferredLoading busy shape="table" rows={8} />
     ) : deploymentsQuery.isError ? (
         <PageError
             title="Could not load deployments"
@@ -291,6 +297,12 @@ export function DeploymentsView() {
                 mobileFamily="B"
                 empty={
                     <EmptyState
+                        variant={
+                            params.node === '' &&
+                            stage === 'fleet-no-workload'
+                                ? 'first-run'
+                                : 'zero'
+                        }
                         title={empty.title}
                         reason={empty.reason}
                         action={
@@ -341,10 +353,7 @@ export function DeploymentsView() {
                         onClick={() => void deploymentsQuery.refetch()}
                         disabled={deploymentsQuery.isFetching}
                     >
-                        <RefreshCw
-                            className={`mr-1.5 size-4 ${deploymentsQuery.isFetching ? 'animate-spin motion-reduce:animate-none' : ''}`}
-                            aria-hidden
-                        />
+                        <RefreshCw className="mr-1.5 size-4" aria-hidden />
                         Refresh
                     </Button>
                 </>

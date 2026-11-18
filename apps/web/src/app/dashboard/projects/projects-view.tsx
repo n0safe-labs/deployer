@@ -373,6 +373,7 @@ export function DashboardProjectsView() {
                     mobileFamily="A"
                     empty={
                         <EmptyState
+                            variant="first-run"
                             title="No projects yet"
                             reason="A project is where your services live. Create one, then add a service from a Git repository, an image or an upload."
                             action={

@@ -20,6 +20,7 @@ export default AuthDashboardSettingsAccessRolesRoleId.Route(
                     eyebrow="Settings · Access · Roles"
                     title="Role"
                     description="One platform role: its holders and the capabilities it grants."
+                    shape="form"
                 />
             ),
         },

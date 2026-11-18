@@ -10,7 +10,8 @@ import {
     type LogSearchState,
 } from '@/components/console'
 import { EmptyState } from '@/components/dashboard'
-import { PageError, PageLoading } from '@/components/dashboard/PageStates'
+import { DeferredLoading } from '@/components/dashboard/DeferredLoading'
+import { PageError } from '@/components/dashboard/PageStates'
 import { useDockerContainerList } from '@/domains/docker/hooks'
 import { useDockerLiveRefetch } from '@/domains/docker/use-docker-live'
 import { AuthDashboardDockerContainers } from '@/routes'
@@ -192,7 +193,7 @@ export function DockerLogsView() {
     }
 
     if (containerListQuery.isPending) {
-        return <PageLoading shape="detail" rows={2} />
+        return <DeferredLoading busy shape="detail" rows={2} />
     }
 
     if (containerListQuery.isError && containers.length === 0) {

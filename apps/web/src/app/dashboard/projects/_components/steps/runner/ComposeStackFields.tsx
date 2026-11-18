@@ -47,7 +47,7 @@ export function ComposeStackFields({
                     <Field>
                         <FieldLabel>
                             Compose file{' '}
-                            <span className="text-destructive">*</span>
+                            <span aria-hidden="true" className="text-destructive">*</span><span className="sr-only">(required)</span>
                         </FieldLabel>
                         {candidates.length > 1 ? (
                             <SearchableSelect
@@ -101,7 +101,7 @@ export function ComposeStackFields({
                         <Field>
                             <FieldLabel>
                                 Compose project name{' '}
-                                <span className="text-destructive">*</span>
+                                <span aria-hidden="true" className="text-destructive">*</span><span className="sr-only">(required)</span>
                             </FieldLabel>
                             <Input
                                 value={f.state.value}

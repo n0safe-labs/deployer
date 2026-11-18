@@ -15,6 +15,7 @@ import { deploymentStatusSchema } from '@deployer/contracts-entities'
 
 import { lookupStatus } from '@/components/dashboard/status/vocabulary'
 import type { TimelineEntry } from '@/components/dashboard/timeline'
+import { formatPercent } from '@/lib/format'
 import { formatDuration } from '@/lib/format/time'
 
 import { isInProgress, toTime } from '../../../projects/_utils/workload'
@@ -179,7 +180,7 @@ export function runTimeline(run: RunTimelineInput): TimelineEntry[] {
                     : (run.errorMessage ??
                       lookupStatus('deployment', run.status).word)
                 : typeof percent === 'number'
-                  ? `${String(percent)}% reported complete`
+                  ? `${formatPercent(percent, { scale: 'percent' })} reported complete`
                   : 'Still running.',
     })
 

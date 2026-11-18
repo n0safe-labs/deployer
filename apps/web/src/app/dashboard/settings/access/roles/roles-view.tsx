@@ -7,7 +7,8 @@ import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import { Input } from '@n0safe-labs/ui/components/shadcn/input'
 
 import { EmptyState, PageFrame } from '@/components/dashboard'
-import { PageError, PageLoading } from '@/components/dashboard/PageStates'
+import { DeferredLoading } from '@/components/dashboard/DeferredLoading'
+import { PageError } from '@/components/dashboard/PageStates'
 import { useRoleHolderCounts } from '@/domains/role/hooks'
 import {
     useManagedRoles,
@@ -86,7 +87,7 @@ function RolesContent() {
                 </div>
 
                 {managed.isPending ? (
-                    <PageLoading shape="table" rows={8} />
+                    <DeferredLoading busy shape="table" rows={8} />
                 ) : managed.isError ? (
                     <PageError
                         title="Could not load the role catalogue"
@@ -97,7 +98,13 @@ function RolesContent() {
                 ) : roles.length === 0 ? (
                     <EmptyState
                         title="No platform roles"
-                        reason="The catalogue answered no platform role, so there is no matrix to draw."
+                        reason="The catalogue answered no platform role, so there is no matrix to draw. Roles are seeded with the install; a custom role can be created here."
+                        action={{
+                            label: 'Create a role',
+                            href: AuthDashboardSettingsAccessRolesNew(),
+                            can: canWrite,
+                        }}
+                        docs="access"
                     />
                 ) : (
                     <CapabilityMatrix
@@ -133,6 +140,10 @@ export function RolesView() {
                     variant="denied"
                     capability="role:read"
                     reason="Reading the role catalogue is a platform-administration read."
+                    action={{
+                        label: 'Back to people',
+                        href: AuthDashboardSettingsAccess(),
+                    }}
                 />
             </PageFrame>
         )

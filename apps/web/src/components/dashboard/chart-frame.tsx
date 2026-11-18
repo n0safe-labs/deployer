@@ -13,8 +13,8 @@ import {
     type ChartConfig,
 } from '@n0safe-labs/ui/components/shadcn/chart'
 
+import { formatBytes, formatPercent } from '@/lib/format'
 import { formatTime } from '@/lib/format/date'
-import { formatBytes, formatPercent } from '@/lib/format/quantity'
 import { formatDuration } from '@/lib/format/time'
 import { cn } from '@/lib/utils'
 
@@ -153,6 +153,7 @@ export function ChartFrame({
     title,
     reading,
     unit,
+    axisNote,
     kind,
     data,
     series,
@@ -168,6 +169,8 @@ export function ChartFrame({
     reading: string
     /** Unit in the label, e.g. "runs" / "MiB/s". Percent, duration and rate print their own. */
     unit?: string
+    /** One caption for the x-axis, e.g. `times in UTC`. Never a second copy elsewhere. */
+    axisNote?: string
     kind: ChartKind
     data: readonly ChartRow[]
     series: readonly ChartSeries[]
@@ -249,6 +252,9 @@ export function ChartFrame({
                     )}
                 </div>
                 <p className="text-muted-foreground text-sm">{reading}</p>
+                {axisNote === undefined ? null : (
+                    <p className="text-muted-foreground text-xs">{axisNote}</p>
+                )}
             </figcaption>
 
             <ChartContainer

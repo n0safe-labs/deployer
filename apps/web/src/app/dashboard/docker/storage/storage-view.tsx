@@ -256,14 +256,7 @@ export function DockerStorageView() {
                         disabled={isFetching}
                         onClick={refetchActive}
                     >
-                        <RefreshCw
-                            className={cn(
-                                'size-3.5',
-                                isFetching &&
-                                    'animate-spin motion-reduce:animate-none'
-                            )}
-                            aria-hidden
-                        />
+                        <RefreshCw className="size-3.5" aria-hidden />
                         {isFetching ? 'Refreshing…' : 'Refresh'}
                     </Button>
                     <Button

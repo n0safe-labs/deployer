@@ -23,13 +23,13 @@ import {
     FilteredEmptyState,
     StreamReconnectBanner,
 } from '@/components/dashboard'
-import { PageSkeleton } from '@/components/dashboard/Skeletons'
+import { DeferredLoading } from '@/components/dashboard/DeferredLoading'
 import {
     useDockerContainerList,
     useDockerDeploymentList,
 } from '@/domains/docker/hooks'
 import { useMeshSseState } from '@/domains/mesh/hooks'
-import { formatDateTime as formatDate } from '@/lib/format/date'
+import { formatClock } from '@/lib/format/date'
 import { AuthDashboardProjectsProjectIdServicesServiceIdLogs } from '@/routes'
 import { useParams } from '@/routes/hooks'
 
@@ -218,10 +218,11 @@ export function ServiceEventsTab() {
     // come after every unconditional hook call).
     if (deploymentLoading || containerLoading) {
         return (
-            <PageSkeleton
-                label="Loading service activity"
-                blocks={1}
-                withStrip={false}
+            <DeferredLoading
+                busy
+                shape="detail"
+                rows={1}
+                className="min-h-32"
             />
         )
     }
@@ -503,6 +504,10 @@ export function ServiceEventsTab() {
                         </div>
                     </div>
 
+                    <p className="text-muted-foreground text-xs">
+                        times in UTC
+                    </p>
+
                     <div
                         ref={logsViewportRef}
                         className={`max-h-[72vh] overflow-auto bg-[#070b14] px-4 py-3 font-mono text-green-300 ${isWrapEnabled ? 'wrap-break-word whitespace-pre-wrap' : 'whitespace-pre'}`}
@@ -511,7 +516,7 @@ export function ServiceEventsTab() {
                         {displayedLogs.map((log) => (
                             <p key={log.id} className="mb-0.5">
                                 <span className="text-emerald-400">
-                                    [{formatDate(log.timestamp)}]
+                                    [{formatClock(log.timestamp)}]
                                 </span>{' '}
                                 <span className="text-slate-200">
                                     [{log.containerName}]

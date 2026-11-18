@@ -25,6 +25,7 @@ import { cn } from '@n0safe-labs/ui/lib/utils'
  * remain free-form (e.g. root paths, start commands, compose files).
  */
 export function AutocompleteField({
+    id,
     value,
     onChange,
     options,
@@ -35,7 +36,11 @@ export function AutocompleteField({
     detected,
     className,
     onClose,
+    'aria-invalid': ariaInvalid,
+    'aria-describedby': ariaDescribedBy,
 }: {
+    /** Forwarded by `FormField` to the trigger, so `<Label htmlFor>` names it. */
+    id?: string
     value: string
     onChange: (next: string) => void
     options: readonly string[]
@@ -49,6 +54,8 @@ export function AutocompleteField({
     className?: string
     /** Called when the popover closes — wire to the field's blur so required errors can show. */
     onClose?: () => void
+    'aria-invalid'?: boolean | 'true' | 'false'
+    'aria-describedby'?: string
 }) {
     const [open, setOpen] = useState(false)
     const [search, setSearch] = useState('')
@@ -78,10 +85,13 @@ export function AutocompleteField({
         >
             <PopoverTrigger asChild>
                 <Button
+                    id={id}
                     type="button"
                     variant="outline"
                     role="combobox"
                     aria-expanded={open}
+                    aria-invalid={ariaInvalid}
+                    aria-describedby={ariaDescribedBy}
                     className={cn(
                         'w-full justify-between font-normal',
                         className

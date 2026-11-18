@@ -11,6 +11,7 @@ import { useUserCount } from '@/domains/user/hooks'
 import { useCan } from '@/lib/access/permissions'
 import { formatNumber } from '@/lib/format'
 import { useListQuery } from '@/lib/query'
+import { AuthDashboardSettings } from '@/routes'
 
 import { AccessLenses } from './_components/access-lenses'
 import { InvitationsSection } from './_components/invitations-section'
@@ -126,6 +127,10 @@ export function AccessView() {
                     variant="denied"
                     capability="user:list"
                     reason="Listing people is an account-administration read."
+                    action={{
+                        label: 'Back to settings',
+                        href: AuthDashboardSettings(),
+                    }}
                 />
             </PageFrame>
         )

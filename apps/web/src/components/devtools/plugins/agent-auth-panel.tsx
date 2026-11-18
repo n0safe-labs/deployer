@@ -11,20 +11,18 @@ import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import { Skeleton } from '@n0safe-labs/ui/components/shadcn/skeleton'
 import {
-    Table,
-    TableBody,
-    TableCell,
-    TableHead,
-    TableHeader,
-    TableRow,
-} from '@n0safe-labs/ui/components/shadcn/table'
-import {
     Tabs,
     TabsContent,
     TabsList,
     TabsTrigger,
 } from '@n0safe-labs/ui/components/shadcn/tabs'
 
+import { ExpiryBadge } from '@/components/dashboard/expiry-badge'
+import { Time } from '@/components/dashboard/relative-time'
+import {
+    DataTableShell,
+    type DataTableColumn,
+} from '@/components/data-table/DataTableShell'
 import { authClient } from '@/lib/auth'
 
 import { useDevtoolsResource } from '../use-devtools-resource'
@@ -109,24 +107,6 @@ const HOST_STATUS_VARIANT: Record<
     pending_enrollment: 'outline',
     revoked: 'destructive',
     rejected: 'destructive',
-}
-
-function relativeTime(value: Date | null | undefined): string {
-    if (!value) return 'never'
-    const date = value instanceof Date ? value : new Date(String(value))
-    if (Number.isNaN(date.getTime())) return 'never'
-
-    const diffMs = date.getTime() - Date.now()
-    const abs = Math.abs(diffMs)
-    const minute = 60_000
-    const hour = 60 * minute
-    const day = 24 * hour
-
-    const fmt = new Intl.RelativeTimeFormat('en', { numeric: 'auto' })
-    if (abs < minute) return fmt.format(Math.round(diffMs / 1000), 'second')
-    if (abs < hour) return fmt.format(Math.round(diffMs / minute), 'minute')
-    if (abs < day) return fmt.format(Math.round(diffMs / hour), 'hour')
-    return fmt.format(Math.round(diffMs / day), 'day')
 }
 
 /** Shared empty/error chrome so the three tabs read consistently. */
@@ -237,6 +217,72 @@ function AgentsTab() {
 
     const agents = rows ?? []
 
+    const agentColumns: readonly DataTableColumn<AgentRow>[] = [
+        {
+            id: 'name',
+            header: 'Name',
+            priority: 1,
+            cell: (agent) => (
+                <div className="min-w-0">
+                    <p className="truncate font-medium">{agent.name}</p>
+                    <div className="text-muted-foreground truncate font-mono text-[10px]">
+                        {agent.id}
+                    </div>
+                </div>
+            ),
+        },
+        {
+            id: 'mode',
+            header: 'Mode',
+            priority: 2,
+            cell: (agent) => (
+                <Badge variant="outline">{agent.mode}</Badge>
+            ),
+        },
+        {
+            id: 'status',
+            header: 'Status',
+            priority: 3,
+            cell: (agent) => (
+                <Badge variant={AGENT_STATUS_VARIANT[agent.status]}>
+                    {agent.status}
+                </Badge>
+            ),
+        },
+        {
+            id: 'last-used',
+            header: 'Last used',
+            priority: 4,
+            cell: (agent) => (
+                <span className="text-xs">
+                    <Time iso={agent.lastUsedAt} fallback="never" />
+                </span>
+            ),
+        },
+        {
+            id: 'expires',
+            header: 'Expires',
+            priority: 5,
+            cell: (agent) => (
+                <span className="text-xs">
+                    <ExpiryBadge at={agent.expiresAt} fallback="never" />
+                </span>
+            ),
+        },
+        {
+            id: 'created',
+            header: 'Created',
+            priority: 6,
+            cell: (agent) => (
+                <Time
+                    iso={agent.createdAt}
+                    fallback="never"
+                    className="text-xs"
+                />
+            ),
+        },
+    ]
+
     return (
         <div className="flex h-full flex-col gap-3 p-4">
             <div className="flex items-center justify-between">
@@ -249,81 +295,38 @@ function AgentsTab() {
                 </Button>
             </div>
 
-            <div className="min-h-0 flex-1 overflow-auto rounded-lg border">
-                <Table>
-                    <TableHeader>
-                        <TableRow>
-                            <TableHead>Name</TableHead>
-                            <TableHead>Mode</TableHead>
-                            <TableHead>Status</TableHead>
-                            <TableHead>Last used</TableHead>
-                            <TableHead>Expires</TableHead>
-                            <TableHead>Created</TableHead>
-                            <TableHead />
-                        </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                        {agents.map((agent) => (
-                            <TableRow key={agent.id}>
-                                <TableCell className="font-medium">
-                                    {agent.name}
-                                    <div className="text-muted-foreground font-mono text-[10px]">
-                                        {agent.id}
-                                    </div>
-                                </TableCell>
-                                <TableCell>
-                                    <Badge variant="outline">
-                                        {agent.mode}
-                                    </Badge>
-                                </TableCell>
-                                <TableCell>
-                                    <Badge
-                                        variant={
-                                            AGENT_STATUS_VARIANT[agent.status]
-                                        }
-                                    >
-                                        {agent.status}
-                                    </Badge>
-                                </TableCell>
-                                <TableCell className="text-xs">
-                                    {relativeTime(agent.lastUsedAt)}
-                                </TableCell>
-                                <TableCell className="text-xs">
-                                    {relativeTime(agent.expiresAt)}
-                                </TableCell>
-                                <TableCell
-                                    className="text-xs"
-                                    title={String(agent.createdAt)}
-                                >
-                                    {relativeTime(agent.createdAt)}
-                                </TableCell>
-                                <TableCell>
-                                    <Button
-                                        size="sm"
-                                        variant="ghost"
-                                        disabled={
-                                            agent.status !== 'active' ||
-                                            revoking === agent.id
-                                        }
-                                        onClick={() =>
-                                            void handleRevoke(agent.id)
-                                        }
-                                        title={
-                                            agent.status !== 'active'
-                                                ? `Cannot revoke an agent whose status is "${agent.status}"`
-                                                : 'Revoke this agent'
-                                        }
-                                    >
-                                        {revoking === agent.id
-                                            ? 'Revoking…'
-                                            : 'Revoke'}
-                                    </Button>
-                                </TableCell>
-                            </TableRow>
-                        ))}
-                    </TableBody>
-                </Table>
-            </div>
+            <DataTableShell
+                className="min-h-0 flex-1"
+                label="Agents"
+                caption="Agents registered with this platform, their mode, status and lifetime."
+                rows={agents}
+                columns={agentColumns}
+                rowKey={(agent) => agent.id}
+                mobileFamily="A"
+                rowActionsHeader={null}
+                empty={
+                    <p className="text-muted-foreground text-sm">
+                        No agents have registered with this platform.
+                    </p>
+                }
+                rowActions={(agent) => (
+                    <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={
+                            agent.status !== 'active' || revoking === agent.id
+                        }
+                        onClick={() => void handleRevoke(agent.id)}
+                        title={
+                            agent.status !== 'active'
+                                ? `Cannot revoke an agent whose status is "${agent.status}"`
+                                : 'Revoke this agent'
+                        }
+                    >
+                        {revoking === agent.id ? 'Revoking…' : 'Revoke'}
+                    </Button>
+                )}
+            />
         </div>
     )
 }
@@ -369,6 +372,83 @@ function HostsTab() {
 
     const hosts = rows ?? []
 
+    const hostColumns: readonly DataTableColumn<HostRow>[] = [
+        {
+            id: 'name',
+            header: 'Name',
+            priority: 1,
+            cell: (host) => (
+                <div className="min-w-0">
+                    <p className="truncate font-medium">{host.name ?? '—'}</p>
+                    <div className="text-muted-foreground truncate font-mono text-[10px]">
+                        {host.id}
+                    </div>
+                </div>
+            ),
+        },
+        {
+            id: 'status',
+            header: 'Status',
+            priority: 2,
+            cell: (host) => (
+                <Badge variant={HOST_STATUS_VARIANT[host.status]}>
+                    {host.status}
+                </Badge>
+            ),
+        },
+        {
+            id: 'capabilities',
+            header: 'Default capabilities',
+            priority: 3,
+            cell: (host) =>
+                // These are the capabilities a newly registered agent on this
+                // host inherits without a separate approval. Showing them is
+                // the point: they are the standing grant.
+                host.defaultCapabilities.length === 0 ? (
+                    <span className="text-muted-foreground text-xs">none</span>
+                ) : (
+                    <div className="flex flex-wrap gap-1">
+                        {host.defaultCapabilities.slice(0, 6).map((cap) => (
+                            <Badge
+                                key={cap}
+                                variant="outline"
+                                className="font-mono text-[10px]"
+                            >
+                                {cap}
+                            </Badge>
+                        ))}
+                        {host.defaultCapabilities.length > 6 ? (
+                            <Badge variant="secondary" className="text-[10px]">
+                                +{host.defaultCapabilities.length - 6}
+                            </Badge>
+                        ) : null}
+                    </div>
+                ),
+        },
+        {
+            id: 'last-used',
+            header: 'Last used',
+            priority: 4,
+            cell: (host) => (
+                <span className="text-xs">
+                    <Time iso={host.lastUsedAt} fallback="never" />
+                </span>
+            ),
+        },
+        {
+            id: 'created',
+            header: 'Created',
+            priority: 5,
+            cell: (host) => (
+                <Time
+                    iso={host.createdAt}
+                    fallback="never"
+                    className="text-xs"
+                />
+            ),
+        },
+    ]
+
     return (
         <div className="flex h-full flex-col gap-3 p-4">
             <div className="flex items-center justify-between">
@@ -381,84 +461,21 @@ function HostsTab() {
                 </Button>
             </div>
 
-            <div className="min-h-0 flex-1 overflow-auto rounded-lg border">
-                <Table>
-                    <TableHeader>
-                        <TableRow>
-                            <TableHead>Name</TableHead>
-                            <TableHead>Status</TableHead>
-                            <TableHead>Default capabilities</TableHead>
-                            <TableHead>Last used</TableHead>
-                            <TableHead>Created</TableHead>
-                        </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                        {hosts.map((host) => (
-                            <TableRow key={host.id}>
-                                <TableCell className="font-medium">
-                                    {host.name ?? '—'}
-                                    <div className="text-muted-foreground font-mono text-[10px]">
-                                        {host.id}
-                                    </div>
-                                </TableCell>
-                                <TableCell>
-                                    <Badge
-                                        variant={
-                                            HOST_STATUS_VARIANT[host.status]
-                                        }
-                                    >
-                                        {host.status}
-                                    </Badge>
-                                </TableCell>
-                                <TableCell>
-                                    {/* These are the capabilities a newly registered agent on this
-                      host inherits without a separate approval. Showing them is
-                      the point: they are the standing grant. */}
-                                    {host.defaultCapabilities.length === 0 ? (
-                                        <span className="text-muted-foreground text-xs">
-                                            none
-                                        </span>
-                                    ) : (
-                                        <div className="flex flex-wrap gap-1">
-                                            {host.defaultCapabilities
-                                                .slice(0, 6)
-                                                .map((cap) => (
-                                                    <Badge
-                                                        key={cap}
-                                                        variant="outline"
-                                                        className="font-mono text-[10px]"
-                                                    >
-                                                        {cap}
-                                                    </Badge>
-                                                ))}
-                                            {host.defaultCapabilities.length >
-                                                6 && (
-                                                <Badge
-                                                    variant="secondary"
-                                                    className="text-[10px]"
-                                                >
-                                                    +
-                                                    {host.defaultCapabilities
-                                                        .length - 6}
-                                                </Badge>
-                                            )}
-                                        </div>
-                                    )}
-                                </TableCell>
-                                <TableCell className="text-xs">
-                                    {relativeTime(host.lastUsedAt)}
-                                </TableCell>
-                                <TableCell
-                                    className="text-xs"
-                                    title={String(host.createdAt)}
-                                >
-                                    {relativeTime(host.createdAt)}
-                                </TableCell>
-                            </TableRow>
-                        ))}
-                    </TableBody>
-                </Table>
-            </div>
+            <DataTableShell
+                className="min-h-0 flex-1"
+                label="Hosts"
+                caption="Machines enrolled to run agents, with the capabilities a new agent on each host inherits."
+                rows={hosts}
+                columns={hostColumns}
+                rowKey={(host) => host.id}
+                mobileFamily="A"
+                empty={
+                    <p className="text-muted-foreground text-sm">
+                        No hosts are enrolled. A host is a machine that can run
+                        agents.
+                    </p>
+                }
+            />
         </div>
     )
 }

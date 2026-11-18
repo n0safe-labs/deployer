@@ -13,9 +13,10 @@ import {
     SelectValue,
 } from '@n0safe-labs/ui/components/shadcn/select'
 
+import { DeferredLoading } from '@/components/dashboard/DeferredLoading'
 import { EmptyState } from '@/components/dashboard/EmptyState'
 import { PageFrame } from '@/components/dashboard/PageFrame'
-import { PageError, PageLoading } from '@/components/dashboard/PageStates'
+import { PageError } from '@/components/dashboard/PageStates'
 import { Time } from '@/components/dashboard/relative-time'
 import { Status } from '@/components/dashboard/status/Status'
 import {
@@ -212,8 +213,8 @@ export function DashboardProjectEnvironmentsView() {
             env,
             {
                 success: env.isActive
-                    ? 'Environment paused'
-                    : 'Environment resumed',
+                    ? 'Environment paused. Deploys stop; running services keep running.'
+                    : 'Environment resumed. New deploys may target it again.',
                 failure: env.isActive
                     ? 'Could not pause the environment'
                     : 'Could not resume the environment',
@@ -428,7 +429,7 @@ export function DashboardProjectEnvironmentsView() {
             }
         >
             {loading ? (
-                <PageLoading shape="table" />
+                <DeferredLoading busy shape="table" />
             ) : failure ? (
                 <PageError
                     title="Could not load environments"

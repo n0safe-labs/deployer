@@ -20,16 +20,19 @@ import { Section } from './step-section'
 import type { CreateServiceFormApi } from '../CreateService.hook'
 
 function TagsInput({
+    id,
     value,
     onChange,
     placeholder,
 }: {
+    id?: string
     value: string[]
     onChange: (v: string[]) => void
     placeholder?: string
 }) {
     return (
         <Input
+            id={id}
             value={value.join(', ')}
             onChange={(e) => {
                 onChange(
@@ -45,11 +48,13 @@ function TagsInput({
 }
 
 function NumberField({
+    id,
     value,
     onChange,
     options,
     placeholder,
 }: {
+    id?: string
     value: number
     onChange: (v: number) => void
     options: readonly string[]
@@ -64,7 +69,7 @@ function NumberField({
                 onChange(Number(v))
             }}
         >
-            <SelectTrigger>
+            <SelectTrigger id={id}>
                 <SelectValue placeholder={placeholder} />
             </SelectTrigger>
             <SelectContent>
@@ -115,10 +120,11 @@ export function StepRuntime({ form }: { form: CreateServiceFormApi }) {
                                             name="runner.config.ports"
                                             children={(f) => (
                                                 <Field>
-                                                    <FieldLabel>
+                                                    <FieldLabel htmlFor="runtime-ports">
                                                         Ports
                                                     </FieldLabel>
                                                     <TagsInput
+                                                        id="runtime-ports"
                                                         value={
                                                             (f.state.value as
                                                                 | string[]
@@ -152,10 +158,11 @@ export function StepRuntime({ form }: { form: CreateServiceFormApi }) {
                                             name="runner.config.args"
                                             children={(f) => (
                                                 <Field>
-                                                    <FieldLabel>
+                                                    <FieldLabel htmlFor="runtime-args">
                                                         CLI arguments
                                                     </FieldLabel>
                                                     <TagsInput
+                                                        id="runtime-args"
                                                         value={
                                                             f.state.value ?? []
                                                         }
@@ -176,10 +183,11 @@ export function StepRuntime({ form }: { form: CreateServiceFormApi }) {
                                             name="runner.config.volumeMounts"
                                             children={(f) => (
                                                 <Field>
-                                                    <FieldLabel>
+                                                    <FieldLabel htmlFor="runtime-volumes">
                                                         Volume mounts
                                                     </FieldLabel>
                                                     <TagsInput
+                                                        id="runtime-volumes"
                                                         value={
                                                             f.state.value ?? []
                                                         }
@@ -200,10 +208,11 @@ export function StepRuntime({ form }: { form: CreateServiceFormApi }) {
                                             name="runner.config.secretRefs"
                                             children={(f) => (
                                                 <Field>
-                                                    <FieldLabel>
+                                                    <FieldLabel htmlFor="runtime-secrets">
                                                         Secret references
                                                     </FieldLabel>
                                                     <TagsInput
+                                                        id="runtime-secrets"
                                                         value={
                                                             f.state.value ?? []
                                                         }
@@ -233,7 +242,7 @@ export function StepRuntime({ form }: { form: CreateServiceFormApi }) {
                                             name="runner.config.strategy"
                                             children={(f) => (
                                                 <Field>
-                                                    <FieldLabel>
+                                                    <FieldLabel htmlFor="runtime-strategy">
                                                         Rollout strategy
                                                     </FieldLabel>
                                                     <Select
@@ -244,7 +253,7 @@ export function StepRuntime({ form }: { form: CreateServiceFormApi }) {
                                                             )
                                                         }}
                                                     >
-                                                        <SelectTrigger>
+                                                        <SelectTrigger id="runtime-strategy">
                                                             <SelectValue />
                                                         </SelectTrigger>
                                                         <SelectContent>
@@ -282,7 +291,7 @@ export function StepRuntime({ form }: { form: CreateServiceFormApi }) {
                                             name="runner.config.networkMode"
                                             children={(f) => (
                                                 <Field>
-                                                    <FieldLabel>
+                                                    <FieldLabel htmlFor="runtime-network-mode">
                                                         Network mode
                                                     </FieldLabel>
                                                     <Select
@@ -293,7 +302,7 @@ export function StepRuntime({ form }: { form: CreateServiceFormApi }) {
                                                             )
                                                         }}
                                                     >
-                                                        <SelectTrigger>
+                                                        <SelectTrigger id="runtime-network-mode">
                                                             <SelectValue />
                                                         </SelectTrigger>
                                                         <SelectContent>
@@ -325,10 +334,11 @@ export function StepRuntime({ form }: { form: CreateServiceFormApi }) {
                                             name="runner.config.gracefulShutdownSeconds"
                                             children={(f) => (
                                                 <Field>
-                                                    <FieldLabel>
+                                                    <FieldLabel htmlFor="runtime-graceful-shutdown">
                                                         Graceful shutdown (s)
                                                     </FieldLabel>
                                                     <NumberField
+                                                        id="runtime-graceful-shutdown"
                                                         value={f.state.value}
                                                         onChange={(v) => {
                                                             f.handleChange(v)

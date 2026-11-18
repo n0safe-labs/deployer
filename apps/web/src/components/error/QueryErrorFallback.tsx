@@ -11,11 +11,7 @@
 import React from 'react'
 
 import { PageErrorState } from '@/components/dashboard/PageStates'
-import {
-    getErrorMessage,
-    getErrorType,
-    isDefinedORPCError,
-} from '@/lib/orpc/typed-errors'
+import { failureCopy, isRecoverable } from '@/lib/orpc/failure'
 
 interface QueryErrorFallbackProps {
     /** The error that was caught */
@@ -28,8 +24,9 @@ interface QueryErrorFallbackProps {
  * Fallback UI specifically designed for query errors
  *
  * Features:
- * - Distinguishes defined ORPC failures from unknown/network ones
- * - Shows the error id (digest) and typed code so support has a correlator
+ * - Resolves the failure through the shared copy deck (status-aware 4xx/5xx)
+ * - Shows the error id (digest) as the only correlator; never a typed code,
+ *   stack or client-side `error.message`
  * - Clear retry action that also moves focus for screen readers
  * - Theme-token colors (works in light AND dark mode)
  *
@@ -44,25 +41,18 @@ export function QueryErrorFallback({
     error,
     onReset,
 }: QueryErrorFallbackProps): React.ReactElement {
-    // A DEFINED ORPC error means the contract surfaced a typed failure
-    // (payload.message explains it). Everything else is an unknown error:
-    // network outage, unhandled 5xx, or a non-ORPC exception.
-    const orpcErrorMessage = isDefinedORPCError(error)
-        ? getErrorMessage(error)
-        : null
-    const orpcCode = isDefinedORPCError(error) ? getErrorType(error) : null
+    // One deck for every non-auth failure: 4xx is a verdict (403 names the
+    // capability, 409 says the value changed, 429 shows the wait), 5xx and
+    // timeouts read as temporary. The digest is the only correlator.
+    const copy = failureCopy(error)
 
     return (
         <PageErrorState
-            message={
-                orpcErrorMessage ??
-                'Unable to load the data. This might be a temporary issue.'
-            }
-            details={
-                orpcCode ? `${orpcCode}: ${getErrorMessage(error)}` : undefined
-            }
+            title={copy.title}
+            message={copy.message}
             digest={error.digest}
-            onRetry={onReset}
+            onRetry={isRecoverable(copy.action) ? onReset : undefined}
+            retryLabel={copy.actionLabel}
             autoFocusRetry
         />
     )

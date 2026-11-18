@@ -1,9 +1,9 @@
 'use client'
 
 import { useCallback, useState } from 'react'
-import { toast } from 'sonner'
 
 import { useDockerRunContainerAction } from '@/domains/docker/hooks'
+import { notify } from '@/lib/notify'
 import { getErrorMessage, isDefinedORPCError } from '@/lib/orpc/typed-errors'
 
 import { useOnDepsChange } from './use-on-deps-change'
@@ -46,9 +46,9 @@ export function useContainerActions({
                 {
                     onSuccess: () => {
                         setNotice(`${action} completed for ${label}`)
-                        toast.success(`${action} completed`, {
-                            description: label,
-                        })
+                        // Subject carries the target: stopping two containers is
+                        // two gestures, a repeated stop of one is one toast (§3.4).
+                        notify.done(`${action} completed for ${label}`)
                         void Promise.all([
                             refetchInspect(),
                             onContainerStateChange
@@ -61,9 +61,10 @@ export function useContainerActions({
                             ? getErrorMessage(error)
                             : String(error)
                         setNotice(`${action} failed for ${label}: ${message}`)
-                        toast.error(`${action} failed`, {
-                            description: message,
-                        })
+                        notify.failed(
+                            `${action} failed for ${label}`,
+                            message
+                        )
                     },
                 }
             )

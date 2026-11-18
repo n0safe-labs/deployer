@@ -130,7 +130,7 @@ export function DashboardServiceOverviewView() {
     const params = useParams(AuthDashboardProjectsProjectIdServicesServiceId)
     const projectId = params.projectId
     const serviceId = params.serviceId
-    const { env } = useServiceEnv()
+    const { env, setEnv } = useServiceEnv()
     const canUpdate = useProjectCan(projectId, 'service:update')
 
     const { data: serviceData } = useService(serviceId)
@@ -179,6 +179,9 @@ export function DashboardServiceOverviewView() {
             ),
         [deploymentsData, env]
     )
+    // Runs in *some* environment, from the same read: the difference between
+    // "never deployed" and "the scope above hides it".
+    const hasAnyRun = (deploymentsData?.data ?? []).length > 0
     const subServices = useMemo(() => {
         const out: { serviceId: string; serviceName: string }[] = []
         const walk = (nodes: readonly SubServiceNode[]) => {
@@ -304,8 +307,33 @@ export function DashboardServiceOverviewView() {
                             </p>
                         ) : recentRuns.length === 0 ? (
                             <EmptyState
-                                title="No run in this scope yet"
-                                reason="Deploy the service to create the first run; it will appear here."
+                                variant={
+                                    env !== 'all' && hasAnyRun
+                                        ? 'filtered'
+                                        : 'zero'
+                                }
+                                title={
+                                    env !== 'all' && hasAnyRun
+                                        ? `No run in ${env}`
+                                        : 'No run yet'
+                                }
+                                reason={
+                                    env !== 'all' && hasAnyRun
+                                        ? 'This service has runs in other environments.'
+                                        : 'Deploy the service to create the first run; it will appear here.'
+                                }
+                                onClear={
+                                    env !== 'all' && hasAnyRun
+                                        ? () => {
+                                              setEnv('all')
+                                          }
+                                        : undefined
+                                }
+                                docs={
+                                    env === 'all' || !hasAnyRun
+                                        ? 'logs'
+                                        : undefined
+                                }
                                 compact
                             />
                         ) : (

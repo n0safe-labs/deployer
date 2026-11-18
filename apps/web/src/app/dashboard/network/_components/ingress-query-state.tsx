@@ -2,11 +2,10 @@
 
 import type { IngressState } from '@deployer/fleet-contracts/modules/reachability/index'
 
-import {
-    PageErrorState,
-    PageLoading,
-} from '@/components/dashboard/PageStates'
+import { DeferredLoading } from '@/components/dashboard/DeferredLoading'
+import { PageErrorState } from '@/components/dashboard/PageStates'
 import { useIngress } from '@/domains/reachability/hooks'
+import { failureCopy, isRecoverable } from '@/lib/orpc/failure'
 
 import type { ReactNode } from 'react'
 
@@ -21,16 +20,21 @@ export function WithIngress({
     children: (ingress: IngressState, refetch: () => void) => ReactNode
 }) {
     const { data, isLoading, error, refetch } = useIngress()
-    if (isLoading) return <PageLoading shape="detail" rows={2} />
+    if (isLoading) return <DeferredLoading busy shape="detail" rows={2} />
     if (error !== null || data === undefined) {
+        const copy = failureCopy(error, 'the network state')
+        const title =
+            copy.title === 'Failed to load'
+                ? 'Could not read the network state'
+                : copy.title
         return (
             <PageErrorState
-                title="Could not read the network state"
-                message={
-                    error?.message ??
-                    'The node did not answer. Check that the API is running, then retry.'
+                title={title}
+                message={copy.message}
+                retryLabel={copy.actionLabel}
+                onRetry={
+                    isRecoverable(copy.action) ? () => void refetch() : undefined
                 }
-                onRetry={() => void refetch()}
             />
         )
     }

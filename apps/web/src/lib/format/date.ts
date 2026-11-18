@@ -40,13 +40,6 @@ const dateTimeFormatter = new Intl.DateTimeFormat(LOCALE, {
     timeZone: TIME_ZONE,
 })
 
-const dateFormatter = new Intl.DateTimeFormat(LOCALE, {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-    timeZone: TIME_ZONE,
-})
-
 const timeFormatter = new Intl.DateTimeFormat(LOCALE, {
     hour: '2-digit',
     minute: '2-digit',
@@ -72,15 +65,6 @@ export function formatDateTime(
     return date === null ? fallback : `${dateTimeFormatter.format(date)} UTC`
 }
 
-/** `"Sep 14, 2026"` — falls back to `fallback` (default `"—"`). */
-export function formatDate(
-    value: string | number | Date | null | undefined,
-    fallback = '—'
-): string {
-    const date = toDate(value)
-    return date === null ? fallback : dateFormatter.format(date)
-}
-
 /** `"14:30 UTC"` — falls back to `fallback` (default `"—"`). */
 export function formatTime(
     value: string | number | Date | null | undefined,
@@ -88,4 +72,19 @@ export function formatTime(
 ): string {
     const date = toDate(value)
     return date === null ? fallback : `${timeFormatter.format(date)} UTC`
+}
+
+/**
+ * `"14:30:00.000"` — the clock a log line carries.
+ *
+ * UTC, unlabelled on purpose: a log viewport prints one timestamp per line, so
+ * the zone is stated once in the surface's caption instead of 5 000 times. The
+ * shape is fixed-width so a column of lines does not jitter.
+ */
+export function formatClock(
+    value: string | number | Date | null | undefined,
+    fallback = '--:--:--'
+): string {
+    const date = toDate(value)
+    return date === null ? fallback : date.toISOString().slice(11, 23)
 }

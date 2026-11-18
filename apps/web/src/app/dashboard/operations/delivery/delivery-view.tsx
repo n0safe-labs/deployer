@@ -4,13 +4,10 @@ import { BellRing, Plus, Send } from 'lucide-react'
 
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 
+import { DeferredLoading } from '@/components/dashboard/DeferredLoading'
 import { EmptyState } from '@/components/dashboard/EmptyState'
 import { PageFrame } from '@/components/dashboard/PageFrame'
-import {
-    PageError,
-    PageLoading,
-    StaleMarker,
-} from '@/components/dashboard/PageStates'
+import { PageError, StaleMarker } from '@/components/dashboard/PageStates'
 import { DecisionDialog } from '@/components/forms'
 import {
     useDeleteNotificationChannel,
@@ -82,6 +79,10 @@ function OperationsDeliveryPage() {
                     title="Not for this account"
                     capability="push:stats"
                     reason="Delivery configuration decides where the platform makes outbound requests; ask a platform administrator for a role that grants push:stats."
+                    action={{
+                        label: 'Back to operations',
+                        href: AuthDashboardOperations(),
+                    }}
                 />
             </PageFrame>
         )
@@ -134,7 +135,7 @@ function OperationsDeliveryPage() {
             ) : null}
 
             {query.isPending ? (
-                <PageLoading shape="table" rows={5} />
+                <DeferredLoading busy shape="table" rows={5} />
             ) : channels.length === 0 ? (
                 query.isError ? null : (
                     <EmptyState

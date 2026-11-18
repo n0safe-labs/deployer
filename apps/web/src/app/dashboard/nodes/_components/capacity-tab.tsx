@@ -80,10 +80,10 @@ export function CapacityTab({
                 caption={
                     !allocationsKnown
                         ? 'Allocation list not loaded: committed and headroom are unavailable'
-                        : `${String(ordered.length)} nodes · ${
+                        : `${formatNumber(ordered.length)} nodes · ${
                               disabled.count === 0
                                   ? 'no disabled allocation'
-                                  : `${String(disabled.count)} disabled allocation${disabled.count === 1 ? '' : 's'} (${formatCpu(disabled.cpuMillicores)} · ${formatMemory(disabled.memoryMb)}) not counted`
+                                  : `${formatNumber(disabled.count)} disabled allocation${disabled.count === 1 ? '' : 's'} (${formatCpu(disabled.cpuMillicores)} · ${formatMemory(disabled.memoryMb)}) not counted`
                           }`
                 }
                 rows={ordered}

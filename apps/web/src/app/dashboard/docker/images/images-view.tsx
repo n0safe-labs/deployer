@@ -3,7 +3,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { Trash2 } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import { toast } from 'sonner'
 import { z } from 'zod'
 
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
@@ -17,8 +16,10 @@ import { dockerEndpoints } from '@/domains/docker/endpoints'
 import { useDockerPruneImages } from '@/domains/docker/hooks'
 import { useDockerLiveRefetch } from '@/domains/docker/use-docker-live'
 import { formatBytes, formatNumber } from '@/lib/format'
+import { notify } from '@/lib/notify'
 import { getErrorMessage } from '@/lib/orpc/typed-errors'
 import { formatSort, listQuerySchema, useListQuery } from '@/lib/query'
+import { AuthDashboardProjects } from '@/routes'
 
 import { useDockerNode } from '../_components/docker-node-context'
 
@@ -190,8 +191,12 @@ export function ImagesView() {
                     empty={
                         <EmptyState
                             title="No images on this engine"
-                            reason="Images appear after a pull, a build or a deployment on this node."
-                            action={{ label: 'Refresh', onClick: refresh }}
+                            reason="Images appear after a pull, a build or a deployment. Deploy a service to build the first one."
+                            scope={`on ${nodeName}`}
+                            action={{
+                                label: 'Open projects',
+                                href: AuthDashboardProjects(),
+                            }}
                         />
                     }
                     filtered={{
@@ -212,19 +217,18 @@ export function ImagesView() {
                     const result = await pruneMutation.mutateAsync({
                         all: false,
                     })
-                    toast.success(
+                    const title =
                         result.reclaimedBytes > 0
                             ? `Freed ${formatBytes(result.reclaimedBytes)}`
-                            : 'Nothing to reclaim',
-                        {
-                            description:
-                                result.deleted.length === 0
-                                    ? 'The engine removed no image entries.'
-                                    : `${formatNumber(result.deleted.length)} image ${result.deleted.length === 1 ? 'entry' : 'entries'} removed by the engine.`,
-                        }
+                            : 'Nothing to reclaim'
+                    notify.done(
+                        title,
+                        result.deleted.length === 0
+                            ? 'The engine removed no image entries.'
+                            : `${formatNumber(result.deleted.length)} image ${result.deleted.length === 1 ? 'entry' : 'entries'} removed by the engine.`
                     )
+                    // The list refreshes from the hook's declared invalidation.
                     setPruneOpen(false)
-                    void imagesQuery.refetch()
                 }}
             />
         </PageFrame>

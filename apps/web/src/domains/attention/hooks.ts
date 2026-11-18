@@ -1,6 +1,6 @@
 'use client'
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { attentionEndpoints } from './endpoints'
 
@@ -25,6 +25,9 @@ export function useAttention(state: AttentionFilter = 'open') {
             input: { query: { state } },
         }),
         refetchInterval: 15_000,
+        // A `?state=` change keeps the queue the operator is reading and dims
+        // it while the next slice lands, instead of re-skeletoning the page.
+        placeholderData: keepPreviousData,
     })
 }
 

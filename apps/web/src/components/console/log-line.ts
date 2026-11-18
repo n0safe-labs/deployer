@@ -5,6 +5,9 @@
  * payload fallbacks, deployment phase prefixes); copy and download use the parsed
  * plain text, not `raw`.
  */
+
+import { formatClock } from '@/lib/format/date'
+
 export const LOG_LEVELS = ['error', 'warn', 'info', 'debug'] as const
 
 export type LogLevel = (typeof LOG_LEVELS)[number]
@@ -47,7 +50,5 @@ export function levelFrom(value: string | null | undefined): LogLevel {
 
 /** `HH:MM:SS.mmm` in UTC, the app's log convention. Invalid input stays visible. */
 export function formatLogTimestamp(at: string): string {
-    const date = new Date(at)
-    if (Number.isNaN(date.getTime())) return '--:--:--'
-    return date.toISOString().slice(11, 23)
+    return formatClock(at)
 }

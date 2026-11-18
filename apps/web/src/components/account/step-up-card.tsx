@@ -13,6 +13,7 @@ import {
     CardTitle,
 } from '@n0safe-labs/ui/components/shadcn/card'
 
+import { Time } from '@/components/dashboard/relative-time'
 import { useStepUpStatus } from '@/domains/account/hooks'
 import { authClient } from '@/lib/auth'
 
@@ -28,12 +29,8 @@ export function StepUpCard() {
     const status = useStepUpStatus()
     const open = status.data?.critical === true
     const expiresAt = status.data?.expiresAt
-    // The contract types these as `Date`, but the value crossed HTTP as JSON: normalise before formatting so the card
-    // works with both the server's Date and the browser's string.
-    const expiresLabel =
-        expiresAt === null || expiresAt === undefined
-            ? null
-            : new Date(String(expiresAt)).toLocaleTimeString()
+    // The contract types these as `Date`, but the value crossed HTTP as JSON:
+    // `<Time>` normalises both without the card picking a zone.
 
     const verify = async () => {
         setVerifying(true)
@@ -81,10 +78,12 @@ export function StepUpCard() {
                         <span className="text-muted-foreground">
                             Checking this session…
                         </span>
-                    ) : open && expiresLabel !== null ? (
+                    ) : open &&
+                      expiresAt !== null &&
+                      expiresAt !== undefined ? (
                         <span className="text-emerald-600">
                             Verified — critical actions are unlocked until{' '}
-                            {expiresLabel}.
+                            <Time iso={expiresAt} />.
                         </span>
                     ) : status.data?.steppedUp === true ? (
                         <span className="text-amber-600">

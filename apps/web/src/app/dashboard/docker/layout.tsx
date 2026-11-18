@@ -52,7 +52,7 @@ function DockerTabsSkeleton() {
             {Array.from({ length: 6 }, (_, i) => (
                 <div
                     key={i}
-                    className="bg-muted h-8 w-24 animate-pulse rounded-md"
+                    className="bg-muted h-8 w-24 rounded-md"
                 />
             ))}
         </nav>

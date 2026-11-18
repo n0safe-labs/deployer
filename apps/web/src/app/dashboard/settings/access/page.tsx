@@ -26,6 +26,8 @@ export default AuthDashboardSettingsAccess.Route(
                     eyebrow="Settings · Access"
                     title="Access"
                     description="Who can sign in, the platform role each person holds, and the roles those answers come from."
+                    shape="table"
+                    rows={8}
                 />
             ),
         },

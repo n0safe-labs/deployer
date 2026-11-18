@@ -32,6 +32,7 @@ export default AuthDashboardSettingsNode.Route(
                     eyebrow="Settings"
                     title="Node configuration"
                     description="The configuration this node loads on startup and the database it uses. Most changes apply on the next service restart."
+                    shape="form"
                 />
             ),
             loader: async ({ queryClient }) => {

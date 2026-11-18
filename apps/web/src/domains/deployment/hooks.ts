@@ -6,7 +6,12 @@
  * React hooks for deployment management with automatic cache invalidation.
  */
 
-import { useQuery, useMutation, useSuspenseQuery } from '@tanstack/react-query'
+import {
+    keepPreviousData,
+    useMutation,
+    useQuery,
+    useSuspenseQuery,
+} from '@tanstack/react-query'
 
 import { wrapWithInvalidations } from '../shared/helpers'
 import { useStreamedInvalidation } from '../shared/use-streamed-invalidation'
@@ -34,10 +39,18 @@ export function isDeploymentId(id: string | undefined | null): id is string {
     return typeof id === 'string' && UUID_RE.test(id)
 }
 
+/**
+ * The run ledger. A new key (filter, sort, page, node scope) keeps the rows the
+ * operator is reading (`placeholderData`) and the shell dims them, so a table
+ * edit never reverts the page to a skeleton (wave-4/26 §3 D8).
+ */
 export function useDeploymentList(
     input: Parameters<typeof deploymentEndpoints.list.call>[0]
 ) {
-    return useQuery(deploymentEndpoints.list.queryOptions({ input }))
+    return useQuery({
+        ...deploymentEndpoints.list.queryOptions({ input }),
+        placeholderData: keepPreviousData,
+    })
 }
 
 /** The same read, SUSPENDING — see `useFleetServersSuspense`. */

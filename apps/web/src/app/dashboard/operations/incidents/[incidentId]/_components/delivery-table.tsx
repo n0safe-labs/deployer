@@ -8,6 +8,7 @@ import {
     DataTableShell,
     type DataTableColumn,
 } from '@/components/data-table/DataTableShell'
+import { AuthDashboardOperationsDelivery } from '@/routes'
 
 import {
     DELIVERY_TONE,
@@ -93,6 +94,10 @@ export function DeliveryTable({
                 <EmptyState
                     title="No delivery attempts recorded"
                     reason="The dispatcher writes one row per channel attempt. This incident has none in its window — either no channel was subscribed or the campaign was opened before deliveries were recorded."
+                    action={{
+                        label: 'Open delivery settings',
+                        href: AuthDashboardOperationsDelivery(),
+                    }}
                 />
             }
         />

@@ -1,6 +1,5 @@
 'use client'
 
-import { useQueryClient } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
 
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
@@ -8,7 +7,6 @@ import { Textarea } from '@n0safe-labs/ui/components/shadcn/textarea'
 
 import { Time } from '@/components/dashboard/relative-time'
 import { FormField, FormSheet } from '@/components/forms'
-import { approvalEndpoints } from '@/domains/approvals/endpoints'
 import {
     useDecideApproval,
     usePendingApprovals,
@@ -17,7 +15,6 @@ import {
     approvalAction,
     approvalFacts,
 } from '@/domains/approvals/summary'
-import { attentionEndpoints } from '@/domains/attention/endpoints'
 import { useCan } from '@/lib/access/permissions'
 import { useSession } from '@/lib/auth'
 import { notify } from '@/lib/notify'
@@ -48,7 +45,6 @@ export function ApprovalSheet({
     const { data: session } = useSession()
     const query = usePendingApprovals({ enabled: approvalId !== null })
     const decide = useDecideApproval()
-    const queryClient = useQueryClient()
     const [reason, setReason] = useState('')
 
     const request = useMemo(
@@ -83,12 +79,6 @@ export function ApprovalSheet({
                             ? 'Approval granted'
                             : 'Approval denied'
                     )
-                    void queryClient.invalidateQueries({
-                        queryKey: attentionEndpoints.list.key(),
-                    })
-                    void queryClient.invalidateQueries({
-                        queryKey: approvalEndpoints.list.key(),
-                    })
                     setReason('')
                     onClose()
                 },

@@ -3,8 +3,6 @@ import { describe, expect, it } from 'vitest'
 import {
     deploymentDurationMs,
     findRollbackTarget,
-    formatDuration,
-    formatRelative,
     isInProgress,
     latestBy,
     summarizeDeployments,
@@ -15,24 +13,6 @@ describe('workload helpers', () => {
         expect(isInProgress('building')).toBe(true)
         expect(isInProgress('success')).toBe(false)
         expect(isInProgress('in-progress')).toBe(false)
-    })
-
-    it('formats durations', () => {
-        expect(formatDuration(null)).toBe('—')
-        expect(formatDuration(-5)).toBe('—')
-        expect(formatDuration(45_000)).toBe('45s')
-        expect(formatDuration(185_000)).toBe('3m 05s')
-        expect(formatDuration(7_800_000)).toBe('2h 10m')
-    })
-
-    it('formats relative times', () => {
-        const now = Date.parse('2026-10-09T12:00:00Z')
-        expect(formatRelative('2026-10-09T11:59:50Z', now)).toBe('just now')
-        expect(formatRelative('2026-10-09T11:57:00Z', now)).toBe('3 min ago')
-        expect(formatRelative('2026-10-09T09:00:00Z', now)).toBe('3 h ago')
-        expect(formatRelative('2026-10-04T12:00:00Z', now)).toBe('5 d ago')
-        expect(formatRelative(null, now)).toBe('—')
-        expect(formatRelative('garbage', now)).toBe('—')
     })
 
     it('computes deployment duration', () => {

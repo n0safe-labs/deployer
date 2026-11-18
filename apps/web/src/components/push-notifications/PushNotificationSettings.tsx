@@ -13,6 +13,7 @@ import {
     CardTitle,
 } from '@n0safe-labs/ui/components/shadcn/card'
 
+import { Time } from '@/components/dashboard/relative-time'
 import { usePushActions, usePushNotifications } from '@/domains/push/hooks'
 import { usePushNotificationSupport } from '@/domains/push/utils'
 import { notify } from '@/lib/notify'
@@ -331,9 +332,7 @@ export function PushNotificationSettings() {
                                             className="text-muted-foreground text-sm"
                                         >
                                             {device.deviceName} - Last used:{' '}
-                                            {new Date(
-                                                device.lastUsed
-                                            ).toLocaleDateString()}
+                                            <Time iso={device.lastUsed} />
                                         </li>
                                     ))}
                                 </ul>

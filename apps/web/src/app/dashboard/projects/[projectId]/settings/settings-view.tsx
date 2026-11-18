@@ -1,7 +1,8 @@
 'use client'
 
+import { DeferredLoading } from '@/components/dashboard/DeferredLoading'
 import { PageBody } from '@/components/dashboard/PageBody'
-import { PageError, PageLoading } from '@/components/dashboard/PageStates'
+import { PageError } from '@/components/dashboard/PageStates'
 import { useProject } from '@/domains/project/hooks'
 import { AuthDashboardProjectsProjectIdSettings } from '@/routes'
 import { useParams, useSearchParams } from '@/routes/hooks'
@@ -32,7 +33,7 @@ export function DashboardProjectSettingsView() {
     if (projectQuery.isLoading) {
         return (
             <PageBody width="form">
-                <PageLoading shape="form" rows={5} />
+                <DeferredLoading busy shape="form" rows={5} />
             </PageBody>
         )
     }

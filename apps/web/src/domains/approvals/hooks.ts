@@ -2,7 +2,15 @@
 
 import { useMutation, useQuery } from '@tanstack/react-query'
 
+import { wrapWithInvalidations } from '@/domains/shared/helpers'
+
 import { approvalEndpoints } from './endpoints'
+import { approvalInvalidations } from './invalidations'
+
+const enhancedApprovals = wrapWithInvalidations(
+    approvalEndpoints,
+    approvalInvalidations
+)
 
 /** One request, as the ledger stores it. */
 export interface ApprovalRequest {
@@ -34,9 +42,13 @@ export function usePendingApprovals(options: { enabled?: boolean } = {}) {
     )
 }
 
-/** Approve or deny. The caller reloads afterwards; a deny closes the request immediately. */
+/** Approve or deny. The queue and the inbox row reload from the declaration. */
 export function useDecideApproval() {
-    return useMutation(approvalEndpoints.decide.mutationOptions({}))
+    return useMutation(
+        approvalEndpoints.decide.mutationOptions({
+            onSuccess: enhancedApprovals.decide.withInvalidationOnSuccess(),
+        })
+    )
 }
 
 /**
@@ -46,5 +58,9 @@ export function useDecideApproval() {
  * approver grants is usable for that action and nothing else.
  */
 export function useRequestApproval() {
-    return useMutation(approvalEndpoints.request.mutationOptions({}))
+    return useMutation(
+        approvalEndpoints.request.mutationOptions({
+            onSuccess: enhancedApprovals.request.withInvalidationOnSuccess(),
+        })
+    )
 }

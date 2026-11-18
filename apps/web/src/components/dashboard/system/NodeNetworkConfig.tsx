@@ -31,6 +31,7 @@ import {
 
 import { useFleetServers } from '@/domains/fleet/hooks'
 import { useMeshSseState } from '@/domains/mesh/hooks'
+import { formatNumber } from '@/lib/format'
 import {
     useNodeNetworkConfig,
     useListNodeNetworkConfigs,
@@ -247,7 +248,7 @@ export function NodeNetworkConfig() {
                             <Badge variant="default" className="gap-1.5">
                                 <Globe className="size-3" /> Reachable
                                 {live.latencyMs != null
-                                    ? ` · ${String(live.latencyMs)}ms`
+                                    ? ` · ${formatNumber(live.latencyMs)} ms`
                                     : ''}
                             </Badge>
                         )}

@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { setNow } from '@/lib/format/time'
 
-import { RelativeTime, Time } from '../relative-time'
+import { Time } from '../relative-time'
 
 const NOW = Date.parse('2026-11-15T12:00:00Z')
 const at = (offsetMs: number) => new Date(NOW + offsetMs).toISOString()
@@ -59,11 +59,5 @@ describe('Time', () => {
 
         render(<Time iso={null} fallback="never" />)
         expect(screen.getByText('never')).toBeInTheDocument()
-    })
-
-    it('keeps RelativeTime as an alias that also counts up', () => {
-        setNow(() => NOW)
-        render(<RelativeTime value={at(30_000)} />)
-        expect(screen.getByText('in 30s')).toBeInTheDocument()
     })
 })

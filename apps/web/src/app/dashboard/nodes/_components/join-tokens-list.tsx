@@ -1,28 +1,18 @@
 'use client'
 
 import { KeyRound } from 'lucide-react'
+import { useState } from 'react'
 import { toast } from 'sonner'
 
 import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 
-import { useNow } from '@/components/dashboard/use-now'
+import { ExpiryBadge } from '@/components/dashboard/expiry-badge'
+import { DecisionDialog } from '@/components/forms'
 import {
     useMeshJoinTokens,
     useRevokeMeshJoinToken,
 } from '@/domains/mesh/hooks'
-import {
-    getErrorMessage,
-    isDefinedORPCError,
-} from '@/lib/orpc/typed-errors'
-
-function formatRemaining(ms: number): string {
-    if (ms <= 0) return 'expired'
-    const total = Math.floor(ms / 1000)
-    const minutes = Math.floor(total / 60)
-    const seconds = total % 60
-    return `${String(minutes)}:${String(seconds).padStart(2, '0')}`
-}
 
 const STATUS_VARIANT = {
     active: 'secondary',
@@ -38,34 +28,21 @@ const STATUS_VARIANT = {
 export function JoinTokensList() {
     const tokens = useMeshJoinTokens()
     const revoke = useRevokeMeshJoinToken()
-    const now = useNow(1000)
+    const [revokeTarget, setRevokeTarget] = useState<{
+        id: string
+        short: string
+    } | null>(null)
 
     const items = tokens.data?.items ?? []
 
-    const onRevoke = (id: string) => {
-        revoke.mutate(
-            { params: { id } },
-            {
-                onSuccess: (result) => {
-                    if (result.revoked) {
-                        toast.success('Join token revoked', {
-                            description: 'The agent refuses it from now on.',
-                        })
-                        return
-                    }
-                    toast.error('That token is not one this node issued')
-                },
-                onError: (error) => {
-                    toast.error('Could not revoke the join token', {
-                        description: isDefinedORPCError(error)
-                            ? getErrorMessage(error)
-                            : error instanceof Error
-                              ? error.message
-                              : 'The mesh agent did not answer.',
-                    })
-                },
-            }
-        )
+    const onRevoke = async (id: string) => {
+        const result = await revoke.mutateAsync({ params: { id } })
+        if (!result.revoked) {
+            throw new Error('That token is not one this node issued')
+        }
+        toast.success('Join token revoked', {
+            description: 'The agent refuses it from now on.',
+        })
     }
 
     if (tokens.isPending) {
@@ -112,7 +89,6 @@ export function JoinTokensList() {
             </p>
             <ul className="divide-y rounded-md border" aria-label="Join tokens">
                 {items.map((item) => {
-                    const remaining = item.expiresAt - now
                     return (
                         <li
                             key={item.id}
@@ -124,11 +100,11 @@ export function JoinTokensList() {
                                     {item.id.slice(0, 8)}
                                 </span>
                                 <Badge variant={STATUS_VARIANT[item.status]}>
-                                    {item.status !== 'active'
-                                        ? item.status
-                                        : now === 0
-                                          ? 'active'
-                                          : `expires in ${formatRemaining(remaining)}`}
+                                    {item.status !== 'active' ? (
+                                        item.status
+                                    ) : (
+                                        <ExpiryBadge at={item.expiresAt} />
+                                    )}
                                 </Badge>
                             </span>
                             {item.status === 'active' ? (
@@ -144,7 +120,10 @@ export function JoinTokensList() {
                                             : 'The agent refuses this token from now on.'
                                     }
                                     onClick={() => {
-                                        onRevoke(item.id)
+                                        setRevokeTarget({
+                                            id: item.id,
+                                            short: item.id.slice(0, 8),
+                                        })
                                     }}
                                 >
                                     Revoke
@@ -154,6 +133,23 @@ export function JoinTokensList() {
                     )
                 })}
             </ul>
+            <DecisionDialog
+                open={revokeTarget !== null}
+                level="consequence"
+                title="Revoke this join token?"
+                objectName={revokeTarget?.short ?? ''}
+                confirmLabel="Revoke token"
+                consequence="the mesh agent refuses it from now on. A node that has not joined with it yet cannot use it, and a lost token cannot be shown again."
+                pending={revoke.isPending}
+                onOpenChange={(open) => {
+                    if (!open) setRevokeTarget(null)
+                }}
+                onConfirm={async () => {
+                    if (revokeTarget === null) return
+                    await onRevoke(revokeTarget.id)
+                    setRevokeTarget(null)
+                }}
+            />
         </div>
     )
 }

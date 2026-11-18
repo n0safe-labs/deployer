@@ -2,6 +2,8 @@
 
 import { memo } from 'react'
 
+import { formatAbsolute } from '@/lib/format/time'
+
 import { formatLogTimestamp, type LogLevel } from './log-line'
 import {
     highlightSegments,
@@ -92,7 +94,7 @@ export const LogLineRow = memo(function LogLineRow({
             {timestamps ? (
                 <time
                     dateTime={line.at}
-                    title={line.at}
+                    title={formatAbsolute(line.at)}
                     style={{
                         flex: `0 0 ${String(consoleType.gutter)}px`,
                         width: consoleType.gutter,

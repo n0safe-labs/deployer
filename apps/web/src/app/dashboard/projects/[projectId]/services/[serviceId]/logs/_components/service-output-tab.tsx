@@ -32,7 +32,9 @@ import {
     useDockerContainerLogsSnapshot,
     useDockerContainerLogsStream,
 } from '@/domains/docker/hooks'
-import { formatDateTime } from '@/lib/format/date'
+import { formatClock } from '@/lib/format/date'
+import { AuthDashboardProjectsProjectIdServicesServiceId } from '@/routes'
+import { useParams } from '@/routes/hooks'
 
 import {
     InlineError,
@@ -94,6 +96,11 @@ export function ServiceOutputTab({
     >(null)
     const [copied, setCopied] = useState(false)
     const viewportRef = useRef<HTMLDivElement | null>(null)
+    const params = useParams(AuthDashboardProjectsProjectIdServicesServiceId)
+    const serviceHref = AuthDashboardProjectsProjectIdServicesServiceId({
+        projectId: params.projectId,
+        serviceId: params.serviceId,
+    })
 
     const runningCount = containers.filter(
         (container) => container.status === 'running'
@@ -152,7 +159,7 @@ export function ServiceOutputTab({
         () =>
             displayed.map(
                 (entry) =>
-                    `${formatDateTime(entry.timestamp)} [${entry.stream}] ${entry.message}`
+                    `${formatClock(entry.timestamp)} [${entry.stream}] ${entry.message}`
             ),
         [displayed]
     )
@@ -180,6 +187,10 @@ export function ServiceOutputTab({
                         icon={ScrollText}
                         title="No deployment yet"
                         description="This service has not been deployed, so there is no build or deploy output to read."
+                        action={{
+                            label: 'Open the service',
+                            href: serviceHref,
+                        }}
                     />
                 )}
             </div>
@@ -246,6 +257,10 @@ export function ServiceOutputTab({
                     icon={ScrollText}
                     title="This service has not been started yet"
                     description="No container exists for it and it has no deployments. Process output appears after the first deploy starts a replica."
+                    action={{
+                        label: 'Open the service',
+                        href: serviceHref,
+                    }}
                 />
             </div>
         )
@@ -416,6 +431,8 @@ export function ServiceOutputTab({
                 </div>
             </div>
 
+            <p className="text-muted-foreground text-xs">times in UTC</p>
+
             <div
                 ref={viewportRef}
                 role="log"
@@ -441,7 +458,7 @@ export function ServiceOutputTab({
                             }
                         >
                             <span className="text-slate-400">
-                                [{formatDateTime(entry.timestamp)}]
+                                [{formatClock(entry.timestamp)}]
                             </span>{' '}
                             {entry.stream === 'stderr' ? (
                                 <span className="text-amber-300">[stderr]</span>

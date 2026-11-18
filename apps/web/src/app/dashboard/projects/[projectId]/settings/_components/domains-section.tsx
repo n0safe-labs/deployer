@@ -13,8 +13,9 @@ import { Switch } from '@n0safe-labs/ui/components/shadcn/switch'
 import { addProjectDomainSchema } from '@deployer/project-contracts'
 import type { ProjectDomain } from '@deployer/project-contracts'
 
+import { DeferredLoading } from '@/components/dashboard/DeferredLoading'
 import { EmptyState } from '@/components/dashboard/EmptyState'
-import { PageError, PageLoading } from '@/components/dashboard/PageStates'
+import { PageError } from '@/components/dashboard/PageStates'
 import { Time } from '@/components/dashboard/relative-time'
 import { Status } from '@/components/dashboard/status/Status'
 import {
@@ -180,7 +181,7 @@ export function DomainsSection({
             ) : null}
 
             {domains.isLoading ? (
-                <PageLoading shape="table" rows={3} />
+                <DeferredLoading busy shape="table" rows={3} />
             ) : rows.length === 0 ? (
                 <EmptyState
                     title="No domain attached"

@@ -15,7 +15,8 @@ import {
 import { useSafeQueryParamStatesFromZod } from '@n0safe-labs/use-safe-query-param-states-from-zod'
 
 import { EmptyState } from '@/components/dashboard'
-import { PageError, PageLoading } from '@/components/dashboard/PageStates'
+import { DeferredLoading } from '@/components/dashboard/DeferredLoading'
+import { PageError } from '@/components/dashboard/PageStates'
 import { Status } from '@/components/dashboard/status/Status'
 import { FormField } from '@/components/forms'
 import {
@@ -67,7 +68,7 @@ export function ZonesPanel() {
     }
 
     if (providers.isPending) {
-        return <PageLoading shape="table" rows={5} />
+        return <DeferredLoading busy shape="table" rows={5} />
     }
     if (providers.error !== null) {
         return (
@@ -292,7 +293,7 @@ function ZoneContent({
 }) {
     const zones = useCloudflareZones(providerId)
 
-    if (zones.isPending) return <PageLoading shape="table" rows={5} />
+    if (zones.isPending) return <DeferredLoading busy shape="table" rows={5} />
     if (zones.error !== null) {
         return (
             <PageError

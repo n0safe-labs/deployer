@@ -12,6 +12,7 @@ import {
     LogsViewer,
     type LogsViewerLine,
 } from '@/components/atomics/organisms/logs'
+import { formatPercent } from '@/lib/format'
 
 import { useOnDepsChange } from '../../_hooks/use-on-deps-change'
 
@@ -96,7 +97,11 @@ export function SecurityLogsPane({
                             {event.progress !== null ? (
                                 <span className="text-slate-400">
                                     {' '}
-                                    ({String(event.progress)}%)
+                                    (
+                                    {formatPercent(event.progress, {
+                                        scale: 'percent',
+                                    })}
+                                    )
                                 </span>
                             ) : null}
                         </>

@@ -6,7 +6,6 @@ import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import { Input } from '@n0safe-labs/ui/components/shadcn/input'
 
 import { environmentLabel, statusLabel } from '@/components/dashboard'
-import { cn } from '@/lib/utils'
 
 import { DockerExportActions } from '../../_components/docker-page-utilities'
 
@@ -164,13 +163,7 @@ export function ContainersToolbar({
                     disabled={isRefreshing}
                     onClick={onRefresh}
                 >
-                    <RefreshCw
-                        aria-hidden
-                        className={cn(
-                            isRefreshing &&
-                                'animate-spin motion-reduce:animate-none'
-                        )}
-                    />
+                    <RefreshCw aria-hidden />
                     Refresh
                 </Button>
             </div>

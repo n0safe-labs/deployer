@@ -25,13 +25,13 @@ import {
     CardTitle,
 } from '@n0safe-labs/ui/components/shadcn/card'
 import { Input } from '@n0safe-labs/ui/components/shadcn/input'
-import { Label } from '@n0safe-labs/ui/components/shadcn/label'
 import { Separator } from '@n0safe-labs/ui/components/shadcn/separator'
 
 import type { Session } from '@deployer/auth'
 
+import { Form, FormField } from '@/components/forms'
 import { useSession, authClient } from '@/lib/auth'
-import { formatDateTime } from '@/lib/format/date'
+import { formatAbsolute } from '@/lib/format/time'
 import { getErrorMessage } from '@/lib/orpc/typed-errors'
 import { AuthDashboardSettingsAccountSecurity } from '@/routes'
 
@@ -43,13 +43,6 @@ function getInitials(name: string | null | undefined): string {
         .join('')
         .toUpperCase()
         .slice(0, 2)
-}
-
-function formatDate(dateString: string | Date | null | undefined): string {
-    // Delegates to the shared UTC-pinned formatter, keeping this file's `N/A`
-    // fallback. The previous version pinned the locale but not the time zone, so
-    // the server and browser could still disagree on the rendered text.
-    return formatDateTime(dateString, 'N/A')
 }
 
 interface ProfileFormProps {
@@ -184,14 +177,25 @@ export function ProfileForm({ initialSession }: ProfileFormProps) {
                     <Separator />
 
                     {/* Edit Form */}
-                    <div className="space-y-4">
-                        <form.Field name="name">
-                            {(field) => (
-                                <div className="space-y-2">
-                                    <Label htmlFor="name">Display Name</Label>
-                                    <div className="flex gap-2">
+                    <Form
+                        onSubmit={() => {
+                            void form.handleSubmit()
+                        }}
+                    >
+                        <div className="space-y-4">
+                            <form.Field name="name">
+                                {(field) => (
+                                    <FormField
+                                        label="Display name"
+                                        required
+                                        hint="Shown to teammates across the dashboard."
+                                        validate={(value) =>
+                                            value.trim()
+                                                ? undefined
+                                                : 'Enter a display name.'
+                                        }
+                                    >
                                         <Input
-                                            id="name"
                                             value={field.state.value}
                                             onChange={(e) => {
                                                 field.handleChange(
@@ -200,64 +204,67 @@ export function ProfileForm({ initialSession }: ProfileFormProps) {
                                                 if (!isEditing)
                                                     setIsEditing(true)
                                             }}
+                                            onBlur={field.handleBlur}
                                             placeholder="Enter your name"
+                                            autoComplete="name"
                                             disabled={form.state.isSubmitting}
                                         />
-                                    </div>
+                                    </FormField>
+                                )}
+                            </form.Field>
+
+                            <FormField
+                                label="Email address"
+                                hint={
+                                    <>
+                                        Your email is your sign-in identity.
+                                        Change it on the{' '}
+                                        <a
+                                            href={AuthDashboardSettingsAccountSecurity()}
+                                            className="underline underline-offset-2"
+                                        >
+                                            security page
+                                        </a>
+                                        .
+                                    </>
+                                }
+                            >
+                                <Input
+                                    value={user.email}
+                                    readOnly
+                                    className="bg-muted"
+                                />
+                            </FormField>
+
+                            {isEditing && (
+                                <div className="flex gap-2">
+                                    <form.Subscribe
+                                        selector={(s) => s.isSubmitting}
+                                    >
+                                        {(isSubmitting) => (
+                                            <Button
+                                                type="submit"
+                                                disabled={isSubmitting}
+                                            >
+                                                {isSubmitting && (
+                                                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                                                )}
+                                                Save Changes
+                                            </Button>
+                                        )}
+                                    </form.Subscribe>
+                                    <Button
+                                        type="button"
+                                        variant="outline"
+                                        onClick={handleCancel}
+                                        disabled={form.state.isSubmitting}
+                                    >
+                                        Cancel
+                                    </Button>
                                 </div>
                             )}
-                        </form.Field>
-
-                        <div className="space-y-2">
-                            <Label htmlFor="email">Email Address</Label>
-                            <Input
-                                id="email"
-                                value={user.email}
-                                disabled
-                                className="bg-muted"
-                            />
-                            <p className="text-muted-foreground text-sm">
-                                Your email is your sign-in identity. Change it
-                                on the{' '}
-                                <a
-                                    href={AuthDashboardSettingsAccountSecurity()}
-                                    className="underline underline-offset-2"
-                                >
-                                    security page
-                                </a>
-                                .
-                            </p>
                         </div>
-
-                        {isEditing && (
-                            <div className="flex gap-2">
-                                <form.Subscribe
-                                    selector={(s) => s.isSubmitting}
-                                >
-                                    {(isSubmitting) => (
-                                        <Button
-                                            onClick={() => {
-                                                void form.handleSubmit()
-                                            }}
-                                            disabled={isSubmitting}
-                                        >
-                                            {isSubmitting && (
-                                                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                                            )}
-                                            Save Changes
-                                        </Button>
-                                    )}
-                                </form.Subscribe>
-                                <Button
-                                    variant="outline"
-                                    onClick={handleCancel}
-                                    disabled={form.state.isSubmitting}
-                                >
-                                    Cancel
-                                </Button>
-                            </div>
-                        )}
-                    </div>
+                    </Form>
                 </CardContent>
             </Card>
 
@@ -291,7 +298,7 @@ export function ProfileForm({ initialSession }: ProfileFormProps) {
                         <div>
                             <p className="text-sm font-medium">Member Since</p>
                             <p className="text-muted-foreground text-sm">
-                                {formatDate(user.createdAt)}
+                                {formatAbsolute(user.createdAt, 'N/A')}
                             </p>
                         </div>
                     </div>

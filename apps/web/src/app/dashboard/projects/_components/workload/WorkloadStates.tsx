@@ -1,17 +1,10 @@
 'use client'
 
-import { RefreshCw, Siren } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 
-import {
-    Alert,
-    AlertDescription,
-    AlertTitle,
-} from '@n0safe-labs/ui/components/shadcn/alert'
-import { Button } from '@n0safe-labs/ui/components/shadcn/button'
-
+import { PageError } from '@/components/dashboard/PageStates'
 import { TableSkeleton } from '@/components/dashboard/Skeletons'
-import { isDefinedORPCError, getErrorMessage } from '@/lib/orpc/typed-errors'
+import { failureCopy, failureMessage, isRecoverable } from '@/lib/orpc/failure'
 
 /** True once `loading` has lasted longer than `afterMs` — then say what we wait on. */
 export function useSlowLoading(loading: boolean, afterMs = 5000): boolean {
@@ -29,12 +22,13 @@ export function useSlowLoading(loading: boolean, afterMs = 5000): boolean {
     return loading && slow
 }
 
-/** Readable reason for any thrown query error. */
+/**
+ * Readable reason for any thrown query error, for a toast description or a
+ * degraded row. Never the client-side `error.message`: only the API's own
+ * domain sentence, else the shared deck's sentence (which knows 409/429).
+ */
 export function errorReason(error: unknown): string {
-    if (isDefinedORPCError(error))
-        return getErrorMessage(error, 'An unexpected error occurred.')
-    if (error instanceof Error && error.message) return error.message
-    return 'An unexpected error occurred.'
+    return failureMessage(error)
 }
 
 /** Table-shaped loading block inside an already rendered card, with a slow-load hint. */
@@ -66,7 +60,12 @@ export function ListLoading({
     )
 }
 
-/** Inline (non full-page) error with retry — for sections inside a page that still renders. */
+/**
+ * Section-sized error inside a page that still renders. Blocked register: the
+ * block keeps its own rectangle, `role="alert"` stays with the page error (one
+ * alert per surface), and the retry refetches that key in place, so filters and
+ * typed input survive.
+ */
 export function InlineError({
     title,
     error,
@@ -78,22 +77,16 @@ export function InlineError({
     onRetry?: () => void
     action?: ReactNode
 }) {
+    const copy = failureCopy(error)
     return (
-        <Alert variant="destructive">
-            <Siren className="size-4" />
-            <AlertTitle>{title}</AlertTitle>
-            <AlertDescription>
-                <p>{errorReason(error)}</p>
-                <div className="mt-2 flex flex-wrap gap-2">
-                    {onRetry ? (
-                        <Button variant="outline" size="sm" onClick={onRetry}>
-                            <RefreshCw className="mr-1.5 size-3.5" /> Retry
-                        </Button>
-                    ) : null}
-                    {action}
-                </div>
-            </AlertDescription>
-        </Alert>
+        <PageError
+            register="blocked"
+            title={title}
+            message={copy.message}
+            retryLabel={copy.actionLabel}
+            onRetry={isRecoverable(copy.action) ? onRetry : undefined}
+            secondaryAction={action}
+        />
     )
 }
 

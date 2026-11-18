@@ -30,11 +30,13 @@ import { Section } from './step-section'
 import type { CreateServiceFormApi } from '../CreateService.hook'
 
 function NumberField({
+    id,
     value,
     onChange,
     options,
     placeholder,
 }: {
+    id?: string
     value: number
     onChange: (v: number) => void
     options: readonly string[]
@@ -49,7 +51,7 @@ function NumberField({
                 onChange(Number(v))
             }}
         >
-            <SelectTrigger>
+            <SelectTrigger id={id}>
                 <SelectValue placeholder={placeholder} />
             </SelectTrigger>
             <SelectContent>
@@ -207,11 +209,16 @@ export function StepNetwork({ form }: { form: CreateServiceFormApi }) {
                                             name="network.port"
                                             children={(f) => (
                                                 <Field>
-                                                    <FieldLabel>
+                                                    <FieldLabel htmlFor="network-port">
                                                         Container port
                                                     </FieldLabel>
                                                     <Input
+                                                        id="network-port"
                                                         type="number"
+                                                        min="1"
+                                                        max="65535"
+                                                        step="1"
+                                                        inputMode="numeric"
                                                         value={f.state.value}
                                                         onChange={(e) => {
                                                             f.handleChange(
@@ -238,7 +245,10 @@ export function StepNetwork({ form }: { form: CreateServiceFormApi }) {
                                             name="network.visibility"
                                             children={(f) => (
                                                 <Field>
-                                                    <FieldLabel className="flex items-center gap-2">
+                                                    <FieldLabel
+                                                        htmlFor="network-visibility"
+                                                        className="flex items-center gap-2"
+                                                    >
                                                         <Globe className="size-3.5" />{' '}
                                                         Visibility
                                                     </FieldLabel>
@@ -252,7 +262,7 @@ export function StepNetwork({ form }: { form: CreateServiceFormApi }) {
                                                             )
                                                         }}
                                                     >
-                                                        <SelectTrigger>
+                                                        <SelectTrigger id="network-visibility">
                                                             <SelectValue />
                                                         </SelectTrigger>
                                                         <SelectContent>
@@ -310,12 +320,16 @@ export function StepNetwork({ form }: { form: CreateServiceFormApi }) {
                                                 }
                                                 return (
                                                     <Field>
-                                                        <FieldLabel className="flex items-center gap-2">
+                                                        <FieldLabel
+                                                            htmlFor="network-tls"
+                                                            className="flex items-center gap-2"
+                                                        >
                                                             <Lock className="size-3.5" />{' '}
                                                             TLS termination
                                                         </FieldLabel>
                                                         <div className="flex items-center gap-2">
                                                             <Switch
+                                                                id="network-tls"
                                                                 checked={
                                                                     tlsVal.enabled
                                                                 }
@@ -336,11 +350,15 @@ export function StepNetwork({ form }: { form: CreateServiceFormApi }) {
                                                         {tlsVal.enabled && (
                                                             <div className="mt-2 grid gap-3 sm:grid-cols-2">
                                                                 <div>
-                                                                    <FieldLabel className="text-xs">
+                                                                    <FieldLabel
+                                                                        htmlFor="network-cert-secret"
+                                                                        className="text-xs"
+                                                                    >
                                                                         Certificate
                                                                         secret
                                                                     </FieldLabel>
                                                                     <AutocompleteField
+                                                                        id="network-cert-secret"
                                                                         value={
                                                                             tlsVal.certSecretRef ??
                                                                             ''
@@ -366,6 +384,8 @@ export function StepNetwork({ form }: { form: CreateServiceFormApi }) {
                                                                 </div>
                                                                 <div className="flex items-end gap-2 pb-1">
                                                                     <Checkbox
+                                                                        id="network-tls-redirect"
+                                                                        aria-label="Redirect HTTP to HTTPS"
                                                                         checked={
                                                                             tlsVal.httpRedirect
                                                                         }
@@ -404,8 +424,19 @@ export function StepNetwork({ form }: { form: CreateServiceFormApi }) {
                                     <form.Field
                                         name="network.healthCheck.type"
                                         children={(f) => (
-                                            <HealthTypePicker
-                                                value={f.state.value}
+                                            <div
+                                                role="group"
+                                                aria-labelledby="health-check-type-label"
+                                                className="space-y-1.5"
+                                            >
+                                                <FieldLabel
+                                                    id="health-check-type-label"
+                                                    className="text-xs"
+                                                >
+                                                    Probe type
+                                                </FieldLabel>
+                                                <HealthTypePicker
+                                                    value={f.state.value}
                                                 onChange={(v) => {
                                                     const base = {
                                                         interval: 30,
@@ -450,7 +481,8 @@ export function StepNetwork({ form }: { form: CreateServiceFormApi }) {
                                                         } as never)
                                                     }
                                                 }}
-                                            />
+                                                />
+                                            </div>
                                         )}
                                     />
 
@@ -460,10 +492,11 @@ export function StepNetwork({ form }: { form: CreateServiceFormApi }) {
                                                 name="network.healthCheck.path"
                                                 children={(f) => (
                                                     <Field>
-                                                        <FieldLabel>
+                                                        <FieldLabel htmlFor="health-check-path">
                                                             Path
                                                         </FieldLabel>
                                                         <Input
+                                                            id="health-check-path"
                                                             value={
                                                                 f.state.value
                                                             }
@@ -487,7 +520,7 @@ export function StepNetwork({ form }: { form: CreateServiceFormApi }) {
                                                 name="network.healthCheck.method"
                                                 children={(f) => (
                                                     <Field>
-                                                        <FieldLabel>
+                                                        <FieldLabel htmlFor="health-check-method">
                                                             Method
                                                         </FieldLabel>
                                                         <Select
@@ -502,7 +535,7 @@ export function StepNetwork({ form }: { form: CreateServiceFormApi }) {
                                                                 )
                                                             }}
                                                         >
-                                                            <SelectTrigger>
+                                                            <SelectTrigger id="health-check-method">
                                                                 <SelectValue />
                                                             </SelectTrigger>
                                                             <SelectContent>
@@ -529,10 +562,11 @@ export function StepNetwork({ form }: { form: CreateServiceFormApi }) {
                                                 name="network.healthCheck.expectedStatus"
                                                 children={(f) => (
                                                     <Field>
-                                                        <FieldLabel>
+                                                        <FieldLabel htmlFor="health-check-status">
                                                             Expected status code
                                                         </FieldLabel>
                                                         <AutocompleteField
+                                                            id="health-check-status"
                                                             value={String(
                                                                 f.state.value
                                                             )}
@@ -556,11 +590,16 @@ export function StepNetwork({ form }: { form: CreateServiceFormApi }) {
                                             name="network.healthCheck.port"
                                             children={(f) => (
                                                 <Field>
-                                                    <FieldLabel>
+                                                    <FieldLabel htmlFor="health-check-tcp-port">
                                                         TCP port
                                                     </FieldLabel>
                                                     <Input
+                                                        id="health-check-tcp-port"
                                                         type="number"
+                                                        min="1"
+                                                        max="65535"
+                                                        step="1"
+                                                        inputMode="numeric"
                                                         value={f.state.value}
                                                         onChange={(e) => {
                                                             f.handleChange(
@@ -581,7 +620,7 @@ export function StepNetwork({ form }: { form: CreateServiceFormApi }) {
                                             name="network.healthCheck.command"
                                             children={(f) => (
                                                 <Field>
-                                                    <FieldLabel>
+                                                    <FieldLabel htmlFor="health-check-command">
                                                         Command
                                                     </FieldLabel>
                                                     <FieldDescription>
@@ -590,6 +629,7 @@ export function StepNetwork({ form }: { form: CreateServiceFormApi }) {
                                                         means healthy.
                                                     </FieldDescription>
                                                     <AutocompleteField
+                                                        id="health-check-command"
                                                         value={f.state.value}
                                                         onChange={(v) => {
                                                             f.handleChange(v)
@@ -612,10 +652,11 @@ export function StepNetwork({ form }: { form: CreateServiceFormApi }) {
                                                 name="network.healthCheck.interval"
                                                 children={(f) => (
                                                     <Field>
-                                                        <FieldLabel>
+                                                        <FieldLabel htmlFor="health-interval">
                                                             Interval (s)
                                                         </FieldLabel>
                                                         <NumberField
+                                                            id="health-interval"
                                                             value={
                                                                 f.state.value
                                                             }
@@ -643,10 +684,11 @@ export function StepNetwork({ form }: { form: CreateServiceFormApi }) {
                                                 name="network.healthCheck.timeout"
                                                 children={(f) => (
                                                     <Field>
-                                                        <FieldLabel>
+                                                        <FieldLabel htmlFor="health-timeout">
                                                             Timeout (s)
                                                         </FieldLabel>
                                                         <NumberField
+                                                            id="health-timeout"
                                                             value={
                                                                 f.state.value
                                                             }
@@ -675,10 +717,11 @@ export function StepNetwork({ form }: { form: CreateServiceFormApi }) {
                                                 name="network.healthCheck.retries"
                                                 children={(f) => (
                                                     <Field>
-                                                        <FieldLabel>
+                                                        <FieldLabel htmlFor="health-retries">
                                                             Retries
                                                         </FieldLabel>
                                                         <NumberField
+                                                            id="health-retries"
                                                             value={
                                                                 f.state.value
                                                             }
@@ -708,10 +751,11 @@ export function StepNetwork({ form }: { form: CreateServiceFormApi }) {
                                                 name="network.healthCheck.startPeriod"
                                                 children={(f) => (
                                                     <Field>
-                                                        <FieldLabel>
+                                                        <FieldLabel htmlFor="health-start-period">
                                                             Start period (s)
                                                         </FieldLabel>
                                                         <NumberField
+                                                            id="health-start-period"
                                                             value={
                                                                 f.state.value
                                                             }
@@ -741,10 +785,11 @@ export function StepNetwork({ form }: { form: CreateServiceFormApi }) {
                                                 name="network.healthCheck.successThreshold"
                                                 children={(f) => (
                                                     <Field>
-                                                        <FieldLabel>
+                                                        <FieldLabel htmlFor="health-success-threshold">
                                                             Success threshold
                                                         </FieldLabel>
                                                         <NumberField
+                                                            id="health-success-threshold"
                                                             value={
                                                                 f.state.value
                                                             }
@@ -772,10 +817,11 @@ export function StepNetwork({ form }: { form: CreateServiceFormApi }) {
                                                 name="network.healthCheck.failureThreshold"
                                                 children={(f) => (
                                                     <Field>
-                                                        <FieldLabel>
+                                                        <FieldLabel htmlFor="health-failure-threshold">
                                                             Failure threshold
                                                         </FieldLabel>
                                                         <NumberField
+                                                            id="health-failure-threshold"
                                                             value={
                                                                 f.state.value
                                                             }

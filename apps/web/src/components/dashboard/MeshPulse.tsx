@@ -8,7 +8,7 @@ import type { ClusterNodeInventoryRow } from '@deployer/fleet-contracts'
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 
 import { useClusterNodes } from '@/domains/cluster/hooks'
-import { formatBytes } from '@/lib/format/quantity'
+import { formatBytes } from '@/lib/format'
 import { formatRelative } from '@/lib/format/time'
 import { cn } from '@/lib/utils'
 import { AuthDashboardNodes, AuthDashboardNodesNodeId } from '@/routes'
@@ -155,14 +155,6 @@ export function MeshPulse({
     const now = useNow()
 
     const summary = useMemo(() => summarizePulse(nodes, now), [nodes, now])
-    const maxMemoryBytes = useMemo(
-        () =>
-            nodes.reduce(
-                (max, node) => Math.max(max, node.capacity.memoryBytes ?? 0),
-                0
-            ),
-        [nodes]
-    )
 
     if (loading || (isPending && nodes.length === 0))
         return <PulseSkeleton className={className} />
@@ -239,7 +231,6 @@ export function MeshPulse({
                         key={node.nodeId}
                         node={node}
                         now={now}
-                        maxMemoryBytes={maxMemoryBytes}
                         onOpen={() => {
                             router.push(
                                 AuthDashboardNodesNodeId({
@@ -259,12 +250,10 @@ const EMPTY_NODES: ClusterNodeInventoryRow[] = []
 function MeshPulseRow({
     node,
     now,
-    maxMemoryBytes,
     onOpen,
 }: {
     node: ClusterNodeInventoryRow
     now: number
-    maxMemoryBytes: number
     onOpen: () => void
 }) {
     const health = deriveNodeHealth(node, now)
@@ -359,35 +348,19 @@ function MeshPulseRow({
                     ) : null}
                 </span>
 
-                {memoryText && memoryBytes != null ? (
+                {memoryText === null ? (
                     <span
-                        className="hidden w-16 shrink-0 items-center md:flex"
-                        title={`${memoryText} of memory`}
-                    >
-                        <span className="sr-only">
-                            {memoryText} of memory
-                        </span>
-                        <span
-                            aria-hidden
-                            className="bg-muted h-1 w-full overflow-hidden rounded-full"
-                        >
-                            <span
-                                className="bg-mesh/60 block h-full rounded-full"
-                                style={{
-                                    width:
-                                        maxMemoryBytes > 0
-                                            ? `${String(Math.max(4, (memoryBytes / maxMemoryBytes) * 100))}%`
-                                            : '0%',
-                                }}
-                            />
-                        </span>
-                    </span>
-                ) : (
-                    <span
-                        className="text-muted-foreground hidden w-16 shrink-0 text-center font-mono text-xs md:block"
+                        className="text-muted-foreground hidden w-16 shrink-0 justify-end font-mono text-xs tabular-nums md:flex"
                         title="Memory not reported"
                     >
                         —
+                    </span>
+                ) : (
+                    <span
+                        className="text-muted-foreground hidden w-16 shrink-0 justify-end font-mono text-xs tabular-nums md:flex"
+                        title="Memory reported by the node"
+                    >
+                        {memoryText}
                     </span>
                 )}
             </button>

@@ -37,17 +37,6 @@ import {
     AlertDescription,
     AlertTitle,
 } from '@n0safe-labs/ui/components/shadcn/alert'
-import {
-    AlertDialog,
-    AlertDialogAction,
-    AlertDialogCancel,
-    AlertDialogContent,
-    AlertDialogDescription,
-    AlertDialogFooter,
-    AlertDialogHeader,
-    AlertDialogTitle,
-    AlertDialogTrigger,
-} from '@n0safe-labs/ui/components/shadcn/alert-dialog'
 import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import {
@@ -57,14 +46,6 @@ import {
     CardHeader,
     CardTitle,
 } from '@n0safe-labs/ui/components/shadcn/card'
-import {
-    Dialog,
-    DialogContent,
-    DialogDescription,
-    DialogFooter,
-    DialogHeader,
-    DialogTitle,
-} from '@n0safe-labs/ui/components/shadcn/dialog'
 import { Input } from '@n0safe-labs/ui/components/shadcn/input'
 import { Label } from '@n0safe-labs/ui/components/shadcn/label'
 import {
@@ -75,22 +56,20 @@ import {
     SelectValue,
 } from '@n0safe-labs/ui/components/shadcn/select'
 import { Skeleton } from '@n0safe-labs/ui/components/shadcn/skeleton'
-import {
-    Table,
-    TableBody,
-    TableCell,
-    TableHead,
-    TableHeader,
-    TableRow,
-} from '@n0safe-labs/ui/components/shadcn/table'
 
+import { ExpiryBadge } from '@/components/dashboard/expiry-badge'
+import { Time } from '@/components/dashboard/relative-time'
+import {
+    DataTableShell,
+    type DataTableColumn,
+} from '@/components/data-table/DataTableShell'
+import { DecisionDialog, FormSheet } from '@/components/forms'
 import {
     addPasskey,
     createApiKey,
     deletePasskey,
     describeUserAgent,
     isExpired,
-    relativeTime,
     revokeApiKey,
     revokeOtherSessions,
     revokeSession,
@@ -176,6 +155,10 @@ export function PasskeysCard() {
     const { data, error, isLoading, reload } = usePasskeys()
     const [busy, setBusy] = React.useState<string | null>(null)
     const [adding, setAdding] = React.useState(false)
+    const [removeTarget, setRemoveTarget] = React.useState<{
+        id: string
+        name: string
+    } | null>(null)
 
     const passkeys = data ?? []
 
@@ -200,23 +183,58 @@ export function PasskeysCard() {
         }
     }
 
-    const handleDelete = async (
-        id: string,
-        name: string | null | undefined
-    ) => {
+    const handleDelete = async (id: string, name: string) => {
         setBusy(id)
         try {
             await deletePasskey(id)
-            toast.success(`Removed ${name ?? 'passkey'}`)
+            toast.success(`Removed ${name}`)
             await reload()
-        } catch (err) {
-            toast.error('Could not remove passkey', {
-                description: err instanceof Error ? err.message : undefined,
-            })
         } finally {
             setBusy(null)
         }
     }
+
+    const columns: readonly DataTableColumn<(typeof passkeys)[number]>[] = [
+        {
+            id: 'name',
+            header: 'Name',
+            priority: 1,
+            cell: (pk) => (
+                <span className="font-medium">{pk.name ?? 'Unnamed'}</span>
+            ),
+        },
+        {
+            id: 'type',
+            header: 'Type',
+            priority: 2,
+            cell: (pk) => (
+                <Badge variant="outline">{pk.deviceType ?? 'unknown'}</Badge>
+            ),
+        },
+        {
+            id: 'synced',
+            header: 'Synced',
+            priority: 3,
+            cell: (pk) =>
+                pk.backedUp ? (
+                    <Badge variant="secondary">synced</Badge>
+                ) : (
+                    <span className="text-muted-foreground text-xs">
+                        this device
+                    </span>
+                ),
+        },
+        {
+            id: 'added',
+            header: 'Added',
+            priority: 4,
+            cell: (pk) => (
+                <span className="text-xs">
+                    <Time iso={pk.createdAt} fallback="—" />
+                </span>
+            ),
+        },
+    ]
 
     return (
         <Card>
@@ -257,82 +275,67 @@ export function PasskeysCard() {
                     />
                 )}
 
-                {!isLoading && !error && passkeys.length === 0 && (
-                    <Alert>
-                        <AlertTriangle className="size-4" />
-                        <AlertTitle>No passkeys yet</AlertTitle>
-                        <AlertDescription>
-                            Agents cannot perform write actions on your behalf
-                            until at least one passkey exists — those approvals
-                            require a hardware-backed confirmation.
-                        </AlertDescription>
-                    </Alert>
-                )}
-
-                {passkeys.length > 0 && (
-                    <div className="overflow-hidden rounded-lg border">
-                        <Table>
-                            <TableHeader>
-                                <TableRow>
-                                    <TableHead>Name</TableHead>
-                                    <TableHead>Type</TableHead>
-                                    <TableHead>Synced</TableHead>
-                                    <TableHead>Added</TableHead>
-                                    <TableHead />
-                                </TableRow>
-                            </TableHeader>
-                            <TableBody>
-                                {passkeys.map((pk) => (
-                                    <TableRow key={pk.id}>
-                                        <TableCell className="font-medium">
-                                            {pk.name ?? 'Unnamed'}
-                                        </TableCell>
-                                        <TableCell>
-                                            <Badge variant="outline">
-                                                {pk.deviceType ?? 'unknown'}
-                                            </Badge>
-                                        </TableCell>
-                                        <TableCell>
-                                            {pk.backedUp ? (
-                                                <Badge variant="secondary">
-                                                    synced
-                                                </Badge>
-                                            ) : (
-                                                <span className="text-muted-foreground text-xs">
-                                                    this device
-                                                </span>
-                                            )}
-                                        </TableCell>
-                                        <TableCell className="text-xs">
-                                            {relativeTime(pk.createdAt, '—')}
-                                        </TableCell>
-                                        <TableCell>
-                                            <Button
-                                                size="sm"
-                                                variant="ghost"
-                                                disabled={busy === pk.id}
-                                                aria-label={`Remove ${pk.name ?? 'passkey'}`}
-                                                onClick={() =>
-                                                    void handleDelete(
-                                                        pk.id,
-                                                        pk.name
-                                                    )
-                                                }
-                                            >
-                                                {busy === pk.id ? (
-                                                    <Loader2 className="size-4 animate-spin" />
-                                                ) : (
-                                                    <Trash2 className="size-4" />
-                                                )}
-                                            </Button>
-                                        </TableCell>
-                                    </TableRow>
-                                ))}
-                            </TableBody>
-                        </Table>
-                    </div>
+                {!isLoading && !error && (
+                    <DataTableShell
+                        label="Passkeys"
+                        caption="Passkeys enrolled on this account, with the device type and when each was added."
+                        rows={passkeys}
+                        columns={columns}
+                        rowKey={(pk) => pk.id}
+                        mobileFamily="A"
+                        rowActionsHeader={null}
+                        empty={
+                            <Alert>
+                                <AlertTriangle className="size-4" />
+                                <AlertTitle>No passkeys yet</AlertTitle>
+                                <AlertDescription>
+                                    Agents cannot perform write actions on your
+                                    behalf until at least one passkey exists —
+                                    those approvals require a hardware-backed
+                                    confirmation.
+                                </AlertDescription>
+                            </Alert>
+                        }
+                        rowActions={(pk) => (
+                            <Button
+                                size="sm"
+                                variant="ghost"
+                                disabled={busy === pk.id}
+                                aria-label={`Remove ${pk.name ?? 'passkey'}`}
+                                onClick={() => {
+                                    setRemoveTarget({
+                                        id: pk.id,
+                                        name: pk.name ?? 'Unnamed passkey',
+                                    })
+                                }}
+                            >
+                                {busy === pk.id ? (
+                                    <Loader2 className="size-4 animate-spin" />
+                                ) : (
+                                    <Trash2 className="size-4" />
+                                )}
+                            </Button>
+                        )}
+                    />
                 )}
             </CardContent>
+            <DecisionDialog
+                open={removeTarget !== null}
+                level="consequence"
+                title="Remove this passkey?"
+                objectName={removeTarget?.name ?? ''}
+                confirmLabel="Remove passkey"
+                consequence="this device can no longer approve write actions for your account. If it is your last passkey, agents cannot perform write actions until you enrol another."
+                pending={busy !== null}
+                onOpenChange={(open) => {
+                    if (!open) setRemoveTarget(null)
+                }}
+                onConfirm={async () => {
+                    if (removeTarget === null) return
+                    await handleDelete(removeTarget.id, removeTarget.name)
+                    setRemoveTarget(null)
+                }}
+            />
         </Card>
     )
 }
@@ -348,6 +351,11 @@ export function ActiveSessionsCard() {
     const currentSessionId = session?.session.id
     const [busy, setBusy] = React.useState<string | null>(null)
     const [revokingOthers, setRevokingOthers] = React.useState(false)
+    const [revokeTarget, setRevokeTarget] = React.useState<{
+        token: string
+        label: string
+    } | null>(null)
+    const [signOutOthersOpen, setSignOutOthersOpen] = React.useState(false)
 
     const sessions = data ?? []
 
@@ -357,10 +365,6 @@ export function ActiveSessionsCard() {
             await revokeSession(token)
             toast.success('Device signed out')
             await reload()
-        } catch (err) {
-            toast.error('Could not sign that device out', {
-                description: err instanceof Error ? err.message : undefined,
-            })
         } finally {
             setBusy(null)
         }
@@ -372,14 +376,56 @@ export function ActiveSessionsCard() {
             await revokeOtherSessions()
             toast.success('Signed out everywhere else')
             await reload()
-        } catch (err) {
-            toast.error('Could not sign out other devices', {
-                description: err instanceof Error ? err.message : undefined,
-            })
         } finally {
             setRevokingOthers(false)
         }
     }
+
+    const columns: readonly DataTableColumn<(typeof sessions)[number]>[] = [
+        {
+            id: 'device',
+            header: 'Device',
+            priority: 1,
+            cell: (s) => (
+                <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-medium">
+                        {describeUserAgent(s.userAgent)}
+                    </span>
+                    {s.id === currentSessionId ? (
+                        <Badge variant="secondary">This device</Badge>
+                    ) : null}
+                </div>
+            ),
+        },
+        {
+            id: 'ip',
+            header: 'IP',
+            priority: 2,
+            cell: (s) => (
+                <span className="font-mono text-xs">{s.ipAddress ?? '—'}</span>
+            ),
+        },
+        {
+            id: 'signed-in',
+            header: 'Signed in',
+            priority: 3,
+            cell: (s) => (
+                <span className="text-xs">
+                    <Time iso={s.createdAt} fallback="—" />
+                </span>
+            ),
+        },
+        {
+            id: 'expires',
+            header: 'Expires',
+            priority: 4,
+            cell: (s) => (
+                <span className="text-xs">
+                    <ExpiryBadge at={s.expiresAt} fallback="—" />
+                </span>
+            ),
+        },
+    ]
 
     return (
         <Card>
@@ -400,7 +446,9 @@ export function ActiveSessionsCard() {
                             size="sm"
                             variant="outline"
                             disabled={revokingOthers}
-                            onClick={() => void handleRevokeOthers()}
+                            onClick={() => {
+                                setSignOutOthersOpen(true)
+                            }}
                         >
                             {revokingOthers && (
                                 <Loader2 className="size-4 animate-spin" />
@@ -423,103 +471,94 @@ export function ActiveSessionsCard() {
                     />
                 )}
 
-                {!isLoading && !error && sessions.length === 0 && (
-                    <p className="text-muted-foreground text-sm">
-                        No session information available.
-                    </p>
-                )}
-
-                {sessions.length > 0 && (
-                    <div className="overflow-hidden rounded-lg border">
-                        <Table>
-                            <TableHeader>
-                                <TableRow>
-                                    <TableHead>Device</TableHead>
-                                    <TableHead>IP</TableHead>
-                                    <TableHead>Signed in</TableHead>
-                                    <TableHead>Expires</TableHead>
-                                    <TableHead />
-                                </TableRow>
-                            </TableHeader>
-                            <TableBody>
-                                {sessions.map((s) => {
-                                    const isCurrent = s.id === currentSessionId
-                                    return (
-                                        <TableRow key={s.id}>
-                                            <TableCell className="font-medium">
-                                                <div className="flex flex-wrap items-center gap-2">
-                                                    <span>
-                                                        {describeUserAgent(
-                                                            s.userAgent
-                                                        )}
-                                                    </span>
-                                                    {isCurrent ? (
-                                                        <Badge variant="secondary">
-                                                            This device
-                                                        </Badge>
-                                                    ) : null}
-                                                </div>
-                                            </TableCell>
-                                            <TableCell className="font-mono text-xs">
-                                                {s.ipAddress ?? '—'}
-                                            </TableCell>
-                                            <TableCell className="text-xs">
-                                                {relativeTime(
-                                                    s.createdAt,
-                                                    '—'
-                                                )}
-                                            </TableCell>
-                                            <TableCell className="text-xs">
-                                                {isExpired(s.expiresAt) ? (
-                                                    <Badge variant="secondary">
-                                                        expired
-                                                    </Badge>
-                                                ) : (
-                                                    relativeTime(
-                                                        s.expiresAt,
-                                                        '—'
-                                                    )
-                                                )}
-                                            </TableCell>
-                                            <TableCell>
-                                                <Button
-                                                    size="sm"
-                                                    variant="ghost"
-                                                    disabled={
-                                                        isCurrent ||
-                                                        busy === s.token
-                                                    }
-                                                    title={
-                                                        isCurrent
-                                                            ? 'You are signed in on this device. Sign out from here instead.'
-                                                            : undefined
-                                                    }
-                                                    aria-label={
-                                                        isCurrent
-                                                            ? 'This device — sign out from the account menu instead'
-                                                            : 'Sign out this device'
-                                                    }
-                                                    onClick={() =>
-                                                        void handleRevoke(
-                                                            s.token
-                                                        )
-                                                    }
-                                                >
-                                                    {busy === s.token ? (
-                                                        <Loader2 className="size-4 animate-spin" />
-                                                    ) : (
-                                                        <ShieldOff className="size-4" />
-                                                    )}
-                                                </Button>
-                                            </TableCell>
-                                        </TableRow>
-                                    )
-                                })}
-                            </TableBody>
-                        </Table>
-                    </div>
+                {!isLoading && !error && (
+                    <DataTableShell
+                        label="Devices with access"
+                        caption="Sessions holding access to this account, with the address, sign-in time and expiry of each."
+                        rows={sessions}
+                        columns={columns}
+                        rowKey={(s) => s.id}
+                        mobileFamily="A"
+                        rowActionsHeader={null}
+                        empty={
+                            <p className="text-muted-foreground text-sm">
+                                No session information available.
+                            </p>
+                        }
+                        rowActions={(s) => {
+                            const isCurrent = s.id === currentSessionId
+                            return (
+                                <Button
+                                    size="sm"
+                                    variant="ghost"
+                                    disabled={isCurrent || busy === s.token}
+                                    title={
+                                        isCurrent
+                                            ? 'You are signed in on this device. Sign out from here instead.'
+                                            : undefined
+                                    }
+                                    aria-label={
+                                        isCurrent
+                                            ? 'This device — sign out from the account menu instead'
+                                            : 'Sign out this device'
+                                    }
+                                    onClick={() => {
+                                        setRevokeTarget({
+                                            token: s.token,
+                                            label: describeUserAgent(
+                                                s.userAgent
+                                            ),
+                                        })
+                                    }}
+                                >
+                                    {busy === s.token ? (
+                                        <Loader2 className="size-4 animate-spin" />
+                                    ) : (
+                                        <ShieldOff className="size-4" />
+                                    )}
+                                </Button>
+                            )
+                        }}
+                    />
                 )}
             </CardContent>
+            <DecisionDialog
+                open={revokeTarget !== null}
+                level="consequence"
+                title="Sign out this device?"
+                objectName={revokeTarget?.label ?? ''}
+                confirmLabel="Sign out device"
+                consequence="its session ends now. The device must sign in again; nothing else about the account changes."
+                pending={busy !== null}
+                onOpenChange={(open) => {
+                    if (!open) setRevokeTarget(null)
+                }}
+                onConfirm={async () => {
+                    if (revokeTarget === null) return
+                    await handleRevoke(revokeTarget.token)
+                    setRevokeTarget(null)
+                }}
+            />
+            <DecisionDialog
+                open={signOutOthersOpen}
+                level="consequence"
+                title="Sign out every other device?"
+                objectName={
+                    sessions.length - 1 === 1
+                        ? '1 other device'
+                        : `${String(sessions.length - 1)} other devices`
+                }
+                confirmLabel="Sign out everywhere else"
+                consequence="each one is signed out now and must sign in again. This device stays signed in."
+                pending={revokingOthers}
+                onOpenChange={(open) => {
+                    if (!open) setSignOutOthersOpen(false)
+                }}
+                onConfirm={async () => {
+                    await handleRevokeOthers()
+                    setSignOutOthersOpen(false)
+                }}
+            />
         </Card>
     )
 }
@@ -582,6 +621,10 @@ export function ApiKeysCard() {
         readonly name: string
     } | null>(null)
     const [revealed, setRevealed] = React.useState(false)
+    const [revokeTarget, setRevokeTarget] = React.useState<{
+        readonly id: string
+        readonly name: string
+    } | null>(null)
 
     const keys = data ?? []
     const ownRank =
@@ -589,7 +632,8 @@ export function ApiKeysCard() {
             ?.rank ?? Number.NEGATIVE_INFINITY
     // A key may never be minted at or above the account's own role; the API enforces the same rule.
     const ceilings = scopeRoles.filter(
-        (candidate) => candidate.rank < ownRank && candidate.name !== 'superAdmin'
+        (candidate) =>
+            candidate.rank < ownRank && candidate.name !== 'superAdmin'
     )
     const effectiveRole =
         role !== '' && ceilings.some((candidate) => candidate.name === role)
@@ -638,10 +682,6 @@ export function ApiKeysCard() {
             await revokeApiKey(id)
             toast.success(`Revoked ${keyName}`)
             await reload()
-        } catch (err) {
-            toast.error('Could not revoke key', {
-                description: err instanceof Error ? err.message : undefined,
-            })
         } finally {
             setBusy(null)
         }
@@ -656,6 +696,70 @@ export function ApiKeysCard() {
             toast.error('Could not copy — reveal it and copy manually')
         }
     }
+
+    const columns: readonly DataTableColumn<(typeof keys)[number]>[] = [
+        {
+            id: 'name',
+            header: 'Name',
+            priority: 1,
+            cell: (k) => <span className="font-medium">{k.name}</span>,
+        },
+        {
+            id: 'prefix',
+            header: 'Prefix',
+            priority: 2,
+            cell: (k) => (
+                <span className="font-mono text-xs">
+                    {k.start ? `${k.start}…` : '—'}
+                </span>
+            ),
+        },
+        {
+            id: 'capability',
+            header: 'Capability',
+            priority: 3,
+            cell: (k) => <span className="text-xs">{k.role}</span>,
+        },
+        {
+            id: 'status',
+            header: 'Status',
+            priority: 4,
+            cell: (k) => {
+                const state = apiKeyState(k)
+                return state === 'expired' ? (
+                    <Badge variant="destructive">expired</Badge>
+                ) : state === 'disabled' ? (
+                    <Badge variant="secondary">disabled</Badge>
+                ) : (
+                    <Badge>active</Badge>
+                )
+            },
+        },
+        {
+            id: 'expires',
+            header: 'Expires',
+            priority: 5,
+            cell: (k) => (
+                <span className="text-xs">
+                    {k.expiresAt ? (
+                        <ExpiryBadge at={k.expiresAt} />
+                    ) : (
+                        <span className="text-muted-foreground">never</span>
+                    )}
+                </span>
+            ),
+        },
+        {
+            id: 'last-used',
+            header: 'Last used',
+            priority: 6,
+            cell: (k) => (
+                <span className="text-xs">
+                    <Time iso={k.lastUsedAt} fallback="never" />
+                </span>
+            ),
+        },
+    ]
 
     return (
         <Card>
@@ -687,10 +791,7 @@ export function ApiKeysCard() {
                     </div>
                     <div className="space-y-1">
                         <Label htmlFor="api-key-role">Capability</Label>
-                        <Select
-                            value={effectiveRole}
-                            onValueChange={setRole}
-                        >
+                        <Select value={effectiveRole} onValueChange={setRole}>
                             <SelectTrigger
                                 id="api-key-role"
                                 className="w-48"
@@ -769,131 +870,45 @@ export function ApiKeysCard() {
                     />
                 )}
 
-                {!isLoading && !error && keys.length === 0 && (
-                    <p className="text-muted-foreground text-sm">
-                        No API keys yet.
-                    </p>
-                )}
-
-                {keys.length > 0 && (
-                    <div className="overflow-hidden rounded-lg border">
-                        <Table>
-                            <TableHeader>
-                                <TableRow>
-                                    <TableHead>Name</TableHead>
-                                    <TableHead>Prefix</TableHead>
-                                    <TableHead>Capability</TableHead>
-                                    <TableHead>Status</TableHead>
-                                    <TableHead>Expires</TableHead>
-                                    <TableHead>Last used</TableHead>
-                                    <TableHead />
-                                </TableRow>
-                            </TableHeader>
-                            <TableBody>
-                                {keys.map((k) => {
-                                    const state = apiKeyState(k)
-                                    return (
-                                        <TableRow key={k.id}>
-                                            <TableCell className="font-medium">
-                                                {k.name}
-                                            </TableCell>
-                                            <TableCell className="font-mono text-xs">
-                                                {k.start ? `${k.start}…` : '—'}
-                                            </TableCell>
-                                            <TableCell className="text-xs">
-                                                {k.role}
-                                            </TableCell>
-                                            <TableCell>
-                                                {state === 'expired' ? (
-                                                    <Badge variant="destructive">
-                                                        expired
-                                                    </Badge>
-                                                ) : state === 'disabled' ? (
-                                                    <Badge variant="secondary">
-                                                        disabled
-                                                    </Badge>
-                                                ) : (
-                                                    <Badge>active</Badge>
-                                                )}
-                                            </TableCell>
-                                            <TableCell className="text-xs">
-                                                {!k.expiresAt ? (
-                                                    <span className="text-muted-foreground">
-                                                        never
-                                                    </span>
-                                                ) : (
-                                                    relativeTime(k.expiresAt)
-                                                )}
-                                            </TableCell>
-                                            <TableCell className="text-xs">
-                                                {relativeTime(k.lastUsedAt)}
-                                            </TableCell>
-                                            <TableCell>
-                                                <AlertDialog>
-                                                    <AlertDialogTrigger asChild>
-                                                        <Button
-                                                            size="sm"
-                                                            variant="ghost"
-                                                            disabled={
-                                                                !k.enabled ||
-                                                                busy === k.id
-                                                            }
-                                                            aria-label={`Revoke ${k.name}`}
-                                                        >
-                                                            {busy === k.id ? (
-                                                                <Loader2 className="size-4 animate-spin" />
-                                                            ) : (
-                                                                <Trash2 className="size-4" />
-                                                            )}
-                                                        </Button>
-                                                    </AlertDialogTrigger>
-                                                    <AlertDialogContent>
-                                                        <AlertDialogHeader>
-                                                            <AlertDialogTitle>
-                                                                Revoke {k.name}?
-                                                            </AlertDialogTitle>
-                                                            <AlertDialogDescription>
-                                                                Anything using
-                                                                this key — CI,
-                                                                scripts, the CLI
-                                                                — stops
-                                                                authenticating
-                                                                immediately. The
-                                                                key cannot be
-                                                                recovered; issue
-                                                                a new one
-                                                                instead.
-                                                            </AlertDialogDescription>
-                                                        </AlertDialogHeader>
-                                                        <AlertDialogFooter>
-                                                            <AlertDialogCancel>
-                                                                Keep key
-                                                            </AlertDialogCancel>
-                                                            <AlertDialogAction
-                                                                variant="destructive"
-                                                                onClick={() => {
-                                                                    void handleRevoke(
-                                                                        k.id,
-                                                                        k.name
-                                                                    )
-                                                                }}
-                                                            >
-                                                                Revoke key
-                                                            </AlertDialogAction>
-                                                        </AlertDialogFooter>
-                                                    </AlertDialogContent>
-                                                </AlertDialog>
-                                            </TableCell>
-                                        </TableRow>
-                                    )
-                                })}
-                            </TableBody>
-                        </Table>
-                    </div>
+                {!isLoading && !error && (
+                    <DataTableShell
+                        label="API keys"
+                        caption="Keys issued for the CLI, scripts and CI, the role each is capped to, and when it expires."
+                        rows={keys}
+                        columns={columns}
+                        rowKey={(k) => k.id}
+                        mobileFamily="A"
+                        rowActionsHeader={null}
+                        empty={
+                            <p className="text-muted-foreground text-sm">
+                                No API keys yet.
+                            </p>
+                        }
+                        rowActions={(k) => (
+                            <Button
+                                size="sm"
+                                variant="ghost"
+                                disabled={!k.enabled || busy === k.id}
+                                aria-label={`Revoke ${k.name}`}
+                                onClick={() => {
+                                    setRevokeTarget({
+                                        id: k.id,
+                                        name: k.name,
+                                    })
+                                }}
+                            >
+                                {busy === k.id ? (
+                                    <Loader2 className="size-4 animate-spin" />
+                                ) : (
+                                    <Trash2 className="size-4" />
+                                )}
+                            </Button>
+                        )}
+                    />
                 )}
             </CardContent>
 
-            <Dialog
+            <FormSheet
                 open={freshKey !== null}
                 onOpenChange={(open) => {
                     // Closing discards the only copy of the secret; the row keeps a digest, not the key.
@@ -902,61 +917,73 @@ export function ApiKeysCard() {
                         setRevealed(false)
                     }
                 }}
+                title={`Copy “${freshKey?.name ?? ''}” now`}
+                description="This is the only time the key is shown. Closing this sheet discards it, and only a digest remains."
+                footer={
+                    <Button
+                        type="button"
+                        onClick={() => {
+                            setFreshKey(null)
+                            setRevealed(false)
+                        }}
+                    >
+                        Done — discard
+                    </Button>
+                }
             >
-                <DialogContent>
-                    <DialogHeader>
-                        <DialogTitle>Copy “{freshKey?.name}” now</DialogTitle>
-                        <DialogDescription>
-                            This is the only time the key is shown. Closing this
-                            dialog discards it, and only a digest remains.
-                        </DialogDescription>
-                    </DialogHeader>
-                    <div className="flex items-center gap-2">
-                        <code className="bg-muted min-w-0 flex-1 overflow-x-auto rounded px-2 py-1 font-mono text-xs">
-                            {freshKey === null
-                                ? ''
-                                : revealed
-                                  ? freshKey.key
-                                  : maskSecret(freshKey.key)}
-                        </code>
-                        <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            aria-pressed={revealed}
-                            onClick={() => {
-                                setRevealed((current) => !current)
-                            }}
-                        >
-                            {revealed ? 'Hide' : 'Reveal'}
-                        </Button>
-                        <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            onClick={() => void copyKey()}
-                        >
-                            <Copy className="size-4" />
-                            Copy
-                        </Button>
-                    </div>
-                    <p className="text-muted-foreground text-xs">
-                        Anything using this key authenticates as you, limited to
-                        the capability you chose.
-                    </p>
-                    <DialogFooter>
-                        <Button
-                            type="button"
-                            onClick={() => {
-                                setFreshKey(null)
-                                setRevealed(false)
-                            }}
-                        >
-                            Done — discard
-                        </Button>
-                    </DialogFooter>
-                </DialogContent>
-            </Dialog>
+                <div className="flex items-center gap-2">
+                    <code className="bg-muted min-w-0 flex-1 overflow-x-auto rounded px-2 py-1 font-mono text-xs">
+                        {freshKey === null
+                            ? ''
+                            : revealed
+                              ? freshKey.key
+                              : maskSecret(freshKey.key)}
+                    </code>
+                    <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        aria-pressed={revealed}
+                        onClick={() => {
+                            setRevealed((current) => !current)
+                        }}
+                    >
+                        {revealed ? 'Hide' : 'Reveal'}
+                    </Button>
+                    <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => void copyKey()}
+                    >
+                        <Copy className="size-4" />
+                        Copy
+                    </Button>
+                </div>
+                <p className="text-muted-foreground mt-2 text-xs">
+                    Anything using this key authenticates as you, limited to the
+                    capability you chose.
+                </p>
+            </FormSheet>
+
+            <DecisionDialog
+                open={revokeTarget !== null}
+                onOpenChange={(open) => {
+                    if (!open) setRevokeTarget(null)
+                }}
+                level="consequence"
+                title={`Revoke ${revokeTarget?.name ?? 'this key'}?`}
+                objectName={revokeTarget?.name ?? ''}
+                consequence="anything using this key — CI, scripts, the CLI — stops authenticating immediately. The key cannot be recovered; issue a new one instead."
+                confirmLabel="Revoke key"
+                cancelLabel="Keep key"
+                pending={busy !== null}
+                onConfirm={async () => {
+                    if (revokeTarget === null) return
+                    await handleRevoke(revokeTarget.id, revokeTarget.name)
+                    setRevokeTarget(null)
+                }}
+            />
         </Card>
     )
 }
@@ -1048,6 +1075,46 @@ export function AgentConnectionsCard() {
     // problem the user can fix.
     const notConfigured = Boolean(agents.error ?? hosts.error)
 
+    const agentColumns: readonly DataTableColumn<(typeof agentList)[number]>[] =
+        [
+            {
+                id: 'agent',
+                header: 'Agent',
+                priority: 1,
+                cell: (a) => <span className="font-medium">{a.name}</span>,
+            },
+            {
+                id: 'mode',
+                header: 'Mode',
+                priority: 2,
+                cell: (a) => <Badge variant="outline">{a.mode}</Badge>,
+            },
+            {
+                id: 'status',
+                header: 'Status',
+                priority: 3,
+                cell: (a) => (
+                    <Badge
+                        variant={
+                            a.status === 'active' ? 'default' : 'secondary'
+                        }
+                    >
+                        {a.status}
+                    </Badge>
+                ),
+            },
+            {
+                id: 'last-used',
+                header: 'Last used',
+                priority: 4,
+                cell: (a) => (
+                    <span className="text-xs">
+                        <Time iso={a.lastUsedAt} fallback="never" />
+                    </span>
+                ),
+            },
+        ]
+
     return (
         <Card>
             <CardHeader>
@@ -1067,59 +1134,23 @@ export function AgentConnectionsCard() {
                     </p>
                 ) : (
                     <>
-                        {(agents.isLoading || hosts.isLoading) && (
+                        {agents.isLoading || hosts.isLoading ? (
                             <ListSkeleton rows={2} />
-                        )}
+                        ) : null}
 
-                        {!agents.isLoading && agentList.length === 0 && (
-                            <p className="text-muted-foreground text-sm">
-                                No agents have been authorised yet.
-                            </p>
-                        )}
-
-                        {agentList.length > 0 && (
-                            <div className="overflow-hidden rounded-lg border">
-                                <Table>
-                                    <TableHeader>
-                                        <TableRow>
-                                            <TableHead>Agent</TableHead>
-                                            <TableHead>Mode</TableHead>
-                                            <TableHead>Status</TableHead>
-                                            <TableHead>Last used</TableHead>
-                                        </TableRow>
-                                    </TableHeader>
-                                    <TableBody>
-                                        {agentList.map((a) => (
-                                            <TableRow key={a.id}>
-                                                <TableCell className="font-medium">
-                                                    {a.name}
-                                                </TableCell>
-                                                <TableCell>
-                                                    <Badge variant="outline">
-                                                        {a.mode}
-                                                    </Badge>
-                                                </TableCell>
-                                                <TableCell>
-                                                    <Badge
-                                                        variant={
-                                                            a.status ===
-                                                            'active'
-                                                                ? 'default'
-                                                                : 'secondary'
-                                                        }
-                                                    >
-                                                        {a.status}
-                                                    </Badge>
-                                                </TableCell>
-                                                <TableCell className="text-xs">
-                                                    {relativeTime(a.lastUsedAt)}
-                                                </TableCell>
-                                            </TableRow>
-                                        ))}
-                                    </TableBody>
-                                </Table>
-                            </div>
-                        )}
+                        <DataTableShell
+                            label="AI agents"
+                            caption="Agents acting for this account, in which mode, whether they are active, and when each last acted."
+                            rows={agentList}
+                            columns={agentColumns}
+                            rowKey={(a) => a.id}
+                            mobileFamily="A"
+                            empty={
+                                <p className="text-muted-foreground text-sm">
+                                    No agents have been authorised yet.
+                                </p>
+                            }
+                        />
 
                         {hostList.length > 0 && (
                             <div className="space-y-2">
@@ -1209,6 +1240,7 @@ export function SecurityPostureCard({ enabled }: { enabled: boolean }) {
     const [password, setPassword] = React.useState('')
     const [code, setCode] = React.useState('')
     const [copied, setCopied] = React.useState(false)
+    const [disableOpen, setDisableOpen] = React.useState(false)
 
     const start = async () => {
         const started = await twoFactor.enable(password)
@@ -1244,46 +1276,34 @@ export function SecurityPostureCard({ enabled }: { enabled: boolean }) {
                 {enabled && (
                     <div className="flex flex-wrap items-center gap-2">
                         <Badge>enabled</Badge>
-                        <AlertDialog>
-                            <AlertDialogTrigger asChild>
-                                <Button
-                                    size="sm"
-                                    variant="outline"
-                                    disabled={twoFactor.isBusy}
-                                >
-                                    {twoFactor.isBusy ? (
-                                        <Loader2 className="size-4 animate-spin" />
-                                    ) : null}
-                                    <span className="ml-2">Turn off</span>
-                                </Button>
-                            </AlertDialogTrigger>
-                            <AlertDialogContent>
-                                <AlertDialogHeader>
-                                    <AlertDialogTitle>
-                                        Turn off two-factor authentication?
-                                    </AlertDialogTitle>
-                                    <AlertDialogDescription>
-                                        The authenticator app is removed and
-                                        every backup code stops working. The
-                                        next sign-in will ask for your password
-                                        only, until you enrol again.
-                                    </AlertDialogDescription>
-                                </AlertDialogHeader>
-                                <AlertDialogFooter>
-                                    <AlertDialogCancel>
-                                        Keep it on
-                                    </AlertDialogCancel>
-                                    <AlertDialogAction
-                                        variant="destructive"
-                                        onClick={() => {
-                                            void twoFactor.disable()
-                                        }}
-                                    >
-                                        Turn off 2FA
-                                    </AlertDialogAction>
-                                </AlertDialogFooter>
-                            </AlertDialogContent>
-                        </AlertDialog>
+                        <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={twoFactor.isBusy}
+                            onClick={() => {
+                                setDisableOpen(true)
+                            }}
+                        >
+                            {twoFactor.isBusy ? (
+                                <Loader2 className="size-4 animate-spin" />
+                            ) : null}
+                            <span className="ml-2">Turn off</span>
+                        </Button>
+                        <DecisionDialog
+                            open={disableOpen}
+                            onOpenChange={setDisableOpen}
+                            level="consequence"
+                            title="Turn off two-factor authentication?"
+                            objectName="two-factor authentication"
+                            consequence="the authenticator app is removed and every backup code stops working. The next sign-in will ask for your password only, until you enrol again."
+                            confirmLabel="Turn off 2FA"
+                            cancelLabel="Keep it on"
+                            pending={twoFactor.isBusy}
+                            onConfirm={async () => {
+                                await twoFactor.disable()
+                                setDisableOpen(false)
+                            }}
+                        />
                         <Button
                             size="sm"
                             variant="ghost"

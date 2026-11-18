@@ -21,16 +21,12 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@n0safe-labs/ui/components/shadcn/select'
-import {
-    Table,
-    TableBody,
-    TableCell,
-    TableHead,
-    TableHeader,
-    TableRow,
-} from '@n0safe-labs/ui/components/shadcn/table'
 
 import { EmptyState } from '@/components/dashboard'
+import {
+    DataTableShell,
+    type DataTableColumn,
+} from '@/components/data-table/DataTableShell'
 
 import {
     memberInitials,
@@ -40,7 +36,7 @@ import {
     withOwnerRow,
     type MemberIdentity,
 } from '../../[projectId]/_utils/team'
-import { RelativeTime } from '@/components/dashboard/relative-time'
+import { Time } from '@/components/dashboard/relative-time'
 
 import type { ProjectRole } from './InviteMemberDialog'
 
@@ -87,231 +83,133 @@ export function MembersTable({
     const rows: readonly Member[] = owner
         ? withOwnerRow(owner, members)
         : members
-    if (rows.length === 0) {
-        return (
-            <div className="space-y-3">
+    const columns: readonly DataTableColumn<Member>[] = [
+        {
+            id: 'member',
+            header: 'Member',
+            priority: 1,
+            cell: (m) => {
+                const identity = memberIdentity(m.userId, profiles)
+                return (
+                    <div className="flex items-center gap-3">
+                        <Avatar className="size-8">
+                            {identity.image ? (
+                                <AvatarImage src={identity.image} alt="" />
+                            ) : null}
+                            <AvatarFallback>
+                                {memberInitials(identity.name)}
+                            </AvatarFallback>
+                        </Avatar>
+                        <div className="min-w-0">
+                            <p
+                                className="max-w-48 truncate text-sm font-medium"
+                                title={identity.name}
+                            >
+                                {identity.name}
+                            </p>
+                            {identity.email &&
+                            identity.email !== identity.name ? (
+                                <p
+                                    className="text-muted-foreground max-w-48 truncate text-xs"
+                                    title={identity.email}
+                                >
+                                    {identity.email}
+                                </p>
+                            ) : null}
+                        </div>
+                    </div>
+                )
+            },
+        },
+        {
+            id: 'status',
+            header: 'Status',
+            priority: 2,
+            cell: (m) => (
+                <div className="flex flex-wrap items-center gap-1.5">
+                    <MemberStatus member={m} />
+                    <span className="text-muted-foreground text-sm">
+                        {memberState(m) === 'pending' ? 'invited' : 'added'}{' '}
+                        <Time iso={m.invitedAt} />
+                    </span>
+                </div>
+            ),
+        },
+        {
+            id: 'role',
+            header: 'Role',
+            priority: 3,
+            cell: (m) => {
+                const sole = isSoleOwner(m, ownerCount)
+                const identity = memberIdentity(m.userId, profiles)
+                return (
+                    <>
+                        <RoleSelect
+                            m={m}
+                            identity={identity}
+                            sole={sole}
+                            canChangeRole={canChangeRole}
+                            updatingUserId={updatingUserId}
+                            onChangeRole={onChangeRole}
+                        />
+                        {sole ? (
+                            <p className="text-muted-foreground mt-1 text-sm">
+                                Last owner — cannot be demoted
+                            </p>
+                        ) : null}
+                    </>
+                )
+            },
+        },
+    ]
+
+    return (
+        <DataTableShell
+            label="Project members"
+            caption="Who can reach this project, the role each holds, and whether the invitation has been accepted."
+            rows={rows}
+            columns={columns}
+            rowKey={(m) => m.id}
+            mobileFamily="A"
+            rowActionsHeader={null}
+            empty={
                 <EmptyState
                     icon={Users}
                     title="Add your first teammate"
-                    description="Only organization admins can reach this project until you add someone. Pick the role that fits what they need to do — the dialog shows what each role can do."
+                    description={`Only organization admins can reach this project until you add someone. Pick the role that fits what they need to do — the dialog shows what each role can do.${canAdd ? '' : ' Adding members requires a project admin role.'}`}
                     action={
                         canAdd
                             ? { label: 'Add member', onClick: onAdd }
                             : undefined
                     }
                 />
-                {canAdd ? null : (
-                    <p className="text-muted-foreground text-sm">
-                        Adding members requires a project admin role.
-                    </p>
-                )}
-            </div>
-        )
-    }
-    return (
-        <>
-            {/* Below md a 4-column table becomes cards; the role stays a Select, not text. */}
-            <ul className="divide-border/60 divide-y md:hidden">
-                {rows.map((m) => {
-                    const sole = isSoleOwner(m, ownerCount)
-                    const identity = memberIdentity(m.userId, profiles)
-                    return (
-                        <li key={m.id} className="space-y-2 px-1 py-3">
-                            <div className="flex items-start gap-3">
-                                <Avatar className="size-8">
-                                    {identity.image ? (
-                                        <AvatarImage
-                                            src={identity.image}
-                                            alt=""
-                                        />
-                                    ) : null}
-                                    <AvatarFallback>
-                                        {memberInitials(identity.name)}
-                                    </AvatarFallback>
-                                </Avatar>
-                                <div className="min-w-0 flex-1">
-                                    <p
-                                        className="truncate text-sm font-medium"
-                                        title={identity.name}
-                                    >
-                                        {identity.name}
-                                    </p>
-                                    {identity.email &&
-                                    identity.email !== identity.name ? (
-                                        <p
-                                            className="text-muted-foreground truncate text-xs"
-                                            title={identity.email}
-                                        >
-                                            {identity.email}
-                                        </p>
-                                    ) : null}
-                                </div>
-                                <Button
-                                    variant="ghost"
-                                    size="icon"
-                                    className="size-9"
-                                    onClick={() => {
-                                        onRemove(m)
-                                    }}
-                                    title={
-                                        !canRemove
-                                            ? 'Removing members requires a project admin role'
-                                            : sole
-                                              ? 'The last owner cannot be removed'
-                                              : 'Remove from project'
-                                    }
-                                    aria-label={`Remove ${identity.name} from project`}
-                                    disabled={sole || !canRemove}
-                                >
-                                    <Trash2 className="size-4" />
-                                </Button>
-                            </div>
-                            <div className="flex flex-wrap items-center gap-2">
-                                <RoleSelect
-                                    m={m}
-                                    identity={identity}
-                                    sole={sole}
-                                    canChangeRole={canChangeRole}
-                                    updatingUserId={updatingUserId}
-                                    onChangeRole={onChangeRole}
-                                />
-                                <MemberStatus member={m} />
-                                <span className="text-muted-foreground text-[13px]">
-                                    {memberState(m) === 'pending'
-                                        ? 'invited'
-                                        : 'added'}{' '}
-                                    <RelativeTime value={m.invitedAt} />
-                                </span>
-                            </div>
-                            {sole ? (
-                                <p className="text-muted-foreground text-[13px]">
-                                    Last owner — cannot be demoted
-                                </p>
-                            ) : null}
-                        </li>
-                    )
-                })}
-            </ul>
-
-            <div
-                role="region"
-                tabIndex={0}
-                aria-label="Project members (scrolls horizontally)"
-                className="focus-visible:ring-ring/60 hidden overflow-x-auto focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset md:block"
-            >
-                <Table
-                    containerClassName="contents"
-                    aria-label="Project members"
-                >
-                    <TableHeader>
-                        <TableRow>
-                            <TableHead scope="col">Member</TableHead>
-                            <TableHead scope="col">Role</TableHead>
-                            <TableHead scope="col">Status</TableHead>
-                            <TableHead scope="col" className="w-20 text-right">
-                                Actions
-                            </TableHead>
-                        </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                        {rows.map((m) => {
-                            const sole = isSoleOwner(m, ownerCount)
-                            const identity = memberIdentity(m.userId, profiles)
-                            return (
-                                <TableRow key={m.id}>
-                                    <TableCell>
-                                        <div className="flex items-center gap-3">
-                                            <Avatar className="size-8">
-                                                {identity.image ? (
-                                                    <AvatarImage
-                                                        src={identity.image}
-                                                        alt=""
-                                                    />
-                                                ) : null}
-                                                <AvatarFallback>
-                                                    {memberInitials(
-                                                        identity.name
-                                                    )}
-                                                </AvatarFallback>
-                                            </Avatar>
-                                            <div className="min-w-0">
-                                                <p
-                                                    className="max-w-48 truncate text-sm font-medium"
-                                                    title={identity.name}
-                                                >
-                                                    {identity.name}
-                                                </p>
-                                                {identity.email &&
-                                                identity.email !==
-                                                    identity.name ? (
-                                                    <p
-                                                        className="text-muted-foreground max-w-48 truncate text-xs"
-                                                        title={identity.email}
-                                                    >
-                                                        {identity.email}
-                                                    </p>
-                                                ) : null}
-                                            </div>
-                                        </div>
-                                    </TableCell>
-                                    <TableCell>
-                                        <RoleSelect
-                                            m={m}
-                                            identity={identity}
-                                            sole={sole}
-                                            canChangeRole={canChangeRole}
-                                            updatingUserId={updatingUserId}
-                                            onChangeRole={onChangeRole}
-                                        />
-                                        {sole ? (
-                                            <p className="text-muted-foreground mt-1 text-sm">
-                                                Last owner — cannot be demoted
-                                            </p>
-                                        ) : null}
-                                    </TableCell>
-                                    <TableCell>
-                                        <div className="flex flex-wrap items-center gap-1.5">
-                                            <MemberStatus member={m} />
-                                            <span className="text-muted-foreground text-sm">
-                                                {memberState(m) === 'pending'
-                                                    ? 'invited'
-                                                    : 'added'}{' '}
-                                                <RelativeTime
-                                                    value={m.invitedAt}
-                                                />
-                                            </span>
-                                        </div>
-                                    </TableCell>
-                                    <TableCell>
-                                        <div className="flex justify-end">
-                                            <Button
-                                                variant="ghost"
-                                                size="icon"
-                                                className="size-8"
-                                                onClick={() => {
-                                                    onRemove(m)
-                                                }}
-                                                title={
-                                                    !canRemove
-                                                        ? 'Removing members requires a project admin role'
-                                                        : sole
-                                                          ? 'The last owner cannot be removed'
-                                                          : 'Remove from project'
-                                                }
-                                                aria-label={`Remove ${identity.name} from project`}
-                                                disabled={sole || !canRemove}
-                                            >
-                                                <Trash2 className="size-4" />
-                                            </Button>
-                                        </div>
-                                    </TableCell>
-                                </TableRow>
-                            )
-                        })}
-                    </TableBody>
-                </Table>
-            </div>
-        </>
+            }
+            rowActions={(m) => {
+                const sole = isSoleOwner(m, ownerCount)
+                const identity = memberIdentity(m.userId, profiles)
+                return (
+                    <Button
+                        variant="ghost"
+                        size="icon"
+                        className="size-8"
+                        onClick={() => {
+                            onRemove(m)
+                        }}
+                        title={
+                            !canRemove
+                                ? 'Removing members requires a project admin role'
+                                : sole
+                                  ? 'The last owner cannot be removed'
+                                  : 'Remove from project'
+                        }
+                        aria-label={`Remove ${identity.name} from project`}
+                        disabled={sole || !canRemove}
+                    >
+                        <Trash2 className="size-4" />
+                    </Button>
+                )
+            }}
+        />
     )
 }
 

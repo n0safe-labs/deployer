@@ -4,8 +4,9 @@ import { useMemo } from 'react'
 
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 
+import { DeferredLoading } from '@/components/dashboard/DeferredLoading'
 import { PageFrame } from '@/components/dashboard/PageFrame'
-import { PageError, PageLoading } from '@/components/dashboard/PageStates'
+import { PageError } from '@/components/dashboard/PageStates'
 import { Time } from '@/components/dashboard/relative-time'
 import { Status } from '@/components/dashboard/status/Status'
 import { useDeploymentList } from '@/domains/deployment/hooks'
@@ -127,7 +128,7 @@ export function DashboardProjectEnvironmentView() {
             }
         >
             {envQuery.isLoading ? (
-                <PageLoading shape="detail" rows={4} />
+                <DeferredLoading busy shape="detail" rows={4} />
             ) : failure ? (
                 <PageError
                     title="Could not load the environment"

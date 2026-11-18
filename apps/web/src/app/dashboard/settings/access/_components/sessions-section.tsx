@@ -161,7 +161,7 @@ export function SessionsSection({
                     title="Revoke this session"
                     objectName={`${describeUserAgent(target.userAgent)}${target.ipAddress === null ? '' : ` · ${target.ipAddress}`}`}
                     confirmLabel="Revoke session"
-                    consequence="The device is signed out immediately. The person keeps their account and password."
+                    consequence="The device is signed out immediately. The person keeps their account and password. Revoking needs a passkey verification from the last five minutes."
                     pending={revoke.isPending}
                     onOpenChange={(open) => {
                         if (!open) setTarget(null)

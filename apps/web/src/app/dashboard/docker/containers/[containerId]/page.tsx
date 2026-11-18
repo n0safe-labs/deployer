@@ -2,6 +2,8 @@ import { pageMetadata } from '@/lib/page-metadata'
 import { page } from '@/lib/server/loader'
 import { AuthDashboardDockerContainersContainerId } from '@/routes'
 
+import { DockerPageSkeleton } from '../../_components/docker-loading-states'
+
 import { ContainerDetailView } from './container-detail-view'
 
 /**
@@ -17,7 +19,14 @@ export const metadata = pageMetadata(
 
 export default AuthDashboardDockerContainersContainerId.Route(
     page<typeof AuthDashboardDockerContainersContainerId.$Infer.Props>(
-        {},
+        {
+            fallback: (
+                <DockerPageSkeleton
+                    columns={3}
+                    label="Loading container…"
+                />
+            ),
+        },
         () => <ContainerDetailView />
     )
 )

@@ -23,14 +23,11 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@n0safe-labs/ui/components/shadcn/select'
+
 import {
-    Table,
-    TableBody,
-    TableCell,
-    TableHead,
-    TableHeader,
-    TableRow,
-} from '@n0safe-labs/ui/components/shadcn/table'
+    DataTableShell,
+    type DataTableColumn,
+} from '@/components/data-table/DataTableShell'
 
 import type { SecretReferenceGroup } from '../references'
 
@@ -60,6 +57,49 @@ export function SecretReferencePicker({
                 .flatMap((group) => group.services),
         [groups, selected]
     )
+
+    const columns: readonly DataTableColumn<SecretReferenceGroup['services'][number]>[] =
+        [
+            {
+                id: 'service',
+                header: 'Service',
+                priority: 1,
+                cell: (service) => (
+                    <span className="font-medium">{service.name}</span>
+                ),
+            },
+            {
+                id: 'project',
+                header: 'Project',
+                priority: 2,
+                cell: (service) =>
+                    projectNames[service.projectId] ?? service.projectId,
+            },
+            {
+                id: 'provider',
+                header: 'Provider',
+                priority: 3,
+                cell: (service) => (
+                    <Badge variant="outline">{service.providerId}</Badge>
+                ),
+            },
+            {
+                id: 'reference',
+                header: 'Reference',
+                priority: 4,
+                cell: (service) => (
+                    <span className="font-mono text-xs">
+                        {service.reference}
+                    </span>
+                ),
+            },
+            {
+                id: 'resolved',
+                header: 'Resolved',
+                priority: 5,
+                cell: () => <Badge variant="secondary">built-in only</Badge>,
+            },
+        ]
 
     return (
         <Card>
@@ -104,51 +144,28 @@ export function SecretReferencePicker({
                     </SelectContent>
                 </Select>
 
-                {rows.length === 0 ? (
-                    <p className="text-muted-foreground py-4 text-sm">
-                        No service names this reference yet. A reference is
-                        configuration: it appears here as soon as a service stores
-                        it.
-                    </p>
-                ) : (
-                    <Table>
-                        <TableHeader>
-                            <TableRow>
-                                <TableHead>Service</TableHead>
-                                <TableHead>Project</TableHead>
-                                <TableHead>Provider</TableHead>
-                                <TableHead>Reference</TableHead>
-                                <TableHead>Resolved</TableHead>
-                            </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                            {rows.map((service) => (
-                                <TableRow key={service.id}>
-                                    <TableCell className="font-medium">
-                                        {service.name}
-                                    </TableCell>
-                                    <TableCell>
-                                        {projectNames[service.projectId] ??
-                                            service.projectId}
-                                    </TableCell>
-                                    <TableCell>
-                                        <Badge variant="outline">
-                                            {service.providerId}
-                                        </Badge>
-                                    </TableCell>
-                                    <TableCell className="font-mono text-xs">
-                                        {service.reference}
-                                    </TableCell>
-                                    <TableCell>
-                                        <Badge variant="secondary">
-                                            built-in only
-                                        </Badge>
-                                    </TableCell>
-                                </TableRow>
-                            ))}
-                        </TableBody>
-                    </Table>
-                )}
+                <DataTableShell
+                    label="Secret references"
+                    caption="Services that store an authSecretRef, and the reference each one holds."
+                    rows={rows}
+                    columns={columns}
+                    rowKey={(service) => service.id}
+                    mobileFamily="A"
+                    filtered={{
+                        active: selected !== 'all',
+                        onClear: () => {
+                            setSelected('all')
+                        },
+                        label: 'No service names this reference',
+                    }}
+                    empty={
+                        <p className="text-muted-foreground text-sm">
+                            No service names a reference yet. A reference is
+                            configuration: it appears here as soon as a service
+                            stores it.
+                        </p>
+                    }
+                />
             </CardContent>
         </Card>
     )

@@ -40,7 +40,7 @@ function Bone({ className }: { className: string }) {
     return (
         <div
             aria-hidden
-            className={`bg-muted/60 animate-pulse rounded-md motion-reduce:animate-none ${className}`}
+            className={`bg-muted/60 rounded-md ${className}`}
         />
     )
 }

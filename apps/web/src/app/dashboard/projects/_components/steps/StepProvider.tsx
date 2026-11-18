@@ -111,11 +111,9 @@ export function StepProvider({ form }: { form: CreateServiceFormApi }) {
                                 name="provider.providerId"
                                 children={(field) => (
                                     <Field>
-                                        <FieldLabel>
+                                        <FieldLabel htmlFor="prov-type">
                                             Provider type{' '}
-                                            <span className="text-destructive">
-                                                *
-                                            </span>
+                                            <span className="text-destructive" aria-hidden="true">*</span><span className="sr-only">(required)</span>
                                         </FieldLabel>
                                         <Select
                                             value={field.state.value}
@@ -215,13 +213,12 @@ export function StepProvider({ form }: { form: CreateServiceFormApi }) {
                                                     f.state.value
                                                 )}
                                             >
-                                                <FieldLabel>
+                                                <FieldLabel htmlFor="provider-source-url">
                                                     Repository URL{' '}
-                                                    <span className="text-destructive">
-                                                        *
-                                                    </span>
+                                                    <span className="text-destructive" aria-hidden="true">*</span><span className="sr-only">(required)</span>
                                                 </FieldLabel>
                                                 <Input
+                                                    id="provider-source-url"
                                                     value={f.state.value}
                                                     onBlur={f.handleBlur}
                                                     onChange={(e) => {
@@ -254,13 +251,12 @@ export function StepProvider({ form }: { form: CreateServiceFormApi }) {
                                                     f.state.value
                                                 )}
                                             >
-                                                <FieldLabel>
+                                                <FieldLabel htmlFor="provider-branch-git">
                                                     Branch{' '}
-                                                    <span className="text-destructive">
-                                                        *
-                                                    </span>
+                                                    <span className="text-destructive" aria-hidden="true">*</span><span className="sr-only">(required)</span>
                                                 </FieldLabel>
                                                 <Input
+                                                    id="provider-branch-git"
                                                     value={f.state.value}
                                                     onBlur={f.handleBlur}
                                                     onChange={(e) => {
@@ -297,16 +293,15 @@ export function StepProvider({ form }: { form: CreateServiceFormApi }) {
                                     name="provider.config.sourceUrl"
                                     children={(f) => (
                                         <Field>
-                                            <FieldLabel>
+                                            <FieldLabel htmlFor="provider-source-url">
                                                 {provider.providerId ===
                                                 'container-registry'
                                                     ? 'Image URL'
                                                     : 'Bundle download URL'}{' '}
-                                                <span className="text-destructive">
-                                                    *
-                                                </span>
+                                                <span className="text-destructive" aria-hidden="true">*</span><span className="sr-only">(required)</span>
                                             </FieldLabel>
                                             <Input
+                                                id="provider-source-url"
                                                 value={f.state.value}
                                                 onBlur={f.handleBlur}
                                                 onChange={(e) => {
@@ -357,13 +352,12 @@ export function StepProvider({ form }: { form: CreateServiceFormApi }) {
                                                 f.state.value
                                             )}
                                         >
-                                            <FieldLabel>
+                                            <FieldLabel htmlFor="provider-source-url">
                                                 Source URL{' '}
-                                                <span className="text-destructive">
-                                                    *
-                                                </span>
+                                                <span className="text-destructive" aria-hidden="true">*</span><span className="sr-only">(required)</span>
                                             </FieldLabel>
                                             <Input
+                                                id="provider-source-url"
                                                 value={f.state.value}
                                                 onBlur={f.handleBlur}
                                                 onChange={(e) => {
@@ -399,6 +393,7 @@ export function StepProvider({ form }: { form: CreateServiceFormApi }) {
                                         children={(f) => (
                                             <Field orientation="horizontal">
                                                 <Checkbox
+                                                    id="provider-autosync"
                                                     checked={f.state.value}
                                                     onCheckedChange={(c) => {
                                                         f.handleChange(
@@ -406,7 +401,7 @@ export function StepProvider({ form }: { form: CreateServiceFormApi }) {
                                                         )
                                                     }}
                                                 />
-                                                <FieldLabel>
+                                                <FieldLabel htmlFor="provider-autosync">
                                                     Auto-sync source on push
                                                     <InertSettingBadge id="provider.autoSyncEnabled" />
                                                 </FieldLabel>
@@ -423,6 +418,7 @@ export function StepProvider({ form }: { form: CreateServiceFormApi }) {
                                         children={(f) => (
                                             <Field orientation="horizontal">
                                                 <Checkbox
+                                                    id="provider-webhook"
                                                     checked={f.state.value}
                                                     onCheckedChange={(c) => {
                                                         f.handleChange(
@@ -430,7 +426,7 @@ export function StepProvider({ form }: { form: CreateServiceFormApi }) {
                                                         )
                                                     }}
                                                 />
-                                                <FieldLabel>
+                                                <FieldLabel htmlFor="provider-webhook">
                                                     Register webhook
                                                     <InertSettingBadge id="provider.webhookEnabled" />
                                                 </FieldLabel>
@@ -451,14 +447,16 @@ export function StepProvider({ form }: { form: CreateServiceFormApi }) {
                                 name="provider.config.authSecretRef"
                                 children={(f) => (
                                     <Field>
-                                        <FieldLabel>Auth secret</FieldLabel>
+                                        <FieldLabel htmlFor="provider-auth-secret">
+                                            Auth secret
+                                        </FieldLabel>
                                         <Select
                                             value={f.state.value}
                                             onValueChange={(v) => {
                                                 f.handleChange(v)
                                             }}
                                         >
-                                            <SelectTrigger>
+                                            <SelectTrigger id="provider-auth-secret">
                                                 <SelectValue />
                                             </SelectTrigger>
                                             <SelectContent>
@@ -504,8 +502,8 @@ function GitHubSourcePicker({ form }: { form: CreateServiceFormApi }) {
         <FieldGroup>
             {/* Provider app */}
             <Field>
-                <FieldLabel>
-                    GitHub App <span className="text-destructive">*</span>
+                <FieldLabel htmlFor="provider-app">
+                    GitHub App <span aria-hidden="true" className="text-destructive">*</span><span className="sr-only">(required)</span>
                 </FieldLabel>
                 <FieldDescription>
                     The GitHub App installation the platform uses to read your
@@ -539,6 +537,7 @@ function GitHubSourcePicker({ form }: { form: CreateServiceFormApi }) {
                             name="provider.config.providerAppId"
                             children={(f) => (
                                 <SearchableSelect
+                                    id="provider-app"
                                     value={f.state.value}
                                     onChange={(v) => {
                                         f.handleChange(v)
@@ -689,8 +688,8 @@ function RepoPickerForApp({
     return (
         <>
             <Field>
-                <FieldLabel>
-                    Repository <span className="text-destructive">*</span>
+                <FieldLabel htmlFor="provider-repository">
+                    Repository <span aria-hidden="true" className="text-destructive">*</span><span className="sr-only">(required)</span>
                 </FieldLabel>
                 {reposLoading ? (
                     <div className="text-muted-foreground flex items-center gap-2 text-sm">
@@ -752,6 +751,7 @@ function RepoPickerForApp({
                 ) : (
                     <div className="space-y-1.5">
                         <SearchableSelect
+                            id="provider-repository"
                             value={
                                 repos.find(
                                     (r: { html_url: string }) =>
@@ -801,17 +801,19 @@ function RepoPickerForApp({
                 name="provider.config.branch"
                 children={(f) => (
                     <Field>
-                        <FieldLabel>
-                            Branch <span className="text-destructive">*</span>
+                        <FieldLabel htmlFor="provider-branch">
+                            Branch <span aria-hidden="true" className="text-destructive">*</span><span className="sr-only">(required)</span>
                         </FieldLabel>
                         {!selectedRepo ? (
                             <Input
+                                id="provider-branch"
                                 value={f.state.value}
                                 onBlur={f.handleBlur}
                                 onChange={(e) => {
                                     f.handleChange(e.target.value)
                                 }}
                                 placeholder="Select a repository first"
+                                required
                                 disabled
                             />
                         ) : branchesLoading ? (
@@ -841,6 +843,7 @@ function RepoPickerForApp({
                                     No branches found for this repository.
                                 </p>
                                 <Input
+                                    id="provider-branch"
                                     value={f.state.value}
                                     onChange={(e) => {
                                         f.handleChange(e.target.value)
@@ -850,6 +853,7 @@ function RepoPickerForApp({
                             </div>
                         ) : (
                             <SearchableSelect
+                                id="provider-branch"
                                 value={f.state.value}
                                 onChange={(v: string) => {
                                     f.handleChange(v)

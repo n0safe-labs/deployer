@@ -96,39 +96,6 @@ export function ContentReserve({
 }
 
 /**
- * PageSkeleton — body-only silhouette (strip + content blocks).
- *
- * @deprecated Header bones are gone; use `PageFrame` for the header plus
- * `ContentReserve` for the block. Kept so unmigrated views still compile.
- */
-export function PageSkeleton({
-    blocks = 2,
-    withStrip = true,
-    label = 'Loading…',
-    className,
-}: {
-    /** Number of content blocks under the strip. */
-    blocks?: number
-    /** Reserve the stats/toolbar line. */
-    withStrip?: boolean
-    /** Announced to assistive tech. */
-    label?: string
-    className?: string
-}) {
-    return (
-        <div className={cn('space-y-4 md:space-y-6', className)}>
-            {withStrip ? (
-                <div
-                    aria-hidden
-                    className="bg-muted/40 border-border/60 h-12 rounded-xl border"
-                />
-            ) : null}
-            <ContentReserve shape="detail" count={blocks} label={label} />
-        </div>
-    )
-}
-
-/**
  * TableSkeleton — header row plus `rows` body rows (36 + n×40), for a table that
  * loads inside an already-rendered card.
  */

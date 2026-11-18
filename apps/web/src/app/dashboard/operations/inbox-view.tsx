@@ -2,7 +2,7 @@
 
 import { Inbox as InboxIcon, ScrollText } from 'lucide-react'
 import Link from 'next/link'
-import { useCallback } from 'react'
+import { useCallback, useState } from 'react'
 
 import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
@@ -16,12 +16,13 @@ import {
     PageFrame,
     SectionNav,
 } from '@/components/dashboard'
-import { useAnnounce } from '@/components/dashboard/PageAnnouncer'
 import {
-    PageLoading,
-    PartialBanner,
-    StaleMarker,
-} from '@/components/dashboard/PageStates'
+    DeferredLoading,
+    PendingRegion,
+} from '@/components/dashboard/DeferredLoading'
+import { useAnnounce } from '@/components/dashboard/PageAnnouncer'
+import { PartialBanner, StaleMarker } from '@/components/dashboard/PageStates'
+import { DecisionDialog } from '@/components/forms'
 import {
     useAttention,
     useDismissAttention,
@@ -32,7 +33,6 @@ import { useCapabilities } from '@/lib/access/permissions'
 import { formatTime } from '@/lib/format/date'
 import { notify } from '@/lib/notify'
 import { getErrorMessage } from '@/lib/orpc/typed-errors'
-import { cn } from '@/lib/utils'
 import { AuthDashboardOperationsAudit, AuthDashboardOperationsDelivery } from '@/routes'
 
 import { AdmissionSheet } from './_components/admission-sheet'
@@ -108,6 +108,9 @@ function OperationsInboxPage() {
     const markSeen = useMarkAttentionSeen()
     const snooze = useSnoozeAttention()
     const dismiss = useDismissAttention()
+    const [dismissTarget, setDismissTarget] = useState<AttentionItem | null>(
+        null
+    )
     const capabilities = useCapabilities()
     const announce = useAnnounce()
 
@@ -167,17 +170,13 @@ function OperationsInboxPage() {
     }
 
     const onDismiss = (item: AttentionItem) => {
-        dismiss.mutate(
-            { fingerprint: item.fingerprint },
-            {
-                onSuccess: () => {
-                    notify.done('Dismissed', 'It returns when the evidence changes.')
-                },
-                onError: (error) => {
-                    notify.failed('Could not dismiss this row', getErrorMessage(error))
-                },
-            }
-        )
+        setDismissTarget(item)
+    }
+
+    const confirmDismiss = async (item: AttentionItem) => {
+        await dismiss.mutateAsync({ fingerprint: item.fingerprint })
+        setDismissTarget(null)
+        notify.done('Dismissed', 'It returns when the evidence changes.')
     }
 
     const onOpenSheet = (item: AttentionItem) => {
@@ -320,7 +319,7 @@ function OperationsInboxPage() {
                     />
 
                     {attention.data === undefined ? (
-                        <PageLoading shape="table" rows={4} />
+                        <DeferredLoading busy shape="table" rows={4} />
                     ) : all.length === 0 ? (
                         <EmptyState
                             title={
@@ -339,7 +338,12 @@ function OperationsInboxPage() {
                                           label: 'Open the audit log',
                                           href: AuthDashboardOperationsAudit(),
                                       }
-                                    : undefined
+                                    : {
+                                          label: 'Show open items',
+                                          onClick: () => {
+                                              setQuery({ state: 'open' })
+                                          },
+                                      }
                             }
                         />
                     ) : rows.length === 0 ? (
@@ -353,13 +357,7 @@ function OperationsInboxPage() {
                             onClear={clearFilters}
                         />
                     ) : (
-                        <div
-                            data-pending={attention.isFetching ? '' : undefined}
-                            className={cn(
-                                'transition-opacity duration-150',
-                                attention.isFetching && 'opacity-60'
-                            )}
-                        >
+                        <PendingRegion pending={attention.isFetching}>
                             <ul className="divide-border/40 divide-y">
                                 {rows.map((item) => (
                                     <InboxItemRow
@@ -374,7 +372,7 @@ function OperationsInboxPage() {
                                     />
                                 ))}
                             </ul>
-                        </div>
+                        </PendingRegion>
                     )}
                 </>
             )}
@@ -386,6 +384,22 @@ function OperationsInboxPage() {
                 Approvals and capacity requests are decided in place.
             </p>
 
+            <DecisionDialog
+                open={dismissTarget !== null}
+                level="consequence"
+                title="Dismiss this row?"
+                objectName={dismissTarget?.title ?? ''}
+                confirmLabel="Dismiss row"
+                consequence="it leaves this list until its evidence changes. The underlying problem is not fixed, and another operator loses the reminder."
+                pending={dismiss.isPending}
+                onOpenChange={(open) => {
+                    if (!open) setDismissTarget(null)
+                }}
+                onConfirm={async () => {
+                    if (dismissTarget === null) return
+                    await confirmDismiss(dismissTarget)
+                }}
+            />
             <ApprovalSheet
                 approvalId={query.approval === '' ? null : query.approval}
                 onClose={() => {

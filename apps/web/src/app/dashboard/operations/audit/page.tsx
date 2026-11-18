@@ -31,6 +31,8 @@ export default AuthDashboardOperationsAudit.Route(
                     eyebrow="Operations"
                     title="Audit log"
                     description={AUDIT_FRAME_DESCRIPTION}
+                    shape="table"
+                    rows={8}
                     strip
                 />
             ),

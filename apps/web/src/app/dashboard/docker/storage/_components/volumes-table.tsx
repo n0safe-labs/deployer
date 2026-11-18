@@ -125,7 +125,8 @@ export function VolumesTable({
             empty={
                 <EmptyState
                     title="No volumes on this node"
-                    reason="Named volumes appear here once a container creates or mounts one. Anonymous volumes are listed too."
+                    reason="Named volumes appear once a container creates or mounts one; anonymous volumes are listed too. Nothing on this page creates one."
+                    docs="storage"
                 />
             }
             filtered={{

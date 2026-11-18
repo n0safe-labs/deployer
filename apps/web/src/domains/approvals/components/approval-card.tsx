@@ -5,8 +5,9 @@ import { Check, Clock, X } from 'lucide-react'
 import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 
-import { approvalAction, approvalFacts, expiresIn } from '../summary'
+import { ExpiryBadge } from '@/components/dashboard/expiry-badge'
 
+import { approvalAction, approvalFacts } from '../summary'
 import type { ApprovalRequest } from '../hooks'
 
 /**
@@ -42,7 +43,7 @@ export function ApprovalCard({
                 </Badge>
                 <span className="text-muted-foreground flex items-center gap-1 text-xs">
                     <Clock className="size-3" />
-                    {expiresIn(request.expiresAt)}
+                    <ExpiryBadge at={request.expiresAt} />
                 </span>
             </div>
 

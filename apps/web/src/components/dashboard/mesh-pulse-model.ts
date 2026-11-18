@@ -1,9 +1,10 @@
 import type { ClusterNodeInventoryRow } from '@deployer/fleet-contracts'
 
+import { LIVE_MS } from '@/lib/format/presence'
 import { formatRelative } from '@/lib/format/time'
 
-/** A node silent for this long is stale, not live. One threshold for every surface. */
-export const NODE_STALE_MS = 5 * 60 * 1000
+/** A node silent for this long is stale, not live — the same window the fleet table uses. */
+export const NODE_STALE_MS = LIVE_MS
 
 /** @deprecated Alias kept for existing imports — use `NODE_STALE_MS`. */
 export const NODE_STALE_AFTER_MS = NODE_STALE_MS

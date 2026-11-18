@@ -260,7 +260,8 @@ function RemoveDialog({
                     deletes the account, its sessions and its API keys. A
                     project they own is not deleted with it: the server refuses
                     while one exists, naming the projects, so transfer
-                    ownership first.
+                    ownership first. Needs a passkey verification from the last
+                    five minutes, and may wait on a colleague&apos;s approval.
                 </>
             }
             pending={remove.isPending}

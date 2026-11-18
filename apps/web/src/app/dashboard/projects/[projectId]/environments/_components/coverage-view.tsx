@@ -13,7 +13,10 @@ import {
 } from '@n0safe-labs/ui/components/shadcn/select'
 
 import { EmptyState } from '@/components/dashboard/EmptyState'
-import { AuthDashboardServices } from '@/routes'
+import {
+    AuthDashboardProjectsProjectIdEnvironments,
+    AuthDashboardServices,
+} from '@/routes'
 
 import {
     type EnvironmentLinkRow,
@@ -105,7 +108,13 @@ export function CoverageView({
             <EmptyState
                 variant="zero"
                 title="No environments to cover"
-                reason="Create an environment first; coverage is measured against them."
+                reason="Coverage is measured against environments, and this project has none."
+                action={{
+                    label: 'Open environments',
+                    href: AuthDashboardProjectsProjectIdEnvironments({
+                        projectId,
+                    }),
+                }}
             />
         )
     }

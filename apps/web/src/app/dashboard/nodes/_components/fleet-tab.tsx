@@ -7,6 +7,7 @@ import { Input } from '@n0safe-labs/ui/components/shadcn/input'
 
 import { EmptyState } from '@/components/dashboard/EmptyState'
 import type { DataTableSort } from '@/components/data-table/DataTableShell'
+import { installStage } from '@/lib/first-run/install-stage'
 import { AuthDashboardProjects } from '@/routes'
 
 import {
@@ -68,6 +69,8 @@ export function FleetTab({
     engineKnown: boolean
 }) {
     const counts = presenceCounts(rows)
+    // The fleet count is the whole read this surface makes; `bare` at zero.
+    const stage = installStage({ nodes: rows.length })
     const needle = search.trim().toLowerCase()
     const visible = rows.filter(
         (row) =>
@@ -96,45 +99,49 @@ export function FleetTab({
                 />
             ) : (
                 <div className="space-y-3">
-                    <div className="flex flex-wrap items-center gap-2">
-                        <Input
-                            type="search"
-                            aria-label="Search nodes by name, id or hostname"
-                            placeholder="Search name, id, hostname"
-                            value={search}
-                            onChange={(event) => {
-                                onSearch(event.target.value)
-                            }}
-                            className="h-8 w-56"
-                        />
-                        <div
-                            role="group"
-                            aria-label="Filter nodes by state"
-                            className="flex flex-wrap gap-1"
-                        >
-                            {PRESENCE_FILTERS.map((facet) => (
-                                <Button
-                                    key={facet.id || 'all'}
-                                    type="button"
-                                    size="sm"
-                                    variant={
-                                        filter === facet.id
-                                            ? 'secondary'
-                                            : 'ghost'
-                                    }
-                                    aria-pressed={filter === facet.id}
-                                    onClick={() => {
-                                        onFilter(facet.id)
-                                    }}
-                                >
-                                    {facet.label}
-                                    <span className="text-muted-foreground ml-1.5 tabular-nums">
-                                        {counts[facet.id]}
-                                    </span>
-                                </Button>
-                            ))}
+                    {/* A presence filter over a fleet of zero is a control with
+                        nothing to narrow (wave-4/25 §3: first-run suppresses it). */}
+                    {rows.length === 0 ? null : (
+                        <div className="flex flex-wrap items-center gap-2">
+                            <Input
+                                type="search"
+                                aria-label="Search nodes by name, id or hostname"
+                                placeholder="Search name, id, hostname"
+                                value={search}
+                                onChange={(event) => {
+                                    onSearch(event.target.value)
+                                }}
+                                className="h-8 w-56"
+                            />
+                            <div
+                                role="group"
+                                aria-label="Filter nodes by state"
+                                className="flex flex-wrap gap-1"
+                            >
+                                {PRESENCE_FILTERS.map((facet) => (
+                                    <Button
+                                        key={facet.id || 'all'}
+                                        type="button"
+                                        size="sm"
+                                        variant={
+                                            filter === facet.id
+                                                ? 'secondary'
+                                                : 'ghost'
+                                        }
+                                        aria-pressed={filter === facet.id}
+                                        onClick={() => {
+                                            onFilter(facet.id)
+                                        }}
+                                    >
+                                        {facet.label}
+                                        <span className="text-muted-foreground ml-1.5 tabular-nums">
+                                            {counts[facet.id]}
+                                        </span>
+                                    </Button>
+                                ))}
+                            </div>
                         </div>
-                    </div>
+                    )}
 
                     <NodesTable
                         rows={visible}
@@ -147,13 +154,19 @@ export function FleetTab({
                         }}
                         empty={
                             <EmptyState
+                                variant={stage === 'bare' ? 'first-run' : 'zero'}
                                 title="No nodes registered yet"
-                                reason="A node appears here once it redeems a join token. A fleet is one machine to start."
+                                reason={
+                                    canJoin
+                                        ? 'A node appears here once it redeems a join token. A fleet is one machine to start.'
+                                        : 'A node appears here once it redeems a join token. Ask an administrator for one.'
+                                }
                                 action={{
                                     label: 'Add a node',
                                     onClick: onAddNode,
                                     can: canJoin,
                                 }}
+                                docs="fleet"
                             />
                         }
                         onAction={onAction}
