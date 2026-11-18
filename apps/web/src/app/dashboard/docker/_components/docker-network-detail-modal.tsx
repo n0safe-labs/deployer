@@ -26,6 +26,7 @@ import { describeNetwork, isBuiltInNetwork } from '../networks/_utils/networks'
 
 import { DockerContainerDetailModalTrigger } from './container-detail-modal'
 import { DockerCopyButton } from './docker-copy-button'
+import { DockerEngineError } from './docker-engine-error'
 import { DockerKeyValueGrid } from './docker-key-value-grid'
 import { DockerDetailLoadingState } from './docker-loading-states'
 import { DockerRelativeTime } from './docker-relative-time'
@@ -243,6 +244,15 @@ export function DockerNetworkDetailModalTrigger({
                                 )}
                             </TabsContent>
                         </Tabs>
+                    ) : detailQuery.isError ? (
+                        <DockerEngineError
+                            what="this network"
+                            error={detailQuery.error}
+                            onRetry={() => {
+                                void detailQuery.refetch()
+                            }}
+                            isRetrying={detailQuery.isFetching}
+                        />
                     ) : isDetailLoading ? (
                         <DockerDetailLoadingState label="Loading network details…" />
                     ) : (

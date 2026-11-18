@@ -5,6 +5,7 @@ import {
     bucketLabel,
     coerceGranularity,
     coerceTimeRange,
+    deploymentUsageRange,
 } from './range'
 
 describe('analytics range helpers', () => {
@@ -29,5 +30,11 @@ describe('analytics range helpers', () => {
             'Oct 9 14:05'
         )
         expect(bucketLabel('2026-10-09T14:05:00Z', 'day', '30d')).toBe('Oct 9')
+    })
+    it('maps a range to the day-sized windows deployment usage accepts', () => {
+        expect(deploymentUsageRange('1h')).toBe('1d')
+        expect(deploymentUsageRange('12h')).toBe('1d')
+        expect(deploymentUsageRange('7d')).toBe('7d')
+        expect(deploymentUsageRange('1y')).toBe('90d')
     })
 })

@@ -12,18 +12,31 @@
  * data, and rewriting it would lose them.
  */
 
+/**
+ * The codes EVERY contract declares (`standardDomainErrorContracts`), and nothing else.
+ *
+ * An undeclared code is not a detail: the BFF re-encodes the error it received from its code
+ * (`errorStatusMap[code] ?? 500`), so `UNPROCESSABLE_CONTENT` or `SERVICE_UNAVAILABLE` would either
+ * surface a code no client's contract has, or fall back to a 500. A 4xx must stay a 4xx, so an
+ * unmapped one uses the only umbrella the contract has: `BAD_REQUEST`.
+ */
 const CODE_BY_STATUS: Readonly<Record<number, string>> = {
     400: 'BAD_REQUEST',
     401: 'UNAUTHORIZED',
     403: 'FORBIDDEN',
     404: 'NOT_FOUND',
-    405: 'METHOD_NOT_SUPPORTED',
     409: 'CONFLICT',
-    422: 'UNPROCESSABLE_CONTENT',
-    429: 'TOO_MANY_REQUESTS',
     502: 'BAD_GATEWAY',
-    503: 'SERVICE_UNAVAILABLE',
-    504: 'GATEWAY_TIMEOUT',
+    503: 'BAD_GATEWAY',
+    504: 'BAD_GATEWAY',
+}
+
+/** `BAD_REQUEST` for an unmapped 4xx, `BAD_GATEWAY` for an upstream 5xx — never `INTERNAL_SERVER_ERROR`. */
+function codeFor(status: number): string {
+    return (
+        CODE_BY_STATUS[status] ??
+        (status >= 400 && status < 500 ? 'BAD_REQUEST' : 'BAD_GATEWAY')
+    )
 }
 
 /** The shape oRPC's own decoder accepts as an error: `isORPCErrorJson` rejects any other key. */
@@ -71,7 +84,7 @@ export async function normalizeErrorResponse(
               : text
     const body = {
         defined: false,
-        code: CODE_BY_STATUS[response.status] ?? 'INTERNAL_SERVER_ERROR',
+        code: codeFor(response.status),
         message:
             detail.length > 0 && detail.length < 500
                 ? detail

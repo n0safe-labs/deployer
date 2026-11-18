@@ -11,6 +11,7 @@ import {
 
 const activeSnapshot = {
     localNodeState: 'active',
+    controlAvailable: true,
     nodeCount: 2,
     managerCount: 1,
     localNode: { nodeId: 'n1', swarmRole: 'manager' },
@@ -115,6 +116,26 @@ describe('NodeInventoryService', () => {
         expect(count).toBe(0)
         expect(clusterService.listSwarmNodes).not.toHaveBeenCalled()
         expect(repository.upsertFromEngine).not.toHaveBeenCalled()
+    })
+
+    it('does not call the manager-only node list from a worker, and still enrolls it', async () => {
+        clusterService.getLocalClusterSnapshot.mockReturnValue(
+            Effect.succeed({
+                localNodeState: 'active',
+                controlAvailable: false,
+                nodeCount: 2,
+                managerCount: 1,
+                localNode: { nodeId: 'w1', swarmRole: 'worker' },
+            } as never)
+        )
+
+        const count = await sync()
+
+        expect(count).toBe(0)
+        expect(clusterService.listSwarmNodes).not.toHaveBeenCalled()
+        expect(globalClusterNodes.enrollLocalNode).toHaveBeenCalledWith({
+            swarmNodeId: 'w1',
+        })
     })
 
     it('fails the pass when the engine probe fails (the run loop logs it and tries again)', async () => {

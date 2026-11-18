@@ -13,9 +13,9 @@ describe('nodeEngineState', () => {
         )
     })
 
-    it('is drained for drain and pause availability', () => {
+    it('separates drained from paused availability', () => {
         expect(nodeEngineState({ availability: 'drain' })).toBe('drained')
-        expect(nodeEngineState({ availability: 'pause' })).toBe('drained')
+        expect(nodeEngineState({ availability: 'pause' })).toBe('paused')
         expect(
             nodeEngineState({ state: 'active', availability: 'drain' })
         ).toBe('drained')

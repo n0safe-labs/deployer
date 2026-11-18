@@ -8,7 +8,9 @@ import {
 
 const templateOps = standard.zod(deploymentTemplateSchema, 'deploymentTemplate')
 
-const templateListConfig = createFilterConfig(templateOps)
+// Build the list builder ONCE: the contract and the persistence spec below are
+// two views of this same declaration.
+export const templateListQuery = createFilterConfig(templateOps)
     .withPagination({
         defaultLimit: 20,
         maxLimit: 100,
@@ -26,6 +28,7 @@ const templateListConfig = createFilterConfig(templateOps)
         kind: deploymentTemplateSchema.shape.kind,
         scope: deploymentTemplateSchema.shape.scope,
         status: deploymentTemplateSchema.shape.status,
+        isSystem: deploymentTemplateSchema.shape.isSystem,
         key: {
             schema: deploymentTemplateSchema.shape.key,
             operators: ['eq', 'like', 'ilike'] as const,
@@ -47,12 +50,16 @@ const templateListConfig = createFilterConfig(templateOps)
             operators: ['gt', 'gte', 'lt', 'lte', 'between'] as const,
         },
     })
-    .buildConfig()
 
-export const templateListConfigSchemas = templateListConfig
+// Reusable query configuration schemas
+export const templateListConfigSchemas = templateListQuery.buildConfig()
 
+// The DB side consumes this SAME spec (see TemplateStoreImpl.list).
+export const templateListSpec = templateListQuery.buildSpec()
+
+// Build the list contract
 export const templateListContract = templateOps
-    .list(templateListConfig)
+    .list(templateListConfigSchemas)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 

@@ -340,27 +340,38 @@ export class ClusterService extends Context.Service<
 
                 if (rows.length === 0) {
                     // Fallback: live engine sweep for fresh installs before the first inventory timer ticks.
-                    const inventory = yield* NodeInventoryPort
+                    //
+                    // `docker node ls` is manager-only: a worker is refused, so sweeping there added a
+                    // permanent warning to every read and could never fill the cache. It cannot see the
+                    // fleet, and an empty answer says exactly that.
                     const cluster = yield* SwarmClusterPort
                     const context = yield* Effect.context<SwarmPortNeeds>()
-                    yield* attempt(async () => {
-                        runSyncUnwrapped(
-                            inventory.upsertAllFromEngine(
-                                await runPromiseUnwrapped(
-                                    cluster
-                                        .listSwarmNodes()
-                                        .pipe(Effect.provideContext(context))
+                    const snapshot = yield* cluster
+                        .getLocalClusterSnapshot()
+                        .pipe(Effect.provideContext(context))
+                    if (snapshot.controlAvailable) {
+                        const inventory = yield* NodeInventoryPort
+                        yield* attempt(async () => {
+                            runSyncUnwrapped(
+                                inventory.upsertAllFromEngine(
+                                    await runPromiseUnwrapped(
+                                        cluster
+                                            .listSwarmNodes()
+                                            .pipe(
+                                                Effect.provideContext(context)
+                                            )
+                                    )
+                                )
+                            )
+                        }).pipe(
+                            Effect.catch((error: unknown) =>
+                                Effect.logWarning(
+                                    `Fleet inventory fallback sweep failed: ${error instanceof Error ? error.message : String(error)}`
                                 )
                             )
                         )
-                    }).pipe(
-                        Effect.catch((error: unknown) =>
-                            Effect.logWarning(
-                                `Fleet inventory fallback sweep failed: ${error instanceof Error ? error.message : String(error)}`
-                            )
-                        )
-                    )
-                    rows = yield* this.inventoryRows(includeDown)
+                        rows = yield* this.inventoryRows(includeDown)
+                    }
                 }
 
                 return yield* attemptSync(() =>
@@ -726,7 +737,8 @@ export class ClusterService extends Context.Service<
                 const snapshot = yield* cluster
                     .getLocalClusterSnapshot()
                     .pipe(Effect.provideContext(context))
-                if (snapshot.localNodeState !== 'active') return { left: true }
+                // `pending` is a join in flight: it still owns engine state, so leaving must run.
+                if (snapshot.localNodeState === 'inactive') return { left: true }
                 yield* cluster
                     .leaveSwarm(force)
                     .pipe(Effect.provideContext(context))
@@ -741,10 +753,32 @@ export class ClusterService extends Context.Service<
             return Effect.gen(function* () {
                 const cluster = yield* SwarmClusterPort
                 const context = yield* Effect.context<SwarmPortNeeds>()
+                const before = yield* cluster
+                    .inspectSwarmService(serviceId)
+                    .pipe(Effect.provideContext(context))
+                // A GLOBAL service has one task per node, and Docker's `scale` rewrites the mode to
+                // Replicated. Refusing is the only non-destructive answer.
+                if (
+                    before.Spec.Mode?.Global !== undefined ||
+                    before.Spec.Mode?.Replicated === undefined
+                ) {
+                    return yield* Effect.fail(
+                        new SwarmInvalid({
+                            reason: `Service '${serviceId}' does not use replicated mode; only a replicated service can be scaled by replica count`,
+                        })
+                    )
+                }
                 yield* cluster
                     .scaleSwarmService(serviceId, replicas)
                     .pipe(Effect.provideContext(context))
-                return { serviceId, replicas }
+                // Answer from the engine: the write is the request, the inspect is the outcome.
+                const after = yield* cluster
+                    .inspectSwarmService(serviceId)
+                    .pipe(Effect.provideContext(context))
+                return {
+                    serviceId,
+                    replicas: after.Spec.Mode?.Replicated?.Replicas ?? 0,
+                }
             })
         }
 
@@ -767,10 +801,21 @@ export class ClusterService extends Context.Service<
             return Effect.gen(function* () {
                 const cluster = yield* SwarmClusterPort
                 const context = yield* Effect.context<SwarmPortNeeds>()
+                const before = yield* cluster
+                    .inspectSwarmService(serviceId)
+                    .pipe(Effect.provideContext(context))
                 yield* cluster
                     .rollbackSwarmService(serviceId)
                     .pipe(Effect.provideContext(context))
-                return { serviceId, rolledBack: true }
+                // Docker applies a rollback as an update: the spec's version advances. Report the
+                // engine's own evidence instead of assuming the write landed.
+                const after = yield* cluster
+                    .inspectSwarmService(serviceId)
+                    .pipe(Effect.provideContext(context))
+                return {
+                    serviceId,
+                    rolledBack: after.Version.Index > before.Version.Index,
+                }
             })
         }
 

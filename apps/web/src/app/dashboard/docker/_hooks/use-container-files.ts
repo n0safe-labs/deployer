@@ -245,10 +245,6 @@ export function useContainerFiles({
         )
     }
 
-    function chmod(path: string): void {
-        setFileActionNotice(`chmod is not available yet for ${path}`)
-    }
-
     function cancelCreateFolder(): void {
         setIsCreateFolderOpen(false)
         setNewFolderName('')
@@ -426,7 +422,6 @@ export function useContainerFiles({
         setSelectedFilePath,
         // actions
         download,
-        chmod,
         uploadFiles,
         openCreateFolder: () => {
             setIsCreateFolderOpen(true)

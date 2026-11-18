@@ -24,6 +24,11 @@ import type { GlobalDatabase } from '@deployer/shared/core/modules/database/glob
 import { DatabasePort } from '@project/core/database/database.port'
 import { ProjectDb } from '@project/core/database/project-db'
 
+import {
+    defaultProviderConfig,
+    defaultRunnerConfig,
+} from '@/modules/service/services/service-config-defaults'
+import { maskEnvValues } from '@/modules/service/services/env-secrets'
 import type {
     ManifestDiff,
     ManifestState,
@@ -75,7 +80,6 @@ export type ConfigRepoSnapshot = {
 export type ConfigRepoProjectWrite = {
     project: string
     ownerId: string
-    ownerEmail: string
     /** Null → create the project row. */
     projectId: string | null
     manifest: Record<string, unknown>
@@ -102,14 +106,14 @@ export type ConfigRepoRevisionInput = {
 
 /**
  * The config repository's database half: the revision ledger, the live snapshot
- * plan compares against, and the ordered writes apply performs.
+ * plan compares against, and the ONE transactional writer both apply paths use.
  *
- * ── WHY THESE WRITES ARE HERE, NOT IN `ServiceStore` ────────────────────────
- * The manifest agent owns the diff (`diffManifest` produces these exact writes)
- * and will own per-project apply. Until its apply service lands, one commit is
- * applied as ONE transaction across projects — impossible through per-resource
- * stores that each open their own. When manifest apply lands, `applyProjects`
- * becomes a call to it and nothing else changes.
+ * ── WHY THE WRITER LIVES HERE ───────────────────────────────────────────────
+ * The manifest agent owns the diff (`diffManifest` produces these exact writes).
+ * Applying a diff through per-resource stores would open a transaction per
+ * resource, so a failure halfway would leave a partial state. `applyProjects`
+ * therefore writes the whole diff (and, for a git commit, its revision row) in
+ * ONE transaction; the project-scoped manifest apply calls the same method.
  */
 class ConfigRepoStoreImpl {
     snapshot() {
@@ -180,7 +184,15 @@ class ConfigRepoStoreImpl {
                         unknown
                     > | null,
                     port: row.port,
-                    environmentVariables: row.environmentVariables ?? null,
+                    // PROJ-021: same rule as the service read seam — a secret
+                    // value never leaves this process, so a plan, a diff field
+                    // or the revision ledger cannot carry it.
+                    environmentVariables: maskEnvValues(
+                        row.environmentVariables ?? null,
+                        row.secretEnvironmentVariables
+                    ),
+                    secretEnvironmentVariables:
+                        row.secretEnvironmentVariables ?? null,
                     resourceLimits: row.resourceLimits ?? null,
                     healthCheckPath: row.healthCheckPath,
                     healthCheckInterval: row.healthCheckInterval,
@@ -275,37 +287,54 @@ class ConfigRepoStoreImpl {
         })
     }
 
-    recordRevision(
-        input: ConfigRepoRevisionInput
-    ) {
+    /** The newest applied revision: what drift is measured from. */
+    latestApplied() {
         return Effect.gen(function* () {
             const { db } = yield* DatabasePort
-            const inserted = yield* Effect.promise(() =>
+            const [row] = yield* Effect.promise(() =>
                 db
-                    .insert(configRevisions)
-                    .values(input)
-                    .onConflictDoNothing()
-                    .returning()
+                    .select()
+                    .from(configRevisions)
+                    .orderBy(desc(configRevisions.appliedAt))
+                    .limit(1)
             )
-            return inserted[0] ?? null
+            return row ?? null
         })
     }
 
+    /**
+     * Apply a diff set AND record its revision in ONE transaction.
+     *
+     * The ledger row is written in the same transaction as the resources: a
+     * crash cannot leave live state applied but unledgered (or the reverse), and
+     * a failure rolls the whole commit back instead of half-applying it.
+     */
     applyProjects(
-        writes: readonly ConfigRepoProjectWrite[]
+        writes: readonly ConfigRepoProjectWrite[],
+        revision?: ConfigRepoRevisionInput
     ) {
         return Effect.gen(function* () {
             const database = yield* ProjectDb
             const applied: ConfigRepoAppliedProject[] = []
+            const outcome: { revision: ConfigRevisionRow | null } = {
+                revision: null,
+            }
             yield* database.transaction(
                 database.use(async (tx) => {
                     for (const write of writes) {
-                        const projectId = await applyProject(tx, write, applied)
-                        void projectId
+                        await applyProject(tx, write, applied)
+                    }
+                    if (revision) {
+                        const inserted = await tx
+                            .insert(configRevisions)
+                            .values(revision)
+                            .onConflictDoNothing()
+                            .returning()
+                        outcome.revision = inserted[0] ?? null
                     }
                 })
             )
-            return applied
+            return { projects: applied, revision: outcome.revision }
         })
     }
 }
@@ -324,6 +353,9 @@ async function applyProject(
         appliedBy: write.appliedBy,
     }
     const projectMetadata = { manifest: lock } as Record<string, unknown>
+
+    const appliedChanges: ConfigRepoAppliedProject['applied'] = []
+    const skipped: ConfigRepoAppliedProject['skipped'] = []
 
     let projectId = write.projectId
     const existing =
@@ -350,6 +382,11 @@ async function applyProject(
             })
             .returning()
         projectId = inserted[0]?.id ?? randomUUID()
+        appliedChanges.push({
+            entity: 'project',
+            name: write.project,
+            action: 'create',
+        })
     } else {
         await db
             .update(projects)
@@ -363,10 +400,14 @@ async function applyProject(
             })
             .where(eq(projects.id, existing.id))
         projectId = existing.id
+        if (write.diff.projectWrite) {
+            appliedChanges.push({
+                entity: 'project',
+                name: write.project,
+                action: 'update',
+            })
+        }
     }
-
-    const appliedChanges: ConfigRepoAppliedProject['applied'] = []
-    const skipped: ConfigRepoAppliedProject['skipped'] = []
 
     for (const environment of write.diff.environmentWrites.create) {
         await db
@@ -443,10 +484,24 @@ async function applyProject(
                 description: create.description,
                 providerId:
                     create.providerId as typeof services.$inferInsert.providerId,
-                providerConfig: create.providerConfig,
+                providerConfig: {
+                    ...defaultProviderConfig(
+                        create.providerId as Parameters<
+                            typeof defaultProviderConfig
+                        >[0]
+                    ),
+                    ...(create.providerConfig ?? {}),
+                },
                 builderId:
                     create.builderId as typeof services.$inferInsert.builderId,
-                builderConfig: create.builderConfig,
+                builderConfig: {
+                    ...defaultRunnerConfig(
+                        create.builderId as Parameters<
+                            typeof defaultRunnerConfig
+                        >[0]
+                    ),
+                    ...(create.builderConfig ?? {}),
+                },
                 port: create.port,
                 environmentVariables: create.environmentVariables,
                 resourceLimits: create.resourceLimits,
@@ -519,11 +574,23 @@ async function applyProject(
             id: randomUUID(),
             serviceId,
             dependsOnServiceId,
+            targetConfig: edge.targetConfig,
         })
         appliedChanges.push({
             entity: 'dependency',
             name: `${edge.service} -> ${edge.dependsOn}`,
             action: 'create',
+        })
+    }
+    for (const edge of write.diff.dependencyWrites.update) {
+        await db
+            .update(serviceDependencies)
+            .set({ targetConfig: edge.targetConfig })
+            .where(eq(serviceDependencies.id, edge.dependencyId))
+        appliedChanges.push({
+            entity: 'dependency',
+            name: `${edge.service} -> ${edge.dependsOn}`,
+            action: 'update',
         })
     }
     for (const edge of write.diff.dependencyWrites.remove) {
@@ -547,6 +614,12 @@ async function applyProject(
                 'removal never deletes; remove it here and archive it from the dashboard',
         })
     }
+
+    appliedChanges.push({
+        entity: 'lock',
+        name: 'project',
+        action: existing ? 'update' : 'create',
+    })
 
     applied.push({
         project: write.project,

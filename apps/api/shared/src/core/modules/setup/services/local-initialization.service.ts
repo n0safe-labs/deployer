@@ -33,7 +33,7 @@ import {
     managedPostgresServiceName,
     platformNetworkName,
 } from '@deployer/docker'
-import { splitManagedEnv } from '@deployer/env'
+import { resolveManagedGlobalDbUrl, splitManagedEnv } from '@deployer/env'
 import { AppError, ConflictError } from '@n0safe-labs/errors'
 import { GLOBAL_MIGRATIONS_DIR } from '@deployer/nest-schema'
 import { catalogTables } from '@deployer/nest-schema/global/catalog'
@@ -862,38 +862,53 @@ function runFlow(
         yield* Effect.annotateCurrentSpan('nodeId', nodeId)
 
         // ── Database source resolution ───────────────────────────────────
-        // 1. existingDatabaseUrl in the request → operator-supplied URL.
-        // 2. Otherwise a URL already persisted for this node as a SETUP CANDIDATE → the node was GIVEN a database.
-        // 3. Otherwise → the API spawns its own Postgres ("local", supervised by GlobalDbSupervisorService).
+        // 1. A deployment-managed database (`MANAGED_GLOBAL_DB_ENABLED=true`, the
+        //    compose/operator profile) → the SAME URL the app pool reads. Read here
+        //    rather than only from `node_config`: that row is written by the
+        //    orchestrator's gate and a stale/absent read silently provisioned a
+        //    SECOND database, so the wizard seeded an admin into one Postgres while
+        //    the API authenticated against another ("Invalid email or password"
+        //    right after a successful setup).
+        // 2. existingDatabaseUrl in the request → operator-supplied URL (refused when
+        //    a managed database exists, because the pool would ignore it).
+        // 3. Otherwise a URL already persisted for this node as a SETUP CANDIDATE → the node was GIVEN a database.
+        // 4. Otherwise → the API spawns its own Postgres ("local", supervised by GlobalDbSupervisorService).
         const explicitUrl = input.existingDatabaseUrl?.trim() ?? ''
 
+        const env = yield* ApiEnvironment
         const nodeConfigRepository = yield* NodeConfigRepository
-        const providedUrl = explicitUrl
-            ? ''
-            : yield* nodeConfigRepository
-                  .find()
-                  .pipe(
-                      Effect.map((cfg) =>
-                          cfg?.setupState !== 'setup_done' &&
-                          cfg?.databaseUrl?.trim() &&
-                          cfg.databaseProvisioning === 'external'
-                              ? cfg.databaseUrl.trim()
-                              : ''
-                      )
-                  )
+        const managedUrl = yield* Effect.sync(() => {
+            const managed = splitManagedEnv(env)
+            return managed.globalDb.enabled
+                ? resolveManagedGlobalDbUrl(managed.globalDb)
+                : ''
+        })
+        const nodeConfig = yield* nodeConfigRepository.find()
+        // ONE decision, and it can refuse: seeding a database the API will not read
+        // produces an install that reports success and then rejects the sign-in.
+        const providedUrl = yield* Effect.try({
+            try: () =>
+                resolveSetupDatabaseUrl({
+                    explicitUrl,
+                    managedUrl,
+                    nodeConfig,
+                }),
+            catch: (cause) =>
+                new SetupInitializationFailed({
+                    reason: messageOf(cause),
+                    cause,
+                }),
+        })
 
         // Read ONCE: the swarm step founds the cluster from it, `register_node` persists it,
         // `finalize` reports it.
         const swarmChoice = input.swarm
-        const databaseProvisioning =
-            explicitUrl || providedUrl ? 'external' : 'local'
+        const databaseProvisioning = providedUrl ? 'external' : 'local'
 
         // ── Swarm FIRST (unless the deployment owns everything) ──────────
         // Locally-managed Postgres is a SWARM SERVICE, so the engine must be a cluster BEFORE the
         // database step. Skipped for an externally-provided URL and when compose owns every service.
-        const deploymentOwnsEverything = yield* deploymentOwnsAllServices(
-            yield* ApiEnvironment
-        )
+        const deploymentOwnsEverything = yield* deploymentOwnsAllServices(env)
 
         if (databaseProvisioning === 'local' && !deploymentOwnsEverything) {
             yield* runStep(
@@ -978,7 +993,7 @@ function runFlow(
             'Set up the database',
             (stepLog) =>
                 Effect.gen(function* () {
-                    const existingUrl = explicitUrl || providedUrl
+                    const existingUrl = providedUrl
                     if (existingUrl) {
                         yield* logLines(stepLog, [
                             explicitUrl
@@ -1220,6 +1235,58 @@ function runFlow(
  * skip registration and NOTHING is ever scheduled onto a swarm. Read from the SAME
  * `splitManagedEnv` source the supervisors use, so this cannot disagree with them.
  */
+
+/**
+ * Which database the setup flow must target, in priority order.
+ *
+ * PURE apart from a refusal (no I/O), so the regression is testable without a
+ * Docker/Postgres harness: the wizard used to seed whichever database
+ * `node_config` happened to name (or provision a NEW one) while the app pool read
+ * `MANAGED_GLOBAL_DB_*` — so an install could finish setup and then reject every
+ * login ("Invalid email or password") because the admin lived in the other
+ * Postgres.
+ *
+ * The deployment-managed URL wins outright: it is the one every app resolves
+ * when `MANAGED_GLOBAL_DB_ENABLED=true`, so the seed and the login path cannot
+ * drift apart.
+ *
+ * A DIFFERENT operator-supplied URL is REFUSED rather than silently ignored. The
+ * pool ignores `node_config` while a managed database is enabled, so honouring the
+ * operator's database here would create an admin that the sign-in can never find —
+ * the exact failure this function exists to prevent.
+ */
+export function resolveSetupDatabaseUrl(source: {
+    readonly explicitUrl?: string
+    readonly managedUrl: string
+    readonly nodeConfig:
+        | {
+              setupState?: string | null
+              databaseUrl?: string | null
+              databaseProvisioning?: string | null
+          }
+        | null
+}): string {
+    const managed = source.managedUrl.trim()
+    const explicit = source.explicitUrl?.trim() ?? ''
+
+    if (managed.length > 0) {
+        if (explicit.length > 0 && explicit !== managed) {
+            throw new ConflictError(
+                'This deployment manages its own database (MANAGED_GLOBAL_DB_ENABLED), so setup cannot use the supplied database URL — the platform would still connect to the managed one, and the admin created here would never be signed in with'
+            )
+        }
+        return managed
+    }
+
+    if (explicit.length > 0) return explicit
+
+    const cfg = source.nodeConfig
+    return cfg?.setupState !== 'setup_done' &&
+        cfg?.databaseUrl?.trim() &&
+        cfg.databaseProvisioning === 'external'
+        ? cfg.databaseUrl.trim()
+        : ''
+}
 
 function deploymentOwnsAllServices(env: EnvService): Effect.Effect<boolean> {
     return Effect.sync(() => {

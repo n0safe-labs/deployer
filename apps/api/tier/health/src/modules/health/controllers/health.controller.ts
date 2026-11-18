@@ -9,7 +9,12 @@ import {
     type RequestContextInput,
 } from '@deployer/effect-orpc'
 import { healthContract } from '@deployer/health-contracts'
-import { procedure } from '@deployer/nest-effect'
+import {
+    accessPublic,
+    accessRequired,
+    defineResource,
+    procedure,
+} from '@deployer/nest-effect'
 import {
     publicAccess,
     requireAuth,
@@ -47,6 +52,12 @@ function report(context: RequestContextInput) {
 const HEALTH_OPERATOR_ROLES = ['superAdmin', 'admin', 'operator']
 
 /**
+ * The detailed report is platform state (`cluster:read`): it names the hosts and the dependencies they run, which is the
+ * same read the cluster surface needs. `HEALTH_OPERATOR_ROLES` stays as the narrower interim gate.
+ */
+const Cluster = defineResource('cluster', { scope: 'platform' })
+
+/**
  * The health service's oRPC surface.
  *
  * ── NO INJECTION, NO RUNTIME CALL ──────────────────────────────────────────
@@ -69,12 +80,18 @@ export class HealthController {
      * `publicAccess()` is the explicit opt-out: this is the endpoint a compose probe and the
      * web dev middleware call without a session, so an anonymous caller is allowed — and when
      * a session IS present, `context.auth` is it (the same actor a protected route would see),
-     * rather than a silently empty one.
+     * rather than a silently empty one. `accessPublic(reason)` is the same stance as the boot
+     * audit and the reviewed public-surface list read it.
      */
     @Implement(healthContract.check)
     check() {
         return procedure(healthContract.check)
             .use(publicAccess())
+            .use(
+                accessPublic(
+                    'a compose probe and the web dev middleware call liveness without a session; the summary is not sensitive'
+                )
+            )
             .effect(function* ({ context }) {
             const { status, timestamp, service, indicators } =
                 yield* report(context)
@@ -94,6 +111,7 @@ export class HealthController {
     detailed() {
         return procedure(healthContract.detailed)
             .use(requireAuth())
+            .use(accessRequired(Cluster.can('read')))
             .use(requirePlatformRole(HEALTH_OPERATOR_ROLES))
             .effect(function* ({ context }) {
                 return { ...(yield* report(context)), supervisors: [] }

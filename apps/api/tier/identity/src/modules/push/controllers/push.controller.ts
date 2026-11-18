@@ -2,10 +2,9 @@ import { Controller } from '@nestjs/common'
 import { Implement } from '@orpc/nest'
 
 import { pushContract } from '@deployer/identity-contracts'
-import { accessRequired, accessSelf, procedure } from '@deployer/nest-effect'
+import { accessSelf, procedure } from '@deployer/nest-effect'
 import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares'
 
-import { Push } from '../access/push.resource'
 import { PushService } from '../services/push.service'
 
 /**
@@ -91,14 +90,17 @@ export class PushController {
     /**
      * This caller's subscription statistics.
      *
-     * The repository's rows carry more (keys, user agent) and are deliberately not
-     * forwarded, because key material has no business in a stats response.
+     * SELF, not `push:stats`: the figures are counted per user (`countByUser`), so a
+     * platform capability would 403 the only person the numbers describe — the settings
+     * card would show no devices to anybody but a platform admin. The repository rows
+     * carry more (keys, user agent) and are deliberately not forwarded, because key
+     * material has no business in a stats response.
      */
     @Implement(pushContract.getStats)
     getStats() {
         return procedure(pushContract.getStats)
             .use(requireAuth())
-            .use(accessRequired(Push.can('stats')))
+            .use(accessSelf(SELF_REASON, ({ context }) => context.auth.user.id))
             .effect(function* () {
                 const push = yield* PushService
                 return yield* push.stats()

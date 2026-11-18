@@ -45,6 +45,9 @@ export class DockerfileBuilderStrategy implements BuilderStrategy {
                 ...(context.cacheFrom && context.cacheFrom.length > 0
                     ? { cacheFrom: context.cacheFrom }
                     : {}),
+                ...(context.registryConfig && Object.keys(context.registryConfig).length > 0
+                    ? { registryConfig: context.registryConfig }
+                    : {}),
             })
             .pipe(Effect.as({ image: context.imageTag }))
     }

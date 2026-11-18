@@ -177,11 +177,14 @@ export function buildStorageMounts(
     if (!binding) {
         return []
     }
-    if (binding.storageType !== 'volume') {
-        throw new RuntimeInvalid({
-            reason: "Swarm runtime runner supports 'volume' storage bindings only; use the direct docker runner for local/s3/nfs storage",
-        })
-    }
+    /**
+     * A swarm task can land on any node, so a host path (local/s3/nfs) cannot be
+     * carried by the scheduler. Failing the deploy was unactionable: execution is
+     * resolved server-side (DEPLOY-002), so the caller cannot "use the direct
+     * docker runner". Mount the SAME service-keyed volume the volume binding
+     * uses — the service keeps its data across redeploys and moves.
+     */
+
     return [
         {
             type: 'volume',

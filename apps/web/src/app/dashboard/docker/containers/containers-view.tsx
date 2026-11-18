@@ -23,6 +23,7 @@ import {
 import { DockerTablePagination } from '../_components/docker-table-pagination'
 import { useDockerDataTable } from '../_components/use-docker-data-table'
 
+import { ContainerReplicaGroups } from './_components/replica-groups'
 import { ContainersActionConfirm } from './_components/containers-action-confirm'
 import { ContainersTable } from './_components/containers-table'
 import { ContainersToolbar } from './_components/containers-toolbar'
@@ -230,6 +231,7 @@ export function ContainersView() {
                 />
 
                 <SharedDaemonNotice ownership={ownership} />
+                <ContainerReplicaGroups />
 
                 {data.hasError ? (
                     <div className="p-3">

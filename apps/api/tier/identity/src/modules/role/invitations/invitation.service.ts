@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto'
 
 import { hashPassword } from 'better-auth/crypto'
-import { Context, Effect } from 'effect'
+import { Context, Effect, Option } from 'effect'
 
 import { CurrentActor, type Ambient } from '@n0safe-labs/effect-core'
 
@@ -181,7 +181,7 @@ export class InvitationService extends Context.Service<
 
                 const audit = yield* AuditService
                 yield* audit.record({
-                    action: 'invitation-created',
+                    action: 'invite-created',
                     actorId: actor.userId,
                     targetId: invitation.id,
                     detail: { email, role: input.role },
@@ -221,13 +221,13 @@ export class InvitationService extends Context.Service<
                     return yield* new InvitationNotFound({ id })
                 if (outcome === 'inactive') {
                     return yield* new InvitationInvalid({
-                        reason: 'that invitation was already used or revoked',
+                        reason: 'that invitation was already used, revoked or expired',
                     })
                 }
 
                 const audit = yield* AuditService
                 yield* audit.record({
-                    action: 'invitation-revoked',
+                    action: 'invite-revoked',
                     actorId: actor.userId,
                     targetId: id,
                 })
@@ -239,15 +239,60 @@ export class InvitationService extends Context.Service<
         ): ReturnType<InvitationServiceShape['accept']> {
             const repository = this.repository
             return Effect.gen(function* () {
+                const now = new Date()
+                const tokenHash = hashInvitationToken(input.token)
+
+                // Read before spending: the claim below is still the single-use gate, but the inviter checks need the
+                // row first. A public accept has no actor unless the caller happened to be signed in, so the session is
+                // optional and only narrows; it is never required.
+                const pending = yield* repository.pendingByToken(tokenHash, now)
+                if (pending === null) {
+                    return yield* new InvitationInvalid({
+                        reason: 'this invitation is invalid, expired or already used',
+                    })
+                }
+
+                const current = yield* Effect.serviceOption(CurrentActor)
+                if (
+                    Option.isSome(current) &&
+                    current.value.kind === 'user' &&
+                    current.value.id === pending.createdBy
+                ) {
+                    return yield* new InvitationForbidden({
+                        reason: 'an invitation cannot be accepted by the account that issued it',
+                    })
+                }
+
+                // The role was capped when the invitation was issued; re-check it at the moment it is spent, so a
+                // demoted or deleted inviter cannot still hand out a role they may no longer grant.
+                if (pending.role === 'superAdmin') {
+                    return yield* new InvitationInvalid({
+                        reason: 'the superAdmin role is never inviteable',
+                    })
+                }
+                if (pending.createdBy !== null) {
+                    const inviterRole = yield* repository.inviterRole(
+                        pending.createdBy
+                    )
+                    if (
+                        inviterRole !== null &&
+                        assertRoleInvitable(inviterRole, pending.role) !== null
+                    ) {
+                        return yield* new InvitationInvalid({
+                            reason: 'the inviter can no longer grant that role',
+                        })
+                    }
+                }
+
                 // Better Auth's own crypto, so the credential row is exactly what `sign-in/email` verifies.
                 const passwordHash = yield* Effect.promise(() =>
                     hashPassword(input.password)
                 )
                 const accepted = yield* repository.accept(
-                    hashInvitationToken(input.token),
+                    tokenHash,
                     input.name.trim(),
                     passwordHash,
-                    new Date()
+                    now
                 )
                 if (accepted === null) {
                     return yield* new InvitationInvalid({
@@ -257,9 +302,15 @@ export class InvitationService extends Context.Service<
 
                 const audit = yield* AuditService
                 yield* audit.record({
-                    action: 'invitation-accepted',
+                    action: 'invite-accepted',
+                    // Accepting is the new account's own act: the trail names it, not the inviter.
+                    actorId: accepted.userId,
                     targetId: accepted.userId,
-                    detail: { email: accepted.email, role: accepted.role },
+                    detail: {
+                        email: accepted.email,
+                        role: accepted.role,
+                        invitationId: pending.id,
+                    },
                 })
 
                 return accepted

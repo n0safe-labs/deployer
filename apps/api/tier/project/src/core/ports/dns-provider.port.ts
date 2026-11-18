@@ -9,6 +9,7 @@ export type DnsProviderShape = Pick<
     | 'listZones'
     | 'listRecords'
     | 'createRecord'
+    | 'deleteRecord'
     | 'findZoneName'
 >
 

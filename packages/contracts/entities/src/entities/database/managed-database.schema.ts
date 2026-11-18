@@ -156,6 +156,8 @@ export const databaseBackupExecutionSchema = z.object({
     finishedAt: z.date().nullable(),
     sizeBytes: z.number().int(),
     storageKey: z.string().nullable(),
+    /** SHA-256 (hex) of the encrypted artifact; `null` for artifacts written before it was recorded. */
+    checksum: z.string().nullable(),
     encryption: z.string(),
     error: z.string().nullable(),
     prunedCount: z.number().int(),

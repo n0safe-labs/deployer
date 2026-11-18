@@ -106,3 +106,51 @@ describe('delegation transport', () => {
         expect([error.code, error.data]).toEqual(['FORBIDDEN', { why: 'role' }])
     })
 })
+
+/**
+ * A delegated handler must hand the client the VALIDATED input, and the compact body must reach the service unchanged.
+ *
+ * This is the property that makes `clients.effectFor(service, contract).create(input)` correct: a compact procedure's
+ * input IS the body, so a rebuilt or re-nested object either loses fields (project create) or adds a level the service
+ * cannot read. Asserting the wire body is what catches that in the marshalling layer, before a live create fails.
+ */
+describe('compact input reaches the service as the body it was given', () => {
+    const compact = oc.meta(openapi({ tags: ['c'], prefix: '/c' })).router({
+        create: oc
+            .meta(openapi({ method: 'POST', path: '/' }))
+            .input(
+                z.object({
+                    name: z.string(),
+                    description: z.string().nullable(),
+                })
+            )
+            .output(z.object({ id: z.string() })),
+    })
+
+    it('sends every field it was given, at the top level', async () => {
+        let body: string | undefined
+        globalThis.fetch = ((_request: unknown, init?: RequestInit) => {
+            body = init?.body as string
+            return Promise.resolve(
+                new Response(JSON.stringify({ id: '1' }), {
+                    headers: { 'content-type': 'application/json' },
+                })
+            )
+        }) as unknown as typeof fetch
+
+        const registry = new ServiceClientRegistry({
+            resolveOrigin: () => 'http://svc.test',
+            headers: () => ({}),
+        })
+        const client = registry.bind('svc', compact) as unknown as {
+            create: (input: unknown) => Promise<unknown>
+        }
+
+        await client.create({ name: 'x', description: 'y' })
+
+        expect(JSON.parse(body ?? '{}')).toEqual({
+            name: 'x',
+            description: 'y',
+        })
+    })
+})

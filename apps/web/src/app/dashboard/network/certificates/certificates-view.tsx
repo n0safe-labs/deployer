@@ -27,6 +27,8 @@ import {
     useRefreshCertificates,
 } from '@/domains/reachability/hooks'
 
+import { useNetworkAction } from '../_components/use-network-action'
+
 const STATUS = {
     valid: { label: 'Valid', variant: 'secondary' as const },
     expiring: { label: 'Expiring', variant: 'outline' as const },
@@ -47,6 +49,7 @@ function date(value: string | null): string {
 export function CertificatesView() {
     const query = useCertificates()
     const refresh = useRefreshCertificates()
+    const { run } = useNetworkAction()
 
     return (
         <div className="flex flex-col gap-6">
@@ -60,7 +63,9 @@ export function CertificatesView() {
                         size="sm"
                         disabled={refresh.isPending}
                         onClick={() => {
-                            refresh.mutate({})
+                            void run('Certificates probed', () =>
+                                refresh.mutateAsync({})
+                            )
                         }}
                     >
                         <RefreshCw

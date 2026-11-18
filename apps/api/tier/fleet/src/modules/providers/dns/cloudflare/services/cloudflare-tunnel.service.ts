@@ -114,24 +114,40 @@ const clientFor = (apps: CloudflareAppServiceShape, providerId: string) =>
         return { app, client, accountId }
     })
 
+/**
+ * A tunnel's live connections, with the read's own outcome.
+ *
+ * A failed connections read is reported (`error`), not folded into an empty list: "no connector is
+ * connected" and "we could not ask" are different diagnoses, and only one of them is the operator's.
+ */
 const fetchConnections = (
     client: Cloudflare,
     accountId: string,
     tunnelId: string
-): Effect.Effect<TunnelConnectionShape[]> =>
+): Effect.Effect<{ connections: TunnelConnectionShape[]; error: string | null }> =>
     attempt(() =>
         client.zeroTrust.tunnels.cloudflared.connections.get(tunnelId, {
             account_id: accountId,
         })
     ).pipe(
-        Effect.map((page) =>
-            page.result.map((c: Client) => toTunnelConnectionShape(c))
-        ),
-        Effect.catch((error) =>
-            Effect.logWarning(
-                `cloudflareFetchTunnelConnections failed for tunnel ${tunnelId}: ${error instanceof Error ? error.message : String(error)}`
-            ).pipe(Effect.as([]))
-        )
+        Effect.map((page) => ({
+            connections: page.result.map((c: Client) =>
+                toTunnelConnectionShape(c)
+            ),
+            error: null as string | null,
+        })),
+        Effect.catch((error) => {
+            const reason =
+                error instanceof Error ? error.message : String(error)
+            return Effect.logWarning(
+                `cloudflareFetchTunnelConnections failed for tunnel ${tunnelId}: ${reason}`
+            ).pipe(
+                Effect.as({
+                    connections: [] as TunnelConnectionShape[],
+                    error: reason,
+                })
+            )
+        })
     )
 
 /**
@@ -176,7 +192,8 @@ const applyIngressRules = (
     accountId: string,
     tunnelId: string,
     hostname: string,
-    service: string
+    service: string,
+    previousHostname: string | null
 ) =>
     Effect.gen(function* () {
         // Read the CURRENT rules so this call replaces the rule for `hostname`
@@ -192,11 +209,16 @@ const applyIngressRules = (
         const existingRules: CloudflareIngressRule[] =
             current.config?.ingress ?? []
 
-        // Keep the other hostnames' rules; drop this hostname's previous rule(s)
-        // and any earlier terminator, both of which are re-added below. A rule
-        // without a hostname IS a terminator, which is why it is filtered here.
+        // Keep the other hostnames' rules; drop this hostname's previous rule(s),
+        // the wildcard this lane used to own (a renamed domain must stop routing
+        // through the tunnel) and any earlier terminator, all of which are
+        // re-added or superseded below. A rule without a hostname IS a terminator,
+        // which is why it is filtered here.
         const preserved = existingRules.filter(
-            (rule) => rule.hostname !== undefined && rule.hostname !== hostname
+            (rule) =>
+                rule.hostname !== undefined &&
+                rule.hostname !== hostname &&
+                rule.hostname !== previousHostname
         )
 
         // Cloudflare requires the FINAL rule to match every URL — no hostname, no
@@ -272,6 +294,17 @@ const removeTunnelCname = (
         )
     )
 
+/**
+ * A tunnel that is already gone is a DELETED tunnel: Cloudflare answers 404 (or the SDK's
+ * `NotFoundError`) when it was removed from the dashboard, and treating that as a failure made
+ * teardown impossible — the state kept a dead tunnel id and the lane could never be turned off.
+ */
+const isNotFound = (error: unknown): boolean => {
+    if (typeof error !== 'object' || error === null) return false
+    const { status, name } = error as { status?: unknown; name?: unknown }
+    return status === 404 || name === 'NotFoundError'
+}
+
 /** Live tunnel health: Cloudflare status + active connection count. */
 type TunnelHealth = {
     status: 'healthy' | 'degraded' | 'down' | 'inactive' | 'unknown'
@@ -321,7 +354,9 @@ export type CloudflareTunnelServiceShape = {
         providerId: string,
         tunnelId: string,
         hostname: string,
-        service: string
+        service: string,
+        /** A hostname the tunnel used to route (the lane's previous wildcard); its rule is dropped. */
+        previousHostname?: string | null
     ) => Effect.Effect<void, unknown, TunnelRequirements>
     readonly deleteTunnel: (
         providerId: string,
@@ -402,14 +437,14 @@ export class CloudflareTunnelService extends Context.Service<
                             account_id: accountId,
                         })
                     )
-                    const connections = yield* fetchConnections(
+                    const links = yield* fetchConnections(
                         client,
                         accountId,
                         tunnelId
                     )
                     return {
-                        tunnel: toTunnelShape(tunnel, connections),
-                        error: null as string | null,
+                        tunnel: toTunnelShape(tunnel, links.connections),
+                        error: links.error,
                     }
                 }).pipe(
                     Effect.catch((err) =>
@@ -545,7 +580,8 @@ export class CloudflareTunnelService extends Context.Service<
             providerId: string,
             tunnelId: string,
             hostname: string,
-            service: string
+            service: string,
+            previousHostname: string | null = null
         ): ReturnType<CloudflareTunnelServiceShape['configureIngress']> {
             return Effect.gen(function* () {
                 const apps = yield* CloudflareAppService
@@ -555,7 +591,8 @@ export class CloudflareTunnelService extends Context.Service<
                     accountId,
                     tunnelId,
                     hostname,
-                    service
+                    service,
+                    previousHostname
                 ).pipe(
                     // Like every sibling method here, the SDK's own error type is converted
                     // at the boundary. Letting it escape made an ordinary "Cloudflare refused
@@ -596,6 +633,14 @@ export class CloudflareTunnelService extends Context.Service<
                     client.zeroTrust.tunnels.cloudflared.delete(tunnelId, {
                         account_id: accountId,
                     })
+                ).pipe(
+                    Effect.catch((error) =>
+                        isNotFound(error)
+                            ? Effect.logInfo(
+                                  `Cloudflare tunnel ${tunnelId} was already deleted`
+                              )
+                            : Effect.fail(error)
+                    )
                 )
                 yield* Effect.logInfo(
                     `Cloudflare tunnel ${tunnelId} deleted (provider ${providerId})`
@@ -671,14 +716,14 @@ export class CloudflareTunnelService extends Context.Service<
                         accountId,
                         tunnelId
                     )
-                    const active = connections.filter(
+                    const active = connections.connections.filter(
                         (c) => !c.isPendingReconnect
                     ).length
                     return {
                         status: tunnel.status ?? 'unknown',
                         checkedAt: new Date().toISOString(),
                         connections: active,
-                        error: null,
+                        error: connections.error,
                     } satisfies TunnelHealth
                 }).pipe(
                     Effect.catch((err) =>

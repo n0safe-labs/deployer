@@ -32,8 +32,14 @@ export interface Confirmation {
     confirmLabel: string
     /** The change is refused: it would leave the cluster unable to accept any future change. */
     blocked?: boolean
+    /** Why it is refused, in the operator's words (shown on the disabled button). */
+    blockedReason?: string
     /** Destructive styling; non-destructive lifecycle actions keep the default button. */
     variant?: 'default' | 'destructive'
+    /** The operator must type the node name before the action unlocks. */
+    requiresTypedName?: boolean
+    /** The exact name to type (the node's hostname, or its short id). */
+    requiredName?: string
 }
 
 export type NodeLifecycleAction =
@@ -42,6 +48,7 @@ export type NodeLifecycleAction =
     | 'pause'
     | 'promote'
     | 'demote'
+    | 'remove'
 
 /** The task fields the confirmation needs to name what moves. */
 export interface GuardTask {
@@ -56,10 +63,21 @@ function taskLabel(task: GuardTask): string {
     return task.slot === null ? service : `${service}.${String(task.slot)}`
 }
 
+/** Tasks the engine has already finished are not affected by draining or removing. */
+const TERMINAL_TASK_STATES = new Set([
+    'complete',
+    'failed',
+    'shutdown',
+    'rejected',
+    'remove',
+    'orphaned',
+])
+
 /** Tasks still expecting to run: completed work does not move. */
 function liveTasksOn(nodeId: string, tasks: readonly GuardTask[]): GuardTask[] {
     return tasks.filter(
-        (task) => task.nodeId === nodeId && task.state !== 'complete'
+        (task) =>
+            task.nodeId === nodeId && !TERMINAL_TASK_STATES.has(task.state)
     )
 }
 
@@ -125,6 +143,45 @@ export function lifecycleConfirmationFor(
         }
     }
 
+    if (action === 'remove') {
+        const leavesControlPlane = node.swarmRole === 'manager'
+        const after = leavesControlPlane ? managers - 1 : managers
+        const lines = [
+            `The API drains ${name}, demotes it when it is a manager, then removes it from the Swarm and revokes its mesh membership. Its containers stop.`,
+            taskSentence(onNode),
+            leavesControlPlane
+                ? `Managers go from ${String(managers)} to ${String(after)}.`
+                : `Managers stay at ${String(managers)}.`,
+        ]
+        if (leavesControlPlane && after < 1)
+            lines.push(
+                'This is the last manager: the cluster could not accept any change afterwards.'
+            )
+        if (node.isMaster)
+            lines.push(
+                'It is the controlling master, so a new master will be elected.'
+            )
+        return {
+            title: `Remove ${name} from the cluster?`,
+            consequence: lines.join(' '),
+            confirmLabel: 'Remove node',
+            variant: 'destructive',
+            requiresTypedName: true,
+            requiredName: name,
+            ...(leavesControlPlane && after < 1
+                ? {
+                      blocked: true,
+                      blockedReason: 'Cannot remove the last manager',
+                  }
+                : onNode.length > 0
+                  ? {
+                        blocked: true,
+                        blockedReason: `Cannot remove: ${String(onNode.length)} running task${onNode.length === 1 ? '' : 's'}`,
+                    }
+                  : {}),
+        }
+    }
+
     const after = managers - 1
     const next = quorumInfo(after)
     const lines = [
@@ -141,7 +198,12 @@ export function lifecycleConfirmationFor(
         consequence: lines.join(' '),
         confirmLabel: 'Demote to worker',
         variant: 'destructive',
-        ...(next.majority === 0 ? { blocked: true } : {}),
+        ...(next.majority === 0
+            ? {
+                  blocked: true,
+                  blockedReason: 'Cannot demote the last manager',
+              }
+            : {}),
     }
 }
 
@@ -177,7 +239,12 @@ export function confirmationFor(
                 title: `Make ${name} a worker only?`,
                 consequence: lines.join(' '),
                 confirmLabel: 'Make worker only',
-                ...(next.majority === 0 ? { blocked: true } : {}),
+                ...(next.majority === 0
+                    ? {
+                          blocked: true,
+                          blockedReason: 'Cannot demote the last manager',
+                      }
+                    : {}),
             }
         }
         return null

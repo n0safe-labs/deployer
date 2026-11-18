@@ -1,5 +1,5 @@
 import { Logger } from '@nestjs/common'
-import { Context, Effect } from 'effect'
+import { Context, Effect, Result } from 'effect'
 import z from 'zod/v4'
 
 import {
@@ -14,6 +14,7 @@ import {
 } from '@deployer/project-contracts'
 import { ProjectDomainRepository } from '@deployer/shared/core/modules/domain/repositories/project-domain.repository'
 import { ServiceDomainMappingRepository } from '@deployer/shared/core/modules/domain/repositories/service-domain-mapping.repository'
+import { normalizeHost } from '@deployer/shared/core/modules/platform-ingress/services/reserved-hosts'
 
 import {
     checkProvisionedRecord,
@@ -21,8 +22,13 @@ import {
 } from '@/modules/network/dns-record-validation'
 import { forwardedAuthHeaders } from '@/modules/network/forwarded-auth'
 import {
-    ResourceNotFound,
+    FILE_MANAGED_SERVICE_REFUSAL,
+    isFileManagedServiceMetadata,
+} from '@/modules/project/domain/managed'
+import {
+    ProjectConflict,
     ProjectInvalid,
+    ResourceNotFound,
 } from '@/modules/project/domain/project.errors'
 import { attempt, refuse } from '@/modules/project/project-effects'
 import { ProjectStore } from '@/modules/project/repositories/project.repository'
@@ -86,6 +92,70 @@ const mapRecord = (
 })
 
 const logger = new Logger('ServiceNetworkService')
+
+/** A provider record the service owns; the stored form is the config's `dnsRecords` entry. */
+type ProvisionedRecord = ServiceNetworkConfig['dnsRecords'][number]
+
+/**
+ * Delete provider records, idempotently.
+ *
+ * A record the provider no longer has IS removed — the delete failed only because nothing
+ * matched. Any other failure is verified against the zone instead of assumed: still there
+ * means an orphan, returned to the caller so it can be reported rather than swallowed.
+ */
+export function deleteProvisionedRecords(records: readonly ProvisionedRecord[]) {
+    return Effect.gen(function* () {
+        const dns = yield* DnsProvider
+        const auth = yield* forwardedAuthHeaders()
+        const removed: ProvisionedRecord[] = []
+        const orphans: ProvisionedRecord[] = []
+
+        for (const record of records) {
+            const gone = yield* attempt(() =>
+                dns.deleteRecord(
+                    record.providerId,
+                    record.zoneId,
+                    record.id,
+                    auth
+                )
+            ).pipe(
+                Effect.as(true),
+                Effect.catch(() =>
+                    // Did it fail because the record is already gone, or for a real reason?
+                    // Only the zone can answer that, and it must be asked for the one name:
+                    // an unfiltered page can be shorter than the zone.
+                    attempt(() =>
+                        dns.listRecords(
+                            record.providerId,
+                            record.zoneId,
+                            auth,
+                            { name: record.name, pageSize: 200 }
+                        )
+                    ).pipe(
+                        Effect.map(
+                            (rows) => !rows.some((row) => row.id === record.id)
+                        ),
+                        Effect.catch(() => Effect.succeed(false))
+                    )
+                )
+            )
+            if (gone) removed.push(record)
+            else orphans.push(record)
+        }
+
+        return { removed, orphans }
+    })
+}
+
+/** The refusal a caller raises for records it could not delete: name and id are actionable. */
+export function orphanedRecordReason(
+    orphans: readonly ProvisionedRecord[]
+): string {
+    const named = orphans
+        .map((record) => `"${record.name}" (${record.id}, zone ${record.zoneId})`)
+        .join(', ')
+    return `DNS provider refused to delete ${named}; remove ${orphans.length > 1 ? 'these records' : 'it'} in the provider and retry`
+}
 
 /** Build the full URL for a domain binding (subdomain + basePath). */
 function buildFullUrl(
@@ -245,6 +315,16 @@ function persistNetwork(serviceId: string, input: Record<string, unknown>) {
             )
         }
 
+        // The network config is manifest-owned when the service is file-managed:
+        // a dashboard write here would be undone by the next apply.
+        if (isFileManagedServiceMetadata(service.metadata)) {
+            return yield* Effect.fail(
+                new ProjectConflict({
+                    reason: `${FILE_MANAGED_SERVICE_REFUSAL} (service "${service.name}")`,
+                })
+            )
+        }
+
         if (
             typeof input.recordType === 'string' &&
             !isProvisionableRecordType(input.recordType)
@@ -376,6 +456,7 @@ export class ServiceNetworkServiceImpl {
     ) {
         return Effect.gen(function* () {
             const dns = yield* DnsProvider
+            const services = yield* ServiceStore
             const auth = yield* forwardedAuthHeaders()
 
             const service = yield* assertNetworkAccess(
@@ -383,6 +464,16 @@ export class ServiceNetworkServiceImpl {
                 requesterId,
                 'manage'
             )
+
+            // A file-managed service's records are declared in the manifest; a
+            // dashboard-provisioned record would drift from the next apply.
+            if (isFileManagedServiceMetadata(service.metadata)) {
+                return yield* Effect.fail(
+                    new ProjectConflict({
+                        reason: `${FILE_MANAGED_SERVICE_REFUSAL} (service "${service.name}")`,
+                    })
+                )
+            }
 
             // The PROJECT's zone, not a service override: a record must land inside
             // the project's own zone, wherever the service config points (SEC-008).
@@ -409,48 +500,134 @@ export class ServiceNetworkServiceImpl {
             // Narrowed once into locals: the guard above is the only check, and
             // the closures below would otherwise lose the narrowing.
             const { providerId, zoneId } = scope
-            return yield* attempt(() =>
-                dns.createRecord(
-                    providerId,
-                    zoneId,
-                    {
-                        type: input.type,
-                        name: checked.name,
-                        content: input.content,
-                        ttl: input.ttl,
-                        proxied: input.proxied ?? true,
-                    },
-                    auth
-                )
-            ).pipe(
-                Effect.map((record) => ({
-                    success: true,
-                    record: {
-                        id: record.id,
+            const created = yield* Effect.result(
+                attempt(() =>
+                    dns.createRecord(
+                        providerId,
                         zoneId,
-                        name: record.name,
-                        type: recordTypeSchema.safeParse(record.type).success
-                            ? recordTypeSchema.parse(record.type)
-                            : 'TXT',
-                        content: record.content,
-                        ttl: record.ttl,
-                        proxied: record.proxied ?? false,
-                    },
-                    message: `DNS record created: ${record.name} → ${record.content}`,
-                })),
-                Effect.catch((err) => {
-                    logger.error(
-                        `Failed to provision DNS record for service ${serviceId}: ${err.message}`
+                        {
+                            type: input.type,
+                            name: checked.name,
+                            content: input.content,
+                            ttl: input.ttl,
+                            proxied: input.proxied ?? true,
+                        },
+                        auth
                     )
-                    return Effect.succeed({
-                        success: false,
-                        record: null,
-                        message: `Failed to create DNS record: ${err.message}`,
-                    })
-                })
+                )
             )
+            if (Result.isFailure(created)) {
+                logger.error(
+                    `Failed to provision DNS record for service ${serviceId}: ${created.failure.message}`
+                )
+                return {
+                    success: false,
+                    record: null,
+                    message: `Failed to create DNS record: ${created.failure.message}`,
+                }
+            }
+
+            const record = created.success
+            const entry: ProvisionedRecord = {
+                id: record.id,
+                providerId,
+                zoneId,
+                name: record.name,
+            }
+
+            // The id has to be on the row before the caller hears about the record: an
+            // untracked record is the orphan this persistence exists to prevent.
+            const current = service.network
+                ? (serviceNetworkConfigSchema.safeParse(service.network).data ??
+                  defaultServiceNetworkConfig())
+                : defaultServiceNetworkConfig()
+            const tracked = yield* services
+                .update(serviceId, {
+                    network: {
+                        ...current,
+                        dnsRecords: [...current.dnsRecords, entry],
+                    },
+                })
+                .pipe(
+                    Effect.as(true),
+                    Effect.catch(() => Effect.succeed(false))
+                )
+            if (!tracked) {
+                const { orphans } = yield* deleteProvisionedRecords([entry])
+                return yield* Effect.fail(
+                    new ProjectConflict({
+                        reason:
+                            orphans.length > 0
+                                ? `DNS record ${entry.name} (id ${entry.id}) was created but could not be recorded, and removing it failed; delete it in the provider`
+                                : `DNS record ${entry.name} was created but could not be recorded; it was removed again, retry`,
+                    })
+                )
+            }
+
+            return {
+                success: true,
+                record: {
+                    id: record.id,
+                    zoneId,
+                    name: record.name,
+                    type: recordTypeSchema.safeParse(record.type).success
+                        ? recordTypeSchema.parse(record.type)
+                        : 'TXT',
+                    content: record.content,
+                    ttl: record.ttl,
+                    proxied: record.proxied ?? false,
+                },
+                message: `DNS record created: ${record.name} → ${record.content}`,
+            }
         })
     }
+}
+
+/**
+ * Release the provider records a service owns, so a delete does not leave them behind in
+ * the zone. The service's config is the record of what it created.
+ *
+ * `hosts` narrows the release to the bindings that are going away (`removeServiceDomain`,
+ * `removeProjectDomain`); omitted, every record the service provisioned goes (service delete).
+ * Returns the records the provider still holds, for the caller to report.
+ */
+export function releaseServiceDnsRecords(
+    serviceId: string,
+    hosts?: readonly string[]
+) {
+    return Effect.gen(function* () {
+        const services = yield* ServiceStore
+        const service = yield* refuse(services.findById(serviceId))
+        const network = service?.network
+            ? (serviceNetworkConfigSchema.safeParse(service.network).data ??
+              null)
+            : null
+        if (!network || network.dnsRecords.length === 0) return []
+
+        const wanted = hosts?.map((host) => normalizeHost(host))
+        const targets = wanted
+            ? network.dnsRecords.filter((record) =>
+                  wanted.includes(normalizeHost(record.name))
+              )
+            : network.dnsRecords
+        if (targets.length === 0) return []
+
+        const { removed, orphans } = yield* deleteProvisionedRecords(targets)
+        if (removed.length > 0) {
+            const gone = new Set(removed.map((record) => record.id))
+            yield* refuse(
+                services.update(serviceId, {
+                    network: {
+                        ...network,
+                        dnsRecords: network.dnsRecords.filter(
+                            (record) => !gone.has(record.id)
+                        ),
+                    },
+                })
+            )
+        }
+        return orphans
+    })
 }
 
 /** The service's public surface is exactly the implementation's methods. */

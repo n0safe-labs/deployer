@@ -5,6 +5,7 @@ import {
     type ClusterSnapshot,
     type DockerodeNodeSummary,
     type DockerodeServiceSummary,
+    type DockerodeSwarmInfo,
     type SwarmInitOptions,
 } from '@deployer/contracts-entities'
 import {
@@ -93,6 +94,10 @@ export type SwarmClusterShape = {
     readonly inspectSwarmNode: (
         nodeId: string
     ) => Effect.Effect<DockerodeNodeSummary, DockerError, DockerEngine>
+    /** The service as the engine now reports it; scale/rollback must read it, not assume the write landed. */
+    readonly inspectSwarmService: (
+        idOrName: string
+    ) => Effect.Effect<DockerodeServiceSummary, DockerError, DockerEngine>
     readonly updateSwarmNodeLabels: (
         nodeId: string,
         version: number,
@@ -153,11 +158,45 @@ export type SwarmClusterShape = {
 class SwarmClusterImpl implements SwarmClusterShape {
     private static readonly MESH_PORT = '2377'
 
+    /**
+     * The leader this process last reported. Docker exposes the current Raft leader but no term or
+     * election timestamp, so the platform tracks the CHANGE locally: a different leader id bumps the
+     * term and stamps `electedAt`; repeated probes of the same leader only refresh `heartbeatAt`.
+     * Resets with the process (there is no shared home for it) — honest, unlike a constant `term: 1`.
+     */
+    private masterNodeId: string | null = null
+    private masterTerm = 0
+    private masterElectedAt = ''
+
     /** The one failure every membership check shares. */
     private unavailable(state: string): SwarmUnavailable {
         return new SwarmUnavailable({
             reason: `docker swarm on this node (state=${state})`,
         })
+    }
+
+    /**
+     * Records the leader the engine names, bumping the term only when the leader actually changed.
+     * History is per-process; two nodes may disagree about the term, which is why the engine's
+     * `Leader` flag — never this counter — decides which node is master.
+     */
+    private observeMaster(
+        nodeId: string,
+        now: string,
+        reason: 'raft_leader' | 'single_node'
+    ): NonNullable<ClusterSnapshot['master']> {
+        if (this.masterNodeId !== nodeId) {
+            this.masterNodeId = nodeId
+            this.masterTerm += 1
+            this.masterElectedAt = now
+        }
+        return {
+            nodeId,
+            term: this.masterTerm,
+            electedAt: this.masterElectedAt,
+            heartbeatAt: now,
+            reason,
+        }
     }
 
     assertClusterReady(): Effect.Effect<
@@ -187,15 +226,21 @@ class SwarmClusterImpl implements SwarmClusterShape {
                 return yield* this.getLocalClusterSnapshot()
             if (info.LocalNodeState === 'pending')
                 return yield* this.waitForPendingJoin(options)
-            if (
-                info.LocalNodeState === 'inactive' ||
-                info.LocalNodeState === 'locked'
-            ) {
+            if (info.LocalNodeState === 'inactive') {
                 yield* engine.swarmCluster.init(options)
                 yield* Effect.logInfo(
                     `Initialized Swarm cluster (advertise=${options.AdvertiseAddr ?? 'default'})`
                 )
                 return yield* this.getLocalClusterSnapshot()
+            }
+            // `locked` is an ACTIVE swarm whose Raft key is encrypted: `swarm init` is not the fix
+            // (and would fail), the operator's `docker swarm unlock` is.
+            if (info.LocalNodeState === 'locked') {
+                return yield* Effect.fail(
+                    new SwarmUnavailable({
+                        reason: 'this node belongs to a LOCKED swarm — unlock it (docker swarm unlock) before converging',
+                    })
+                )
             }
             return yield* Effect.fail(this.unavailable(info.LocalNodeState))
         })
@@ -234,6 +279,13 @@ class SwarmClusterImpl implements SwarmClusterShape {
         return Effect.gen({ self: this }, function* () {
             const engine = yield* DockerEngine
             const snapshot = yield* this.getLocalClusterSnapshot()
+            if (snapshot.localNodeState !== 'active') {
+                return yield* Effect.fail(
+                    new SwarmUnavailable({
+                        reason: `re-anchoring needs an ACTIVE swarm (state=${snapshot.localNodeState})`,
+                    })
+                )
+            }
             if (snapshot.nodeCount > 1 || snapshot.managerCount > 1) {
                 return yield* Effect.fail(
                     new SwarmUnavailable({
@@ -275,6 +327,10 @@ class SwarmClusterImpl implements SwarmClusterShape {
             const engine = yield* DockerEngine
             const info = yield* engine.swarmCluster.info()
             if (info.LocalNodeState !== 'active') return inactiveSnapshot(info)
+            // A WORKER is active but cannot answer the manager-only probes below (`inspect` and
+            // `node ls` both 403). Building its view from `info` is what keeps `getSnapshot`,
+            // `getMaster` and the inventory sweep from failing on every non-manager node.
+            if (!info.ControlAvailable) return workerSnapshot(info)
 
             const [inspect, nodes] = yield* Effect.all(
                 [engine.swarmCluster.inspect(), engine.swarmNodes.list()],
@@ -285,6 +341,15 @@ class SwarmClusterImpl implements SwarmClusterShape {
                 nodes.find((node) => node.ManagerStatus?.Leader === true) ??
                 null
             const now = new Date().toISOString()
+            // A leader the engine does not name is UNKNOWN; only a lone cluster lets us infer it
+            // (the single manager must be the leader). Claiming the local node in a multi-node
+            // cluster made every node report itself as master.
+            const master =
+                leader !== null
+                    ? this.observeMaster(leader.ID, now, 'raft_leader')
+                    : info.Nodes <= 1
+                      ? this.observeMaster(localNode.nodeId, now, 'single_node')
+                      : null
             return clusterSnapshotSchema.parse({
                 clusterId: inspect.ID.length > 0 ? inspect.ID : null,
                 clusterName: inspect.Spec?.Name ?? null,
@@ -293,13 +358,7 @@ class SwarmClusterImpl implements SwarmClusterShape {
                 nodeCount: info.Nodes,
                 managerCount: info.Managers,
                 localNode,
-                master: {
-                    nodeId: leader?.ID ?? localNode.nodeId,
-                    term: 1,
-                    electedAt: now,
-                    heartbeatAt: now,
-                    reason: leader ? 'raft_leader' : 'single_node',
-                },
+                master,
                 membership: {
                     nodeId: localNode.nodeId,
                     state: 'active',
@@ -359,6 +418,16 @@ class SwarmClusterImpl implements SwarmClusterShape {
     ): Effect.Effect<DockerodeNodeSummary, DockerError, DockerEngine> {
         return DockerEngine.pipe(
             Effect.flatMap((engine) => engine.swarmNodes.inspect(nodeId))
+        )
+    }
+
+    inspectSwarmService(
+        idOrName: string
+    ): Effect.Effect<DockerodeServiceSummary, DockerError, DockerEngine> {
+        return DockerEngine.pipe(
+            Effect.flatMap((engine) =>
+                engine.swarmServices.inspect(idOrName)
+            )
         )
     }
 
@@ -548,6 +617,38 @@ const inactiveSnapshot = (info: {
             joinedAt: new Date().toISOString(),
         },
     })
+
+/**
+ * An ACTIVE WORKER's view. The engine will not answer `swarm inspect` or `node ls` for a non-manager,
+ * but `info` still carries the node id, the cluster size and the manager count, so the node can report
+ * itself and the cluster's shape instead of failing every read.
+ */
+const workerSnapshot = (info: DockerodeSwarmInfo) => {
+    const now = new Date().toISOString()
+    const nodeId = info.NodeID.length > 0 ? info.NodeID : 'unknown'
+    return clusterSnapshotSchema.parse({
+        clusterId: null,
+        clusterName: null,
+        localNodeState: info.LocalNodeState,
+        controlAvailable: false,
+        nodeCount: info.Nodes,
+        managerCount: info.Managers,
+        localNode: {
+            nodeId,
+            hostname: '',
+            swarmRole: 'worker',
+            platformRole: 'both',
+            isMaster: false,
+            isIngress: false,
+            availability: 'active',
+            capacity: { nanoCpus: null, memoryBytes: null },
+            labels: {},
+            lastHeartbeatAt: now,
+        },
+        master: null,
+        membership: { nodeId, state: 'active', joinedAt: now },
+    })
+}
 
 /**
  * THIS node's view within the engine node list. Roles reuse the shared `resolveSwarmNodeRole` (never

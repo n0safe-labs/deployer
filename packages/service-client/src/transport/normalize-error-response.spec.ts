@@ -72,18 +72,33 @@ describe('normalizeErrorResponse', () => {
         })
     })
 
-    it('maps other statuses and falls back to an internal error', async () => {
+    it('maps other statuses and keeps every 4xx a 4xx', async () => {
         const notFound = await normalizeErrorResponse(
             new Response('nope', { status: 404 })
+        )
+        const timeout = await normalizeErrorResponse(
+            new Response('', { status: 408, statusText: 'Request Timeout' })
         )
         const odd = await normalizeErrorResponse(
             new Response('', { status: 418, statusText: "I'm a teapot" })
         )
 
         expect(await notFound.json()).toMatchObject({ code: 'NOT_FOUND' })
+        // The contract declares no 408/418 code; an unmapped 4xx must still be a 4xx, never INTERNAL_SERVER_ERROR.
+        expect(await timeout.json()).toMatchObject({ code: 'BAD_REQUEST' })
         expect(await odd.json()).toMatchObject({
-            code: 'INTERNAL_SERVER_ERROR',
+            code: 'BAD_REQUEST',
             message: "I'm a teapot",
+        })
+    })
+
+    it('reports an upstream 5xx as a gateway failure, which the contracts declare', async () => {
+        const unavailable = await normalizeErrorResponse(
+            new Response('down', { status: 503 })
+        )
+
+        expect(await unavailable.json()).toMatchObject({
+            code: 'BAD_GATEWAY',
         })
     })
 

@@ -22,6 +22,7 @@ import { Cause, Context, Effect, Semaphore, Stream } from 'effect'
 import z from 'zod/v4'
 
 import { Actor, CurrentActor } from '@n0safe-labs/effect-core'
+import { RegistryCredentials } from '../../runners/registry-credentials.service'
 import {
     runtimeRunnerOptionsSchema,
     type RuntimeRunnerOptions,
@@ -213,6 +214,12 @@ export class DeploymentQueueWorkerImpl implements DeploymentQueueWorkerShape {
      * The map is bounded by the number of deployed services.
      */
     private readonly keySlots = new Map<string, Semaphore.Semaphore>()
+    /**
+     * Jobs this worker already owns a fiber for (announced, not yet terminal). The sweep re-announces
+     * every claimable job every 15 s, so without this a job waiting behind a slow build of the same
+     * service would stack one more fiber per sweep.
+     */
+    private readonly scheduled = new Set<string>()
     private readonly runner: JobRunner<
         DeploymentQueueJob,
         ClaimedJob,
@@ -327,6 +334,15 @@ export class DeploymentQueueWorkerImpl implements DeploymentQueueWorkerShape {
             },
             {
                 heartbeatEvery: options.heartbeatEveryMs ?? HEARTBEAT_MS,
+                // Stop before the lease can lapse: the time of `maxMissedHeartbeats` failed beats stays
+                // under `LEASE_SEC`, so no other worker can claim the job while this one is still running.
+                maxMissedHeartbeats: Math.max(
+                    1,
+                    Math.floor(
+                        (LEASE_SEC * 1_000) /
+                            (options.heartbeatEveryMs ?? HEARTBEAT_MS)
+                    ) - 1
+                ),
                 // The runner reports from inside its fibers; a log line is all a warning needs.
                 warn: (message) => {
                     Effect.runFork(Effect.logWarning(message))
@@ -344,6 +360,30 @@ export class DeploymentQueueWorkerImpl implements DeploymentQueueWorkerShape {
         const created = Semaphore.makeUnsafe(1)
         this.keySlots.set(key, created)
         return created
+    }
+
+    /**
+     * The work behind one delivery, at most once per job id. Per-service first, then the host-wide cap:
+     * same-service jobs queue behind each other, independent services share the slots.
+     */
+    private scheduleJob(
+        job: DeploymentQueueJob
+    ): Effect.Effect<void, unknown, DeploymentArtifactBuilder> {
+        return Effect.suspend(() => {
+            if (this.scheduled.has(job.id)) return Effect.void
+            this.scheduled.add(job.id)
+            return this.keySlot(job)
+                .withPermits(1)(
+                    this.slots.withPermits(1)(this.processQueueJob(job))
+                )
+                .pipe(
+                    Effect.ensuring(
+                        Effect.sync(() => {
+                            this.scheduled.delete(job.id)
+                        })
+                    )
+                )
+        })
     }
 
     /** The body of `processQueueJob`, without the heavy-work accounting. */
@@ -368,7 +408,11 @@ export class DeploymentQueueWorkerImpl implements DeploymentQueueWorkerShape {
                 BuilderGitPort,
                 BuilderStateMachinePort,
                 BuilderRegistry,
-                DeploymentRepositoryPort
+                DeploymentRepositoryPort,
+                // The artifact builder resolves registry credentials for the
+                // build's `registryconfig`; without it in the picked context the
+                // job runner's requirement-free signature cannot be satisfied.
+                RegistryCredentials
             )(appContext)
             const deploymentsRepository = Context.get(
                 buildContext,
@@ -453,13 +497,11 @@ export class DeploymentQueueWorkerImpl implements DeploymentQueueWorkerShape {
                         Stream.flatMap(
                             (job) =>
                                 Stream.fromEffect(
-                                    // Per-service first, then the host-wide cap: same-service jobs
-                                    // queue behind each other, independent services share the slots.
-                                    this.keySlot(job).withPermits(1)(
-                                        this.slots.withPermits(1)(
-                                            this.processQueueJob(job)
-                                        )
-                                    )
+                                    // `scheduleJob` owns the two permits AND the `scheduled` set: the sweep
+                                    // re-announces every claimable job every 15 s, so without that set a job
+                                    // waiting behind a slow build of its own service would stack one more
+                                    // fiber per sweep, all blocked on the same permit.
+                                    this.scheduleJob(job)
                                         .pipe(
                                             Effect.provide(context),
                                             Effect.provideService(

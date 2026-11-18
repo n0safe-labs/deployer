@@ -1,11 +1,13 @@
 import { Effect } from 'effect'
 
 import {
+    findRegistryCredential,
     splitImageReference,
     toRegistryAuthConfig,
     type DockerEngineShape,
     type DockerError,
     type PushedImage,
+    type RegistryCredential,
 } from '@deployer/docker'
 
 import { RuntimeInvalid } from '../../../core/runtime.errors'
@@ -19,6 +21,11 @@ export type PublishArtifactInput = {
     readonly image: string
     /** Cache tag to re-point at this image after a successful build. */
     readonly cacheTag?: string | undefined
+    /**
+     * The stored registry credentials. The push authenticates with the one serving the configured
+     * registry's host — the SAME row the swarm tasks and the pull path use.
+     */
+    readonly registryCredentials: readonly RegistryCredential[]
     readonly onProgressLine?: ((line: string) => void) | undefined
     readonly signal?: AbortSignal | undefined
 }
@@ -92,12 +99,14 @@ export class RegistryPublisher {
                 repository: targetRepository,
                 tag,
             })
+            const credential = findRegistryCredential(
+                target,
+                input.registryCredentials
+            )
             const pushed: PushedImage = yield* this.engine.images.push(target, {
-                ...(config.credential
-                    ? {
-                          registryAuth: toRegistryAuthConfig(config.credential),
-                      }
-                    : {}),
+                ...(credential === null
+                    ? {}
+                    : { registryAuth: toRegistryAuthConfig(credential) }),
                 ...(input.onProgressLine
                     ? { onProgressLine: input.onProgressLine }
                     : {}),

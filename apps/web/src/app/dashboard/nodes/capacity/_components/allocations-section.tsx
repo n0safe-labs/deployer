@@ -223,7 +223,7 @@ function AllocationsTable({
     servers: readonly FleetServer[]
     canManage: boolean
 }) {
-    const { data, isLoading } = useFleetAllocations()
+    const { data, isLoading, isError, refetch } = useFleetAllocations()
     const remove = useDeleteFleetAllocation()
     const [pendingRemoval, setPendingRemoval] = useState<string | null>(null)
     const allocations = data?.items ?? []
@@ -255,7 +255,20 @@ function AllocationsTable({
                 </CardDescription>
             </CardHeader>
             <CardContent>
-                {isLoading ? (
+                {isError ? (
+                    <p role="status" className="text-muted-foreground text-sm">
+                        The allocation list could not be read, so it is unknown —
+                        not empty.{' '}
+                        <Button
+                            variant="link"
+                            size="sm"
+                            className="h-auto p-0"
+                            onClick={() => void refetch()}
+                        >
+                            Retry
+                        </Button>
+                    </p>
+                ) : isLoading ? (
                     <p className="text-muted-foreground text-sm">
                         Loading allocations…
                     </p>

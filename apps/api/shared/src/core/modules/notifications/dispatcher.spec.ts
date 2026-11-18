@@ -241,6 +241,36 @@ describe('NotificationDispatcher', () => {
         expect([...deliveries.values()][0]?.status).toBe('failed')
     })
 
+    it('records a gone destination without re-queuing the event', async () => {
+        const { repository, deliveries } = makeRepository([channel()])
+        const adapters = new ChannelAdapterRegistry.live()
+        Effect.runSync(
+            adapters.register({
+                kind: 'slack',
+                send: () =>
+                    Effect.succeed({
+                        delivered: false,
+                        gone: true,
+                        error: 'push service answered 410',
+                    }),
+            })
+        )
+        const dispatcher = new NotificationDispatcher.live(
+            repository,
+            adapters,
+            15 * 60 * 1000,
+            () => NOW.getTime()
+        )
+
+        const result = await Effect.runPromise(
+            dispatcher.handle(event()).pipe(Effect.exit)
+        )
+
+        // The row is kept as evidence, but a dead destination is not retried forever.
+        expect(result._tag).toBe('Success')
+        expect([...deliveries.values()][0]?.status).toBe('failed')
+    })
+
     it('ignores an event type the platform does not notify on', async () => {
         const { repository } = makeRepository([channel()])
         const { dispatcher, send } = makeDispatcher(repository)

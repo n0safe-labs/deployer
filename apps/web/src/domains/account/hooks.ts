@@ -166,6 +166,22 @@ function fromClient<T>(
     return { data: result.data ?? null, error: null }
 }
 
+/**
+ * Turn a client-side mutation failure into a rejection.
+ *
+ * Better Auth's client returns `{ error }` instead of throwing, so a caller that
+ * only `await`s the result treats a 401 as success. The write helpers below run
+ * through this so their call sites' `catch` blocks actually fire.
+ */
+function throwOnError(
+    result: { error?: { message?: string } | null },
+    fallback: string
+): void {
+    if (result.error) {
+        throw new Error(result.error.message ?? fallback)
+    }
+}
+
 /** Read an array payload that may arrive bare or wrapped in a named key. */
 function pickArray<T>(payload: unknown, key: string): T[] {
     if (Array.isArray(payload)) return payload as T[]
@@ -202,14 +218,20 @@ export function usePasskeys(): AccountResource<PasskeySummary[]> {
     return useAccountResource(loader, 'passkeys')
 }
 
-/** Remove a passkey. Throws nothing — callers reload afterwards. */
+/** Remove a passkey. Rejects when the server refuses; callers reload afterwards. */
 export async function deletePasskey(id: string): Promise<void> {
-    await authClient.passkey.deletePasskey({ id })
+    throwOnError(
+        await authClient.passkey.deletePasskey({ id }),
+        'Failed to remove passkey'
+    )
 }
 
 /** Start WebAuthn enrolment. Resolves once the browser prompt completes. */
 export async function addPasskey(name?: string): Promise<void> {
-    await authClient.passkey.addPasskey(name ? { name } : undefined)
+    throwOnError(
+        await authClient.passkey.addPasskey(name ? { name } : undefined),
+        'Failed to register passkey'
+    )
 }
 
 // ---------------------------------------------------------------------------
@@ -233,7 +255,7 @@ export interface TwoFactorActions {
     enable: (password: string) => Promise<boolean>
     /** Confirm the first code from the app; only then is 2FA on. */
     verify: (code: string) => Promise<boolean>
-    disable: () => Promise<void>
+    disable: () => Promise<boolean>
     regenerateBackupCodes: () => Promise<void>
     clearBackupCodes: () => void
 }
@@ -326,16 +348,17 @@ export function useTwoFactor(_enabledFromSession: boolean): TwoFactorActions {
         [run]
     )
 
-    const disable = React.useCallback(
-        () =>
-            run(
-                () => authClient.twoFactor.disable({}),
-                () => {
-                    setBackupCodes([])
-                }
-            ),
-        [run]
-    )
+    const disable = React.useCallback(async (): Promise<boolean> => {
+        let disabled = false
+        await run(
+            () => authClient.twoFactor.disable({}),
+            () => {
+                disabled = true
+                setBackupCodes([])
+            }
+        )
+        return disabled
+    }, [run])
 
     const regenerateBackupCodes = React.useCallback(
         () =>
@@ -430,7 +453,10 @@ export async function createApiKey(
  * the call: revoking is final, and an audit trail of past keys is not something this store keeps (AUTH-021).
  */
 export async function revokeApiKey(keyId: string): Promise<void> {
-    await authClient.apiKey.delete({ keyId })
+    throwOnError(
+        await authClient.apiKey.delete({ keyId }),
+        'Failed to revoke API key'
+    )
 }
 
 // ---------------------------------------------------------------------------
@@ -455,12 +481,18 @@ export function useActiveSessions(): AccountResource<SessionSummary[]> {
 
 /** Revoke one session by token. */
 export async function revokeSession(token: string): Promise<void> {
-    await authClient.revokeSession({ token })
+    throwOnError(
+        await authClient.revokeSession({ token }),
+        'Failed to revoke session'
+    )
 }
 
 /** Revoke every session except the current one. */
 export async function revokeOtherSessions(): Promise<void> {
-    await authClient.revokeOtherSessions()
+    throwOnError(
+        await authClient.revokeOtherSessions(),
+        'Failed to revoke other sessions'
+    )
 }
 
 // ---------------------------------------------------------------------------

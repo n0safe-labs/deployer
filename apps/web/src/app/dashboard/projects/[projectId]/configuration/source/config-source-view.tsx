@@ -4,8 +4,6 @@ import {
     GitBranch,
     GitCommitHorizontal,
     RotateCcw,
-    ShieldAlert,
-    ShieldCheck,
     TriangleAlert,
     Upload,
 } from 'lucide-react'
@@ -28,68 +26,67 @@ import {
 } from '@n0safe-labs/ui/components/shadcn/card'
 import { Separator } from '@n0safe-labs/ui/components/shadcn/separator'
 
+import type {
+    ConfigApplyResult,
+    ConfigRepoProjectPlan,
+    ConfigRevision,
+    ConfigRollbackResult,
+} from '@deployer/project-contracts'
+
 import { InlineError } from '@/app/dashboard/projects/_components/workload/WorkloadStates'
 import { PageSkeleton } from '@/components/dashboard'
-import {
-    CONFIG_SOURCE_PROCEDURES,
-    type ConfigApplyResult,
-    type ConfigCommit,
-    type ConfigDiffEntry,
-    type ConfigPlan,
-} from '@/domains/config-source/contract'
-import {
-    useApplyConfigCommit,
-    useConfigSourceDiff,
-    useConfigSourceHistory,
-    useConfigSourcePlan,
-    useConfigSourceStatus,
-    useRollbackConfigCommit,
-} from '@/domains/config-source/hooks'
-import { useProjectCan } from '@/lib/access/project-permissions'
+import { useIsPlatformAdmin } from '@/lib/access/platform-role'
 import { getErrorMessage, isDefinedORPCError } from '@/lib/orpc/typed-errors'
 import { AuthDashboardProjectsProjectIdConfigurationSource } from '@/routes'
 import { useParams } from '@/routes/hooks'
 
-import { ResolvedDependencyGraphPanel } from './_components/dependency-graph'
+import { ManagedFieldLock } from './_components/managed-field-lock'
 import {
-    FileManagedBadge,
-    ManagedFieldLock,
-} from './_components/managed-field-lock'
+    useApplyConfigCommit,
+    useConfigRepoDrift,
+    useConfigRepoHistory,
+    useConfigRepoManaged,
+    useConfigRepoPlan,
+    useConfigRepoStatus,
+    useRollbackConfigCommit,
+} from './_hooks/use-config-repo'
 import {
-    SYNC_STATUS_META,
+    driftForProject,
     formatCommitTime,
-    isConfigSourceProcedureMissing,
+    isConfigRepoProcedureMissing,
+    planForProject,
     summarizePlan,
-} from './_utils/config-source'
+} from './_utils/config-repo'
 
 import type { ReactNode } from 'react'
 
 /**
- * Project settings → Configuration source (FEAT-160, PROJ-029, PROJ-164).
+ * Project settings → Configuration source.
  *
- * The repository is the desired state; the live rows are what runs. This page
- * reads both, plans a commit, and only then mutates: apply and rollback always
- * carry the plan hash the preview produced, so what the operator reviewed is
- * what gets applied.
+ * The config repository is platform-wide (`configRepo.*`): one commit describes
+ * every project it declares. This screen shows THIS project's slice of the
+ * plan, the drift and the managed-field lock, and applies the exact repo plan
+ * hash the preview produced.
  *
- * Every rendered value is server data. When the API does not serve the
- * procedures yet the page names the gap and applies nothing.
+ * Apply/rollback are operator work (a commit can change every project), so the
+ * buttons are gated on the platform role; the API enforces the same rule.
  */
 export function DashboardProjectConfigurationSourceView() {
     const { projectId } = useParams(
         AuthDashboardProjectsProjectIdConfigurationSource
     )
-    const canWrite = useProjectCan(projectId, 'project:write')
+    const isOperator = useIsPlatformAdmin()
 
-    const statusQuery = useConfigSourceStatus(projectId)
-    const historyQuery = useConfigSourceHistory(projectId)
+    const statusQuery = useConfigRepoStatus()
+    const historyQuery = useConfigRepoHistory()
+    const managedQuery = useConfigRepoManaged()
     const [selectedSha, setSelectedSha] = useState<string | null>(null)
-    const planQuery = useConfigSourcePlan(projectId, selectedSha)
-    const diffQuery = useConfigSourceDiff(projectId, selectedSha)
+    const planQuery = useConfigRepoPlan(selectedSha)
+    const driftQuery = useConfigRepoDrift(selectedSha)
 
     const applyMutation = useApplyConfigCommit()
     const rollbackMutation = useRollbackConfigCommit()
-    const [lastResult, setLastResult] = useState<ConfigApplyResult | null>(null)
+    const [lastResult, setLastResult] = useState<ResultBanner | null>(null)
 
     if (statusQuery.isLoading) {
         return (
@@ -101,10 +98,7 @@ export function DashboardProjectConfigurationSourceView() {
         )
     }
 
-    if (
-        statusQuery.error &&
-        isConfigSourceProcedureMissing(statusQuery.error)
-    ) {
+    if (statusQuery.error && isConfigRepoProcedureMissing(statusQuery.error)) {
         return <ConfigSourceGap />
     }
 
@@ -133,28 +127,38 @@ export function DashboardProjectConfigurationSourceView() {
         )
     }
 
-    const repository = status.repository
-    const current = status.currentCommit
-    const sync = repository ? SYNC_STATUS_META[repository.syncStatus] : null
     const plan = planQuery.data
-    const diffs = diffQuery.data?.entries ?? []
+    const projectPlan = planForProject(plan, projectId)
+    const projectDrift = driftForProject(driftQuery.data, projectId)
+    const projectName = projectPlan?.project ?? projectDrift?.project ?? null
+    const revisions = historyQuery.data?.revisions ?? []
+    const liveRevision = revisions[0] ?? null
+    const managed = (managedQuery.data?.resources ?? []).filter(
+        (entry) => projectName !== null && entry.project === projectName
+    )
+    const head = status.head
+
+    const refetchAll = () => {
+        void statusQuery.refetch()
+        void historyQuery.refetch()
+        void managedQuery.refetch()
+        void planQuery.refetch()
+        void driftQuery.refetch()
+    }
 
     const runApply = () => {
         if (!plan) return
         applyMutation.mutate(
-            {
-                projectId,
-                commit: plan.commit.sha,
-                planHash: plan.planHash,
-            },
+            { commit: plan.commit, planHash: plan.planHash },
             {
                 onSuccess: (result) => {
-                    setLastResult(result)
-                    if (result.status === 'applied') {
+                    setLastResult({ kind: 'apply', result })
+                    if (result.applied) {
                         toast.success(`Applied ${result.commit.slice(0, 7)}`)
                     } else {
-                        toast.error(result.reason ?? 'The apply was refused')
+                        toast.info('That commit is already applied')
                     }
+                    refetchAll()
                 },
                 onError: (error) => {
                     toast.error(getErrorMessage(error))
@@ -166,15 +170,12 @@ export function DashboardProjectConfigurationSourceView() {
     const runRollback = (toCommit: string) => {
         if (!plan) return
         rollbackMutation.mutate(
-            { projectId, toCommit, planHash: plan.planHash },
+            { toCommit, planHash: plan.planHash },
             {
                 onSuccess: (result) => {
-                    setLastResult(result)
-                    if (result.status === 'applied') {
-                        toast.success(`Rolled back to ${toCommit.slice(0, 7)}`)
-                    } else {
-                        toast.error(result.reason ?? 'The rollback was refused')
-                    }
+                    setLastResult({ kind: 'rollback', result })
+                    toast.success(`Rolled back to ${toCommit.slice(0, 7)}`)
+                    refetchAll()
                 },
                 onError: (error) => {
                     toast.error(getErrorMessage(error))
@@ -184,66 +185,59 @@ export function DashboardProjectConfigurationSourceView() {
     }
 
     const busy = applyMutation.isPending || rollbackMutation.isPending
-    /**
-     * Rollback is "apply an earlier commit", so it only means something when the
-     * previewed commit is not the one the live state already runs. Selecting the
-     * head must not offer a rollback to itself.
-     */
     const canRollback =
-        plan !== undefined &&
-        current !== null &&
-        plan.commit.sha !== current.sha
+        selectedSha !== null &&
+        revisions.some((revision) => revision.commit === selectedSha)
 
     return (
         <div className="space-y-6">
-            {/* Context-first header: identity + the one status sentence. */}
             <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="space-y-1">
                     <h2 className="text-lg font-semibold">
                         Configuration source
                     </h2>
                     <p className="text-muted-foreground text-sm">
-                        {repository
-                            ? `${repository.provider} · ${repository.branch} · ${repository.path}`
-                            : 'No repository is connected to this project yet.'}
+                        {status.remoteUrl
+                            ? status.remoteUrl
+                            : 'No config-repository remote is configured.'}
                     </p>
                     <p className="flex flex-wrap items-center gap-2 text-sm">
-                        {sync ? (
-                            <Badge variant={sync.tone}>{sync.label}</Badge>
+                        {status.dirty ? (
+                            <Badge variant="danger-subtle">
+                                working tree dirty
+                            </Badge>
                         ) : null}
-                        {current ? (
+                        {liveRevision ? (
                             <span className="text-muted-foreground">
-                                Live at <CommitSha sha={current.shortSha} /> by{' '}
-                                {current.authorName} ·{' '}
-                                {formatCommitTime(current.committedAt)}
+                                Live at{' '}
+                                <CommitSha sha={liveRevision.commit} /> ·{' '}
+                                {liveRevision.operation} by{' '}
+                                {liveRevision.appliedBy ?? 'unknown'} ·{' '}
+                                {formatCommitTime(liveRevision.appliedAt)}
                             </span>
                         ) : (
                             <span className="text-muted-foreground">
-                                The live state is not backed by a commit.
+                                No applied revision yet.
                             </span>
                         )}
                     </p>
                 </div>
             </div>
 
-            {status.drift.detected ? (
+            {projectDrift && projectDrift.changes.length > 0 ? (
                 <Alert variant="destructive">
                     <TriangleAlert aria-hidden />
                     <AlertTitle>Live configuration has drifted</AlertTitle>
                     <AlertDescription>
-                        <p>{status.drift.summary}</p>
-                        <p className="mt-1">
-                            {status.drift.entries.length} field
-                            {status.drift.entries.length === 1 ? '' : 's'}{' '}
-                            differ from the desired state. The file is the
-                            source of truth; review the diff below before
-                            applying.
-                        </p>
+                        {projectDrift.changes.length} change
+                        {projectDrift.changes.length === 1 ? '' : 's'} between
+                        the applied file and live state. The file is the source
+                        of truth; review the plan below before applying.
                     </AlertDescription>
                 </Alert>
             ) : null}
 
-            {lastResult ? <OperationResultBanner result={lastResult} /> : null}
+            {lastResult ? <OperationResultBanner last={lastResult} /> : null}
 
             <Card>
                 <CardHeader>
@@ -252,45 +246,36 @@ export function DashboardProjectConfigurationSourceView() {
                         Repository source
                     </CardTitle>
                     <CardDescription>
-                        Desired state read from the repository at the synced
-                        commit.
+                        One repository describes every project it declares;
+                        values below are the repository head.
                     </CardDescription>
                 </CardHeader>
                 <CardContent>
-                    {repository ? (
-                        <dl className="grid gap-2 text-sm sm:grid-cols-2">
-                            <Field label="Provider">
-                                {repository.provider}
-                            </Field>
-                            <Field label="Branch">
-                                <span className="inline-flex items-center gap-2 font-mono text-xs">
-                                    {repository.branch}
-                                    <FileManagedBadge
-                                        source={repository.path}
-                                    />
+                    <dl className="grid gap-2 text-sm sm:grid-cols-2">
+                        <Field label="Remote">
+                            <span className="font-mono text-xs break-all">
+                                {status.remoteUrl ?? 'not configured'}
+                            </span>
+                        </Field>
+                        <Field label="Head commit">
+                            {head ? (
+                                <span className="flex items-center gap-2">
+                                    <CommitSha sha={head.sha} />
+                                    <span className="text-muted-foreground truncate">
+                                        {head.subject}
+                                    </span>
                                 </span>
-                            </Field>
-                            <Field label="Remote">
-                                <span className="font-mono text-xs break-all">
-                                    {repository.url}
-                                </span>
-                            </Field>
-                            <Field label="Layout root">{repository.path}</Field>
-                            <Field label="Last synced">
-                                {repository.lastSyncedAt
-                                    ? formatCommitTime(repository.lastSyncedAt)
-                                    : 'never'}
-                            </Field>
-                            <Field label="Live revision">
-                                {status.liveRevisionId ?? 'not recorded'}
-                            </Field>
-                        </dl>
-                    ) : (
-                        <p className="text-muted-foreground text-sm">
-                            Nothing to diff or apply until a repository is
-                            connected. This page does not invent one.
-                        </p>
-                    )}
+                            ) : (
+                                'no commits'
+                            )}
+                        </Field>
+                        <Field label="Applied revisions">
+                            {status.revisionCount}
+                        </Field>
+                        <Field label="Trust policy">
+                            {describeTrustPolicy(status.policy)}
+                        </Field>
+                    </dl>
                 </CardContent>
             </Card>
 
@@ -298,24 +283,27 @@ export function DashboardProjectConfigurationSourceView() {
                 <CardHeader>
                     <CardTitle>Managed by file</CardTitle>
                     <CardDescription>
-                        Fields the repository owns. The API refuses edits to
+                        Fields the applied files own. The API refuses edits to
                         them from the UI; change the file and apply a commit.
                     </CardDescription>
                 </CardHeader>
                 <CardContent>
-                    {status.managedFields.length > 0 ? (
+                    {managed.length > 0 ? (
                         <div className="space-y-2">
-                            {status.managedFields.map((managed) => (
+                            {managed.map((entry) => (
                                 <ManagedFieldLock
-                                    key={`${managed.source}:${managed.field}`}
-                                    field={managed.field}
-                                    source={managed.source}
+                                    key={`${entry.resource}:${entry.name}`}
+                                    resource={entry.resource}
+                                    name={entry.name}
+                                    fields={entry.fields}
                                 />
                             ))}
                         </div>
                     ) : (
                         <p className="text-muted-foreground text-sm">
-                            No field is locked by the file yet.
+                            {projectName
+                                ? 'No field is locked by the file yet.'
+                                : 'This project is not described by the applied file.'}
                         </p>
                     )}
                 </CardContent>
@@ -325,15 +313,21 @@ export function DashboardProjectConfigurationSourceView() {
                 <CardHeader>
                     <CardTitle className="flex items-center gap-2">
                         <GitCommitHorizontal aria-hidden className="size-4" />
-                        History
+                        Revision history
                     </CardTitle>
                     <CardDescription>
-                        Newest first. Select a commit to diff and plan it.
+                        Newest first. Select a commit to plan it or roll back to
+                        it.
                     </CardDescription>
                 </CardHeader>
                 <CardContent>
-                    <CommitHistory
-                        query={historyQuery}
+                    <RevisionHistory
+                        revisions={revisions}
+                        isLoading={historyQuery.isLoading}
+                        error={historyQuery.error}
+                        onRetry={() => {
+                            void historyQuery.refetch()
+                        }}
                         selectedSha={selectedSha}
                         onSelect={(sha) => {
                             setSelectedSha(sha)
@@ -345,37 +339,49 @@ export function DashboardProjectConfigurationSourceView() {
 
             <Card>
                 <CardHeader>
-                    <CardTitle>Diff vs live</CardTitle>
+                    <CardTitle>Drift vs live</CardTitle>
                     <CardDescription>
-                        {diffQuery.data
-                            ? `From ${diffQuery.data.base?.slice(0, 7) ?? 'live'} to ${diffQuery.data.target.slice(0, 7)}`
-                            : 'Changes the selected commit would make.'}
+                        {driftQuery.data
+                            ? `At ${driftQuery.data.commit.slice(0, 7)}`
+                            : 'Live state compared with the selected commit.'}
                     </CardDescription>
                 </CardHeader>
                 <CardContent>
-                    {diffQuery.isLoading ? (
+                    {driftQuery.isLoading ? (
                         <p className="text-muted-foreground text-sm">
-                            Reading the diff…
+                            Reading the drift…
                         </p>
-                    ) : diffQuery.error ? (
+                    ) : driftQuery.error ? (
                         <ReadError
-                            error={diffQuery.error}
+                            error={driftQuery.error}
                             onRetry={() => {
-                                void diffQuery.refetch()
+                                void driftQuery.refetch()
                             }}
                         />
-                    ) : diffs.length > 0 ? (
+                    ) : projectDrift && projectDrift.changes.length > 0 ? (
                         <ul className="space-y-2">
-                            {diffs.map((entry) => (
-                                <DiffRow
-                                    key={`${entry.kind}:${entry.field}`}
-                                    entry={entry}
-                                />
+                            {projectDrift.changes.map((change) => (
+                                <li
+                                    key={`${change.entity}:${change.name}:${change.action}`}
+                                    className="flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2 text-xs"
+                                >
+                                    <span className="font-mono">
+                                        {change.entity}:{change.name}
+                                    </span>
+                                    <span className="flex items-center gap-2">
+                                        <span className="text-muted-foreground">
+                                            {change.fields.join(', ')}
+                                        </span>
+                                        <Badge variant="warning-subtle">
+                                            {change.action}
+                                        </Badge>
+                                    </span>
+                                </li>
                             ))}
                         </ul>
                     ) : (
                         <p className="text-muted-foreground text-sm">
-                            No difference between the commit and the live state.
+                            No drift for this project at this commit.
                         </p>
                     )}
                 </CardContent>
@@ -386,11 +392,9 @@ export function DashboardProjectConfigurationSourceView() {
                     <CardTitle>Plan preview</CardTitle>
                     <CardDescription>
                         Dry run for{' '}
-                        {plan ? (
-                            <CommitSha sha={plan.commit.shortSha} />
-                        ) : (
-                            'the synced head'
-                        )}
+                        <CommitSha
+                            sha={plan?.commit ?? selectedSha ?? 'the head'}
+                        />
                         . Nothing is written until you apply this exact plan.
                     </CardDescription>
                 </CardHeader>
@@ -409,37 +413,33 @@ export function DashboardProjectConfigurationSourceView() {
                     ) : plan ? (
                         <>
                             <p className="text-muted-foreground text-sm">
-                                {summarizePlan(plan)} · plan{' '}
+                                {summarizePlan(projectPlan)} · plan{' '}
                                 <span className="font-mono text-xs">
                                     {plan.planHash.slice(0, 12)}
                                 </span>
                             </p>
 
-                            <div className="space-y-2">
-                                {plan.actions.length > 0 ? (
-                                    plan.actions.map((action) => (
-                                        <PlanActionRow
-                                            key={action.id}
-                                            action={action}
-                                        />
-                                    ))
-                                ) : (
-                                    <p className="text-muted-foreground text-sm">
-                                        The commit changes nothing.
-                                    </p>
-                                )}
-                            </div>
+                            {plan.errors.length > 0 ? (
+                                <ul className="space-y-1 text-xs">
+                                    {plan.errors.map((issue) => (
+                                        <li
+                                            key={`${issue.file}:${issue.message}`}
+                                            className="text-destructive font-mono"
+                                        >
+                                            {issue.file}: {issue.message}
+                                        </li>
+                                    ))}
+                                </ul>
+                            ) : null}
 
-                            <Separator />
+                            <PlanChanges plan={projectPlan} />
 
-                            <div className="space-y-2">
-                                <p className="text-sm font-medium">
-                                    Resolved dependencies (PROJ-164)
-                                </p>
-                                <ResolvedDependencyGraphPanel
-                                    graph={plan.dependencies}
-                                />
-                            </div>
+                            {projectPlan?.preview ? (
+                                <>
+                                    <Separator />
+                                    <PreviewNodes plan={projectPlan} />
+                                </>
+                            ) : null}
 
                             <Separator />
 
@@ -447,31 +447,38 @@ export function DashboardProjectConfigurationSourceView() {
                                 <Button
                                     type="button"
                                     onClick={runApply}
-                                    disabled={!canWrite || busy}
+                                    disabled={!isOperator || busy}
                                     title={
-                                        canWrite
+                                        isOperator
                                             ? undefined
-                                            : 'Your project role cannot change configuration'
+                                            : 'Only a platform operator may apply a config commit'
                                     }
                                 >
                                     <Upload aria-hidden />
                                     {applyMutation.isPending
                                         ? 'Applying…'
-                                        : `Apply ${plan.commit.shortSha}`}
+                                        : `Apply ${plan.commit.slice(0, 7)}`}
                                 </Button>
                                 {canRollback ? (
                                     <Button
                                         type="button"
                                         variant="outline"
                                         onClick={() => {
-                                            runRollback(plan.commit.sha)
+                                            if (selectedSha) {
+                                                runRollback(selectedSha)
+                                            }
                                         }}
-                                        disabled={!canWrite || busy}
+                                        disabled={!isOperator || busy}
+                                        title={
+                                            isOperator
+                                                ? undefined
+                                                : 'Only a platform operator may roll back configuration'
+                                        }
                                     >
                                         <RotateCcw aria-hidden />
                                         {rollbackMutation.isPending
                                             ? 'Rolling back…'
-                                            : `Roll back to ${plan.commit.shortSha}`}
+                                            : `Roll back to ${selectedSha.slice(0, 7)}`}
                                     </Button>
                                 ) : null}
                             </div>
@@ -481,6 +488,27 @@ export function DashboardProjectConfigurationSourceView() {
             </Card>
         </div>
     )
+}
+
+type ResultBanner =
+    | { kind: 'apply'; result: ConfigApplyResult }
+    | { kind: 'rollback'; result: ConfigRollbackResult }
+
+function describeTrustPolicy(policy: {
+    trustedSigners: readonly string[]
+    trustedAuthors: readonly string[]
+    allowUntrusted: boolean
+}): string {
+    if (policy.allowUntrusted) return 'open (untrusted allowed)'
+    const parts = [
+        policy.trustedSigners.length > 0
+            ? `${policy.trustedSigners.length} trusted signer(s)`
+            : null,
+        policy.trustedAuthors.length > 0
+            ? `${policy.trustedAuthors.length} trusted author(s)`
+            : null,
+    ].filter((part): part is string => part !== null)
+    return parts.length > 0 ? parts.join(' · ') : 'nothing is trusted'
 }
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
@@ -493,69 +521,178 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
 }
 
 function CommitSha({ sha }: { sha: string }) {
-    return <span className="font-mono text-xs">{sha}</span>
+    return <span className="font-mono text-xs">{sha.slice(0, 7)}</span>
 }
 
-function CommitHistory({
-    query,
-    selectedSha,
-    onSelect,
-}: {
-    query: ReturnType<typeof useConfigSourceHistory>
-    selectedSha: string | null
-    onSelect: (sha: string) => void
-}) {
-    if (query.isLoading) {
+function PlanChanges({ plan }: { plan: ConfigRepoProjectPlan | null }) {
+    if (!plan) {
         return (
             <p className="text-muted-foreground text-sm">
-                Reading commit history…
+                This project is not described by the selected commit.
             </p>
         )
     }
-    if (query.error) {
-        return (
-            <ReadError
-                error={query.error}
-                onRetry={() => {
-                    void query.refetch()
-                }}
-            />
-        )
-    }
-
-    const commits = query.data?.commits ?? []
-    if (commits.length === 0) {
+    if (plan.changes.length === 0) {
         return (
             <p className="text-muted-foreground text-sm">
-                The repository has no commits the API can show.
+                The commit changes nothing for this project.
+            </p>
+        )
+    }
+    return (
+        <ul className="space-y-2">
+            {plan.changes
+                .filter((change) => change.action !== 'unchanged')
+                .map((change) => (
+                    <li
+                        key={`${change.entity}:${change.name}:${change.action}`}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2 text-xs"
+                    >
+                        <span className="font-mono">
+                            {change.entity}:{change.name}
+                        </span>
+                        <span className="flex items-center gap-2">
+                            <span className="text-muted-foreground">
+                                {change.fields
+                                    .map((entry) => entry.field)
+                                    .join(', ')}
+                            </span>
+                            <Badge variant={actionTone(change.action)}>
+                                {change.action}
+                            </Badge>
+                        </span>
+                    </li>
+                ))}
+        </ul>
+    )
+}
+
+function actionTone(
+    action: ConfigRepoProjectPlan['changes'][number]['action']
+) {
+    if (action === 'create') return 'success-subtle' as const
+    if (action === 'remove') return 'danger-subtle' as const
+    if (action === 'update') return 'warning-subtle' as const
+    return 'neutral' as const
+}
+
+function PreviewNodes({ plan }: { plan: ConfigRepoProjectPlan }) {
+    const roots = plan.preview?.roots ?? []
+    if (roots.length === 0) {
+        return (
+            <p className="text-muted-foreground text-sm">
+                The plan resolved no preview topology.
+            </p>
+        )
+    }
+    return (
+        <div className="space-y-2">
+            <p className="text-sm font-medium">
+                Resolved preview topology (PROJ-164)
+            </p>
+            <ul className="space-y-1 text-xs">
+                {roots.map((root) => (
+                    <li key={root.service} className="rounded-md border px-3 py-2">
+                        <span className="font-mono">{root.service}</span>
+                        <ul className="text-muted-foreground mt-1 space-y-0.5">
+                            {root.nodes.map((node) => (
+                                <li
+                                    key={`${node.path}:${node.service}`}
+                                    className="flex flex-wrap items-center gap-2"
+                                >
+                                    <Badge variant="info-subtle">
+                                        {node.resolution}
+                                    </Badge>
+                                    <span className="font-mono">
+                                        {node.service}
+                                    </span>
+                                    {node.targetEnvironment ? (
+                                        <span>
+                                            → {node.targetEnvironment}
+                                        </span>
+                                    ) : null}
+                                </li>
+                            ))}
+                        </ul>
+                    </li>
+                ))}
+            </ul>
+        </div>
+    )
+}
+
+function RevisionHistory({
+    revisions,
+    isLoading,
+    error,
+    onRetry,
+    selectedSha,
+    onSelect,
+}: {
+    revisions: readonly ConfigRevision[]
+    isLoading: boolean
+    error: unknown
+    onRetry: () => void
+    selectedSha: string | null
+    onSelect: (sha: string) => void
+}) {
+    if (isLoading) {
+        return (
+            <p className="text-muted-foreground text-sm">
+                Reading revision history…
+            </p>
+        )
+    }
+    if (error) {
+        return <ReadError error={error} onRetry={onRetry} />
+    }
+    if (revisions.length === 0) {
+        return (
+            <p className="text-muted-foreground text-sm">
+                No commit has been applied yet.
             </p>
         )
     }
 
     return (
         <ul className="divide-y">
-            {commits.map((commit) => (
-                <li key={commit.sha}>
+            {revisions.map((revision) => (
+                <li key={revision.id}>
                     <button
                         type="button"
                         onClick={() => {
-                            onSelect(commit.sha)
+                            onSelect(revision.commit)
                         }}
-                        aria-pressed={selectedSha === commit.sha}
+                        aria-pressed={selectedSha === revision.commit}
                         className="hover:bg-muted/50 aria-pressed:bg-muted flex w-full flex-wrap items-center justify-between gap-2 px-1 py-2 text-left"
                     >
                         <span className="min-w-0 space-y-0.5">
-                            <span className="block truncate text-sm">
-                                {commit.message}
+                            <span className="block truncate text-sm font-mono">
+                                {revision.commit.slice(0, 7)}
+                                {revision.rollbackOf ? (
+                                    <span className="text-muted-foreground">
+                                        {' '}
+                                        replayed from{' '}
+                                        {revision.rollbackOf.slice(0, 7)}
+                                    </span>
+                                ) : null}
                             </span>
                             <span className="text-muted-foreground block text-xs">
-                                {commit.authorName} ·{' '}
-                                {formatCommitTime(commit.committedAt)}
+                                {revision.authorName} ·{' '}
+                                {formatCommitTime(revision.appliedAt)}
                             </span>
                         </span>
                         <span className="flex shrink-0 items-center gap-2">
-                            <SignatureBadge commit={commit} />
-                            <CommitSha sha={commit.shortSha} />
+                            <Badge
+                                variant={
+                                    revision.operation === 'rollback'
+                                        ? 'warning-subtle'
+                                        : 'success-subtle'
+                                }
+                            >
+                                {revision.operation}
+                            </Badge>
+                            <CommitSha sha={revision.commit} />
                         </span>
                     </button>
                 </li>
@@ -564,100 +701,12 @@ function CommitHistory({
     )
 }
 
-function SignatureBadge({ commit }: { commit: ConfigCommit }) {
-    if (commit.verified) {
-        return (
-            <Badge variant="success-subtle" className="gap-1">
-                <ShieldCheck aria-hidden />
-                verified
-            </Badge>
-        )
-    }
-    if (commit.signed) {
-        return (
-            <Badge variant="warning-subtle" className="gap-1">
-                <ShieldAlert aria-hidden />
-                signed
-            </Badge>
-        )
-    }
-    return <Badge variant="neutral">unsigned</Badge>
-}
-
-function DiffRow({ entry }: { entry: ConfigDiffEntry }) {
+function OperationResultBanner({ last }: { last: ResultBanner }) {
+    const { result } = last
     return (
-        <li className="rounded-md border px-3 py-2 text-xs">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-mono">{entry.field}</span>
-                <Badge
-                    variant={
-                        entry.kind === 'added'
-                            ? 'success-subtle'
-                            : entry.kind === 'removed'
-                              ? 'danger-subtle'
-                              : 'warning-subtle'
-                    }
-                >
-                    {entry.kind}
-                </Badge>
-            </div>
-            <p className="text-muted-foreground mt-1">
-                <span className="font-mono">{entry.live ?? '∅'}</span> →{' '}
-                <span className="font-mono">{entry.commit ?? '∅'}</span>
-            </p>
-        </li>
-    )
-}
-
-function PlanActionRow({ action }: { action: ConfigPlan['actions'][number] }) {
-    return (
-        <div className="rounded-md border px-3 py-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-sm">
-                    <span className="text-muted-foreground font-mono text-xs">
-                        {action.resource}
-                    </span>{' '}
-                    {action.summary}
-                </span>
-                <Badge
-                    variant={
-                        action.verb === 'create'
-                            ? 'success-subtle'
-                            : action.verb === 'delete'
-                              ? 'danger-subtle'
-                              : action.verb === 'update'
-                                ? 'warning-subtle'
-                                : 'neutral'
-                    }
-                >
-                    {action.verb}
-                </Badge>
-            </div>
-            {action.changes.length > 0 ? (
-                <ul className="text-muted-foreground mt-1 space-y-0.5 text-xs">
-                    {action.changes.map((change) => (
-                        <li key={change.field} className="font-mono">
-                            {change.field}:{' '}
-                            {change.secret ? '••••' : (change.from ?? '∅')} →{' '}
-                            {change.secret ? '••••' : (change.to ?? '∅')}
-                        </li>
-                    ))}
-                </ul>
-            ) : null}
-        </div>
-    )
-}
-
-function OperationResultBanner({ result }: { result: ConfigApplyResult }) {
-    const applied = result.status === 'applied'
-    return (
-        <Alert variant={applied ? 'default' : 'destructive'}>
+        <Alert variant={result.applied ? 'default' : 'destructive'}>
             <AlertTitle>
-                {applied
-                    ? 'Applied'
-                    : result.status === 'refused'
-                      ? 'Refused'
-                      : 'Failed'}
+                {result.applied ? 'Applied' : 'Refused'}
                 <span className="ml-2 font-mono text-xs">
                     {result.commit.slice(0, 7)}
                 </span>
@@ -666,7 +715,15 @@ function OperationResultBanner({ result }: { result: ConfigApplyResult }) {
                 {result.appliedAt
                     ? `At ${formatCommitTime(result.appliedAt)}. `
                     : ''}
-                {result.reason ?? 'The API accepted the operation.'}
+                {result.projects.length === 0
+                    ? 'No project needed a write.'
+                    : `${result.projects.reduce(
+                          (total, project) => total + project.applied.length,
+                          0
+                      )} change(s) written.`}
+                {last.kind === 'rollback'
+                    ? ` Rolled back to ${last.result.rolledBackTo.slice(0, 7)}.`
+                    : ''}
             </AlertDescription>
         </Alert>
     )
@@ -679,10 +736,10 @@ function ReadError({
     error: unknown
     onRetry: () => void
 }) {
-    if (isConfigSourceProcedureMissing(error)) {
+    if (isConfigRepoProcedureMissing(error)) {
         return (
             <p className="text-muted-foreground text-sm">
-                This read needs the config-source procedures, which the API does
+                This read needs the config-repo procedures, which the API does
                 not serve yet.
             </p>
         )
@@ -705,15 +762,23 @@ function ConfigSourceGap() {
     return (
         <Alert>
             <TriangleAlert aria-hidden />
-            <AlertTitle>Config repository backend is not available</AlertTitle>
+            <AlertTitle>Config repository backend is not mounted</AlertTitle>
             <AlertDescription>
                 <p>
-                    This surface is wired to the planned procedures below, but
-                    the API does not serve them yet (FEAT-160 backend). Nothing
-                    was applied, and no repository state is invented.
+                    The page is wired to the procedures the project service
+                    serves, but the BFF does not expose them yet. Nothing was
+                    applied, and no repository state is invented.
                 </p>
                 <ul className="mt-2 space-y-0.5 font-mono text-xs">
-                    {CONFIG_SOURCE_PROCEDURES.map((procedure) => (
+                    {[
+                        'configRepo.status',
+                        'configRepo.plan',
+                        'configRepo.drift',
+                        'configRepo.history',
+                        'configRepo.managed',
+                        'configRepo.apply',
+                        'configRepo.rollback',
+                    ].map((procedure) => (
                         <li key={procedure}>{procedure}</li>
                     ))}
                 </ul>

@@ -9,7 +9,10 @@ export const sendTestNotificationOutputSchema = z.object({
     total: z.number(),
     /** False when the service has no VAPID keypair (nothing was attempted). */
     configured: z.boolean(),
-    /** Why nothing was delivered, when `success` is 0. */
+    /**
+     * Why delivery did not fully succeed: the push service's answer (status + body),
+     * or why nothing could be attempted. Absent when every device accepted the message.
+     */
     reason: z.string().optional(),
 })
 

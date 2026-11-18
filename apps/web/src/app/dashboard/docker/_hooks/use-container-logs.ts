@@ -206,6 +206,14 @@ export function useContainerLogs({
         isConnecting: snapshotQuery.isLoading && liveLogs.length === 0,
         error: snapshotQuery.error,
         refetch: snapshotQuery.refetch,
+        /** The live tail dropped; the buffered lines stay, the banner offers a reconnect. */
+        streamError:
+            streamingEnabled && streamQuery.isError
+                ? streamQuery.error
+                : null,
+        reconnectStream: () => {
+            void streamQuery.refetch()
+        },
         timeRange: { start: timeRangeStart, end: timeRangeEnd },
         toggleStreaming,
         reset,

@@ -108,7 +108,7 @@ This document is the authoritative, exhaustive inventory of every feature the pl
 | Environment metadata (serviceCount, deploymentCount, tags)                       | 🟡     | v1: `metadata` JSONB column on env entity; not in v3                                                |
 | Per-variable live vs. requires-rebuild mode                                      | 🔴     | Not yet modeled in schema                                                                           |
 | Per-service environment variable override                                        | 🟡     | Schema supports, full override resolution not wired                                                 |
-| Config-as-code (`deployer.yaml` bidirectional sync)                              | 🔴     | Planned                                                                                             |
+| Config-as-code (`deployer.yaml`)                                                 | ✅     | Manifest `plan`/`apply`/`generate`/`drift` + git-backed config repo (`/config-repo/*`: commit plan, apply, rollback, drift, history, managed fields). One-way on write; UI read-only for file-managed fields |
 | Secrets encryption at rest (AES-256-GCM)                                         | ✅     | `encryptedText` Drizzle custom type on credentials fields                                           |
 | Vault / Infisical secrets backend (enterprise)                                   | 🔴     | Planned                                                                                             |
 
@@ -1622,7 +1622,7 @@ Based on the status above, here is the recommended sequencing to reach a genuine
 64. MFA (TOTP)
 65. Canary / blue-green deploy strategies
 66. Scale-to-zero + wake-on-access for previews
-67. Config-as-code (`deployer.yaml` bidirectional sync)
+67. Config-as-code PR write-back (generated manifest → pull request; the plan/apply half already exists)
 68. `deployer` CLI
 69. Audit log
 70. Vault / Infisical integration

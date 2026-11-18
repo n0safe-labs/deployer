@@ -2,12 +2,14 @@
 
 import { useMemo, useState } from 'react'
 
-import type { DockerContainer } from '@deployer/contracts-entities'
+import type {
+    DockerContainer,
+    DockerContainerMetricPoint,
+} from '@deployer/contracts-entities'
 
 import { useDockerContainerEventsStream } from '@/domains/docker/hooks'
 
 import {
-    buildBaseMetrics,
     buildMetricChartData,
     METRIC_HISTORY_LIMIT,
     summarizeMetrics,
@@ -28,10 +30,13 @@ interface UseContainerMetricsParams {
     ) => boolean
 }
 
-/** Live CPU/memory/network series for the overview tab, seeded with a flat baseline. */
+/**
+ * Live CPU/memory/network series for the overview tab. Only real `metrics`
+ * events are plotted — there is no seeded baseline, so an empty chart means no
+ * sample has arrived yet, not "0%".
+ */
 export function useContainerMetrics({
     id,
-    detail,
     enabled,
     matchesTarget,
 }: UseContainerMetricsParams) {
@@ -56,16 +61,10 @@ export function useContainerMetrics({
     const stream = useDockerContainerEventsStream(input, options)
     const event = stream.event ?? null
 
-    const baseMetrics = useMemo(
-        () => (detail ? buildBaseMetrics(detail) : []),
-        [detail]
-    )
-    const [liveMetrics, setLiveMetrics] = useState(baseMetrics)
+    const [liveMetrics, setLiveMetrics] = useState<
+        DockerContainerMetricPoint[]
+    >([])
     const [lastMetricAt, setLastMetricAt] = useState<string | null>(null)
-
-    useOnDepsChange([baseMetrics], () => {
-        setLiveMetrics(baseMetrics)
-    })
 
     useOnDepsChange([event, matchesTarget], () => {
         if (event?.action !== 'metrics') return
@@ -88,6 +87,7 @@ export function useContainerMetrics({
     useOnDepsChange(
         [id],
         () => {
+            setLiveMetrics([])
             setLastMetricAt(null)
         },
         false
@@ -102,5 +102,10 @@ export function useContainerMetrics({
         [liveMetrics]
     )
 
-    return { metricSummary, metricChartData, lastMetricAt }
+    return {
+        metricSummary,
+        metricChartData,
+        lastMetricAt,
+        hasSamples: liveMetrics.length > 0,
+    }
 }

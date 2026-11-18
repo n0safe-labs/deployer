@@ -106,7 +106,7 @@ export type CommonOperators = {
     between(column: AnyColumn): SQL
 }
 
-function createCommonOperators(value: unknown): CommonOperators {
+export function createCommonOperators(value: unknown): CommonOperators {
     return {
         eq: (col) => eq(col, value),
         neq: (col) => ne(col, value),
@@ -352,6 +352,18 @@ export function listBuilder<TFilter extends Record<string, unknown>>(
          */
         filter(resolvers: FilterResolvers<TFilter>) {
             _where = resolveFilter(filterData, resolvers)
+            return self
+        },
+
+        /**
+         * Set a pre-resolved WHERE clause.
+         *
+         * The generic list executor (`runListQuery`) builds the condition from
+         * the contract's own spec, then reuses this builder for ordering,
+         * pagination and the data+count round trip.
+         */
+        where(condition: SQL | undefined) {
+            _where = condition
             return self
         },
 

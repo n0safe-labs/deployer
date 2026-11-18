@@ -50,7 +50,15 @@ export function DashboardProjectOverviewView() {
     const projectId = params.projectId || ''
 
     const projectQuery = useProject(projectId)
-    const servicesQuery = useServiceList({ query: { limit: 100, offset: 0 } })
+    const servicesQuery = useServiceList({
+        query: {
+            filter: {
+                projectId: { operator: 'eq' as const, value: projectId },
+            },
+            limit: 100,
+            offset: 0,
+        },
+    })
     const environmentsQuery = useProjectEnvironments(projectId)
     const deploymentsQuery = useDeploymentList({
         query: {
@@ -71,8 +79,11 @@ export function DashboardProjectOverviewView() {
         [servicesQuery.data, projectId]
     )
     const serviceNames = useMemo(
-        () => new Map(services.map((s) => [s.id, s.name])),
-        [services]
+        () =>
+            new Map(
+                (servicesQuery.data?.data ?? []).map((s) => [s.id, s.name])
+            ),
+        [servicesQuery.data]
     )
     const environments = environmentsQuery.data?.environments ?? []
     const deployments = useMemo(
@@ -162,11 +173,15 @@ export function DashboardProjectOverviewView() {
                 <StatStripItem
                     label="Services"
                     value={
-                        servicesQuery.isLoading ? undefined : services.length
+                        servicesQuery.isLoading || servicesQuery.isError
+                            ? undefined
+                            : services.length
                     }
                     hint={
-                        servicesQuery.isLoading
-                            ? 'loading'
+                        servicesQuery.isLoading || servicesQuery.isError
+                            ? servicesQuery.isError
+                                ? 'unavailable'
+                                : 'loading'
                             : `${String(activeServices)} switched on`
                     }
                 />

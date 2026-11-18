@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vitest'
 
-import { auditController, type AccessAudit } from '@deployer/nest-effect'
+import {
+    auditController,
+    controllerDeclarations,
+    type AccessAudit,
+} from '@deployer/nest-effect'
 import { projectServiceContract } from '@deployer/project-contracts'
+import {
+    readDeclarationViolations,
+    requiredPermissions,
+} from '@deployer/shared/core/authz/declaration-rules'
+
 
 import { ConfigRepoController } from './modules/config-repo/controllers/config-repo.controller'
 import { ProjectController } from './modules/project/controllers/project.controller'
@@ -9,6 +18,7 @@ import { ProjectDomainController } from './modules/domain/controllers/project-do
 import { ServiceDomainController } from './modules/domain/controllers/service-domain.controller'
 import { ManifestController } from './modules/manifest/controllers/manifest.controller'
 import { ServiceController } from './modules/service/controllers/service.controller'
+import { TemplateController } from './modules/template/controllers/template.controller'
 
 /**
  * Every procedure this service exposes declares what it requires (`AUTHZ-012`, `SEC-064`).
@@ -22,6 +32,9 @@ const configRepo = auditController(new ConfigRepoController(), 'configRepo')
 const project = auditController(new ProjectController(), 'project')
 const service = auditController(new ServiceController(), 'service')
 const manifest = auditController(new ManifestController(), 'manifest')
+// The template catalogue is served from `@deployer/bff-contracts`, so it is not a key of `projectServiceContract`; it is
+// still this service's surface and must declare like the rest.
+const template = auditController(new TemplateController(), 'template')
 const domain: AccessAudit = (() => {
     const audits = [
         auditController(new ProjectDomainController(), 'domain'),
@@ -47,8 +60,16 @@ const audited = new Map<string, AccessAudit>([
 describe('project authz declarations', () => {
     it('declares access on every procedure it mounts', () => {
         expect(
-            [...audited.values()].flatMap((audit) => audit.undeclared)
+            [...audited.values(), template].flatMap(
+                (audit) => audit.undeclared
+            )
         ).toEqual([])
+    })
+
+    it('declares on the template catalogue too', () => {
+        expect(template.declared).toHaveLength(18)
+        expect(template.delegated).toEqual([])
+        expect(template.publicSurface).toEqual([])
     })
 
     it('keeps the converted surface whole: a dropped method fails here before the boot does', () => {
@@ -88,6 +109,18 @@ describe('project authz declarations', () => {
             'service.list',
             'service.streamQuery',
         ])
+    })
+
+    it('gates a preview of a destructive action as a read', () => {
+        // `deletionImpact` reports what removing a service would touch; requiring `service:delete` would gate a read
+        // behind a write.
+        expect(
+            readDeclarationViolations(
+                requiredPermissions(
+                    controllerDeclarations(new ServiceController(), 'service')
+                )
+            )
+        ).toEqual([])
     })
 
     it('accounts for every namespace the service binds', () => {

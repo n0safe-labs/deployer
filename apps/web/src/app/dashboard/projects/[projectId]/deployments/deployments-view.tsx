@@ -12,10 +12,12 @@ import {
     ScrollText,
     Pause,
 } from 'lucide-react'
+import Link from 'next/link'
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { z } from 'zod/v4'
 
+import { DEPLOYMENT_ENVIRONMENT_VALUES } from '@deployer/contracts-common'
 import {
     Alert,
     AlertDescription,
@@ -39,6 +41,7 @@ import {
     DialogTitle,
     DialogTrigger,
 } from '@n0safe-labs/ui/components/shadcn/dialog'
+import { Input } from '@n0safe-labs/ui/components/shadcn/input'
 import { Label } from '@n0safe-labs/ui/components/shadcn/label'
 import {
     Select,
@@ -100,16 +103,22 @@ import {
     isEnvironmentPaused,
 } from '../../_utils/environment-deployability'
 import { buildTriggerSource } from '../../_utils/trigger-source'
+import { deploymentDetailsHref } from '../../../deployments/_components/deployments-table'
 import { useProjectDetail } from '../_hooks/use-project-detail'
 import { useDeploymentFilters } from '../_hooks/use-project-filters'
+import { InlineError } from '../../_components/workload/WorkloadStates'
 import { formatDate, shortId } from '../_utils/helpers'
+import {
+    filterDeployments,
+    sortDeployments,
+} from '../../_utils/deployment-list'
 import { rollbackCandidatesFor } from './_utils/rollback-candidates'
 
 /** The manual-trigger form: a service and one of the environment names the API accepts. */
 const triggerSchema = z.object({
     serviceId: z.string().min(1, 'Select a service'),
-    // The deployment API accepts these four targets; the form offers the project's
-    // own environment names, so an unknown one is rejected here rather than at the API.
+    // The deployment API accepts only these canonical targets (the
+    // `deployment_environment` enum), so the form offers exactly them.
     environment: z.enum(['development', 'preview', 'production', 'staging']),
 })
 
@@ -118,6 +127,8 @@ export function ProjectDeploymentsView() {
         projectId,
         deployments,
         deploymentsUpdatedAt,
+        deploymentsLoading,
+        deploymentsError,
         isLoading,
         error,
         refetchDeployments,
@@ -134,7 +145,13 @@ export function ProjectDeploymentsView() {
     const retryDeployment = useRetryDeployment()
     const deleteDeployment = useDeleteDeployment()
     const { data: servicesData } = useServiceList({
-        query: { limit: 100, offset: 0 },
+        query: {
+            filter: {
+                projectId: { operator: 'eq' as const, value: projectId },
+            },
+            limit: 100,
+            offset: 0,
+        },
     })
     const { data: environmentsData } = useProjectEnvironments(projectId)
 
@@ -159,6 +176,20 @@ export function ProjectDeploymentsView() {
         [projectEnvironments]
     )
 
+    /**
+     * The trigger contract accepts only the canonical deployment environments
+     * (`deployment_environment` enum), not a project's free-form environment
+     * names. Offer exactly those, reusing the project row for pause state when
+     * one exists.
+     */
+    const targetEnvironments = useMemo(
+        () =>
+            DEPLOYMENT_ENVIRONMENT_VALUES.map(
+                (name) => environmentsByName.get(name) ?? { id: name, name }
+            ),
+        [environmentsByName]
+    )
+
     // ── Service filter state (not URL-synced — derived per project) ──
     const [serviceFilter, setServiceFilter] = useState('all')
 
@@ -171,24 +202,30 @@ export function ProjectDeploymentsView() {
     }, [servicesData, projectId])
 
     // ── Filter state ────────────────────────────────────────────────
+    // Every service of the project, sub-services included: a run of a
+    // sub-service must be named, not shown as a UUID. The trigger/filter
+    // selectors still use `localServices` (top-level only).
+    const serviceNames = useMemo(
+        () => new Map((servicesData?.data ?? []).map((s) => [s.id, s.name])),
+        [servicesData]
+    )
     const filteredDeployments = useMemo(() => {
-        if (deployments.length === 0) return []
-        let result = deployments
-        if (filters.status !== 'all') {
-            result = result.filter(
-                (d) => d.status.toLowerCase() === filters.status
-            )
-        }
-        if (filters.environment && filters.environment !== 'all') {
-            result = result.filter(
-                (d) => d.environment.toLowerCase() === filters.environment
-            )
-        }
-        if (serviceFilter && serviceFilter !== 'all') {
-            result = result.filter((d) => d.serviceId === serviceFilter)
-        }
-        return result
-    }, [deployments, filters, serviceFilter])
+        const nameOf = (id: string) => serviceNames.get(id) ?? ''
+        return sortDeployments(
+            filterDeployments(
+                deployments,
+                {
+                    search: filters.q,
+                    status: filters.status,
+                    environment: filters.environment,
+                    serviceId: serviceFilter,
+                },
+                nameOf
+            ),
+            'newest',
+            nameOf
+        )
+    }, [deployments, filters, serviceFilter, serviceNames])
 
     // Distinct environments present in this project's deployments
     const availableEnvironments = useMemo(() => {
@@ -333,8 +370,8 @@ export function ProjectDeploymentsView() {
     // ── Retry ───────────────────────────────────────────────────────
     const handleRetry = async (id: string) => {
         try {
-            await retryDeployment.mutateAsync({ params: { id } })
-            const copy = restartToastCopy({ id })
+            const result = await retryDeployment.mutateAsync({ params: { id } })
+            const copy = restartToastCopy({ id: result.retryDeploymentId })
             toast.success(copy.title, { description: copy.description })
         } catch (err) {
             toast.error('Failed to retry', {
@@ -469,47 +506,29 @@ export function ProjectDeploymentsView() {
                                                     <SelectValue />
                                                 </SelectTrigger>
                                                 <SelectContent>
-                                                    {projectEnvironments.length ===
-                                                    0 ? (
-                                                        <SelectItem
-                                                            value="__none__"
-                                                            disabled
-                                                        >
-                                                            No environments
-                                                            defined
-                                                        </SelectItem>
-                                                    ) : (
-                                                        projectEnvironments.map(
-                                                            (env) => (
-                                                                <SelectItem
-                                                                    key={env.id}
-                                                                    value={
-                                                                        env.name
-                                                                    }
-                                                                    className="capitalize"
-                                                                >
-                                                                    <span className="inline-flex items-center gap-2">
-                                                                        {
-                                                                            env.name
-                                                                        }
-                                                                        {env.kind
-                                                                            ? ` · ${env.kind}`
-                                                                            : ''}
-                                                                        {isEnvironmentPaused(
-                                                                            env
-                                                                        ) ? (
-                                                                            <Badge
-                                                                                variant="secondary"
-                                                                                className="text-[10px]"
-                                                                            >
-                                                                                {
-                                                                                    PAUSED_ENVIRONMENT.badge
-                                                                                }
-                                                                            </Badge>
-                                                                        ) : null}
-                                                                    </span>
-                                                                </SelectItem>
-                                                            )
+                                                    {targetEnvironments.map(
+                                                        (env) => (
+                                                            <SelectItem
+                                                                key={env.id}
+                                                                value={env.name}
+                                                                className="capitalize"
+                                                            >
+                                                                <span className="inline-flex items-center gap-2">
+                                                                    {env.name}
+                                                                    {isEnvironmentPaused(
+                                                                        env
+                                                                    ) ? (
+                                                                        <Badge
+                                                                            variant="secondary"
+                                                                            className="text-[10px]"
+                                                                        >
+                                                                            {
+                                                                                PAUSED_ENVIRONMENT.badge
+                                                                            }
+                                                                        </Badge>
+                                                                    ) : null}
+                                                                </span>
+                                                            </SelectItem>
                                                         )
                                                     )}
                                                 </SelectContent>
@@ -611,8 +630,25 @@ export function ProjectDeploymentsView() {
                     </Dialog>
                 </CardHeader>
                 <CardContent>
-                    {/* Filter bar — status / environment / service */}
+                    {/* Filter bar — search / status / environment / service */}
                     <div className="mb-4 flex flex-wrap items-center gap-3">
+                        <div className="grid gap-1.5">
+                            <Label
+                                htmlFor="project-deployments-search"
+                                className="text-muted-foreground text-[11px]"
+                            >
+                                Search
+                            </Label>
+                            <Input
+                                id="project-deployments-search"
+                                value={filters.q}
+                                onChange={(event) => {
+                                    setFilters({ q: event.target.value })
+                                }}
+                                placeholder="Service, initiator or run id"
+                                className="h-8 w-56"
+                            />
+                        </div>
                         <div className="grid gap-1.5">
                             <Label className="text-muted-foreground text-[11px]">
                                 Status
@@ -630,8 +666,8 @@ export function ProjectDeploymentsView() {
                                     <SelectItem value="all">
                                         All statuses
                                     </SelectItem>
-                                    <SelectItem value="running">
-                                        Running
+                                    <SelectItem value="in-progress">
+                                        In progress
                                     </SelectItem>
                                     <SelectItem value="success">
                                         Success
@@ -697,7 +733,8 @@ export function ProjectDeploymentsView() {
                                 </SelectContent>
                             </Select>
                         </div>
-                        {(filters.status !== 'all' ||
+                        {(filters.q.trim() !== '' ||
+                            filters.status !== 'all' ||
                             filters.environment !== 'all' ||
                             serviceFilter !== 'all') && (
                             <Button
@@ -706,6 +743,7 @@ export function ProjectDeploymentsView() {
                                 className="mt-4 h-8"
                                 onClick={() => {
                                     setFilters({
+                                        q: '',
                                         status: 'all',
                                         environment: 'all',
                                     })
@@ -717,17 +755,38 @@ export function ProjectDeploymentsView() {
                         )}
                     </div>
 
-                    {filteredDeployments.length === 0 ? (
+                    {deploymentsLoading ? (
+                        <p
+                            role="status"
+                            className="text-muted-foreground text-sm"
+                        >
+                            Loading deployments…
+                        </p>
+                    ) : deploymentsError ? (
+                        <InlineError
+                            title="Could not load deployments"
+                            error={deploymentsError}
+                            onRetry={() => void refetchDeployments()}
+                        />
+                    ) : filteredDeployments.length === 0 ? (
                         /*
               Two different facts, previously told the same way. Filtering to a
               service with no deploys showed "No deployments yet — trigger a
               deployment to get started", which is false: deployments exist,
               you just filtered them out.
             */
+                        filters.q.trim() !== '' ||
+                        filters.status !== 'all' ||
+                        filters.environment !== 'all' ||
                         serviceFilter !== 'all' ? (
                             <FilteredEmptyState
-                                label="No deployments for this service."
+                                label="No deployment matches these filters."
                                 onClear={() => {
+                                    setFilters({
+                                        q: '',
+                                        status: 'all',
+                                        environment: 'all',
+                                    })
                                     setServiceFilter('all')
                                 }}
                             />
@@ -771,7 +830,20 @@ export function ProjectDeploymentsView() {
                                     return (
                                         <TableRow key={dep.id}>
                                             <TableCell className="font-mono text-xs">
-                                                {displayId}
+                                                <Link
+                                                    href={deploymentDetailsHref(
+                                                        {
+                                                            projectId,
+                                                            serviceId:
+                                                                dep.serviceId,
+                                                            deploymentId:
+                                                                dep.id,
+                                                        }
+                                                    )}
+                                                    className="hover:underline"
+                                                >
+                                                    {displayId}
+                                                </Link>
                                             </TableCell>
                                             <TableCell>
                                                 <StatusBadge
@@ -811,7 +883,16 @@ export function ProjectDeploymentsView() {
                                                 </span>
                                             </TableCell>
                                             <TableCell>
-                                                {dep.serviceId}
+                                                {serviceNames.get(
+                                                    dep.serviceId
+                                                ) ?? (
+                                                    <span
+                                                        className="text-muted-foreground"
+                                                        title={dep.serviceId}
+                                                    >
+                                                        Service unavailable
+                                                    </span>
+                                                )}
                                             </TableCell>
                                             <TableCell className="text-muted-foreground text-xs">
                                                 {formatDate(dep.createdAt)}
@@ -859,7 +940,11 @@ export function ProjectDeploymentsView() {
                                                                     true
                                                                 )
                                                             }}
-                                                            title="Cancel"
+                                                            title={
+                                                                canCancel
+                                                                    ? 'Cancel'
+                                                                    : 'Requires the deployment:cancel permission'
+                                                            }
                                                             aria-label={`Cancel deployment ${displayId}`}
                                                         >
                                                             <XCircle className="size-3.5" />
@@ -886,7 +971,11 @@ export function ProjectDeploymentsView() {
                                                                     true
                                                                 )
                                                             }}
-                                                            title="Rollback"
+                                                            title={
+                                                                canRollback
+                                                                    ? 'Rollback'
+                                                                    : 'Requires the deployment:rollback permission'
+                                                            }
                                                             aria-label={`Roll back deployment ${displayId}`}
                                                         >
                                                             <RotateCcw className="size-3.5" />
@@ -905,7 +994,11 @@ export function ProjectDeploymentsView() {
                                                                     dep.id
                                                                 )
                                                             }}
-                                                            title="Retry"
+                                                            title={
+                                                                canDeploy
+                                                                    ? 'Retry'
+                                                                    : 'Requires the deployment:create permission'
+                                                            }
                                                             aria-label={`Retry deployment ${displayId}`}
                                                         >
                                                             <Play className="size-3.5" />
@@ -921,7 +1014,7 @@ export function ProjectDeploymentsView() {
                                                                 size="icon"
                                                                 className="size-7"
                                                                 disabled={
-                                                                    !canRollback
+                                                                    !canDeploy
                                                                 }
                                                                 onClick={() => {
                                                                     setDeleteId(
@@ -931,7 +1024,11 @@ export function ProjectDeploymentsView() {
                                                                         true
                                                                     )
                                                                 }}
-                                                                title="Delete"
+                                                                title={
+                                                                    canDeploy
+                                                                        ? 'Delete'
+                                                                        : 'Requires the deployment:create permission'
+                                                                }
                                                                 aria-label={`Delete deployment ${displayId}`}
                                                             >
                                                                 <Trash2 className="size-3.5" />

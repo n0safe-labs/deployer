@@ -43,11 +43,17 @@ import {
     createSortingConfigSchema,
     createFilteringConfigSchema,
     createSearchConfigSchema,
+    getConfig,
     ALL_FILTER_OPERATORS,
     type QueryBuilder,
     type QueryConfig,
     type FieldFilterConfig,
+    type FilteringConfig,
     type FilterOperator,
+    type PaginationConfig,
+    type SearchConfig,
+    type SortingConfig,
+    type ZodSchemaWithConfig,
 } from '@deployer/orpc-utils/operations/zod/utils/index'
 import type {
     ComputeInputSchema,
@@ -119,23 +125,70 @@ function isSchemaWithOperators(
 function isExistingFieldFilterConfig(
     field: BuilderFilterField
 ): field is FieldFilterConfig {
-    // ZodFieldFilterConfig has 'type', BaseFieldFilterConfig has 'operators' but not 'schema'
+    // ZodFieldFilterConfig has 'type', BaseFieldFilterConfig has 'operators'
+    // but not 'schema'. `{ schema, operators }` is the shorthand handled above.
     return 'type' in field || ('operators' in field && !('schema' in field))
 }
 
 /**
- * Normalize a BuilderFilterField to FieldFilterConfig
+ * Normalize a BuilderFilterField to FieldFilterConfig, KEEPING the value schema.
+ *
+ * The schema is what makes the generated input validate `{ operator, value }`
+ * instead of accepting anything; dropping it (the previous behaviour) left the
+ * contract's runtime validation weaker than its TypeScript type.
  */
 function normalizeFilterField(field: BuilderFilterField): FieldFilterConfig {
     if (isSchemaWithOperators(field)) {
-        // Convert { schema, operators } → BaseFieldFilterConfig (just operators)
-        return { operators: [...field.operators] }
+        return { operators: [...field.operators], schema: field.schema }
     }
     if (isExistingFieldFilterConfig(field)) {
         return field
     }
-    // Bare ZodType → use all operators
-    return { operators: [...ALL_FILTER_OPERATORS] }
+    // Bare ZodType → use all operators, validate against itself.
+    return { operators: [...ALL_FILTER_OPERATORS], schema: field }
+}
+
+/**
+ * The filter fields a list config advertises, as a runtime map.
+ *
+ * Derived from the same builder that produces the contract, so the persistence
+ * layer can consume it instead of restating the fields and their operators.
+ */
+type FilterFieldsOf<TConfig extends QueryConfig> =
+    NonNullable<TConfig['filtering']> extends ZodSchemaWithConfig<
+        infer TFiltering
+    >
+        ? TFiltering extends FilteringConfig<infer TFields>
+            ? TFields
+            : Record<string, FieldFilterConfig>
+        : Record<string, FieldFilterConfig>
+
+/** The sortable field literals a list config advertises. */
+type SortFieldsOf<TConfig extends QueryConfig> =
+    NonNullable<TConfig['sorting']> extends ZodSchemaWithConfig<infer TSorting>
+        ? TSorting extends { fields: infer TFields extends readonly string[] }
+            ? TFields
+            : readonly string[]
+        : readonly string[]
+
+/**
+ * Everything a list query declares, at runtime AND in the type system.
+ *
+ * This is the single source of truth shared by the contract (`buildConfig`) and
+ * the persistence layer (`runListQuery` in `@deployer/shared`): a filter field
+ * added here must be mapped to a column (or a custom resolver) there, and the
+ * advertised operators are the ones the executor implements.
+ */
+export type ListQuerySpec<TConfig extends QueryConfig = QueryConfig> = {
+    readonly filters: FilterFieldsOf<TConfig>
+    readonly sortFields: SortFieldsOf<TConfig>
+    readonly defaultSortField: SortFieldsOf<TConfig>[number] | undefined
+    readonly defaultSortDirection: 'asc' | 'desc'
+    readonly pagination: {
+        readonly defaultLimit: number
+        readonly maxLimit: number
+    }
+    readonly searchFields: readonly string[]
 }
 
 /**
@@ -330,6 +383,43 @@ export class ListOperationBuilder<
      */
     buildConfig(): TConfig {
         return this.queryBuilder.getConfig()
+    }
+
+    /**
+     * The runtime spec for this list: filter fields + operators, sortable
+     * fields, defaults and pagination bounds.
+     *
+     * Pass it to `runListQuery(...)` from `@deployer/shared` (or any other
+     * consumer) so the database side cannot drift from the contract.
+     */
+    buildSpec(): ListQuerySpec<TConfig> {
+        const config = this.queryBuilder.getConfig()
+        const filtering = config.filtering
+            ? getConfig<FilteringConfig>(config.filtering as z.ZodType)
+            : undefined
+        const sorting = config.sorting
+            ? getConfig<SortingConfig>(config.sorting as z.ZodType)
+            : undefined
+        const pagination = config.pagination
+            ? getConfig<PaginationConfig>(config.pagination as z.ZodType)
+            : undefined
+        const search = config.search
+            ? getConfig<SearchConfig>(config.search as z.ZodType)
+            : undefined
+
+        return {
+            filters: (filtering?.fields ?? {}) as FilterFieldsOf<TConfig>,
+            sortFields: (sorting?.fields ?? []) as unknown as SortFieldsOf<TConfig>,
+            defaultSortField: sorting?.defaultField as
+                | SortFieldsOf<TConfig>[number]
+                | undefined,
+            defaultSortDirection: sorting?.defaultDirection ?? 'asc',
+            pagination: {
+                defaultLimit: pagination?.defaultLimit ?? 10,
+                maxLimit: pagination?.maxLimit ?? 100,
+            },
+            searchFields: search?.searchableFields ?? [],
+        }
     }
 
     /**

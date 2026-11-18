@@ -29,7 +29,6 @@ import type {
 import { platformOverlayForPrefix } from '@deployer/docker'
 import {
     DockerEngine,
-    resolveRegistryAuth,
     type DockerEngineShape,
 } from '@deployer/docker'
 import { toDockerServiceSpec } from '@deployer/docker'
@@ -40,8 +39,8 @@ import { SwarmCluster, type SwarmClusterShape } from '@deployer/swarm'
 
 import { attempt } from '../../../core/effects'
 import { RuntimeConflict } from '../../../core/runtime.errors'
-import { registryCredentials } from '../../deployment/builders/registry-config'
 import { resolveContainerImage } from '../base/container-image.guard'
+import { RegistryCredentials } from '../registry-credentials.service'
 import { RunnerEnvPort } from '../runners.ports'
 
 import {
@@ -63,7 +62,11 @@ import type {
 const RUNNER_TYPE = 'swarm' as const
 
 /** What the swarm runner reads from the Effect context while it runs. */
-export type SwarmRunnerServices = DockerEngine | SwarmCluster | RunnerEnvPort
+export type SwarmRunnerServices =
+    | DockerEngine
+    | SwarmCluster
+    | RunnerEnvPort
+    | RegistryCredentials
 
 /** The swarm runner also manages the services it deployed (SW-027). */
 export type SwarmRuntimeRunnerShape =
@@ -401,9 +404,9 @@ export class SwarmRuntimeRunner extends Context.Service<
                 // The digest reference the builder returned is what every node pulls;
                 // the credential is forwarded as `X-Registry-Auth` on apply so a node
                 // that never built the image can still fetch it.
-                const registryAuth = resolveRegistryAuth(
-                    containerImage,
-                    registryCredentials()
+                const credentials = yield* RegistryCredentials
+                const registryAuth = yield* credentials.authForImage(
+                    containerImage
                 )
 
                 const managedLabels: Record<string, string> = {

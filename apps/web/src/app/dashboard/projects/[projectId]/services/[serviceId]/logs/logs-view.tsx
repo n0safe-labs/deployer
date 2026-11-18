@@ -3,10 +3,8 @@
 import { useMemo, useState } from 'react'
 
 import { PageSkeleton } from '@/components/dashboard/Skeletons'
-import {
-    useDockerContainerList,
-    useDockerDeploymentList,
-} from '@/domains/docker/hooks'
+import { useDeploymentList } from '@/domains/deployment/hooks'
+import { useDockerContainerList } from '@/domains/docker/hooks'
 import { AuthDashboardProjectsProjectIdServicesServiceIdLogs } from '@/routes'
 import { useParams } from '@/routes/hooks'
 
@@ -17,19 +15,16 @@ import {
 
 import { ServiceEventsTab } from './_components/service-events-tab'
 import { ServiceOutputTab } from './_components/service-output-tab'
+import {
+    serviceContainersInput,
+    serviceDeploymentsInput,
+} from './_utils/log-queries'
 
 import type {
     DeploymentLite,
     DockerContainerLite,
 } from './_utils/service-activity'
 import type { ReactNode } from 'react'
-
-export const LIST_INPUT = {
-    query: {
-        limit: 300,
-        offset: 0,
-    },
-} as const
 
 type LogsTab = 'output' | 'events'
 
@@ -53,13 +48,13 @@ export function DashboardServiceLogsView() {
         isLoading: deploymentLoading,
         error: deploymentError,
         refetch: refetchDeployments,
-    } = useDockerDeploymentList(LIST_INPUT)
+    } = useDeploymentList(serviceDeploymentsInput(serviceId))
     const {
         data: containerData,
         isLoading: containerLoading,
         error: containerError,
         refetch: refetchContainers,
-    } = useDockerContainerList(LIST_INPUT)
+    } = useDockerContainerList(serviceContainersInput(projectId, serviceId))
 
     const containers = useMemo(
         () =>

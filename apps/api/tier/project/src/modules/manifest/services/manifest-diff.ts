@@ -23,6 +23,7 @@ import {
 import type { ProjectManifestLock } from '@/modules/project/services/project.service'
 import type { TopologyServiceRecord } from '@/modules/service/services/preview-topology.resolver'
 import { resolvePreviewTopology } from '@/modules/service/services/preview-topology.resolver'
+import { MASKED_ENV_VALUE } from '@/modules/service/services/env-secrets'
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Canonical values and hashing
@@ -1254,7 +1255,12 @@ export function generateManifest(
             for (const [key, value] of Object.entries(
                 service.environmentVariables ?? {}
             )) {
-                env[key] = envValues === 'literal' ? value : { sync: false }
+                // A masked value means the key is a secret: emitting the
+                // sentinel as a literal would overwrite the real value on apply.
+                env[key] =
+                    envValues === 'literal' && value !== MASKED_ENV_VALUE
+                        ? value
+                        : { sync: false }
             }
 
             return {

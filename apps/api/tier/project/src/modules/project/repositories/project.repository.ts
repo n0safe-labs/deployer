@@ -6,7 +6,6 @@ import {
     count,
     desc,
     eq,
-    ilike,
     inArray,
     isNull,
     or,
@@ -29,8 +28,15 @@ import {
 } from '@deployer/nest-schema/global/project/environment'
 import { deployments } from '@deployer/nest-schema/global/runtime/deployment'
 import { localEventOutbox } from '@deployer/nest-schema/global/runtime/runtime'
-import type { ProjectListInput } from '@deployer/project-contracts/modules/project/list'
-import { listBuilder } from '@deployer/shared/core/utils/drizzle-filter.utils'
+import {
+    projectListSpec,
+    type ProjectListInput,
+} from '@deployer/project-contracts/modules/project/list'
+import {
+    createListQuery,
+    type SpecFilterTargets,
+    type SpecSortColumns,
+} from '@deployer/shared/core/utils/drizzle-list-query'
 
 import { DatabasePort } from '@project/core/database/database.port'
 import { ProjectDb } from '@project/core/database/project-db'
@@ -110,6 +116,14 @@ function outboxRow(
     }
 }
 
+const PROJECT_SORT_COLUMNS: SpecSortColumns<typeof projectListSpec> = {
+    createdAt: projects.createdAt,
+    name: projects.name,
+    updatedAt: projects.updatedAt,
+}
+
+const runProjectList = createListQuery(projectListSpec)
+
 /** Drizzle implementation of the projects aggregate. No constructor DI: every method yields `DatabasePort`. */
 export class ProjectStoreImpl {
     // ========================================
@@ -120,53 +134,42 @@ export class ProjectStoreImpl {
         return Effect.gen(function* () {
             const { db } = yield* DatabasePort
             return yield* attempt(async () => {
-                const filter = input.filter ?? {}
-                const sort = input.sortBy ?? 'createdAt'
-                const direction = input.sortDirection ?? 'desc'
-                const limit = input.limit
-                const offset = input.offset
+                // Membership = owner OR collaborator. The correlated EXISTS keeps
+                // the filter in SQL, so pagination and the count stay correct
+                // without loading every accessible id first. Built per call
+                // because the subquery needs the request's connection.
+                const filters: SpecFilterTargets<typeof projectListSpec> = {
+                    id: projects.id,
+                    name: projects.name,
+                    ownerId: projects.ownerId,
+                    memberId: ({ value }) =>
+                        or(
+                            eq(projects.ownerId, value),
+                            exists(
+                                db
+                                    .select({ id: projectCollaborators.id })
+                                    .from(projectCollaborators)
+                                    .where(
+                                        and(
+                                            eq(
+                                                projectCollaborators.projectId,
+                                                projects.id
+                                            ),
+                                            eq(
+                                                projectCollaborators.userId,
+                                                value
+                                            )
+                                        )
+                                    )
+                            )
+                        ),
+                }
 
-                const result = await listBuilder(filter)
-                    .filter({
-                        id: ({ operator, value }) => {
-                            if (operator === 'eq') return eq(projects.id, value)
-                        },
-                        name: ({ operator, value }) => {
-                            switch (operator) {
-                                case 'eq':
-                                    return eq(projects.name, value)
-                                case 'like':
-                                    return ilike(projects.name, `%${value}%`)
-                                case 'ilike':
-                                    return ilike(projects.name, `%${value}%`)
-                            }
-                        },
-                        ownerId: ({ operator, value }) => {
-                            if (operator === 'eq')
-                                return eq(projects.ownerId, value)
-                        },
-                        // Membership = owner OR collaborator. The correlated EXISTS
-                        // keeps the filter in SQL, so pagination and the count stay
-                        // correct without loading every accessible id first.
-                        memberId: ({ value }) =>
-                            sql`(${projects.ownerId} = ${value} or exists (
-                                select 1 from ${projectCollaborators}
-                                where ${projectCollaborators.projectId} = ${projects.id}
-                                  and ${projectCollaborators.userId} = ${value}
-                            ))`,
-                    })
-                    .order(
-                        sort,
-                        direction,
-                        {
-                            name: projects.name,
-                            createdAt: projects.createdAt,
-                            updatedAt: projects.updatedAt,
-                        },
-                        projects.createdAt
-                    )
-                    .pagination({ limit, offset })
-                    .execute(db, projects)
+                const result = await runProjectList(db, projects, input, {
+                    filters,
+                    sortColumns: PROJECT_SORT_COLUMNS,
+                    defaultSortColumn: projects.updatedAt,
+                })
 
                 return {
                     data: result.data.map(transformProject),
@@ -403,6 +406,23 @@ export class ProjectStoreImpl {
     // PROJECT STATISTICS
     // ========================================
 
+    /**
+     * How many services a project owns. Deleting the project would cascade them,
+     * so the contract refuses the delete while this is non-zero.
+     */
+    countServices(projectId: string) {
+        return Effect.gen(function* () {
+            const { db } = yield* DatabasePort
+            return yield* attempt(async () => {
+                const [row] = await db
+                    .select({ count: count() })
+                    .from(services)
+                    .where(eq(services.projectId, projectId))
+                return row?.count ?? 0
+            })
+        })
+    }
+
     getProjectStats(id: string) {
         return Effect.gen(function* () {
             const { db } = yield* DatabasePort
@@ -513,41 +533,103 @@ export class ProjectStoreImpl {
     }
 
     /**
-     * Create a membership, or answer `null` when one already exists.
+     * Insert a membership, refusing a duplicate or a full project.
      *
-     * `ON CONFLICT DO NOTHING` on the `(project_id, user_id)` unique index is the claim: two
-     * concurrent invites of the same person produce one row and one caller gets `null`, instead
-     * of both passing a prior read and inserting a duplicate membership. The service reads
-     * `null` as the "already a collaborator" conflict.
+     * ── WHY THIS IS ONE TRANSACTION ──────────────────────────────────────────
+     * Counting before inserting is a check-then-act race: two invites both read
+     * `limit - 1` and both insert, so the ceiling is exceeded. Locking the project
+     * row (`FOR UPDATE`) inside the transaction makes the count and the insert a
+     * single serialised decision per project; the unique index still decides a
+     * duplicate, and `onConflictDoNothing` keeps that refusal local to this
+     * statement instead of surfacing as a driver error.
      */
-    createCollaborator(data: CollaboratorCreateInput) {
+    createCollaborator(data: CollaboratorCreateInput, limit: number) {
         return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
-            const row = yield* attempt(async () => {
-                const [row] = await db
-                    .insert(projectCollaborators)
-                    .values({
-                        id: randomUUID(),
-                        projectId: data.projectId,
-                        userId: data.userId,
-                        role: data.role,
-                        permissions: data.permissions ?? null,
-                        invitedBy: data.invitedBy,
-                        invitedAt: new Date(),
-                        acceptedAt: null,
-                        createdAt: new Date(),
-                        updatedAt: new Date(),
-                    })
-                    .onConflictDoNothing({
-                        target: [
-                            projectCollaborators.projectId,
-                            projectCollaborators.userId,
-                        ],
-                    })
-                    .returning()
-                return row
-            })
-            return row ? transformCollaborator(row) : null
+            const database = yield* ProjectDb
+            return yield* database.transaction(
+                Effect.gen(function* () {
+                    const [project] = yield* database.use((tx) =>
+                        tx.select({ id: projects.id })
+                            .from(projects)
+                            .where(eq(projects.id, data.projectId))
+                            .for('update')
+                    )
+                    if (!project) {
+                        return { ok: false as const, reason: 'missing' as const }
+                    }
+
+                    const existing = yield* database.use((tx) =>
+                        tx.select({ id: projectCollaborators.id })
+                            .from(projectCollaborators)
+                            .where(
+                                and(
+                                    eq(
+                                        projectCollaborators.projectId,
+                                        data.projectId
+                                    ),
+                                    eq(
+                                        projectCollaborators.userId,
+                                        data.userId
+                                    )
+                                )
+                            )
+                            .limit(1)
+                    )
+                    if (existing.length > 0) {
+                        return {
+                            ok: false as const,
+                            reason: 'duplicate' as const,
+                        }
+                    }
+
+                    const [total] = yield* database.use((tx) =>
+                        tx.select({ value: count() })
+                            .from(projectCollaborators)
+                            .where(
+                                eq(
+                                    projectCollaborators.projectId,
+                                    data.projectId
+                                )
+                            )
+                    )
+                    if ((total?.value ?? 0) >= limit) {
+                        return { ok: false as const, reason: 'limit' as const }
+                    }
+
+                    const [row] = yield* database.use((tx) =>
+                        tx.insert(projectCollaborators)
+                            .values({
+                                id: randomUUID(),
+                                projectId: data.projectId,
+                                userId: data.userId,
+                                role: data.role,
+                                permissions: data.permissions ?? null,
+                                invitedBy: data.invitedBy,
+                                invitedAt: new Date(),
+                                acceptedAt: null,
+                                createdAt: new Date(),
+                                updatedAt: new Date(),
+                            })
+                            .onConflictDoNothing({
+                                target: [
+                                    projectCollaborators.projectId,
+                                    projectCollaborators.userId,
+                                ],
+                            })
+                            .returning()
+                    )
+                    if (!row) {
+                        return {
+                            ok: false as const,
+                            reason: 'duplicate' as const,
+                        }
+                    }
+                    return {
+                        ok: true as const,
+                        collaborator: transformCollaborator(row),
+                    }
+                })
+            )
         })
     }
 
@@ -650,6 +732,26 @@ export class ProjectStoreImpl {
         })
     }
 
+    /**
+     * Every service↔environment link for an environment, enabled or not. The
+     * delete contract refuses while any exist, because deleting the environment
+     * would cascade their overrides with them.
+     */
+    countServiceEnvironmentLinks(environmentId: string) {
+        return Effect.gen(function* () {
+            const { db } = yield* DatabasePort
+            return yield* attempt(async () => {
+                const [row] = await db
+                    .select({ count: count() })
+                    .from(serviceEnvironments)
+                    .where(
+                        eq(serviceEnvironments.environmentId, environmentId)
+                    )
+                return row?.count ?? 0
+            })
+        })
+    }
+
     /** The latest deployment status per enabled service in an environment (for its health). */
     findEnvironmentDeploymentStatuses(environmentId: string) {
         return Effect.gen(function* () {
@@ -715,10 +817,10 @@ export class ProjectStoreImpl {
 
     createEnvironment(data: EnvironmentCreateInput) {
         return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
-            const row = yield* attempt(async () => {
-                const slug = data.name.toLowerCase().replace(/[^a-z0-9]/g, '-')
-                const [row] = await db
+            const database = yield* ProjectDb
+            const slug = data.name.toLowerCase().replace(/[^a-z0-9]/g, '-')
+            const [row] = yield* database.use(async (db) => {
+                const inserted = await db
                     .insert(environments)
                     .values({
                         id: randomUUID(),
@@ -740,7 +842,7 @@ export class ProjectStoreImpl {
                         updatedAt: new Date(),
                     })
                     .returning()
-                return row
+                return inserted
             })
             if (!row)
                 return yield* Effect.fail(
@@ -857,9 +959,9 @@ export class ProjectStoreImpl {
         overrides?: Record<string, unknown> | null
     }) {
         return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
-            const row = yield* attempt(async () => {
-                const [row] = await db
+            const database = yield* ProjectDb
+            const [row] = yield* database.use(async (db) => {
+                const upserted = await db
                     .insert(serviceEnvironments)
                     .values({
                         id: randomUUID(),
@@ -883,7 +985,7 @@ export class ProjectStoreImpl {
                         },
                     })
                     .returning()
-                return row
+                return upserted
             })
             if (!row)
                 return yield* Effect.fail(
@@ -920,14 +1022,24 @@ export class ProjectStoreImpl {
         })
     }
 
-    findTemplateById(templateId: string) {
+    findTemplateById(templateId: string, projectId: string) {
         return Effect.gen(function* () {
             const { db } = yield* DatabasePort
             return yield* attempt(async () => {
                 const [row] = await db
                     .select()
                     .from(variableTemplates)
-                    .where(eq(variableTemplates.id, templateId))
+                    .where(
+                        and(
+                            eq(variableTemplates.id, templateId),
+                            // Readable by its owner, and by every project when the
+                            // row has no owner (platform-curated).
+                            or(
+                                eq(variableTemplates.projectId, projectId),
+                                isNull(variableTemplates.projectId)
+                            )
+                        )
+                    )
                     .limit(1)
                 return row ? transformTemplate(row) : null
             })
@@ -965,7 +1077,11 @@ export class ProjectStoreImpl {
         })
     }
 
-    updateTemplate(templateId: string, data: TemplateUpdateInput) {
+    updateTemplate(
+        templateId: string,
+        projectId: string,
+        data: TemplateUpdateInput
+    ) {
         return Effect.gen(function* () {
             const { db } = yield* DatabasePort
             return yield* attempt(async () => {
@@ -980,20 +1096,30 @@ export class ProjectStoreImpl {
                 const [row] = await db
                     .update(variableTemplates)
                     .set(updates)
-                    .where(eq(variableTemplates.id, templateId))
+                    .where(
+                        and(
+                            eq(variableTemplates.id, templateId),
+                            eq(variableTemplates.projectId, projectId)
+                        )
+                    )
                     .returning()
                 return row ? transformTemplate(row) : null
             })
         })
     }
 
-    deleteTemplate(templateId: string) {
+    deleteTemplate(templateId: string, projectId: string) {
         return Effect.gen(function* () {
             const { db } = yield* DatabasePort
             yield* attempt(async () => {
                 await db
                     .delete(variableTemplates)
-                    .where(eq(variableTemplates.id, templateId))
+                    .where(
+                        and(
+                            eq(variableTemplates.id, templateId),
+                            eq(variableTemplates.projectId, projectId)
+                        )
+                    )
             })
         })
     }

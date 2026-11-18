@@ -16,10 +16,9 @@ import {
 } from '@/domains/docker/hooks'
 
 import {
-    layerStatusVariant,
-    resolveLayerStatus,
-    type LayerStatus,
-} from '../_utils/container-detail'
+    buildLayerRiskById,
+    type LayerRisk,
+} from '../_components/image-detail-modal/scan-model'
 import { mergeScanEvents } from '../_utils/scan-events'
 
 import { useOnDepsChange } from './use-on-deps-change'
@@ -97,16 +96,19 @@ export function useContainerSecurity({
         return []
     }, [inspectLayers, imageLayers])
 
-    const hasHighRisk = useMemo(
-        () =>
-            vulnerabilities.some(
-                (entry) =>
-                    entry.severity === 'critical' || entry.severity === 'high'
-            ),
-        [vulnerabilities]
+    // Findings carry the layer digest the scanners reported; map them onto the
+    // layer list instead of inventing a per-layer status from the layer id.
+    const layerRiskById = useMemo<ReadonlyMap<string, LayerRisk>>(
+        () => buildLayerRiskById(layers, vulnerabilities),
+        [layers, vulnerabilities]
     )
-    const layerStatus = (layerId: string): LayerStatus =>
-        resolveLayerStatus(layerId, hasHighRisk)
+    const unmappedVulnerabilityCount = useMemo(() => {
+        const mapped = Array.from(layerRiskById.values()).reduce(
+            (sum, risk) => sum + risk.findings.length,
+            0
+        )
+        return Math.max(0, vulnerabilities.length - mapped)
+    }, [layerRiskById, vulnerabilities.length])
 
     useOnDepsChange(
         [imageId],
@@ -130,8 +132,9 @@ export function useContainerSecurity({
         vulnerabilities,
         severityCounts,
         layers,
-        layerStatus,
-        layerStatusVariant,
+        layerRiskById,
+        hasCompletedScan: Boolean(imageInspectDetail?.scanSummary),
+        unmappedVulnerabilityCount,
         scanEvents,
         scanStreamStatus: scanStreamQuery.isError
             ? ('error' as const)

@@ -22,6 +22,7 @@ describe('ConfirmNodeChangeDialog', () => {
                     consequence: 'This is the last manager.',
                     confirmLabel: 'Make worker only',
                     blocked: true,
+                    blockedReason: 'Cannot demote the last manager',
                 }}
                 pending={false}
                 onCancel={vi.fn()}

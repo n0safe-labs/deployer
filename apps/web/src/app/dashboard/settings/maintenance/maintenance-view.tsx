@@ -1,6 +1,6 @@
 'use client'
 
-import { HardDrive, ShieldAlert, Wrench } from 'lucide-react'
+import { HardDrive, ShieldAlert, Trash2, Wrench } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 
@@ -31,6 +31,7 @@ import {
 } from '@n0safe-labs/ui/components/shadcn/table'
 
 import { EmptyState, PageHeader } from '@/components/dashboard'
+import { usePruneImages } from '@/domains/cluster/hooks'
 import { useDockerRuntimeSnapshot } from '@/domains/docker/hooks'
 import {
     useProjectDeploymentConfig,
@@ -38,13 +39,13 @@ import {
     useUpdateProjectDeploymentConfig,
 } from '@/domains/project/hooks'
 import { useServiceList } from '@/domains/service/hooks'
+import { useCan } from '@/lib/access/permissions'
 import { getErrorMessage, isDefinedORPCError } from '@/lib/orpc/typed-errors'
 import {
     AuthDashboardProjectsProjectIdServicesServiceIdConfigurationGeneral,
 } from '@/routes'
 
 import { QueryError } from '../_components/query-error'
-import { useIsPlatformAdmin } from '../_components/use-is-admin'
 import {
     formatBytes,
     NOT_ENFORCED_LABEL,
@@ -55,6 +56,8 @@ import {
 
 function DiskUsageCard() {
     const query = useDockerRuntimeSnapshot()
+    const prune = usePruneImages()
+    const canPrune = useCan('cluster:operate')
     const usage = query.data ? summarizeDiskUsage(query.data) : null
     const missingSizes =
         (usage?.imagesWithoutSize ?? 0) + (usage?.volumesWithoutSize ?? 0)
@@ -145,10 +148,35 @@ function DiskUsageCard() {
 
                 <p className="text-muted-foreground text-xs">
                     These are per-object sizes from the runtime snapshot. The
-                    API exposes no filesystem total, build-cache figure or prune
-                    procedure, so this page reports usage and does not offer a
-                    cleanup action.
+                    API exposes no filesystem total or build-cache figure, so
+                    this page reports what the engine lists. Pruning removes
+                    dangling images only; tagged images stay for rollback.
                 </p>
+                {canPrune ? (
+                    <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={prune.isPending}
+                        onClick={() => {
+                            void prune
+                                .mutateAsync({ all: false })
+                                .then((result) => {
+                                    toast.success(
+                                        `Removed ${String(result.deleted.length)} image(s), ${formatBytes(result.reclaimedBytes)} reclaimed`
+                                    )
+                                    void query.refetch()
+                                })
+                                .catch((error: unknown) => {
+                                    toast.error(getErrorMessage(error))
+                                })
+                        }}
+                    >
+                        <Trash2 className="mr-2 size-4" />
+                        {prune.isPending
+                            ? 'Pruning…'
+                            : 'Prune dangling images'}
+                    </Button>
+                ) : null}
             </CardContent>
         </Card>
     )
@@ -434,9 +462,10 @@ function RetentionCard() {
  * values the API stores — with the controls that do not exist left out.
  */
 function SettingsMaintenancePage() {
-    const isAdmin = useIsPlatformAdmin()
+    // Same capability the settings area declares, so the nav cannot offer a page that refuses this account.
+    const canManage = useCan('settings:manage')
 
-    if (!isAdmin) {
+    if (!canManage) {
         return (
             <Alert>
                 <ShieldAlert className="size-4" />

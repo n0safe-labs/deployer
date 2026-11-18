@@ -326,7 +326,13 @@ class WizardStreamServiceImpl {
                 const reason =
                     error instanceof Error ? error.message : String(error)
                 this.logger.error(`Upstream stream failed: ${reason}`)
-                orchestration.fail(reason)
+                // A transport failure AFTER the API reported how the run ended is
+                // not a second outcome: the terminal it already sent is the run's
+                // answer, and appending a transport error would replace a real
+                // step failure with "stream failed".
+                if (orchestration.terminalEvent() === null) {
+                    orchestration.fail(reason)
+                }
             },
         })
 

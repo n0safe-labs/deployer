@@ -64,11 +64,12 @@ export class DnsProviderGateway {
         return result.zones
     }
 
-    /** The DNS records in a zone. */
+    /** The DNS records in a zone, optionally narrowed to one name. */
     async listRecords(
         providerId: string,
         zoneId: string,
-        auth: ForwardedAuthHeaders
+        auth: ForwardedAuthHeaders,
+        filter?: { name?: string; pageSize?: number }
     ) {
         const client = this.clients.clientForWithHeaders(
             'fleet',
@@ -77,6 +78,7 @@ export class DnsProviderGateway {
         )
         const result = await client.dns.cloudflare.listRecords({
             params: { providerId, zoneId },
+            ...(filter ? { query: filter } : {}),
         })
         return result.records
     }
@@ -102,6 +104,29 @@ export class DnsProviderGateway {
         return await client.dns.cloudflare.createRecord({
             params: { providerId, zoneId },
             body: input,
+        })
+    }
+
+    /**
+     * Delete a record from a zone.
+     *
+     * A record the provider no longer has is not a failure the caller has to act on; the
+     * caller verifies that with `listRecords` (the provider's own 404 is not distinguishable
+     * through the contract).
+     */
+    async deleteRecord(
+        providerId: string,
+        zoneId: string,
+        recordId: string,
+        auth: ForwardedAuthHeaders
+    ) {
+        const client = this.clients.clientForWithHeaders(
+            'fleet',
+            providersContract,
+            () => auth
+        )
+        return await client.dns.cloudflare.deleteRecord({
+            params: { providerId, zoneId, id: recordId },
         })
     }
 

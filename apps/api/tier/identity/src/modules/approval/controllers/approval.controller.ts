@@ -10,7 +10,12 @@ import {
     approvalRequestContract,
     approvalRequireContract,
 } from '@deployer/identity-contracts'
-import { accessRequired, procedure } from '@deployer/nest-effect'
+import {
+    accessDelegated,
+    accessRequired,
+    accessSelf,
+    procedure,
+} from '@deployer/nest-effect'
 import {
     requireAuth,
     requireSystemActor,
@@ -18,6 +23,10 @@ import {
 
 import { Approval } from '../access/approval.resource'
 import { ApprovalService } from '../approval.service'
+
+/** The requester's own record is the only thing these two procedures may touch. */
+const SELF_REASON =
+    'the approval belongs to the caller: requesting binds it to the session and only the requester may spend it'
 
 /**
  * The approval ledger's surface (`SEC-072`).
@@ -30,6 +39,7 @@ export class ApprovalController {
     request() {
         return procedure(approvalRequestContract)
             .use(requireAuth())
+            .use(accessSelf(SELF_REASON, ({ context }) => context.auth.user.id))
             .effect(function* ({ input }) {
                 const approvals = yield* ApprovalService
                 return yield* approvals.request(input)
@@ -72,6 +82,11 @@ export class ApprovalController {
     require() {
         return procedure(approvalRequireContract)
             .use(requireSystemActor('identity'))
+            .use(
+                accessDelegated(
+                    'a peer service authenticated its caller and signs the claim that names the requester; the ledger decides inside'
+                )
+            )
             .effect(function* ({ input, context }) {
                 if (context.systemActor.subject !== input.requesterId) {
                     return yield* Effect.fail(
@@ -94,6 +109,7 @@ export class ApprovalController {
     consume() {
         return procedure(approvalConsumeContract)
             .use(requireAuth())
+            .use(accessSelf(SELF_REASON, ({ context }) => context.auth.user.id))
             .effect(function* ({ input }) {
                 const approvals = yield* ApprovalService
                 return yield* approvals.consume(input.actionHash)

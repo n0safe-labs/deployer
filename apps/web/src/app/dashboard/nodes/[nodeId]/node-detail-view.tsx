@@ -113,7 +113,12 @@ export function NodeDetailView() {
         }),
         [nodeId]
     )
-    const { data: deploymentsData } = useDeploymentList(deploymentQuery)
+    const {
+        data: deploymentsData,
+        isLoading: deploymentsLoading,
+        isError: deploymentsError,
+        refetch: refetchDeployments,
+    } = useDeploymentList(deploymentQuery)
     const deployments = useMemo<DeploymentRow[]>(() => {
         const raw = deploymentsData as { data?: DeploymentRow[] } | undefined
         return raw?.data ?? []
@@ -237,7 +242,12 @@ export function NodeDetailView() {
                     />
                 </TabsContent>
                 <TabsContent value="deployments">
-                    <NodeDeploymentsTab deployments={deployments} />
+                    <NodeDeploymentsTab
+                        deployments={deployments}
+                        isLoading={deploymentsLoading}
+                        isError={deploymentsError}
+                        onRetry={() => void refetchDeployments()}
+                    />
                 </TabsContent>
                 <TabsContent value="fleet">
                     <NodeFleetTab

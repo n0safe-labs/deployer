@@ -38,14 +38,18 @@ function agentAnswering(answers: Record<string, unknown>) {
     } as unknown as ClientLink<ClientContext>
 }
 
-/** The service with its agent replaced: `undefined` is a node with no agent. */
-function meshViewOver(link: () => ClientLink<ClientContext> | undefined) {
+/** The service with its agent replaced: `undefined` is a node with no agent. The admin door defaults to the same fake. */
+function meshViewOver(
+    link: () => ClientLink<ClientContext> | undefined,
+    adminLink: () => ClientLink<ClientContext> | undefined = link
+) {
     return provideTo(
         new MeshView.live(),
         (effect) =>
             effect.pipe(
                 Effect.provideService(MeshAgent, {
                     link,
+                    adminLink,
                     standalone: () => Effect.succeed({ nodeId: 'alone' }),
                 })
             ) as Effect.Effect<unknown>
@@ -68,6 +72,54 @@ describe('MeshView', () => {
             { nodeId: 'node-a', address: 'a:1', local: true },
             { nodeId: 'node-b', address: 'b:1', local: false },
         ])
+    })
+
+    it('names every node and replica by the platform id the API labelled it with, not its agent id', async () => {
+        const platformId = '0190a000-0000-7000-8000-00000000000a'
+        const service = meshViewOver(() =>
+            agentAnswering({
+                'roster.view': {
+                    self: {
+                        nodeId: 'node-agent-a',
+                        address: 'a:1',
+                        labels: { 'deployer.node-id': platformId },
+                    },
+                    agents: [],
+                },
+                'directory.snapshot': {
+                    replicas: [{ ...replica, nodeId: 'node-agent-a' }],
+                },
+            })
+        )
+
+        expect(await Effect.runPromise(service.localNode())).toEqual({
+            nodeId: platformId,
+            address: 'a:1',
+            local: true,
+        })
+        const snapshot = await Effect.runPromise(service.snapshot())
+        expect(snapshot.nodes[0]?.nodeId).toBe(platformId)
+        expect(snapshot.replicas[0]?.nodeId).toBe(platformId)
+    })
+
+    it('issues a join token over the admin door, never the service door', async () => {
+        const serviceLink = agentAnswering({})
+        const adminLink = agentAnswering({
+            'roster.token': { token: 't', expiresAt: 5 },
+        })
+        const service = meshViewOver(
+            () => serviceLink,
+            () => adminLink
+        )
+
+        expect(
+            await Effect.runPromise(service.issueToken({ ttlMs: 1000 }))
+        ).toEqual({ token: 't', expiresAt: 5 })
+        expect(adminLink.call).toHaveBeenCalledWith(
+            ['roster', 'token'],
+            { ttlMs: 1000 },
+            expect.anything()
+        )
     })
 
     it('is a swarm of one without an agent', async () => {

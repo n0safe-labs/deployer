@@ -144,6 +144,15 @@ describe('apiTokenVerifier', () => {
             resolve: () =>
                 Promise.resolve(
                     tokenRecord({
+                        // The owner must actually HOLD the permission: the ceiling is
+                        // an intersection with the owner's grants, never the token's
+                        // own list. A custom role carries them explicitly.
+                        owner: {
+                            id: 'u-1',
+                            role: 'custom',
+                            permissions: ['deployment:create'],
+                            kind: 'human',
+                        },
                         constraints: {
                             kind: 'ci',
                             permissions: ['deployment:create'],
@@ -163,6 +172,33 @@ describe('apiTokenVerifier', () => {
             maxRisk: 'write',
             readOnly: true,
             expiresAt: new Date('2026-12-01T00:00:00.000Z'),
+        })
+    })
+
+    it('drops a token permission its owner does not hold, so a scoped token never widens access', async () => {
+        const actor = await apiTokenVerifier({
+            resolve: () =>
+                Promise.resolve(
+                    tokenRecord({
+                        owner: {
+                            id: 'u-1',
+                            role: 'admin',
+                            permissions: ['deployment:create'],
+                        },
+                        constraints: {
+                            kind: 'pat',
+                            permissions: [
+                                'deployment:create',
+                                'node:revoke',
+                            ],
+                        },
+                    })
+                ),
+        }).verify(tokenRequest())
+
+        expect(actor?.ceiling).toEqual({
+            kind: 'scoped',
+            permissions: ['deployment:create'],
         })
     })
 

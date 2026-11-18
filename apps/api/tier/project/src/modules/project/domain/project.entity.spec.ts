@@ -8,7 +8,10 @@ import { projectRules, type ProjectRole } from './project.entity'
 const project = { id: 'p1', ownerId: 'owner-user' }
 const actor = 'actor'
 
-const asCollaborator = (role: ProjectRole) => ({ role })
+const asCollaborator = (role: ProjectRole, userId = `user-${role}`) => ({
+    role,
+    userId,
+})
 
 describe('projectRules — the role vocabulary', () => {
     /**
@@ -129,15 +132,26 @@ describe('projectRules — ownership is not transferable through the membership 
         expect(() => {
             projectRules.assertNotOwnerMembership(
                 asCollaborator('owner'),
+                project.ownerId,
                 'modify'
             )
         }).toThrow(ForbiddenError)
         expect(() => {
             projectRules.assertNotOwnerMembership(
                 asCollaborator('maintainer'),
+                project.ownerId,
                 'modify'
             )
         }).not.toThrow()
+        // A legacy invite could store the owner's user id under a lower role;
+        // the PROJECT row still makes them the owner.
+        expect(() => {
+            projectRules.assertNotOwnerMembership(
+                asCollaborator('maintainer', project.ownerId),
+                project.ownerId,
+                'modify'
+            )
+        }).toThrow(ForbiddenError)
     })
 
     it('refuses to grant ownership via a role patch', () => {

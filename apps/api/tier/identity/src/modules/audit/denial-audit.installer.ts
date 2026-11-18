@@ -1,48 +1,45 @@
 import {
     Inject,
     Injectable,
-    Logger,
     type OnApplicationBootstrap,
 } from '@nestjs/common'
+import { Effect } from 'effect'
 
-import { authAuditEvents } from '@deployer/nest-schema/global/identity/audit'
+import { HttpRequest, systemRequest } from '@n0safe-labs/effect-core'
 
-import {
-    DatabasePort,
-    type DatabaseShape,
-} from '@identity/core/database/database.port'
+import type { DatabaseShape } from '@identity/core/database/database.port'
+import { DatabasePort } from '@identity/core/database/database.port'
 import { setDenialSink } from '@identity/core/orpc/denial'
+
+import { AuditService, type AuditServiceShape } from './audit.service'
 
 /**
  * Records every refusal an authorized caller received (`SEC-068`).
  *
- * The producer is the request boundary, which knows the actor and the correlation id; this provider only gives
- * it a destination. Fire-and-forget, like the auth-side sink: a failed audit write must not turn a 403 into a 500.
+ * The producer is the request boundary, which knows the actor and the correlation id; this provider only gives it a
+ * destination. The row goes through `AuditService.record`, the one writer, which swallows its own failures — a refused
+ * request must not turn into a 500 because the log is down.
  */
 @Injectable()
 export class DenialAuditInstaller implements OnApplicationBootstrap {
-    private readonly logger = new Logger(DenialAuditInstaller.name)
-
     constructor(
+        @Inject(AuditService) private readonly audit: AuditServiceShape,
         @Inject(DatabasePort) private readonly database: DatabaseShape
     ) {}
 
     onApplicationBootstrap(): void {
+        const { audit, database } = this
         setDenialSink((event) => {
-            void this.database.db
-                .insert(authAuditEvents)
-                .values({
-                    action: event.action,
-                    actorId: event.actorId ?? null,
-                    ip: event.ip ?? null,
-                    userAgent: event.userAgent ?? null,
-                    detail: event.detail,
-                })
-                .catch((error: unknown) => {
-                    this.logger.warn(
-                        `denial audit write failed: ${String(error)}`
+            // Forked, like the auth sink: the answer to the caller is already decided, and awaiting the
+            // insert would make the trail part of the refusal's latency (and of its failure mode).
+            Effect.runFork(
+                audit
+                    .record({ ...event, result: 'refused' })
+                    .pipe(
+                        Effect.provideService(HttpRequest, systemRequest),
+                        Effect.provideService(DatabasePort, database)
                     )
-                })
+            )
         })
     }
 }

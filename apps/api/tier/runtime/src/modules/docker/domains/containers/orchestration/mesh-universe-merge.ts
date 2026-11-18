@@ -26,6 +26,12 @@ import type {
 import { isRecord } from '@n0safe-labs/type-guards'
 
 import {
+    keysetPageOptions,
+    paginateByKeyset,
+    type KeysetPageOptions,
+} from '@deployer/shared/core/utils/keyset-cursor.utils'
+
+import {
     normalizeComparableValue,
     normalizeContainer,
     normalizeContainerGroupName,
@@ -611,7 +617,8 @@ export function sortItems<T>(
     getComparableValue: (
         item: T,
         sortBy: string
-    ) => string | number | boolean | null | undefined
+    ) => string | number | boolean | null | undefined,
+    getId?: (item: T) => string
 ): T[] {
     const key = sortBy ?? 'updatedAt'
     const direction = sortDirection === 'asc' ? 1 : -1
@@ -626,6 +633,15 @@ export function sortItems<T>(
 
         if (leftValue < rightValue) return -1 * direction
         if (leftValue > rightValue) return 1 * direction
+
+        // Tie-break on the id, so equal timestamps keep one total order across nodes and pages.
+        if (getId) {
+            const leftId = getId(left)
+            const rightId = getId(right)
+            if (leftId < rightId) return -1 * direction
+            if (leftId > rightId) return 1 * direction
+        }
+
         return 0
     })
 }
@@ -635,8 +651,12 @@ export function sortContainers(
     sortBy: string | undefined,
     sortDirection: 'asc' | 'desc' | undefined
 ): DockerContainer[] {
-    return sortItems(items, sortBy, sortDirection, (item, key) =>
-        resolveComparableValue(item, key)
+    return sortItems(
+        items,
+        sortBy,
+        sortDirection,
+        (item, key) => resolveComparableValue(item, key),
+        (item) => item.id
     )
 }
 
@@ -657,19 +677,40 @@ export function resolveComparableValue(
     }
 }
 
+/** The keyset options a container list pages with, over the same sort the list was sorted by. */
+export function containerKeyset(
+    input: Pick<
+        DockerContainerListInput,
+        'sortBy' | 'sortDirection' | 'cursor'
+    >
+): KeysetPageOptions<DockerContainer> {
+    return keysetPageOptions<DockerContainer>(
+        input,
+        (item, sortBy) => String(resolveComparableValue(item, sortBy)),
+        (item) => item.id
+    )
+}
+
 export function paginate(
     items: DockerContainer[],
     limit: number,
-    offset: number
+    offset: number,
+    keyset?: KeysetPageOptions<DockerContainer>
 ): DockerContainerListResult {
-    return paginateList(items, limit, offset)
+    return paginateList(items, limit, offset, keyset)
 }
 
 export function paginateList<T>(
     items: T[],
     limit: number,
-    offset: number
+    offset: number,
+    keyset?: KeysetPageOptions<T>
 ): DockerListResult<T> {
+    const keysetPage = keyset
+        ? paginateByKeyset(items, limit, offset, keyset)
+        : null
+    if (keysetPage) return keysetPage
+
     const total = items.length
 
     return {

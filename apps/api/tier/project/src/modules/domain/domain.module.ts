@@ -5,10 +5,13 @@ import {
 } from '@deployer/nest-effect'
 import { ConfigurationCoreModule } from '@deployer/shared/core/modules/configuration/configuration-core.module'
 import { CoreDomainModule } from '@deployer/shared/core/modules/domain/domain.module'
+import { DomainRoutingService } from '@deployer/shared/core/modules/domain/services/domain-routing.service'
 import { ProjectCoreModule } from '@deployer/shared/core/modules/project/project-core.module'
 import { CorePlatformIngressModule } from '@deployer/shared/core/modules/platform-ingress/platform-ingress.module'
 import { CoreReachabilityModule } from '@deployer/shared/core/modules/reachability/core-reachability.module'
+import { DomainRouteSync } from '@deployer/shared/core/modules/traefik/ports/domain-route-sync.port'
 
+import { ProjectDomainModule } from '@/modules/project/project.module'
 import {
     ProjectScopeLive,
     ServiceScopeLive,
@@ -37,6 +40,10 @@ export class DomainModule extends createModuleContext({
         ConfigurationCoreModule,
         CorePlatformIngressModule,
         CoreReachabilityModule,
+        // `DnsProvider` (the gateway) and the service store a mapping's provider record is
+        // released through are the project module's exports; the domain module never
+        // reaches fleet itself.
+        ProjectDomainModule,
     ],
     controllers: [ProjectDomainController, ServiceDomainController],
     providers: [
@@ -55,6 +62,9 @@ export class DomainModule extends createModuleContext({
         },
         { provide: DomainProjectService, useValue: DomainProjectService.live },
         { provide: DomainServiceService, useValue: DomainServiceService.live },
+        // A mutation re-derives the routes through this port instead of reaching the Traefik
+        // controllers: the domain module says "sync this service", not how the ingress is built.
+        { provide: DomainRouteSync, useExisting: DomainRoutingService },
     ],
     exports: [],
 }) {}

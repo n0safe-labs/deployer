@@ -157,7 +157,8 @@ describe('CloudflareTunnelEdge', () => {
             'acc-1',
             'tun-new',
             '*.apps.example.com',
-            'http://deployer-traefik:8002'
+            'http://deployer-traefik:8002',
+            null
         )
         expect(getState()).toEqual({
             accountId: 'acc-1',
@@ -177,7 +178,8 @@ describe('CloudflareTunnelEdge', () => {
             'acc-1',
             'tun-1',
             '*.new.example.com',
-            'http://deployer-traefik:8002'
+            'http://deployer-traefik:8002',
+            '*.apps.example.com'
         )
         expect(getState()).toMatchObject({
             tunnelId: 'tun-1',
@@ -188,7 +190,9 @@ describe('CloudflareTunnelEdge', () => {
     it('deletes the old tunnel before moving to another account', async () => {
         const { edge, tunnels } = setup(existing)
         await Effect.runPromise(edge.provision(ctx(lane('acc-2'))))
-        expect(tunnels.deleteTunnel).toHaveBeenCalledWith('acc-1', 'tun-1')
+        expect(tunnels.deleteTunnel).toHaveBeenCalledWith('acc-1', 'tun-1', {
+            hostname: '*.apps.example.com',
+        })
         expect(tunnels.createTunnel).toHaveBeenCalledWith('acc-2', {
             name: 'deployer-stack',
         })
@@ -244,7 +248,9 @@ describe('CloudflareTunnelEdge', () => {
     it('tears down provider-first, then forgets', async () => {
         const { edge, tunnels, store } = setup(existing)
         await Effect.runPromise(edge.teardown())
-        expect(tunnels.deleteTunnel).toHaveBeenCalledWith('acc-1', 'tun-1')
+        expect(tunnels.deleteTunnel).toHaveBeenCalledWith('acc-1', 'tun-1', {
+            hostname: '*.apps.example.com',
+        })
         expect(store.clear).toHaveBeenCalled()
         vi.mocked(tunnels.deleteTunnel).mockClear()
         await Effect.runPromise(edge.teardown())

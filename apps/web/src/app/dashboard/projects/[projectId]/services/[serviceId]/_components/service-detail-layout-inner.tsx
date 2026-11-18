@@ -101,20 +101,29 @@ export function ServiceDetailLayoutInner({
      * The newest runs only: a success older than this window stays invisible,
      * which hides the badge rather than guessing. See `redeploy-needed.ts`.
      */
-    const { data: deploymentsData, isLoading: deploymentsLoading } =
-        useDeploymentList({
-            query: {
-                filter: {
-                    serviceId: { operator: 'eq' as const, value: serviceId },
-                },
-                limit: 20,
-                offset: 0,
+    const {
+        data: deploymentsData,
+        isLoading: deploymentsLoading,
+        error: deploymentsError,
+    } = useDeploymentList({
+        query: {
+            filter: {
+                serviceId: { operator: 'eq' as const, value: serviceId },
             },
-        })
+            limit: 20,
+            offset: 0,
+        },
+    })
     const { data: envLinksData } = useProjectServiceEnvironmentLinks(projectId)
     const { data: ingressData } = useIngress()
     const containers = useDockerContainerList({
-        query: { limit: 500, offset: 0 },
+        query: {
+            limit: 500,
+            offset: 0,
+            filter: {
+                serviceId: { operator: 'eq' as const, value: serviceId },
+            },
+        },
     })
     const { env, setEnv } = useServiceEnv()
     const canUpdateService = useProjectCan(projectId, 'service:update')
@@ -375,6 +384,8 @@ export function ServiceDetailLayoutInner({
                             <span>
                                 {deploymentsLoading ? (
                                     'Last deploy: loading…'
+                                ) : deploymentsError ? (
+                                    'Last deploy: unavailable'
                                 ) : newest === null ? (
                                     env === 'all' ? (
                                         'No deployments yet'
@@ -404,13 +415,15 @@ export function ServiceDetailLayoutInner({
                             <span title="Local node only: replicas on other nodes are not visible to this API yet.">
                                 {containers.isLoading
                                     ? 'Replicas: loading…'
-                                    : replicaHealth.total === 0
-                                      ? 'No replica reported'
-                                      : `Replicas: ${String(replicaHealth.healthy)}/${String(replicaHealth.total)} healthy${
-                                            replicaHealth.unhealthy > 0
-                                                ? `, ${String(replicaHealth.unhealthy)} unhealthy`
-                                                : ''
-                                        }`}
+                                    : containers.isError
+                                      ? 'Replicas: unavailable'
+                                      : replicaHealth.total === 0
+                                        ? 'No replica reported'
+                                        : `Replicas: ${String(replicaHealth.healthy)}/${String(replicaHealth.total)} healthy${
+                                              replicaHealth.unhealthy > 0
+                                                  ? `, ${String(replicaHealth.unhealthy)} unhealthy`
+                                                  : ''
+                                          }`}
                             </span>
                         </div>
                         {isSubService ? (

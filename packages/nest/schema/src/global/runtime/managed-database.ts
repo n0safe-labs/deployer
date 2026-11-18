@@ -125,6 +125,8 @@ export const databaseBackupExecutions = pgTable(
             .default(0),
         /** Encrypted artifact path, relative to the backup root. */
         storageKey: text('storage_key'),
+        /** SHA-256 (hex) of the encrypted artifact; re-checked before a restore. */
+        checksum: text('checksum'),
         encryption: text('encryption').notNull().default('aes-256-gcm'),
         error: text('error'),
         /** Artifacts this run pruned by the retention policy. */

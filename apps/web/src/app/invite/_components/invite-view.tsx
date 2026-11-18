@@ -20,7 +20,7 @@ import { Input } from '@n0safe-labs/ui/components/shadcn/input'
 import { Label } from '@n0safe-labs/ui/components/shadcn/label'
 
 import { authClient } from '@/lib/auth'
-import { AuthDashboard } from '@/routes'
+import { AuthDashboard, AuthSignin } from '@/routes'
 
 type Phase =
     | { kind: 'checking' }
@@ -73,12 +73,14 @@ function InviteView() {
             .then((result) => {
                 const data = result.data
                 // The endpoint answers either the invitation or a reason it cannot be used, so narrow on the field.
-                if (
-                    result.error ||
-                    data === null ||
-                    !data.valid ||
-                    !('email' in data)
-                ) {
+                if (result.error) {
+                    setPhase({
+                        kind: 'invalid',
+                        message: result.error.message ?? failureMessage(data),
+                    })
+                    return
+                }
+                if (data === null || !data.valid || !('email' in data)) {
                     setPhase({ kind: 'invalid', message: failureMessage(data) })
                     return
                 }
@@ -185,7 +187,10 @@ function InviteView() {
                             <AlertTitle>Account ready</AlertTitle>
                             <AlertDescription>
                                 Sign in with your email and the password you
-                                just set.
+                                just set.{' '}
+                                <AuthSignin.Link className="underline underline-offset-2">
+                                    Go to sign in
+                                </AuthSignin.Link>
                             </AlertDescription>
                         </Alert>
                     )}

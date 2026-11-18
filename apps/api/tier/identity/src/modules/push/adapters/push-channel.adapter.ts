@@ -19,6 +19,12 @@ import type { PushNotification, PushFailure } from '../services/push.service'
  * not get it, and the delivery memo skips the ones that did only when the event as a
  * whole succeeded. `report.reason` explains "nothing to send" (no keypair, no device)
  * without pretending the transport broke.
+ *
+ * ── WHY "NOTHING TO SEND" IS TERMINAL ────────────────────────────────────────
+ * `total === 0` means the transport was never reached: the account has no keypair, or
+ * every device was already retired. A retry cannot change either, so the outcome is
+ * marked `gone` and the dispatcher records it as failed WITHOUT re-queuing the event.
+ * Otherwise a dead subscription would make every future notification retry forever.
  */
 export function makePushChannelAdapter(push: {
     readonly sendToUsers: (
@@ -47,7 +53,10 @@ export function makePushChannelAdapter(push: {
                             Effect.succeed({
                                 success: 0,
                                 failed: target.userIds.length,
-                                total: 0,
+                                // An unexpected failure (the store, not the push service) is
+                                // retryable: reporting `total: 0` here would mark it `gone`
+                                // and stop the outbox from ever trying again.
+                                total: target.userIds.length,
                                 configured: false,
                                 reason:
                                     error instanceof Error
@@ -61,6 +70,9 @@ export function makePushChannelAdapter(push: {
                     return { delivered: true } satisfies DeliveryOutcome
                 return {
                     delivered: false,
+                    // Nothing was attempted, so nothing can be retried successfully: no
+                    // keypair or no live device is permanent until the user re-subscribes.
+                    ...(report.total === 0 ? { gone: true } : {}),
                     error:
                         report.reason ??
                         `${String(report.failed)} of ${String(report.total)} deliveries failed`,

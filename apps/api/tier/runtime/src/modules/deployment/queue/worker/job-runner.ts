@@ -40,14 +40,22 @@ export type JobOutcome =
 export type JobRunnerOptions = {
     /** Heartbeat cadence; the lease must be longer than this. */
     readonly heartbeatEvery: Duration.Input
+    /**
+     * How many heartbeats in a row may fail before the worker treats the lease as lost. Default 2: one
+     * database blip is tolerated, enough of them mean the lease expired and another worker may claim the
+     * job, so two workers must not keep running the same deployment.
+     */
+    readonly maxMissedHeartbeats?: number
     readonly warn: (message: string) => void
 }
 
 /**
  * Runs queue jobs as fibers: one fiber per job, a heartbeat beside it, and a single terminal write.
  *
- *  - The job's own work runs RACED against the heartbeat: a heartbeat that finds the lease gone ends the
- *    race, which interrupts the work, so a worker that lost its job stops working on it.
+ *  - The job's own work — AND its terminal write, which for a deployment is the container rollout itself —
+ *    runs RACED against the heartbeat: a heartbeat that finds the lease gone ends the race, which interrupts
+ *    the work, so a worker that lost its job stops working on it. Writing the result outside that race let a
+ *    long rollout outlive its lease, so another worker could claim and re-run the same deployment.
  *  - `cancel(jobId)` interrupts that fiber. The scope around the work releases everything it acquired,
  *    which is how a scoped child process (`CommandRunner`) or an abortable request is killed.
  *  - Success and failure are written once, with the lock token. A cancel clears the token first, so a
@@ -71,18 +79,31 @@ export class JobRunner<
     ) {}
 
     private heartbeatLoop(claimed: Claimed): Effect.Effect<never, LeaseLost> {
+        const maxMissed = this.options.maxMissedHeartbeats ?? 2
+        /** A failed heartbeat is only a warning: a database blip must not kill a healthy build. */
+        let missed = 0
         return Effect.gen({ self: this }, function* () {
-            const held = yield* this.queue.heartbeat(claimed).pipe(
+            const state = yield* this.queue.heartbeat(claimed).pipe(
+                Effect.map((held) =>
+                    held ? ('held' as const) : ('lost' as const)
+                ),
                 Effect.catch((error: unknown) =>
                     Effect.sync(() => {
+                        missed += 1
                         this.options.warn(
-                            `Heartbeat failed for job '${claimed.id}': ${error instanceof Error ? error.message : String(error)}`
+                            `Heartbeat failed for job '${claimed.id}' (${String(missed)}/${String(maxMissed)}): ${error instanceof Error ? error.message : String(error)}`
                         )
-                        return true
+                        return missed >= maxMissed
+                            ? ('lost' as const)
+                            : ('missed' as const)
                     })
                 )
             )
-            if (!held) return yield* new LeaseLost({ jobId: claimed.id })
+            if (state === 'held') missed = 0
+            // The lease is gone — or has gone unrenewed long enough that another worker may claim it —
+            // so the work stops instead of racing its new owner.
+            if (state === 'lost')
+                return yield* new LeaseLost({ jobId: claimed.id })
         }).pipe(
             Effect.repeat(Schedule.spaced(this.options.heartbeatEvery)),
             Effect.andThen(Effect.never)
@@ -124,10 +145,21 @@ export class JobRunner<
                     })
                 )
             )
-            if (claimed === null) return 'skipped' as const
+            if (claimed === null) {
+                // Nothing will run for this delivery here, so a mark aimed at it must not stay in the set.
+                this.cancelRequested.delete(job.id)
+                return 'skipped' as const
+            }
 
+            // The completion is part of the work, not a step after it: `complete` runs the deployment's
+            // container rollout, so the lease must be renewed (and a lost lease must interrupt it) until the
+            // terminal write lands.
+            const work = Effect.gen({ self: this }, function* () {
+                const result = yield* execute(claimed)
+                return yield* Effect.exit(this.queue.complete(claimed, result))
+            })
             const fiber = yield* Effect.forkChild(
-                Effect.raceFirst(execute(claimed), this.heartbeatLoop(claimed))
+                Effect.raceFirst(work, this.heartbeatLoop(claimed))
             )
             this.running.set(claimed.id, fiber)
             // The cancel may have landed between the claim and this registration; now that
@@ -145,9 +177,7 @@ export class JobRunner<
             const cancelled = this.cancelRequested.delete(claimed.id)
 
             if (Exit.isSuccess(exit)) {
-                const recorded = yield* Effect.exit(
-                    this.queue.complete(claimed, exit.value)
-                )
+                const recorded = exit.value
                 if (Exit.isSuccess(recorded)) {
                     if (!recorded.value)
                         this.options.warn(

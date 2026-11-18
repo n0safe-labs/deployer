@@ -220,31 +220,43 @@ export function databaseConnectionString(input: {
  * The command that writes a dump to stdout, base64-encoded so the exec channel
  * (which transports text) cannot corrupt binary output. Runs INSIDE the
  * database container, so the credentials are the ones already in its env.
+ *
+ * The dump goes to a FILE, never straight into a pipe: `cmd | base64` reports
+ * base64's status, so a pg_dump that died halfway looked like a successful
+ * (truncated) backup. `set -e` plus writing the dump first makes the exec exit
+ * non-zero, and keeps pg_dump's warnings off the base64 stream.
  */
 export function databaseDumpCommand(
     engine: ManagedDatabaseEngine
 ): string[] {
     const shell = (script: string) => ['sh', '-c', script]
+    const file = '/tmp/deployer-backup.dump'
+    const errors = '/tmp/deployer-backup.err'
+    const write = (dump: string) =>
+        shell(
+            `set -e; trap 'rm -f "${file}" "${errors}"' EXIT; { ${dump} ; } 2>"${errors}" || { cat "${errors}" >&2; exit 1; }; base64 "${file}"`
+        )
     switch (engine) {
         case 'postgres':
-            return shell(
-                'PGPASSWORD="$POSTGRES_PASSWORD" pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc 2>/dev/null | base64'
+            return write(
+                `PGPASSWORD="$POSTGRES_PASSWORD" pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc > "${file}"`
             )
         case 'mysql':
-            return shell(
-                'MYSQL_PWD="$MYSQL_PASSWORD" mysqldump --single-transaction -u "$MYSQL_USER" "$MYSQL_DATABASE" 2>/dev/null | base64'
+            return write(
+                `MYSQL_PWD="$MYSQL_PASSWORD" mysqldump --single-transaction -u "$MYSQL_USER" "$MYSQL_DATABASE" > "${file}"`
             )
         case 'mariadb':
-            return shell(
-                'MYSQL_PWD="$MARIADB_PASSWORD" mariadb-dump --single-transaction -u "$MARIADB_USER" "$MARIADB_DATABASE" 2>/dev/null | base64'
+            return write(
+                `MYSQL_PWD="$MARIADB_PASSWORD" mariadb-dump --single-transaction -u "$MARIADB_USER" "$MARIADB_DATABASE" > "${file}"`
             )
         case 'mongodb':
-            return shell(
-                'mongodump --username "$MONGO_INITDB_ROOT_USERNAME" --password "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --archive 2>/dev/null | base64'
+            return write(
+                `mongodump --username "$MONGO_INITDB_ROOT_USERNAME" --password "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --archive > "${file}"`
             )
         case 'redis':
-            return shell(
-                'redis-cli --no-auth-warning -a "$REDIS_PASSWORD" --rdb /tmp/backup.rdb 2>/dev/null >/dev/null && base64 /tmp/backup.rdb && rm -f /tmp/backup.rdb'
+            // redis-cli writes the RDB itself; its progress goes to the log.
+            return write(
+                `redis-cli --no-auth-warning -a "$REDIS_PASSWORD" --rdb "${file}" >/dev/null`
             )
     }
 }

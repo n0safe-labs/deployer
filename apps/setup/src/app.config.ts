@@ -10,6 +10,7 @@ import { SetupAppModule } from './app.module'
 import { setupEnvSchema } from './config/env/env.schema'
 import { createSetupAuthProxy } from './middleware/setup-auth-proxy'
 import {
+    CLAIM_TTL_MS,
     createSetupClaimGuard,
     generateClaimToken,
     isUsableClaimToken,
@@ -58,6 +59,8 @@ export const setupClaim = {
         ? setupEnv.SETUP_CLAIM_TOKEN
         : generateClaimToken(),
     generated: !isUsableClaimToken(setupEnv.SETUP_CLAIM_TOKEN),
+    /** Absolute deadline for the claim link — logged, so the window is auditable. */
+    expiresAt: Date.now() + CLAIM_TTL_MS,
 } as const
 
 /**
@@ -115,8 +118,14 @@ export async function createSetupApp() {
     // `/setup/*` call and in front of the wizard's own page, exchanging a
     // `?claim=` link for an HttpOnly cookie. It is an edge guard: the request it
     // lets through is unchanged, and the orchestrator's SETUP-002 guard still
-    // runs behind it.
-    server.use(createSetupClaimGuard(setupClaim.token))
+    // runs behind it. The deadline is passed in (not re-derived) so the logged
+    // claim URL and the guard expire at the same instant.
+    server.use(
+        createSetupClaimGuard(setupClaim.token, {
+            completed: false,
+            expiresAt: setupClaim.expiresAt,
+        })
+    )
 
     // `/api/auth/*` is served by the API but reached through THIS host: the
     // wizard's sign-in step calls it with a relative path (see `views/lib/auth.ts`),

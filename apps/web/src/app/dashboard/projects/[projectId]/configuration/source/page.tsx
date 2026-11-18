@@ -1,22 +1,23 @@
 import { PageSkeleton } from '@/components/dashboard'
-import { configSourceEndpoints } from '@/domains/config-source/endpoints'
 import { page } from '@/lib/server/loader'
 import { prefetchAll } from '@/lib/server/query'
 import { AuthDashboardProjectsProjectIdConfigurationSource } from '@/routes'
 
 import { DashboardProjectConfigurationSourceView } from './config-source-view'
+import { configRepoEndpoints } from './_utils/config-repo-client'
 
 /**
  * Project settings → configuration source.
  *
- * Three reads make the first paint: the repository/head/drift status, the
- * commit history, and the plan for the synced head. All three are prefetched
- * with the SAME options the client hooks use, so the surface repaints from the
+ * Three reads make the first paint: the repository/head status, the applied
+ * revision history, and the plan for the head. All three are prefetched with
+ * the SAME options the client hooks use, so the surface repaints from the
  * hydrated cache instead of refetching.
  *
- * FEAT-160's procedures are not served yet. A failed prefetch is removed by
- * `prefetchAll`, the client retries, and the page renders its named gap state —
- * the loader never fakes a repository.
+ * The config-repository surface is repo-wide (`configRepo.*`); this page
+ * renders this project's slice. A failed prefetch is removed by `prefetchAll`,
+ * the client retries, and the page renders its named gap state — the loader
+ * never fakes a repository.
  */
 export default AuthDashboardProjectsProjectIdConfigurationSource.Route(
     page(
@@ -29,17 +30,16 @@ export default AuthDashboardProjectsProjectIdConfigurationSource.Route(
                     label="Loading configuration source"
                 />
             ),
-            loader: async ({ queryClient, props }) => {
-                const projectId = props.params.projectId
+            loader: async ({ queryClient }) => {
                 await prefetchAll(queryClient, [
-                    configSourceEndpoints.status.queryOptions({
-                        input: { projectId },
+                    configRepoEndpoints.configRepo.status.queryOptions({
+                        input: {},
                     }),
-                    configSourceEndpoints.history.queryOptions({
-                        input: { projectId, limit: 25 },
+                    configRepoEndpoints.configRepo.history.queryOptions({
+                        input: { limit: 25 },
                     }),
-                    configSourceEndpoints.plan.queryOptions({
-                        input: { projectId },
+                    configRepoEndpoints.configRepo.plan.queryOptions({
+                        input: {},
                     }),
                 ])
             },

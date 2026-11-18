@@ -63,6 +63,9 @@ export class BuildpackFamilyBuilderStrategy implements BuilderStrategy {
                         ...(context.cacheFrom && context.cacheFrom.length > 0
                             ? { cacheFrom: context.cacheFrom }
                             : {}),
+                        ...(context.registryConfig && Object.keys(context.registryConfig).length > 0
+                            ? { registryConfig: context.registryConfig }
+                            : {}),
                     }
                 )
                 return { image: context.imageTag }

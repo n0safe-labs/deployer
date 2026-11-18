@@ -1,6 +1,8 @@
 import { Effect, Stream } from 'effect'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { HttpRequest } from '@n0safe-labs/effect-core'
+
 import type { Service } from '@deployer/contracts-entities'
 import { defaultServiceDependencyTargetConfig } from '@deployer/project-contracts/modules/service/dependencies/shared'
 import { ProjectAccessRepository } from '@deployer/shared/core/modules/project/repositories/project-access.repository'
@@ -16,6 +18,7 @@ import {
 
 import { DatabasePort } from '@project/core/database/database.port'
 import { ProjectDb } from '@project/core/database/project-db'
+import { DnsProvider } from '@project/core/ports/dns-provider.port'
 import type { RuntimeConfigurationAccessorShape } from '@project/core/ports/runtime-configuration-accessor.port'
 import { RuntimeConfigurationAccessor } from '@project/core/ports/runtime-configuration-accessor.port'
 import type { ServiceEventServiceShape } from '@project/modules/service/services/service-event.service'
@@ -95,11 +98,14 @@ describe('ServiceService', () => {
         | ProjectStore
         | ServiceStore
         | ServiceEventService
+        | DnsProvider
         | ProjectAccessService
         | ProjectAccessRepository
         | RuntimeConfigurationAccessor
         | PreviewTopologyService
         | DatabasePort
+        | DnsProvider
+        | HttpRequest
 
     /** Run a use case against the fakes, as the module's Effect context would. */
     const run = <A, E>(effect: Effect.Effect<A, E, Deps>) =>
@@ -113,6 +119,9 @@ describe('ServiceService', () => {
                     ServiceEventService,
                     events as unknown as ServiceEventServiceShape
                 ),
+                Effect.provideService(DnsProvider, {} as never),
+                // The forwarded-auth port reads the request per call; no fake needs it here.
+                Effect.provideService(HttpRequest, {} as never),
                 Effect.provideService(
                     ProjectAccessService,
                     access as unknown as ProjectAccessShape
@@ -688,20 +697,37 @@ describe('ServiceService', () => {
             store.findById = vi.fn((id: string) =>
                 Effect.succeed(mockService({ id }))
             )
-            store.getDependencies = vi.fn(() =>
-                Effect.succeed([mockDependency])
+            store.listDependencyEdges = vi.fn(() =>
+                Effect.succeed([edge('svc-1', 'svc-2')])
             )
-            store.listChildren = vi.fn((parentId: string) =>
-                Effect.succeed(
-                    parentId === 'svc-1'
-                        ? [mockService({ id: 'svc-3', name: 'worker' })]
-                        : []
-                )
+            store.findWithSubtree = vi.fn(() =>
+                Effect.succeed({
+                    ...mockService(),
+                    children: [
+                        {
+                            ...mockService({
+                                id: 'svc-3',
+                                name: 'worker',
+                                parentId: 'svc-1',
+                            }),
+                            children: [],
+                        },
+                    ],
+                })
             )
 
             const result = await run(service.getDependencies('svc-1', 'user-1'))
 
-            expect(result.dependencies).toEqual([mockDependency])
+            expect(result.dependencies[0]).toMatchObject({
+                id: 'dep-svc-1-svc-2',
+                serviceId: 'svc-1',
+                dependsOnServiceId: 'svc-2',
+                dependsOnService: {
+                    id: 'svc-2',
+                    name: 'svc-2-name',
+                    type: 'application',
+                },
+            })
             expect(result.subServices).toEqual([
                 expect.objectContaining({
                     serviceId: 'svc-3',
@@ -745,16 +771,19 @@ describe('ServiceService', () => {
             dependsOnIsActive?: boolean
         } = {}
     ) => ({
+        id: `dep-${serviceId}-${dependsOnServiceId}`,
         serviceId,
         serviceName: `${serviceId}-name`,
         dependsOnServiceId,
         dependsOnName: `${dependsOnServiceId}-name`,
+        dependsOnType: 'application',
         isRequired: overrides.isRequired ?? true,
         dependsOnIsActive: overrides.dependsOnIsActive ?? true,
         targetConfig: {
             ...defaultServiceDependencyTargetConfig,
             mode: overrides.mode ?? 'shared',
         },
+        createdAt: now,
     })
 
     describe('getDependencyGraph', () => {
@@ -838,6 +867,39 @@ describe('ServiceService', () => {
             await run(service.deleteService('svc-1', 'user-1'))
             expect(store.delete).toHaveBeenCalledWith('svc-1')
         })
+
+        it('treats a required child -> parent edge as part of the same delete', async () => {
+            store.findById = vi.fn(() => Effect.succeed(mockService()))
+            store.findWithSubtree = vi.fn(() =>
+                Effect.succeed({
+                    ...mockService(),
+                    children: [
+                        {
+                            ...mockService({
+                                id: 'svc-child',
+                                name: 'worker',
+                                parentId: 'svc-1',
+                            }),
+                            children: [],
+                        },
+                    ],
+                })
+            )
+            store.listDependencyEdges = vi.fn(() =>
+                Effect.succeed([
+                    edge('svc-child', 'svc-1', { isRequired: true }),
+                ])
+            )
+
+            await run(service.deleteService('svc-1', 'user-1'))
+
+            expect(store.delete).toHaveBeenCalledWith('svc-1')
+            expect(events.emitEffect).toHaveBeenCalledWith(
+                'serviceDeleted',
+                { serviceId: 'svc-child' },
+                expect.objectContaining({ projectId: 'proj-1' })
+            )
+        })
     })
 
     describe('getDeletionImpact', () => {
@@ -866,6 +928,21 @@ describe('ServiceService', () => {
             store.listDependencyEdges = vi.fn(() =>
                 Effect.succeed([edge('svc-9', 'svc-1', { isRequired: true })])
             )
+            store.findWithSubtree = vi.fn(() =>
+                Effect.succeed({
+                    ...mockService(),
+                    children: [
+                        {
+                            ...mockService({
+                                id: 'svc-child',
+                                name: 'worker',
+                                parentId: 'svc-1',
+                            }),
+                            children: [],
+                        },
+                    ],
+                })
+            )
 
             const impact = await run(
                 service.getDeletionImpact('svc-1', 'user-1')
@@ -884,6 +961,36 @@ describe('ServiceService', () => {
                     readOnly: false,
                 },
             ])
+        })
+
+        it('does not report a child -> parent edge as a dependent', async () => {
+            store.findById = vi.fn(() => Effect.succeed(mockService()))
+            store.listDependencyEdges = vi.fn(() =>
+                Effect.succeed([
+                    edge('svc-child', 'svc-1', { isRequired: true }),
+                ])
+            )
+            store.findWithSubtree = vi.fn(() =>
+                Effect.succeed({
+                    ...mockService(),
+                    children: [
+                        {
+                            ...mockService({
+                                id: 'svc-child',
+                                name: 'worker',
+                                parentId: 'svc-1',
+                            }),
+                            children: [],
+                        },
+                    ],
+                })
+            )
+
+            const impact = await run(
+                service.getDeletionImpact('svc-1', 'user-1')
+            )
+            expect(impact.dependents).toEqual([])
+            expect(impact.requiredDependents).toEqual([])
         })
     })
 

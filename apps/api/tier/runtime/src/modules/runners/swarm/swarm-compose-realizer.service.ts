@@ -49,6 +49,7 @@ import {
 import { AppError } from '@n0safe-labs/errors'
 
 import { RuntimeInvalid } from '../../../core/runtime.errors'
+import { RegistryCredentials } from '../registry-credentials.service'
 
 // ─── Compose value normalizers (string forms → typed values) ────────────────
 
@@ -474,8 +475,10 @@ export type SwarmComposeRealizerShape = {
         plan: ComposeRealizationPlan
     ) => Effect.Effect<
         ComposeApplySummary,
-        DockerError | AppError,
-        DockerEngine
+        // `RuntimeInvalid` comes from registry-credential resolution inside the
+        // plan (an unusable private-registry row is a refusal, not a docker error).
+        DockerError | AppError | RuntimeInvalid,
+        DockerEngine | RegistryCredentials
     >
 }
 
@@ -766,6 +769,7 @@ function executeComposePlan(
             swarmConfigs,
             swarmServices,
         } = yield* DockerEngine
+        const credentialSource = yield* RegistryCredentials
         const createdServices: string[] = []
         const updatedServices: string[] = []
         const networks: string[] = []
@@ -815,6 +819,11 @@ function executeComposePlan(
         for (const entry of plan.services) {
             const serviceName = entry.spec.name
             const spec = toDockerServiceSpec(entry.spec)
+            // Each stack service may come from a different registry, so the auth is resolved per image:
+            // the engine forwards it to the nodes as `X-Registry-Auth` instead of every node needing a login.
+            const registryAuth = yield* credentialSource.authForImage(
+                entry.spec.image
+            )
             // Updated in place when it exists, created when the engine says it does not.
             const existing = yield* swarmServices
                 .inspect(serviceName)
@@ -828,12 +837,16 @@ function executeComposePlan(
                     serviceName,
                     existing.Version.Index,
                     spec,
-                    false
+                    false,
+                    registryAuth ?? undefined
                 )
                 updatedServices.push(serviceName)
                 continue
             }
-            const created = yield* swarmServices.create(spec)
+            const created = yield* swarmServices.create(
+                spec,
+                registryAuth ?? undefined
+            )
             if (created.ID === undefined) {
                 return yield* Effect.fail(
                     new AppError(

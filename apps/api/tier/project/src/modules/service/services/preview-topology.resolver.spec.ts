@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
+import type { ServiceDependencyTargetConfig } from '@deployer/project-contracts/modules/service/dependencies/shared'
+
 import type {
     TopologyContext,
     TopologyServiceRecord,
@@ -8,7 +10,14 @@ import { resolvePreviewTopology } from './preview-topology.resolver'
 
 const ctxOf = (
     services: TopologyServiceRecord[],
-    deps: Record<string, { dependsOnServiceId: string; isRequired: boolean }[]>
+    deps: Record<
+        string,
+        {
+            dependsOnServiceId: string
+            isRequired: boolean
+            targetConfig?: ServiceDependencyTargetConfig
+        }[]
+    >
 ): TopologyContext => ({
     services: new Map(services.map((service) => [service.id, service])),
     deps: new Map(
@@ -175,6 +184,76 @@ describe('resolvePreviewTopology — PROJ-164 dependency modes', () => {
         )
         const mockNode = nodes.find((node) => node.resolution === 'mock')
         expect(mockNode?.mockValidated).toBe(false)
+    })
+
+    it('applies the stored per-edge policy over the dependency template', () => {
+        const { nodes } = resolvePreviewTopology(
+            'web',
+            ctxOf([web, api], {
+                web: [
+                    {
+                        dependsOnServiceId: 'api',
+                        isRequired: true,
+                        targetConfig: {
+                            mode: 'staging',
+                            environment: 'qa',
+                            link: { API_URL: '${{api.url}}' },
+                            seed: 'none',
+                            lifecycle: 'destroy',
+                        },
+                    },
+                ],
+            })
+        )
+        const apiNode = nodes.find((node) => node.serviceId === 'api')
+        expect(apiNode?.resolution).toBe('staging')
+        expect(apiNode?.targetEnvironment).toBe('qa')
+        expect(apiNode?.teardown).toBe('none')
+        expect(apiNode?.envVar).toBe('API_URL')
+    })
+
+    it('follows a linked service own policy for mode=inherit', () => {
+        const { nodes } = resolvePreviewTopology(
+            'web',
+            ctxOf(
+                [
+                    {
+                        ...web,
+                        preview: {
+                            backendResolution: { mode: 'isolated' },
+                            linkedServices: [
+                                {
+                                    serviceId: 'api',
+                                    mode: 'inherit',
+                                    envVar: 'API_URL',
+                                },
+                            ],
+                        },
+                    },
+                    {
+                        ...api,
+                        preview: {
+                            backendResolution: {
+                                mode: 'staging',
+                                database: {
+                                    mode: 'seeded',
+                                    seed: { kind: 'schema' },
+                                },
+                            },
+                        },
+                    },
+                ],
+                {}
+            )
+        )
+        const apiNode = nodes.find((node) => node.serviceId === 'api')
+        expect(apiNode?.resolution).toBe('staging')
+        expect(apiNode?.teardown).toBe('none')
+        expect(apiNode?.database).toEqual({
+            mode: 'seeded',
+            seedKind: 'schema',
+        })
+        expect(apiNode?.envVar).toBe('API_URL')
     })
 
     it('records the consumer and env var of a declared link', () => {

@@ -6,7 +6,7 @@ import {
     stepUpAssertCriticalContract,
     stepUpStatusContract,
 } from '@deployer/identity-contracts'
-import { procedure } from '@deployer/nest-effect'
+import { accessDelegated, accessSelf, procedure } from '@deployer/nest-effect'
 import {
     requireAuth,
     requireSystemActor,
@@ -23,6 +23,12 @@ export class StepUpController {
     status() {
         return procedure(stepUpStatusContract)
             .use(requireAuth())
+            .use(
+                accessSelf(
+                    'the caller reads their own step-up state; no other session is addressable',
+                    ({ context }) => context.auth.user.id
+                )
+            )
             .effect(function* () {
                 const stepUp = yield* StepUpService
                 return yield* stepUp.status()
@@ -37,6 +43,11 @@ export class StepUpController {
     assertCritical() {
         return procedure(stepUpAssertCriticalContract)
             .use(requireSystemActor('identity'))
+            .use(
+                accessDelegated(
+                    'a peer service authenticated its caller and signs the claim that names the session; the step-up proof decides inside'
+                )
+            )
             .effect(function* ({ context }) {
                 const sessionId = context.systemActor.subject
                 if (sessionId === null) {

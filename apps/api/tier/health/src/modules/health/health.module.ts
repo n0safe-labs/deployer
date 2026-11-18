@@ -27,7 +27,7 @@ import { HealthService } from './services/health.service'
  * the module declares.
  */
 export class HealthDomainModule extends createModuleContext({
-    imports: [HealthModule.forRoot({ indicators: 'platform' })],
+    imports: [HealthModule.forRoot({ indicators: 'database' })],
     controllers: [HealthController],
     providers: [
         { provide: HealthRegistryRepository, useExisting: HealthRegistry },

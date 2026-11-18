@@ -52,15 +52,21 @@ export class GateTimeoutError extends Error {
 
 function sleep(ms: number, signal?: AbortSignal): Promise<void> {
     return new Promise((resolve, reject) => {
-        const timer = setTimeout(resolve, ms)
-        signal?.addEventListener(
-            'abort',
-            () => {
-                clearTimeout(timer)
-                reject(new Error('Gate wait aborted'))
-            },
-            { once: true }
-        )
+        if (signal?.aborted) {
+            reject(new Error('Gate wait aborted'))
+            return
+        }
+        const onAbort = () => {
+            clearTimeout(timer)
+            reject(new Error('Gate wait aborted'))
+        }
+        const timer = setTimeout(() => {
+            // Drop the listener: this promise lives for one interval, the gate wait for as long as the
+            // wizard takes, so a leaked listener per poll unbounds the signal.
+            signal?.removeEventListener('abort', onAbort)
+            resolve()
+        }, ms)
+        signal?.addEventListener('abort', onAbort, { once: true })
     })
 }
 
@@ -105,6 +111,12 @@ export async function waitForGate(
             if (code === 'already-configured') {
                 throw new GateTimeoutError(options.service, reason, code)
             }
+            // An unknown resource is not a phase that can pass: the orchestrator answers the same thing
+            // forever, so waiting turns a configuration bug (a typo, a resource removed from RANK_OF)
+            // into a hang that looks like a slow boot.
+            if (code === 'unknown-resource') {
+                throw new GateTimeoutError(options.service, reason, code)
+            }
             // The gate is closed because the OPERATOR has not acted yet
             // (`collecting`) or the node is not configured. A process that
             // exits here crash-loops for the whole wizard; it must wait for the
@@ -114,6 +126,9 @@ export async function waitForGate(
             }
         } catch (error) {
             if (error instanceof GateTimeoutError) throw error
+            // An aborted wait is over. The deadline is lifted while the wizard is pending, so retrying a
+            // fetch that rejects on the aborted signal would spin at full CPU forever.
+            if (options.signal?.aborted) throw error
             reason = error instanceof Error ? error.message : String(error)
         }
         if (Date.now() + intervalMs >= deadline) break

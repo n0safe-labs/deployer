@@ -18,7 +18,15 @@ import {
     PreviewLifecycleEventService,
     type PreviewLifecycleEventServiceShape,
 } from '../events/preview-lifecycle-event.service'
+import {
+    PreviewEnvironmentStore,
+    type PreviewEnvironmentStoreShape,
+} from '../repositories/preview-environment.repository'
 
+import {
+    DeploymentTriggerGateway,
+    type DeploymentTriggerGatewayShape,
+} from './deployment-trigger.gateway'
 import {
     GithubDeploymentRuleService,
     type GithubDeploymentRuleServiceShape,
@@ -72,6 +80,66 @@ function setup() {
             Effect.succeed({ action: 'deploy', reason: 'no_rule_matched' })
         ),
     }
+    // PROJ-164: the stored graph (one dependency) and the runtime relay that executes it.
+    const store = {
+        findActiveBySubdomain: vi.fn(() => Effect.succeed(null)),
+        findDependencyGraphForService: vi.fn(() =>
+            Effect.succeed({
+                projectId: '00000000-0000-4000-8000-0000000000aa',
+                edges: [
+                    {
+                        serviceId: 'svc-1',
+                        dependsOnServiceId: 'svc-db',
+                        isRequired: true,
+                        dependsOnProjectId:
+                            '00000000-0000-4000-8000-0000000000aa',
+                        targetConfig: {
+                            mode: 'isolated',
+                            seed: 'none',
+                            link: {},
+                        },
+                    },
+                ],
+            })
+        ),
+    }
+    const gateway = {
+        relay: vi.fn(() =>
+            Effect.succeed({
+                dispatched: false,
+                sourceId: null,
+                deploymentId: null,
+                reason: 'no_trigger_source:github/pull_request',
+            })
+        ),
+        deployPreviewRun: vi.fn(() =>
+            Effect.succeed({
+                runId: 'run-1',
+                waves: [
+                    {
+                        index: 0,
+                        deployments: [
+                            {
+                                key: 'svc-db',
+                                mode: 'isolated',
+                                deploymentId: 'dep-db',
+                            },
+                        ],
+                    },
+                    {
+                        index: 1,
+                        deployments: [
+                            {
+                                key: 'svc-1',
+                                mode: 'isolated',
+                                deploymentId: 'dep-root',
+                            },
+                        ],
+                    },
+                ],
+            })
+        ),
+    }
     // The fakes need nothing from the context beyond what is provided here.
     const service = provideTo(
         new GithubWebhookDispatchService.live(),
@@ -100,6 +168,14 @@ function setup() {
                 Effect.provideService(
                     GithubDeploymentRuleService,
                     rules as unknown as GithubDeploymentRuleServiceShape
+                ),
+                Effect.provideService(
+                    PreviewEnvironmentStore,
+                    store as unknown as PreviewEnvironmentStoreShape
+                ),
+                Effect.provideService(
+                    DeploymentTriggerGateway,
+                    gateway as unknown as DeploymentTriggerGatewayShape
                 )
             ) as Effect.Effect<unknown>
     )
@@ -111,6 +187,8 @@ function setup() {
         provisioning,
         routing,
         rules,
+        store,
+        gateway,
     }
 }
 
@@ -128,6 +206,7 @@ describe('GithubWebhookDispatchService', () => {
             reason: 'pr_opened',
             previewName: 'pr-7',
             resolvedUrl: 'pr-7.example.com',
+            runId: 'run-1',
         })
         expect(t.naming.buildPreviewName).toHaveBeenCalledWith(
             expect.objectContaining({
@@ -141,11 +220,39 @@ describe('GithubWebhookDispatchService', () => {
             expect.objectContaining({ previewName: 'pr-7' })
         )
         await settle()
+        // PROJ-164: the PR deploys its whole graph as ONE run, and the row records it so a
+        // PR close releases the run rather than one deployment.
+        expect(t.gateway.deployPreviewRun).toHaveBeenCalledTimes(1)
+        expect(t.gateway.relay).not.toHaveBeenCalled()
         expect(t.provisioning.provisionPreview).toHaveBeenCalledWith(
             expect.objectContaining({
                 serviceId: 'svc-1',
                 previewName: 'pr-7',
                 prNumber: 7,
+                runId: 'run-1',
+                deploymentId: 'dep-root',
+            })
+        )
+    })
+
+    it('falls back to the single-service trigger when no topology plan exists, and reports no run', async () => {
+        t.store.findDependencyGraphForService.mockReturnValue(
+            Effect.succeed({
+                projectId: '00000000-0000-4000-8000-0000000000aa',
+                edges: [],
+            }) as never
+        )
+
+        const result = await Effect.runPromise(t.service.dispatchPrEvent(event))
+
+        expect(result.runId).toBeUndefined()
+        expect(result.reason).toBe('pr_opened:single_service')
+        expect(t.gateway.deployPreviewRun).not.toHaveBeenCalled()
+        expect(t.gateway.relay).toHaveBeenCalledWith(
+            expect.objectContaining({
+                provider: 'github',
+                eventName: 'pull_request',
+                deliveryId: 'd-1',
             })
         )
     })

@@ -160,13 +160,19 @@ const handlePullRequest = Effect.fn(
         merged: Boolean(merged),
         serviceId,
         deliveryId,
+        // PROJ-164: the verified body, so the single-service fallback can be relayed when the
+        // stored graph cannot produce a preview run plan.
+        payload,
     })
 
     return {
         received: true,
         deliveryId,
         action: result.action,
-        reason: result.reason,
+        reason:
+            result.runId === undefined
+                ? result.reason
+                : `${result.reason}:run:${result.runId}`,
     } satisfies WebhookAck
 })
 

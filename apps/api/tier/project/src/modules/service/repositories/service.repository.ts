@@ -27,10 +27,17 @@ import {
     defaultServiceDependencyTargetConfig,
     readServiceDependencyTargetConfig,
 } from '@deployer/project-contracts/modules/service/dependencies/shared'
-import type { ServiceListInput } from '@deployer/project-contracts/modules/service/list'
+import {
+    serviceListSpec,
+    type ServiceListInput,
+} from '@deployer/project-contracts/modules/service/list'
 import type { GlobalDatabase } from '@deployer/shared/core/modules/database/global/global-database.service'
 import { TraefikConfigBuilder } from '@deployer/shared/core/modules/traefik/config-builder/builders/index'
-import { listBuilder } from '@deployer/shared/core/utils/drizzle-filter.utils'
+import {
+    createListQuery,
+    type SpecFilterTargets,
+    type SpecSortColumns,
+} from '@deployer/shared/core/utils/drizzle-list-query'
 
 import { ProjectConflict } from '@/modules/project/domain/project.errors'
 import { attempt } from '@/modules/project/project-effects'
@@ -217,12 +224,44 @@ async function autoLinkSubServiceDependencies(
     }[] = []
     const seen = new Set<string>()
 
+    /**
+     * Does `from` already reach `to` through the edges accepted so far?
+     *
+     * A manifest may declare `a dependsOn b` and `b dependsOn a` (or a longer
+     * loop); inserting both rows would persist a cycle the deploy resolver then
+     * has to refuse. The graph is kept acyclic at the write seam instead.
+     */
+    const reaches = (from: string, to: string): boolean => {
+        const adjacency = new Map<string, string[]>()
+        for (const edge of edges) {
+            const list = adjacency.get(edge.serviceId) ?? []
+            list.push(edge.dependsOnServiceId)
+            adjacency.set(edge.serviceId, list)
+        }
+        const queue = [from]
+        const visited = new Set<string>()
+        while (queue.length > 0) {
+            const current = queue.shift()
+            if (!current || visited.has(current)) continue
+            if (current === to) return true
+            visited.add(current)
+            for (const next of adjacency.get(current) ?? []) {
+                if (!visited.has(next)) queue.push(next)
+            }
+        }
+        return false
+    }
+
     const addEdge = (serviceId: string, dependsOnServiceId: string) => {
         if (serviceId === dependsOnServiceId) {
             return
         }
         const key = `${serviceId}:${dependsOnServiceId}`
         if (seen.has(key)) {
+            return
+        }
+        // `dependsOn -> serviceId` already exists would close a cycle.
+        if (reaches(dependsOnServiceId, serviceId)) {
             return
         }
         seen.add(key)
@@ -854,31 +893,60 @@ export class ServiceStoreImpl {
                             .where(eq(services.id, id))
                             .limit(1)
 
+                        // A parent delete cascades the whole subtree. The runtime
+                        // teardown consumer is driven by `service.deleted`, so
+                        // every row the cascade removes must announce itself —
+                        // otherwise the children's containers/networks leak.
+                        const descendants = existing
+                            ? await tx
+                                  .select()
+                                  .from(services)
+                                  .where(
+                                      and(
+                                          eq(
+                                              services.projectId,
+                                              existing.projectId
+                                          ),
+                                          ilike(
+                                              services.parentPath,
+                                              `${buildChildPath(
+                                                  existing.parentPath,
+                                                  existing.id
+                                              )}%`
+                                          )
+                                      )
+                                  )
+                            : []
+
                         await tx.delete(services).where(eq(services.id, id))
 
                         if (!existing) {
                             return
                         }
 
-                        await tx.insert(localEventOutbox).values({
-                            id: crypto.randomUUID(),
-                            nodeId: resolveNodeId(),
-                            topic: 'service.deleted',
-                            payload: buildDomainEventEnvelope({
-                                aggregateType: 'service',
-                                aggregateId: existing.id,
-                                eventType: 'service.deleted',
-                                payload: {
-                                    serviceId: existing.id,
-                                    projectId: existing.projectId,
-                                },
-                            }),
-                            state: 'pending',
-                            retryCount: 0,
-                            nextRetryAt: new Date(),
-                            createdAt: new Date(),
-                            updatedAt: new Date(),
-                        })
+                        await tx.insert(localEventOutbox).values(
+                            [existing, ...descendants].map((row) => ({
+                                id: crypto.randomUUID(),
+                                nodeId: resolveNodeId(),
+                                topic: 'service.deleted',
+                                payload: buildDomainEventEnvelope({
+                                    aggregateType: 'service',
+                                    aggregateId: row.id,
+                                    eventType: 'service.deleted',
+                                    payload: {
+                                        serviceId: row.id,
+                                        projectId: row.projectId,
+                                    },
+                                }),
+                                // `as const`: the column is an enum; a widened
+                                // `string` does not satisfy the insert type.
+                                state: 'pending' as const,
+                                retryCount: 0,
+                                nextRetryAt: new Date(),
+                                createdAt: new Date(),
+                                updatedAt: new Date(),
+                            }))
+                        )
                     })(db)
                 })
             )
@@ -984,6 +1052,7 @@ export class ServiceStoreImpl {
                     .select({
                         dep: serviceDependencies,
                         dependsOnName: services.name,
+                        dependsOnType: services.type,
                         dependsOnIsActive: services.isActive,
                     })
                     .from(serviceDependencies)
@@ -1005,15 +1074,18 @@ export class ServiceStoreImpl {
                 )
 
                 return rows.map((r) => ({
+                    id: r.dep.id,
                     serviceId: r.dep.serviceId,
                     serviceName: names.get(r.dep.serviceId) ?? '',
                     dependsOnServiceId: r.dep.dependsOnServiceId,
                     dependsOnName: r.dependsOnName,
+                    dependsOnType: r.dependsOnType,
                     dependsOnIsActive: r.dependsOnIsActive,
                     isRequired: r.dep.isRequired,
                     targetConfig: readServiceDependencyTargetConfig(
                         r.dep.targetConfig
                     ),
+                    createdAt: r.dep.createdAt.toISOString(),
                 }))
             })
         })

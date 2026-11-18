@@ -7,6 +7,7 @@ import { DockerNotFound, DockerEngine } from '@deployer/docker'
 import { SwarmCluster } from '@deployer/swarm'
 
 import { RuntimeConflict, RuntimeInvalid } from '../../../core/runtime.errors'
+import { RegistryCredentials } from '../registry-credentials.service'
 import { RunnerEnvPort } from '../runners.ports'
 import { provideTo, run } from '../testing'
 
@@ -108,8 +109,15 @@ describe('SwarmRuntimeRunner', () => {
     let service: ReturnType<
         typeof provideTo<InstanceType<typeof SwarmRuntimeRunner.live>>
     >
+    /** What the fake `RegistryCredentials` answers; a test that asserts auth sets it. */
+    let registryAuth: {
+        username: string
+        password: string
+        serveraddress: string
+    } | null = null
 
     beforeEach(() => {
+        registryAuth = null
         swarmServices = {
             inspect: vi.fn(() =>
                 Effect.fail(
@@ -147,6 +155,10 @@ describe('SwarmRuntimeRunner', () => {
                 // read, and "" is the default unprefixed install.
                 Effect.provideService(RunnerEnvPort, {
                     get: vi.fn(() => ''),
+                } as never),
+                Effect.provideService(RegistryCredentials, {
+                    list: () => Effect.succeed([]),
+                    authForImage: () => Effect.succeed(registryAuth),
                 } as never)
             )
         )
@@ -306,40 +318,34 @@ describe('SwarmRuntimeRunner', () => {
         ])
     })
 
-    it('pulls by digest with the registry credential on a node that never built (DEPLOY-051)', async () => {
-        vi.stubEnv('DEPLOYER_REGISTRY', 'ghcr.io/acme')
-        vi.stubEnv('DEPLOYER_REGISTRY_USERNAME', 'robot')
-        vi.stubEnv('DEPLOYER_REGISTRY_PASSWORD', 'secret')
-        try {
-            const digestReference = `ghcr.io/acme/deployer/service-1@sha256:${'a'.repeat(64)}`
-            await run(
-                service.executeRuntime({
-                    ...baseInput,
-                    artifact: {
-                        ...baseInput.artifact,
-                        containerImage: digestReference,
-                        artifactDigest: `sha256:${'a'.repeat(64)}`,
-                    },
-                })
-            )
-
-            const [spec, registryAuth] =
-                swarmServices.create.mock.calls[0] ?? []
-            expect(
-                (
-                    spec as {
-                        TaskTemplate: { ContainerSpec: { Image: string } }
-                    }
-                ).TaskTemplate.ContainerSpec.Image
-            ).toBe(digestReference)
-            expect(registryAuth).toEqual({
-                username: 'robot',
-                password: 'secret',
-                serveraddress: 'ghcr.io',
-            })
-        } finally {
-            vi.unstubAllEnvs()
+    it('pulls by digest with the stored registry credential on a node that never built (DEPLOY-051)', async () => {
+        registryAuth = {
+            username: 'robot',
+            password: 'secret',
+            serveraddress: 'ghcr.io',
         }
+        const digestReference = `ghcr.io/acme/deployer/service-1@sha256:${'a'.repeat(64)}`
+        await run(
+            service.executeRuntime({
+                ...baseInput,
+                artifact: {
+                    ...baseInput.artifact,
+                    containerImage: digestReference,
+                    artifactDigest: `sha256:${'a'.repeat(64)}`,
+                },
+            })
+        )
+
+        const [spec, registryAuthOnCreate] =
+            swarmServices.create.mock.calls[0] ?? []
+        expect(
+            (
+                spec as {
+                    TaskTemplate: { ContainerSpec: { Image: string } }
+                }
+            ).TaskTemplate.ContainerSpec.Image
+        ).toBe(digestReference)
+        expect(registryAuthOnCreate).toEqual(registryAuth)
     })
 
     it('rolls a failed UPDATE back and leaves the previous service serving', async () => {
@@ -445,22 +451,25 @@ describe('SwarmRuntimeRunner', () => {
         ).rejects.toBeInstanceOf(TimeoutError)
     })
 
-    it('rejects non-volume storage bindings with a typed error', async () => {
-        await expect(
-            run(
-                service.executeRuntime({
-                    ...baseInput,
-                    storageBinding: {
-                        storageType: 's3',
-                        autoRedeployOnUpdate: false,
-                        updateStrategy: 'manual_update_button',
-                        mountPath: '/workspace',
-                        metadata: {},
-                    },
-                })
-            )
-        ).rejects.toBeInstanceOf(RuntimeInvalid)
-        expect(swarmServices.create).not.toHaveBeenCalled()
+    it('mounts the service volume for a non-volume binding instead of failing', async () => {
+        // A swarm task can land on any node, so the scheduler cannot carry a host
+        // path. The deploy must still succeed and keep the service's data on the
+        // same service-keyed volume the volume binding uses.
+        await run(
+            service.executeRuntime({
+                ...baseInput,
+                storageBinding: {
+                    storageType: 's3',
+                    autoRedeployOnUpdate: false,
+                    updateStrategy: 'manual_update_button',
+                    mountPath: '/workspace',
+                    metadata: {},
+                },
+            })
+        )
+        expect(swarmServices.create).toHaveBeenCalled()
+        const spec = swarmServices.create.mock.calls.at(-1)?.[0]
+        expect(JSON.stringify(spec)).toContain('deployer-storage-')
     })
 
     it('maps volume storage bindings to a named-volume mount', async () => {

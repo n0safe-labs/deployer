@@ -186,8 +186,22 @@ export class SetupStepTracker {
 
     /**
      * Build the terminal `error` event for the run.
+     *
+     * Names the step that failed. The run stops at the first failed step, and an
+     * `error` carrying only the reason made the operator read the whole timeline
+     * to find WHERE provisioning gave up ("aborted" with no step is the generic
+     * form this replaces).
      */
     abortEvent(message: string): SetupStreamEvent {
-        return { type: 'error', message }
+        const failed = [...this.steps.values()]
+            .reverse()
+            .find((step) => step.status === 'failed')
+        return {
+            type: 'error',
+            message:
+                failed === undefined
+                    ? message
+                    : `${failed.title} failed: ${message}`,
+        }
     }
 }

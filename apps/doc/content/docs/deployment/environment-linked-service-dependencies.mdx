@@ -16,14 +16,26 @@ This allows scenarios such as:
 - multiple preview app instances share a single DB service,
 - preview service linking to a staging DB service intentionally.
 
+<DocCallout title="What runs today" tone="warning">
+Two layers answer "what does a preview dependency do", and only one of them executes.
+
+- **This page's entity contracts** (`dependencyLinkPolicy`, `dependencyBehavior`, `targetSelection`) are the typed,
+  per-environment **policy vocabulary**. They are validated (`platform-domain.builder.ts:588`) and persisted
+  (`packages/nest/schema/src/global/project/environment.ts:218`), but nothing in the project, runtime or fleet services
+  reads them to provision a dependency. The "Result:" lines in the example patterns below describe the intended
+  semantics of the vocabulary, not an implementation that exists.
+- **The executed vocabulary** is the per-edge `dependencies[].mode` (`shared`, `staging`, `isolated`, `ephemeral`,
+  `external`) that apply writes to `service_dependencies.target_config`, plus the per-service `preview` template the
+  topology read-model reads. A pull request's run plan is assembled from that stored `target_config`; see
+  [Preview dependency strategies](#preview-dependency-strategies-the-executed-vocabulary) below.
+</DocCallout>
+
 ## Entity contracts (source of truth)
 
-Defined in `packages/contracts/entities/src/entities/configuration.schema.ts`:
+Defined in `packages/contracts/entities/src/entities/configuration/`:
 
-- `serviceDependencyLinkPolicySchema`
-- `serviceDependencyTargetFilterSchema`
-- `serviceEnvironmentExecutionOverrideSchema`
-- `serviceEnvironmentExecutionOverrideByEnvSchema`
+- `dependency-targeting.schema.ts` — `serviceDependencyLinkPolicySchema` (`:245`), `serviceDependencyTargetFilterSchema` (`:188`)
+- `service-overrides.schema.ts` — `serviceEnvironmentExecutionOverrideSchema` (`:35`), `serviceEnvironmentExecutionOverrideByEnvSchema` (`:41`)
 
 Cross-environment target validation is enforced in:
 
@@ -75,6 +87,100 @@ This allows rich selection logic such as:
 - `(env == preview AND source provider tag contains needs-shared-db)`
 - `AND (target tag in [db, stateful] OR target provider tag in [postgres, mysql])`
 - `AND NOT target metadata state == draining`
+
+## Preview dependency strategies (the executed vocabulary)
+
+A service declares how a preview resolves each dependency in its manifest `preview` template
+(`previewSourceTemplateSchema`, `packages/contracts/entities/src/entities/configuration/preview-template.schema.ts:52`)
+and, per edge, in `dependencies[]` (`packages/contracts/project/modules/manifest/schemas.ts:162`, modes at `:110`). Both compile to the
+same five modes; the decision library is
+`apps/api/shared/src/core/modules/deployment/preview/dependency-plan.ts:315` and the planner a pull request actually
+runs is `buildPreviewRunPlan` (fleet), described below.
+
+| Mode | What actually happens | Owned by the run |
+|---|---|---|
+| `shared` | **reuse** a long-lived instance: `targetServiceId` (defaults to the dependency) in `targetEnvironment` (defaults to the consumer's environment). A reused instance already owned by another run is refused (`resource_conflict`). | no |
+| `staging` | **reuse** the dependency's `staging` instance, or the environment named by `fixed`/`fixedEnvironment`. | no |
+| `isolated` | **create** one resource per preview; teardown with the preview. | yes |
+| `ephemeral` | **create** one resource per run; teardown with the deployment. | yes |
+| `external` | **link** an external `url` + `credentialRef`; nothing is created or torn down, and the schema requires `lifecycle: keep`. Read-model/UI only today: a PR preview run refuses an external hop (see caveat). | no |
+
+Legacy modes still resolve (`dependency-plan.ts:197-217`): `linked-preview` → `isolated`, `fixed`/`derive` → `staging`
+(a derived mode reads `pullRequestNumber` or `branch`, falling back to its declared environment), `mock` → `shared`
+(a mock service is an already-running instance).
+
+Caveat on `external`: the decision library and the topology read-model resolve it, but the plan a pull request runs
+refuses an `external` hop outright — `service_dependencies.target_config` has no `externalUrl` for the executor to link
+(`preview-run-plan.ts:97-102`). An external dependency is therefore a read-model/UI fact today, not part of a PR
+preview run.
+
+**Seed choices.** In the decision library they apply only when the target is a database (`kind: 'database'` with an
+`engine`); the wired executor is narrower and keyed off `seed`: it provisions a database for an owned hop when
+`seed !== 'none'`, whatever the kind (`preview-database.ts:122-130`). The library's `staging`/`empty`/`seeded`
+strategy becomes one of four branch strategies, each with a quota cost (`db-branching.ts:53-60`, `:229-330`):
+
+| Strategy | Source | Quota | Fails when |
+|---|---|---|---|
+| `reuse-staging` | the staging database | 0 | — |
+| `create-empty` | a new empty database | 1 | — |
+| `create-seeded` | a schema/init-script **ref** | 2 | no schema ref is provided (`no_schema`) |
+| `restore-latest-backup` | newest **succeeded** backup with a stored artifact | 3 | no completed backup, or the newest has no artifact (`no_backup` / `backup_not_restorable`) |
+
+A created database gets a deterministic name, `pv_<slug>_<sha256(runId:dependencyId)>`, so the same run and dependency
+reattach instead of creating another (`db-branching.ts:141-153`). A new run gets a new name, so a second PR push creates
+a second database; the previous run is torn down first (`github-webhook-dispatch.service.ts:336-350`), but that teardown
+does not drop the database (see below). Only named-database engines
+(postgres/mysql/mariadb/mongodb) get a name; redis uses a numeric index (`:130-136`, `:219-220`). `production` and any
+environment outside the allow-list are refused before a plan exists (`:157-164`).
+
+**Link injection** is a reference, never a value. Each planned dependency contributes one `EnvLink`
+`{ envVar, from, field }` (`db-branching.ts:29-40`). The env var defaults to `DATABASE_URL` for a database, `REDIS_URL`
+for a cache, otherwise `<SERVICE>_URL`; two dependencies injecting the same name fail the plan unless one declares an
+explicit `envVar` (`dependency-plan.ts:173-188`, `:480-488`). The env resolver expands `${{dep.url}}` /
+`${{dep.<name>.<field>}}` at deployment time from the target's live values, so a plaintext secret never enters a plan
+and an explicit value wins over the link layer (`env-resolver.ts:17-28`, `:392`). The **preview-run executor** does not
+expand refs, though: it injects `plan.links` as-is and, for a value containing `${{`, substitutes the dependency's
+`externalUrl` or refuses the run ("the runtime will not inject a reference") — so a manifest edge written
+`link: { DATABASE_URL: "${{db.url}}" }` must have its value materialised before the run, or it fails
+(`deployment.service.ts:1842-1872`).
+
+**Safety invariants the decision library enforces** (`dependency-plan.ts:10-24`, `:590-607`): created resource keys embed the run id
+so two concurrent previews cannot own the same resource; only created, run-owned resources appear in
+`claimsFor`/`planTeardown` (`:625-647`); missing targets, dependency cycles, duplicate dependencies/links, cross-project
+or runtime-filtered targets, `production` attachment, and `maxCreated`/`maxQuotaUnits` overflow all fail the plan
+instead of producing it with a hole. The wired executor enforces the subset it needs itself: it refuses seeding a
+reused hop, an owned hop with no `serviceId`, a duplicate or malformed plan, and a resource already owned by another
+live run (`preview-run.plan.ts:50-80`, `deployment.service.ts:1712-1723`).
+
+**Two planners exist, and one is wired.** The pure decision library above (`resolveDependencyPlan`) is **not** called by
+any provisioner. What a pull request actually runs is `buildPreviewRunPlan` (fleet), which assembles a run plan from the
+stored `service_dependencies.target_config` of the PR's service: the root is always `isolated`, every dependency hop
+keeps its stored mode, and a graph it cannot express (cross-project dependency, an `external` hop, one target with two
+modes, one link with two values) is refused with a reason instead of a partial plan
+(`apps/api/tier/fleet/src/modules/previews/preview-run-plan.ts:51-160`). A service with no dependency edges has no plan
+at all, so preview runs exist only for services that declare a dependency (`:72-76`).
+
+`deployment.deployPreviewRun` (runtime) then executes it (`apps/api/tier/runtime/src/modules/deployment/services/deployment.service.ts:1578`):
+
+- writes the run and its resource ledger **before** the first wave, so teardown/restart know what it owns;
+- provisions a database only for an **owned** hop whose `seed !== 'none'` (or whose kind is `database`): creates
+  `pv_<slug>_<hash>`, then `pg_dump --schema-only` or restores the newest backup; a failure drops only what that call
+  created (`preview-run.database.ts:1-30`; `preview-database.ts:122-130`);
+- claims each resource and refuses one owned by another live run; queues the first wave only, advances when every owned
+  member succeeded, and blocks the rest of the run on a failed required member
+  (`deployment.service.ts:1712-1723`, `:1946-2035`);
+- supersedes the previous run for the same PR: a new commit releases the old run before deploying the new plan
+  (`github-webhook-dispatch.service.ts:336-350`).
+
+**Still open, and verified absent:** teardown releases the ledger and cancels the run's deployments but does not drop a
+database the run created — `PreviewDatabaseService.release` runs only on the deploy-failure path
+(`deployment.service.ts:1827`, `:2057-2135`); the quota model (`maxCreated`, `maxQuotaUnits`) exists only in the unwired
+library; and `preview-provisioning.service.ts` still only resolves the preview host, DNS, Traefik route and the preview
+row (`:1-16`, `:310-320`).
+
+The dry-run topology contract (`POST /services/:id/preview-topology`) serves the same five modes as a read-model so the
+UI can show the decision without a second policy
+(`apps/api/tier/project/src/modules/service/services/preview-topology.resolver.ts:1-30`).
 
 ## Example patterns
 
@@ -141,4 +247,6 @@ The schema layer guarantees:
 - no-match behavior is explicit and defaults to provisioning a new instance,
 - incompatible combinations are rejected at validation time.
 
-That means behavior is driven by contracts, not ad-hoc runtime assumptions.
+That means the *policy* is typed and validated, not guessed at runtime. It does not mean the policy is executed: see the
+two-layer warning at the top of this page. The executed dependency decisions are the manifest/topology modes in
+[Preview dependency strategies](#preview-dependency-strategies-the-executed-vocabulary).

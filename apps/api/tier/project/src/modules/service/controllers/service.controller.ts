@@ -201,9 +201,11 @@ export class ServiceController {
     deletionImpact() {
         return procedure(serviceContract.lifecycle.deletionImpact)
             .use(requireAuth())
+            // An IMPACT REPORT, not a deletion: it reads what removing the service would touch. Requiring the
+            // destructive capability to preview a destructive action gates a read behind a write.
             .use(
                 accessRequired(({ input }) =>
-                    Service.can('delete').on(input.params.id)
+                    Service.can('read').on(input.params.id)
                 )
             )
             .effect(function* ({ input, context }) {

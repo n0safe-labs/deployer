@@ -4,6 +4,7 @@ import {
     databaseTemplateConfigSchema,
     deployStrategySchema,
     providerIdSchema,
+    templateConfigSchema,
     templateCreateInputSchema,
     templateEnvironmentSchema,
     type DeploymentTemplate,
@@ -222,9 +223,21 @@ export function validateTemplateSet(
         }
     }
 
+    const finalIssues =
+        Object.keys(results).length === 0
+            ? [
+                  ...issues,
+                  issue(
+                      'template.set.empty',
+                      'The set names no template to validate',
+                      'error',
+                      ['templates']
+                  ),
+              ]
+            : issues
     return {
-        valid: issues.every((entry) => entry.severity !== 'error'),
-        issues,
+        valid: finalIssues.every((entry) => entry.severity !== 'error'),
+        issues: finalIssues,
         byKind: results,
     }
 }
@@ -291,8 +304,8 @@ export function resolveTemplateChain(
             issues.push(
                 issue(
                     'template.resolve.missing',
-                    `The ${layer.layer} template ${layer.id} does not exist`,
-                    'error',
+                    `The ${layer.layer} template ${layer.id} does not exist; remove it from the chain or install it first`,
+                    input.strict ? 'error' : 'warning',
                     [layer.layer]
                 )
             )
@@ -301,8 +314,8 @@ export function resolveTemplateChain(
             issues.push(
                 issue(
                     'template.resolve.kindMismatch',
-                    `The ${layer.layer} template is a ${template.kind}, not a ${input.kind}`,
-                    'error',
+                    `The ${layer.layer} template is a ${template.kind}, not a ${input.kind}; replace it with a ${input.kind} template`,
+                    input.strict ? 'error' : 'warning',
                     [layer.layer]
                 )
             )
@@ -334,6 +347,17 @@ export function resolveTemplateChain(
                     ? ['kind mismatch: the layer was merged anyway']
                     : [],
         })
+    }
+
+    if (merged === undefined) {
+        issues.push(
+            issue(
+                'template.resolve.empty',
+                'The chain names no template and no inline override, so there is nothing to resolve',
+                input.strict ? 'error' : 'warning',
+                ['chain']
+            )
+        )
     }
 
     const resolved = merged !== undefined && issues.every((entry) => entry.severity !== 'error')
@@ -426,9 +450,43 @@ export function validateCompatibility(
 
 // ─── Version migrations (FEAT-004) ──────────────────────────────────────────
 
-/** The registered transforms. Empty until a catalogue version needs one. */
-export const TEMPLATE_VERSION_TRANSFORMS: readonly TemplateVersionTransform[] =
-    []
+/** The registered transforms. A catalogue version bump adds a pair here. */
+export const TEMPLATE_VERSION_TRANSFORMS: readonly TemplateVersionTransform[] = [
+    {
+        id: 'app-healthcheck-1.0.0-to-1.1.0',
+        kind: 'app',
+        fromVersion: '1.0.0',
+        toVersion: '1.1.0',
+        direction: 'up',
+        title: 'Add the default container healthcheck',
+        operations: [
+            {
+                op: 'set',
+                toPath: 'healthcheck',
+                value: {
+                    test: ['CMD-SHELL', 'true'],
+                    intervalMs: 10_000,
+                    timeoutMs: 5_000,
+                    retries: 3,
+                    startPeriodMs: 0,
+                },
+                description:
+                    '1.1.0 makes the healthcheck explicit so a template without one is visible instead of implicit.',
+            },
+        ],
+        introducesBreakingChange: false,
+    },
+    {
+        id: 'app-healthcheck-1.1.0-to-1.0.0',
+        kind: 'app',
+        fromVersion: '1.1.0',
+        toVersion: '1.0.0',
+        direction: 'down',
+        title: 'Remove the 1.1.0 container healthcheck',
+        operations: [{ op: 'unset', fromPath: 'healthcheck' }],
+        introducesBreakingChange: false,
+    },
+]
 
 export function listVersionTransforms(filter: {
     kind?: TemplateKind
@@ -461,38 +519,246 @@ export function findVersionTransform(
     )
 }
 
+function pathParts(path: string): string[] {
+    return path.split('.').filter((part) => part.length > 0)
+}
+
+function readAtPath(
+    root: Record<string, unknown>,
+    parts: readonly string[]
+): unknown {
+    let current: unknown = root
+    for (const part of parts) {
+        if (!isPlainRecord(current)) return undefined
+        current = current[part]
+    }
+    return current
+}
+
+function writeAtPath(
+    root: Record<string, unknown>,
+    parts: readonly string[],
+    value: unknown
+): void {
+    const leaf = parts.at(-1)
+    if (leaf === undefined) return
+    let current = root
+    for (const part of parts.slice(0, -1)) {
+        const child = current[part]
+        if (isPlainRecord(child)) {
+            current = child
+        } else {
+            const created: Record<string, unknown> = {}
+            current[part] = created
+            current = created
+        }
+    }
+    current[leaf] = value
+}
+
+function deleteAtPath(
+    root: Record<string, unknown>,
+    parts: readonly string[]
+): void {
+    const leaf = parts.at(-1)
+    if (leaf === undefined) return
+    let current = root
+    for (const part of parts.slice(0, -1)) {
+        const next = current[part]
+        if (!isPlainRecord(next)) return
+        current = next
+    }
+    delete current[leaf]
+}
+
+/** Apply a transform's declared operations to a config, or report why it cannot. */
+export function applyTransformOperations(
+    config: unknown,
+    transform: TemplateVersionTransform
+): {
+    config: Record<string, unknown> | undefined
+    issues: TemplateValidationIssue[]
+} {
+    const issues: TemplateValidationIssue[] = []
+    if (!isPlainRecord(config)) {
+        return {
+            config: undefined,
+            issues: [
+                issue(
+                    'template.migration.config',
+                    `The ${transform.id} transform needs an object config`,
+                    'error'
+                ),
+            ],
+        }
+    }
+    const next = structuredClone(config)
+
+    for (const operation of transform.operations) {
+        const from =
+            operation.fromPath === undefined
+                ? undefined
+                : pathParts(operation.fromPath)
+        const to =
+            operation.toPath === undefined
+                ? undefined
+                : pathParts(operation.toPath)
+        const pathIssue = (message: string) =>
+            issues.push(
+                issue(
+                    'template.migration.path',
+                    `The ${transform.id} transform: ${message}`,
+                    'error'
+                )
+            )
+
+        switch (operation.op) {
+            case 'set':
+                if (to === undefined) {
+                    pathIssue('set needs a toPath')
+                    break
+                }
+                writeAtPath(next, to, operation.value)
+                break
+            case 'unset':
+                if (from === undefined) {
+                    pathIssue('unset needs a fromPath')
+                    break
+                }
+                deleteAtPath(next, from)
+                break
+            case 'rename':
+            case 'move':
+                if (from === undefined || to === undefined) {
+                    pathIssue(`${operation.op} needs a fromPath and a toPath`)
+                    break
+                }
+                writeAtPath(next, to, readAtPath(next, from))
+                deleteAtPath(next, from)
+                break
+            case 'merge': {
+                if (to === undefined) {
+                    pathIssue('merge needs a toPath')
+                    break
+                }
+                if (!isPlainRecord(operation.value)) {
+                    pathIssue('merge needs an object value')
+                    break
+                }
+                const current = readAtPath(next, to)
+                writeAtPath(
+                    next,
+                    to,
+                    mergeConfig(
+                        isPlainRecord(current) ? current : {},
+                        operation.value
+                    )
+                )
+                break
+            }
+            case 'split': {
+                if (from === undefined) {
+                    pathIssue('split needs a fromPath')
+                    break
+                }
+                const source = readAtPath(next, from)
+                if (!isPlainRecord(source)) {
+                    pathIssue(
+                        `split needs an object at ${operation.fromPath ?? ''}`
+                    )
+                    break
+                }
+                deleteAtPath(next, from)
+                for (const [key, value] of Object.entries(source)) {
+                    writeAtPath(
+                        next,
+                        to === undefined ? [key] : [...to, key],
+                        value
+                    )
+                }
+                break
+            }
+        }
+    }
+
+    return { config: next, issues }
+}
+
 /** A version bump that needs no config change still migrates; only a gap needs a transform. */
 export function previewVersionMigration(input: {
     fromVersion: string
     toVersion: string
     direction: 'up' | 'down'
     config: unknown
+    kind?: TemplateKind
 }): {
     canMigrate: boolean
     selectedTransform?: TemplateVersionTransform
     migratedConfig?: unknown
     issues: TemplateValidationIssue[]
 } {
-    const selected = findVersionTransform(
+    const candidate = findVersionTransform(
         input.fromVersion,
         input.toVersion,
         input.direction
     )
+    // A transform is built for a kind; a database template must not consume an app's.
+    const selected =
+        candidate !== undefined &&
+        (candidate.kind === undefined ||
+            input.kind === undefined ||
+            candidate.kind === input.kind)
+            ? candidate
+            : undefined
     const issues: TemplateValidationIssue[] = []
-    if (selected === undefined && input.fromVersion !== input.toVersion) {
+    if (selected === undefined) {
+        if (input.fromVersion === input.toVersion) {
+            return { canMigrate: true, migratedConfig: input.config, issues }
+        }
         issues.push(
             issue(
                 'template.migration.missing',
-                `No ${input.direction} transform from ${input.fromVersion} to ${input.toVersion}`,
+                `No ${input.direction} transform from ${input.fromVersion} to ${input.toVersion}; register it in TEMPLATE_VERSION_TRANSFORMS or keep the template at ${input.fromVersion}`,
                 'error'
             )
         )
         return { canMigrate: false, issues }
     }
+
+    const applied = applyTransformOperations(input.config, selected)
+    issues.push(...applied.issues)
+    if (applied.config === undefined) {
+        return { canMigrate: false, selectedTransform: selected, issues }
+    }
+
+    const parsed = templateConfigSchema.safeParse(applied.config)
+    if (!parsed.success) {
+        issues.push(
+            issue(
+                'template.migration.invalid',
+                `The ${selected.id} transform produced a config that does not match the template contract: ${parsed.error.issues
+                    .map((entry) => {
+                        const path = entry.path.map(String).join('.')
+                        return path.length > 0
+                            ? `${path}: ${entry.message}`
+                            : entry.message
+                    })
+                    .join('; ')}`,
+                'error'
+            )
+        )
+        return {
+            canMigrate: false,
+            selectedTransform: selected,
+            migratedConfig: applied.config,
+            issues,
+        }
+    }
+
     return {
-        canMigrate: true,
+        canMigrate: issues.every((entry) => entry.severity !== 'error'),
         selectedTransform: selected,
-        migratedConfig: input.config,
+        migratedConfig: parsed.data,
         issues,
     }
 }

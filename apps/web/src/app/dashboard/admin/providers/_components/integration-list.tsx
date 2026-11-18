@@ -36,8 +36,10 @@ import {
     AuthDashboardNetworkIngress,
 } from '@/routes'
 
+import { useRegistries } from '../_hooks/use-registries'
 import {
     deriveDnsAppStatus,
+    deriveRegistryStatus,
     deriveStoredCredentialStatus,
     summarizeAccounts,
     unavailableStatus,
@@ -179,10 +181,10 @@ const DEFS: readonly IntegrationDef[] = [
     {
         id: 'docker-hub',
         group: 'code',
-        name: 'Docker Hub',
+        name: 'Docker Hub and other registries',
         icon: Container,
         enables:
-            'Pull private images from Docker Hub or another registry (planned).',
+            'Pull private images from Docker Hub, GHCR or a self-hosted registry using a stored credential.',
         route: AuthDashboardAdminProvidersCodeDockerHub,
     },
     {
@@ -221,9 +223,6 @@ const DEFS: readonly IntegrationDef[] = [
     },
 ]
 
-const DOCKER_HUB_STATUS = unavailableStatus(
-    'The platform cannot store registry credentials yet, so nothing can be connected.'
-)
 const ROUTE53_STATUS = unavailableStatus(
     'Only Cloudflare is implemented for DNS today; Route 53 accounts cannot be connected yet.'
 )
@@ -236,6 +235,7 @@ export function IntegrationList({ group }: { group: IntegrationGroup }) {
     const github = useGitHubApps()
     const gitlab = useGitlabApps()
     const dns = useDNSProviders()
+    const registries = useRegistries()
     const checkState = useCheckProviderState()
     const [verifying, setVerifying] = useState(false)
 
@@ -285,31 +285,57 @@ export function IntegrationList({ group }: { group: IntegrationGroup }) {
             gitlab: gitlab.data
                 ? deriveStoredCredentialStatus(gitlab.data.apps)
                 : null,
-            'docker-hub': DOCKER_HUB_STATUS,
+            // While the read is in flight, claim nothing: `data` can already be
+            // an empty list, and "no credential yet" is a fact only after it settles.
+            'docker-hub':
+                registries.data && !registries.isLoading
+                    ? deriveRegistryStatus(registries.data.registries)
+                    : null,
             cloudflare: dnsStatus('cloudflare'),
             route53: ROUTE53_STATUS,
             'google-dns': GOOGLE_DNS_STATUS,
         }
-    }, [github.data, gitlab.data, dns.data])
+    }, [
+        github.data,
+        gitlab.data,
+        dns.data,
+        registries.data,
+        registries.isLoading,
+    ])
 
-    const queries = group === 'code' ? [github, gitlab] : [dns]
-    const failed = queries.find((q) => q.error)
+    const failure =
+        group === 'code'
+            ? (github.error ?? gitlab.error ?? registries.error)
+            : dns.error
+    /**
+     * Any in-flight read makes the WHOLE list a loading page: a loaded row can
+     * already be empty, and "No account added yet" is only true once every read
+     * has settled.
+     */
+    const anyLoading =
+        github.isLoading || gitlab.isLoading || dns.isLoading
+            ? true
+            : registries.isLoading
     const loadingOf = (id: string) =>
         (id === 'github' && github.isLoading) ||
         (id === 'gitlab' && gitlab.isLoading) ||
+        (id === 'docker-hub' && registries.isLoading) ||
         (id === 'cloudflare' && dns.isLoading)
 
     return (
         <div className="space-y-3">
-            {failed ? (
+            {failure ? (
                 <ProviderLoadError
                     what="connection status"
                     message={getErrorMessage(
-                        failed.error,
+                        failure,
                         'The API did not answer. Statuses below may be out of date.'
                     )}
                     onRetry={() => {
-                        queries.forEach((q) => void q.refetch())
+                        void github.refetch()
+                        void gitlab.refetch()
+                        void registries.refetch()
+                        void dns.refetch()
                     }}
                 />
             ) : null}
@@ -317,8 +343,8 @@ export function IntegrationList({ group }: { group: IntegrationGroup }) {
                 <Row
                     key={def.id}
                     def={def}
-                    status={statuses[def.id] ?? null}
-                    loading={loadingOf(def.id)}
+                    status={anyLoading ? null : (statuses[def.id] ?? null)}
+                    loading={anyLoading || loadingOf(def.id)}
                     onVerify={
                         def.id === 'cloudflare' &&
                         cloudflareAccounts.length > 0
@@ -352,13 +378,14 @@ export function useIntegrationSummary(): {
     const github = useGitHubApps()
     const gitlab = useGitlabApps()
     const dns = useDNSProviders()
+    const registries = useRegistries()
     return useMemo(() => {
         const dnsApps = dns.data?.providers ?? []
         // Same six rows the hub renders, so the strip and the badges agree.
         const all = [
             deriveStoredCredentialStatus(github.data?.apps ?? []),
             deriveStoredCredentialStatus(gitlab.data?.apps ?? []),
-            DOCKER_HUB_STATUS,
+            deriveRegistryStatus(registries.data?.registries ?? []),
             summarizeAccounts(
                 dnsApps
                     .filter((p) => p.providerType === 'cloudflare')
@@ -376,8 +403,17 @@ export function useIntegrationSummary(): {
             attention: count('error') + count('unknown'),
             unavailable: count('inactive'),
             total: all.length,
-            loading: github.isLoading || gitlab.isLoading || dns.isLoading,
-            failed: Boolean(github.error ?? gitlab.error ?? dns.error),
+            loading:
+                github.isLoading ||
+                gitlab.isLoading ||
+                dns.isLoading ||
+                registries.isLoading,
+            failed: Boolean(
+                github.error ??
+                    gitlab.error ??
+                    dns.error ??
+                    registries.error
+            ),
         }
     }, [
         github.data,
@@ -389,5 +425,8 @@ export function useIntegrationSummary(): {
         dns.data,
         dns.isLoading,
         dns.error,
+        registries.data,
+        registries.isLoading,
+        registries.error,
     ])
 }

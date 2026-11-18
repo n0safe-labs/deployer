@@ -167,6 +167,42 @@ export function deriveStoredCredentialStatus(
     }
 }
 
+/**
+ * Container registries also have no automatic live check: `checkConnection` is a
+ * manual probe, so a stored credential is "configured", never "connected".
+ */
+export function deriveRegistryStatus(
+    registries: readonly { isActive: boolean }[]
+): IntegrationStatus {
+    if (registries.length === 0) {
+        return {
+            status: 'inactive',
+            label: 'Not connected',
+            detail: 'No registry credential added yet.',
+            cta: 'connect',
+        }
+    }
+    const active = registries.filter((r) => r.isActive).length
+    if (active === 0) {
+        return {
+            status: 'inactive',
+            label: 'Disabled',
+            detail: 'Every registry credential is switched off.',
+            cta: 'review',
+        }
+    }
+    return {
+        status: 'configured',
+        label:
+            active === 1
+                ? '1 registry configured'
+                : `${String(active)} registries configured`,
+        detail:
+            'The credential is stored for private image pulls. Run Test to probe it against the registry.',
+        cta: 'manage',
+    }
+}
+
 /** Does the stack's public edge run on this DNS account? (Such an account cannot be deleted.) */
 export function isEdgeAccount(
     resources:

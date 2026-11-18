@@ -1,8 +1,7 @@
 'use client'
 
 import { Siren, ArrowLeft, Settings } from 'lucide-react'
-import { useParams } from 'next/navigation'
-import { useSelectedLayoutSegment } from 'next/navigation'
+import { useParams, useSelectedLayoutSegments } from 'next/navigation'
 
 import {
     Alert,
@@ -43,7 +42,8 @@ export function ProjectDetailLayoutInner({
 }) {
     const params = useParams<{ projectId: string }>()
     const projectId = params.projectId
-    const segment = useSelectedLayoutSegment()
+    const segments = useSelectedLayoutSegments()
+    const segment = segments[0] ?? null
 
     const {
         data: projectData,
@@ -52,11 +52,12 @@ export function ProjectDetailLayoutInner({
         refetch,
     } = useProject(projectId)
 
-    // Service pages have their OWN shell (ServiceDetailLayout): breadcrumb,
+    // A service DETAIL page has its OWN shell (ServiceDetailLayout): breadcrumb,
     // service identity, service section nav. The project shell (header + project
     // tabs) is deliberately NOT rendered there so service-page navigation never
-    // leaks into project-page tabs.
-    if (segment === 'services') {
+    // leaks into project-page tabs. The services LIST is still a project tab and
+    // keeps the project header.
+    if (segment === 'services' && segments.length > 1) {
         return <>{children}</>
     }
 

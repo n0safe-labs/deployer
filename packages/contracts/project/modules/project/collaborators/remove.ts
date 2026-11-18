@@ -14,7 +14,8 @@ export const projectRemoveCollaboratorContract = projectCollaboratorOps
     )
     .output(z.object({ success: z.boolean(), message: z.string() }))
     .errors((e) => [
-        // 404 for unknown project/user; 409 when removing the last owner.
+        // 404 for unknown project/user; 403 for the owner (the project always
+        // keeps one owner) — ownership is transferred, never removed here.
         ...standardDomainErrorContracts(e),
     ])
     .build()

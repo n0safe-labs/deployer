@@ -1,7 +1,9 @@
-import type { DockerError } from '@deployer/docker'
+import type { Effect } from 'effect'
+import type Docker from 'dockerode'
+
+import type { DockerError, RegistryCredential } from '@deployer/docker'
 
 import type { RuntimeInvalid } from '../../../../core/runtime.errors'
-import type { Effect } from 'effect'
 
 /**
  * BuilderStrategy — the public entry point for "how do we turn source into an artifact".
@@ -84,6 +86,13 @@ export type BuilderStrategyContext = {
     readonly imageTag: string
     /** Aborts when the deployment is cancelled or its job loses its lease; a strategy stops its build with it. */
     readonly signal?: AbortSignal | undefined
+    /**
+     * Every stored registry credential, as the engine's `X-Registry-Config`: a private base image in
+     * the Dockerfile cannot be fetched anonymously. Absent when the platform holds no credential.
+     */
+    readonly registryConfig?: Docker.RegistryConfig | undefined
+    /** The same credentials in raw form, for the step that pushes the built image. */
+    readonly registryCredentials?: readonly RegistryCredential[] | undefined
     /**
      * One line of build output, as the engine produced it (ANSI kept). A strategy forwards it
      * to the engine; the caller owns batching, persistence and redaction (DEPLOY-044).

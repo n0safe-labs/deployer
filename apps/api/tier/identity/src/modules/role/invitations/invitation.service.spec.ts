@@ -63,6 +63,8 @@ describe('InvitationService', () => {
         insert: vi.fn(),
         list: vi.fn(),
         emailTaken: vi.fn(),
+        pendingByToken: vi.fn(),
+        inviterRole: vi.fn(),
         revoke: vi.fn(),
         accept: vi.fn(),
     }
@@ -74,6 +76,15 @@ describe('InvitationService', () => {
         repo.insert.mockImplementation(() => Effect.succeed(invitation()))
         repo.list.mockImplementation(() => Effect.succeed([invitation()]))
         repo.emailTaken.mockImplementation(() => Effect.succeed(false))
+        repo.pendingByToken.mockImplementation(() =>
+            Effect.succeed({
+                id: '11111111-1111-4111-8111-111111111111',
+                email: 'new@example.com',
+                role: 'operator',
+                createdBy: 'inviter-1',
+            })
+        )
+        repo.inviterRole.mockImplementation(() => Effect.succeed('admin'))
         repo.revoke.mockImplementation(() => Effect.succeed('revoked'))
         repo.accept.mockImplementation(() =>
             Effect.succeed({
@@ -191,7 +202,7 @@ describe('InvitationService', () => {
             issued.token
         )
         expect(audit.record).toHaveBeenCalledWith(
-            expect.objectContaining({ action: 'invitation-created' })
+            expect.objectContaining({ action: 'invite-created' })
         )
     })
 
@@ -285,6 +296,14 @@ describe('InvitationService', () => {
             expect.any(String),
             expect.any(Date)
         )
+        // Accepting is the new account's own act: the trail names it, not the inviter.
+        expect(audit.record).toHaveBeenCalledWith(
+            expect.objectContaining({
+                action: 'invite-accepted',
+                actorId: 'u-new',
+                targetId: 'u-new',
+            })
+        )
 
         repo.accept.mockImplementationOnce(() => Effect.succeed(null))
         const spent = await Effect.runPromise(
@@ -299,5 +318,41 @@ describe('InvitationService', () => {
             )
         )
         expect(spent).toBeInstanceOf(InvitationInvalid)
+    })
+
+    it('refuses the account that issued the invitation as its acceptor', async () => {
+        const outcome = await Effect.runPromise(
+            Effect.flip(
+                run(Actor.user('inviter-1', 'admin'), (i) =>
+                    i.accept({
+                        token: 'x'.repeat(43),
+                        name: 'New User',
+                        password: 'correct horse battery',
+                    })
+                )
+            )
+        )
+
+        expect(outcome).toBeInstanceOf(InvitationForbidden)
+        expect(repo.accept).not.toHaveBeenCalled()
+    })
+
+    it('refuses a role the inviter may no longer grant at accept time', async () => {
+        repo.inviterRole.mockImplementationOnce(() => Effect.succeed('user'))
+
+        const outcome = await Effect.runPromise(
+            Effect.flip(
+                run(Actor.user('invitee', 'user'), (i) =>
+                    i.accept({
+                        token: 'x'.repeat(43),
+                        name: 'New User',
+                        password: 'correct horse battery',
+                    })
+                )
+            )
+        )
+
+        expect(outcome).toBeInstanceOf(InvitationInvalid)
+        expect(repo.accept).not.toHaveBeenCalled()
     })
 })

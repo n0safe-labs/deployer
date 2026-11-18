@@ -73,8 +73,10 @@ async function download(
     const url = URL.createObjectURL(blob)
     const anchor = document.createElement('a')
     anchor.href = url
-    anchor.download = `${name.replace(/[^\w.-]+/g, '-')}.${handle.format}`
+    anchor.download = `${name.replace(/[^\w.-]+/g, '-') || 'report'}.${handle.format}`
+    document.body.append(anchor)
     anchor.click()
+    anchor.remove()
     URL.revokeObjectURL(url)
 }
 
@@ -108,6 +110,7 @@ export function DeploymentReportsPanel({
     const [start, setStart] = useState('')
     const [end, setEnd] = useState('')
     const [format, setFormat] = useState<'json' | 'csv'>('json')
+    const invalidPeriod = start !== '' && end !== '' && start > end
 
     // Defaults are set after mount: this app must not read the clock during render.
     useEffect(() => {
@@ -116,6 +119,7 @@ export function DeploymentReportsPanel({
     }, [])
 
     const create = async () => {
+        if (start === '' || end === '' || start > end) return
         try {
             const result = await generate.mutateAsync({
                 period: { start: new Date(start), end: new Date(end) },
@@ -164,13 +168,7 @@ export function DeploymentReportsPanel({
                         route the API returns; there is no public link.
                     </CardDescription>
                 </div>
-                <DataSourceBadge
-                    source={
-                        state === 'data' || state === 'empty'
-                            ? 'reports'
-                            : undefined
-                    }
-                />
+                <DataSourceBadge source={loading ? undefined : 'reports'} />
             </CardHeader>
             <CardContent className="space-y-4">
                 <div className="flex flex-wrap items-end gap-3 rounded-md border p-3">
@@ -217,7 +215,10 @@ export function DeploymentReportsPanel({
                         type="button"
                         size="sm"
                         disabled={
-                            generate.isPending || start === '' || end === ''
+                            generate.isPending ||
+                            start === '' ||
+                            end === '' ||
+                            invalidPeriod
                         }
                         onClick={() => {
                             void create()
@@ -228,6 +229,11 @@ export function DeploymentReportsPanel({
                         ) : null}
                         Generate report
                     </Button>
+                    {invalidPeriod ? (
+                        <p className="text-destructive text-xs" role="alert">
+                            The end date must not be before the start date.
+                        </p>
+                    ) : null}
                 </div>
 
                 <CardBody

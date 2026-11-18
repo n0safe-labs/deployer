@@ -174,9 +174,18 @@ function NetworkForm({
     const overridesProvider = Boolean(network?.dnsProviderId)
     const overridesZone = Boolean(network?.zoneId)
 
-    // Zones for the currently-selected provider (override selection).
+    // Zones for the currently-selected provider (override selection). The only
+    // zone-listing contract is Cloudflare's, so a provider of another type has
+    // no zone list to show — do not call the Cloudflare endpoint with its id.
+    const selectedProvider = providers.find((p) => p.id === providerId)
+    const zonesProviderId =
+        selectedProvider?.providerType === 'cloudflare'
+            ? providerId
+            : undefined
+    const zoneListUnavailable =
+        Boolean(providerId) && selectedProvider?.providerType !== 'cloudflare'
     const { data: zonesData, isLoading: zonesLoading } = useCloudflareZones(
-        providerId || undefined
+        zonesProviderId
     )
     const zones = useMemo(() => zonesData?.zones ?? [], [zonesData])
 
@@ -543,9 +552,11 @@ function NetworkForm({
                                         placeholder={
                                             zonesLoading
                                                 ? 'Loading zones…'
-                                                : providerId
-                                                  ? 'Select a zone…'
-                                                  : 'Pick a provider first'
+                                                : !providerId
+                                                  ? 'Pick a provider first'
+                                                  : zoneListUnavailable
+                                                    ? 'Zone listing is Cloudflare-only'
+                                                    : 'Select a zone…'
                                         }
                                     />
                                 </SelectTrigger>

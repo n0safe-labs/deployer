@@ -39,4 +39,29 @@ describe('the generated delegation layer', () => {
             .match(/@Implement\(/g)
         expect(declared?.length ?? 0).toBeGreaterThan(300)
     })
+
+    /**
+     * The input a handler receives is the VALIDATED one, and the client accepts exactly that shape for a compact
+     * procedure. A template that rebuilds it (`{ name: input.name }`) or re-nests it (`{ body: input }`) compiles, boots,
+     * and then makes a service reject a create whose fields are "missing" — the failure this asserts against.
+     */
+    it('forwards `input` unchanged, never a rebuilt object', () => {
+        const call =
+            /\.effectFor\('[^']+',\s*[\w.]+\)\s*(?:\.[\w.]+)?\(\s*([^)]*?)\s*\)/g
+        const mismatches: string[] = []
+        let calls = 0
+
+        for (const file of files) {
+            const source = readFileSync(join(GENERATED, file), 'utf8')
+            for (const match of source.matchAll(call)) {
+                calls += 1
+                if (match[1]?.trim() !== 'input') {
+                    mismatches.push(`${file}: ${String(match[1])}`)
+                }
+            }
+        }
+
+        expect(calls).toBeGreaterThan(300)
+        expect(mismatches).toEqual([])
+    })
 })

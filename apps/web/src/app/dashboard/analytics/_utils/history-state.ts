@@ -8,6 +8,49 @@
 export type AnalyticsCardState =
     'loading' | 'error' | 'not-recorded' | 'empty' | 'data'
 
+/**
+ * A live (`…Stream`) query never resolves: its `queryFn` stays pending while the
+ * SSE subscription pushes values into the cache. `isPending` is therefore true
+ * forever, and treating it as "loading" leaves the card on a skeleton after the
+ * first value arrives. The first value is the only thing that ends loading.
+ */
+export function isFirstLoad(query: {
+    data: unknown
+    isError: boolean
+}): boolean {
+    return query.data === undefined && !query.isError
+}
+
+export interface LiveQueryState {
+    data: unknown
+    isError: boolean
+    fetchStatus: 'idle' | 'fetching' | 'paused'
+    dataUpdatedAt: number
+}
+
+/**
+ * The visible connection state of a live query.
+ *
+ * `fetchStatus` alone is not enough: a dropped SSE connection can leave TanStack
+ * with cached data and no fetch in flight, and a reconnecting query can sit
+ * `fetching` with old data. A value that has not been refreshed inside the card's
+ * window is reported as disconnected, so the screen stops claiming to be live.
+ */
+export function selectStreamStatus(
+    query: LiveQueryState,
+    { now, staleAfterMs }: { now: number; staleAfterMs: number }
+): 'connecting' | 'connected' | 'disconnected' | 'error' {
+    if (query.isError) return 'error'
+    if (query.data === undefined)
+        return query.fetchStatus === 'fetching' ? 'connecting' : 'disconnected'
+    if (query.fetchStatus === 'fetching') return 'connected'
+    if (now > 0 && query.dataUpdatedAt > 0)
+        return now - query.dataUpdatedAt <= staleAfterMs
+            ? 'connected'
+            : 'disconnected'
+    return 'disconnected'
+}
+
 export interface AnalyticsCardInput {
     loading: boolean
     error: boolean

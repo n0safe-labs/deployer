@@ -6,17 +6,7 @@ import {
     templateEnvironmentSchema,
 } from './config.schema'
 import { templateCompatibilityValidationResultSchema } from './compatibility.schema'
-import {
-    buildTemplateCreateSchema,
-    databaseTemplateCreateSchema,
-    dependencyTemplateCreateSchema,
-    deployTemplateCreateSchema,
-    previewTemplateCreateSchema,
-    providerTemplateCreateSchema,
-    routeTemplateCreateSchema,
-    appTemplateCreateSchema,
-    templateCreateInputSchema,
-} from './templates.schema'
+import { templateCreateInputSchema } from './templates.schema'
 import { templateKindSchema } from './vocabulary.schema'
 
 export const templateValidationIssueSeveritySchema = z.enum([
@@ -52,7 +42,11 @@ export type TemplateSemanticValidationContext = z.infer<
 >
 
 export const templateValidationInputSchema = z.object({
-    template: z.lazy(() => templateCreateInputSchema),
+    /**
+     * The candidate is deliberately UNTYPED: `validate` exists to report what is
+     * wrong with it, so the boundary must not reject it first.
+     */
+    template: z.unknown(),
     context: templateSemanticValidationContextSchema.optional(),
 })
 export type TemplateValidationInput = z.infer<
@@ -71,16 +65,17 @@ export type TemplateValidationResult = z.infer<
 >
 
 export const templateSetValidationInputSchema = z.object({
+    /** Untyped for the same reason as `template`: the call REPORTS what is wrong. */
     templates: z
         .object({
-            provider: z.lazy(() => providerTemplateCreateSchema).optional(),
-            build: z.lazy(() => buildTemplateCreateSchema).optional(),
-            deploy: z.lazy(() => deployTemplateCreateSchema).optional(),
-            route: z.lazy(() => routeTemplateCreateSchema).optional(),
-            preview: z.lazy(() => previewTemplateCreateSchema).optional(),
-            dependency: z.lazy(() => dependencyTemplateCreateSchema).optional(),
-            app: z.lazy(() => appTemplateCreateSchema).optional(),
-            database: z.lazy(() => databaseTemplateCreateSchema).optional(),
+            provider: z.unknown().optional(),
+            build: z.unknown().optional(),
+            deploy: z.unknown().optional(),
+            route: z.unknown().optional(),
+            preview: z.unknown().optional(),
+            dependency: z.unknown().optional(),
+            app: z.unknown().optional(),
+            database: z.unknown().optional(),
         })
         .partial(),
     context: templateSemanticValidationContextSchema.optional(),

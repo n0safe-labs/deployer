@@ -33,9 +33,11 @@ import {
 import {
     useCancelDeployment,
     useDeploymentLogs,
+    useDeploymentStream,
     useRetryDeployment,
     useRollbackDeployment,
 } from '@/domains/deployment/hooks'
+import { useProjectCan } from '@/lib/access/project-permissions'
 import { formatDateTime } from '@/lib/format/date'
 import {
     getErrorMessage,
@@ -66,8 +68,10 @@ import {
     deploymentDurationMs,
     deploymentStartedAt,
     formatDuration,
+    isInProgress,
 } from '../../../../../_utils/workload'
 import { isRunningDeployment } from '../../_utils/service-header'
+import { streamedStatus } from '../_utils/deployment-logs'
 
 import { DeploymentFailureCard } from './deployment-failure-card'
 import { DeploymentLogsViewer } from './deployment-logs-viewer'
@@ -139,6 +143,19 @@ export function DeploymentDetail({
     const urlState: ServiceUrlState = deployment.domainUrl
         ? serviceUrl({ domainUrl: deployment.domainUrl })
         : (laneUrl ?? serviceUrl({}))
+    // The row's status is a snapshot; the stream is the live one. A run that
+    // finishes while the page is open must not keep offering "Cancel".
+    const stream = useDeploymentStream(deployment.id, {
+        enabled: isInProgress(deployment.status),
+    })
+    const status = streamedStatus(stream.data ?? [], deployment.status)
+    const timeline = [
+        { label: 'Queued', at: deployment.createdAt },
+        { label: 'Build started', at: deployment.buildStartedAt },
+        { label: 'Build finished', at: deployment.buildCompletedAt },
+        { label: 'Deploy started', at: deployment.deployStartedAt },
+        { label: 'Deploy finished', at: deployment.deployCompletedAt },
+    ].filter((step) => step.at !== null && step.at !== undefined)
 
     // Same query key as the viewer below, so both read one fetch.
     const logsQuery = useDeploymentLogs(deployment.id, {
@@ -147,22 +164,26 @@ export function DeploymentDetail({
     })
     const logs = logsQuery.isSuccess ? logsQuery.data.logs : null
     const progress = deploymentProgressCopy({
-        status: deployment.status,
+        status,
         logs: logs ?? [],
     })
     const retry = useRetryDeployment()
     const cancel = useCancelDeployment()
     const rollback = useRollbackDeployment()
+    const canRetry = useProjectCan(projectId, 'deployment:create')
+    const canCancelThis = useProjectCan(projectId, 'deployment:cancel')
+    const canRollbackThis = useProjectCan(projectId, 'deployment:rollback')
     const [cancelOpen, setCancelOpen] = React.useState(false)
     const [rollbackOpen, setRollbackOpen] = React.useState(false)
     const restore = resolveRollbackTarget(
         allDeployments ?? [],
         deployment.id
     )
-    const canCancel = isRunningDeployment(deployment)
+    const canCancel =
+        canCancelThis && isRunningDeployment({ ...deployment, status })
 
     const stuck = selectStuckAfterSuccess({
-        status: deployment.status,
+        status,
         domainUrl: deployment.domainUrl,
         laneUrl: urlState.url,
         healthCheckUrl: deployment.healthCheckUrl,
@@ -197,7 +218,7 @@ export function DeploymentDetail({
     const handleCancel = () => {
         const copy = cancelDialogCopy({
             id: deployment.id,
-            status: deployment.status,
+            status,
         })
         cancel.mutate(
             { params: { id: deployment.id } },
@@ -248,16 +269,21 @@ export function DeploymentDetail({
     return (
         <div className="space-y-4">
             <div className="flex flex-wrap items-center gap-2">
-                <StatusBadge status={deployment.status} />
+                <StatusBadge status={status} />
                 <EnvironmentBadge environment={deployment.environment} />
                 <Badge variant="outline">{deployment.sourceType}</Badge>
                 <IdChip id={deployment.id} label="Copy deployment id" />
                 <div className="ml-auto flex flex-wrap items-center gap-2">
-                    {deployment.status === 'failed' ? (
+                    {status === 'failed' ? (
                         <Button
                             size="sm"
                             variant="outline"
-                            disabled={retry.isPending}
+                            disabled={retry.isPending || !canRetry}
+                            title={
+                                canRetry
+                                    ? undefined
+                                    : 'Requires the deployment:create permission'
+                            }
                             onClick={handleRetry}
                         >
                             <RotateCcw className="mr-1.5 size-3.5" />
@@ -278,11 +304,13 @@ export function DeploymentDetail({
                     <Button
                         size="sm"
                         variant="outline"
-                        disabled={restore === null}
+                        disabled={restore === null || !canRollbackThis}
                         title={
-                            restore === null
-                                ? 'No earlier successful run in this environment to restore'
-                                : `Restore ${restore.id.slice(0, 8)} in ${restore.environment ?? 'an undeclared environment'}`
+                            !canRollbackThis
+                                ? 'Requires the deployment:rollback permission'
+                                : restore === null
+                                  ? 'No earlier successful run in this environment to restore'
+                                  : `Restore ${restore.id.slice(0, 8)} in ${restore.environment ?? 'an undeclared environment'}`
                         }
                         onClick={() => {
                             setRollbackOpen(true)
@@ -311,7 +339,7 @@ export function DeploymentDetail({
                             {
                                 cancelDialogCopy({
                                     id: deployment.id,
-                                    status: deployment.status,
+                                    status,
                                 }).description
                             }
                         </DialogDescription>
@@ -366,7 +394,7 @@ export function DeploymentDetail({
             </Dialog>
 
             <DeploymentFailureCard
-                status={deployment.status}
+                status={status}
                 errorMessage={deployment.errorMessage}
                 logs={logs}
                 logsHref="#deployment-logs"
@@ -388,7 +416,7 @@ export function DeploymentDetail({
                 </p>
             ) : null}
 
-            {deployment.errorMessage && deployment.status !== 'failed' ? (
+            {deployment.errorMessage && status !== 'failed' ? (
                 <p
                     role="alert"
                     className="border-destructive/40 bg-destructive/5 text-destructive rounded-md border px-3 py-2 text-sm"
@@ -408,7 +436,7 @@ export function DeploymentDetail({
                 <StatStripItem
                     label="Duration"
                     value={formatDuration(
-                        deploymentDurationMs(deployment, deployment.status, now)
+                        deploymentDurationMs(deployment, status, now)
                     )}
                 />
                 <StatStripItem
@@ -436,6 +464,30 @@ export function DeploymentDetail({
                     }
                 />
             </StatStrip>
+
+            {timeline.length > 1 ? (
+                <section aria-label="Timeline" className="space-y-2">
+                    <h3 className="text-sm font-semibold">Timeline</h3>
+                    <ol className="border-border/60 grid gap-1 rounded-lg border p-3 text-sm">
+                        {timeline.map((step) => (
+                            <li
+                                key={step.label}
+                                className="flex items-baseline justify-between gap-3"
+                            >
+                                <span className="text-muted-foreground">
+                                    {step.label}
+                                </span>
+                                <span className="flex items-baseline gap-2">
+                                    <RelativeTime value={step.at} />
+                                    <span className="text-muted-foreground text-xs">
+                                        {formatDateTime(step.at)}
+                                    </span>
+                                </span>
+                            </li>
+                        ))}
+                    </ol>
+                </section>
+            ) : null}
 
             <dl className="grid gap-x-6 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">
                 <dt className="text-muted-foreground">Image</dt>
@@ -523,7 +575,7 @@ export function DeploymentDetail({
                 </h3>
                 <DeploymentLogsViewer
                     deploymentId={deployment.id}
-                    status={deployment.status}
+                    status={status}
                 />
             </section>
         </div>

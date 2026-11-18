@@ -328,6 +328,7 @@
         "check:abort-signal": "bun --bun scripts/check-abort-signal.ts",
         "check:package-subpath-imports": "bun --bun scripts/check-package-subpath-imports.ts",
         "check:contract-errors": "bun --bun scripts/check-contract-errors.ts",
+        "check:contract-implementations": "bun --bun scripts/check-contract-implementations.ts",
         "check:repo-scope": "bun --bun scripts/check-repo-scope.ts",
         "check:service-surface-parity": "bun --bun scripts/check-service-surface-parity.ts",
         "check:di-graph:cycles": "DI_GATE=cycles bun --bun scripts/check-di-graph.ts",

@@ -1,5 +1,5 @@
 import { oc } from '@orpc/contract'
-import { readdirSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 
 import { describe, expect, it } from 'vitest'
@@ -51,19 +51,14 @@ const contract = oc.router({
  * agent, and these two groups have no fleet handler. The `events` namespace is declared
  * but mounted nowhere. Both are tracked in the roadmap rather than implemented here.
  */
-const KNOWN_GAPS: readonly string[] = [
-    'GET /events (events.listStreams)',
-    'GET /events/sync/{}/stream (events.streamSync)',
-    'GET /events/{} (events.findStreamById)',
-    'GET /mesh (mesh.listEventStreams)',
-    'GET /mesh/node/config (mesh.getNodeConfig)',
-    'GET /mesh/node/metrics (mesh.getNodeMetrics)',
-    'GET /mesh/ping (mesh.ping)',
-    'GET /mesh/streams/{} (mesh.findEventStreamById)',
-    'GET /mesh/streams/{}/subscribe (mesh.subscribeEventStream)',
-    'POST /mesh/node/config (mesh.updateNodeConfig)',
-    'POST /mesh/node/config/test-db (mesh.testNodeConfigDb)',
-]
+/**
+ * Procedures this service does not implement.
+ *
+ * Empty on purpose: the event-sync namespace is served by `modules/events`, and
+ * the mesh procedures are served by the shared `MeshController`, which
+ * `MeshCoreModule` mounts in this app (the route scan below includes it).
+ */
+const KNOWN_GAPS: readonly string[] = []
 
 const controllerFiles = (
     readdirSync(import.meta.dirname, { recursive: true }) as string[]
@@ -83,6 +78,26 @@ const controllers = (
             typeof value === 'function'
     )
 
+/**
+ * Routes served by the SHARED controllers this app mounts.
+ *
+ * `MeshCoreModule` (imported by `app.module.ts`) declares `MeshController`, so
+ * its eight procedures answer here even though the file lives outside this app.
+ * Parsed textually: importing it from a fleet test would resolve `@/` against
+ * the fleet tsconfig.
+ */
+const sharedServedNames = new Set(
+    [
+        ...readFileSync(
+            path.join(
+                import.meta.dirname,
+                '../../../../api/shared/src/core/modules/mesh/controllers/mesh.controller.ts'
+            ),
+            'utf8'
+        ).matchAll(/@Implement\(\s*meshContract\.(\w+)\s*\)/g),
+    ].map((match) => match[1])
+)
+
 const served = new Set(collectControllerRoutes(controllers).map(routeKey))
 const promised = new Map(
     collectContractRoutes(contract).map((route) => [routeKey(route), route.name])
@@ -96,7 +111,11 @@ describe('the fleet service contract surface', () => {
 
     it('implements every contracted procedure, except the listed gaps', () => {
         const missing = [...promised]
-            .filter(([key]) => !served.has(key))
+            .filter(
+                ([key, name]) =>
+                    !served.has(key) &&
+                    !sharedServedNames.has(name!.split('.').pop()!)
+            )
             .map(([key, name]) => `${key} (${name})`)
             .sort()
 

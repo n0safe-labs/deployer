@@ -87,6 +87,13 @@ export const resolvedEnvironmentSchema = z.object({
 })
 export type ResolvedEnvironment = z.infer<typeof resolvedEnvironmentSchema>
 
+/**
+ * The sentinel a secret value is replaced with on the wire. It is part of the
+ * contract, not an app detail: a client echoes it back for a secret it did not
+ * edit, and it must never be persisted as a value.
+ */
+export const MASKED_ENV_VALUE = '***'
+
 /** One editable environment-layer variable (values are write-only for secrets). */
 export const environmentVariableInputSchema = z
     .object({
@@ -97,6 +104,27 @@ export const environmentVariableInputSchema = z
         description: z.string().max(2000).nullable().optional(),
     })
     .strict()
+    .superRefine((variable, ctx) => {
+        if (!variable.isSecret || variable.value === null) return
+        // A clear-text secret must never be written: the sentinel is not a
+        // value, and an empty secret would be stored (and read back) unmasked.
+        if (variable.value === MASKED_ENV_VALUE) {
+            ctx.addIssue({
+                code: z.ZodIssueCode.custom,
+                path: ['value'],
+                message:
+                    'a secret cannot be the mask sentinel; send null to keep the stored value',
+            })
+        }
+        if (variable.value === '') {
+            ctx.addIssue({
+                code: z.ZodIssueCode.custom,
+                path: ['value'],
+                message:
+                    'a secret cannot be empty; send a value, or null to keep the stored one',
+            })
+        }
+    })
 export type EnvironmentVariableInput = z.infer<
     typeof environmentVariableInputSchema
 >

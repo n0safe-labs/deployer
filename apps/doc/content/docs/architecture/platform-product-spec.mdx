@@ -190,13 +190,19 @@ Three methods for path-to-service mapping:
 
 1. Dashboard UI (manual path filter per service)
 2. Auto-detected from Dockerfile path / package.json location
-3. Defined in `deployer.yaml`
+3. *Not from `deployer.yaml`*: the manifest has no path-to-service mapping field today; its `provider` block carries the
+   provider's own config, but not monorepo path filters.
 
 ## Config-as-code: `deployer.yaml`
 
-- Everything representable in the UI is representable in the file
-- **Bidirectional sync**: platform opens a PR with config diffs for user to merge
-- Covers: services, env vars, build config, deploy strategy, health checks, scaling, domains, dependencies
+- The file is the **source** for the fields it declares: a project applied from a manifest is file-managed, and dashboard
+  writes to those fields are refused (`schema`, `plan`, `apply`, `generate`, `drift`; the same code is reachable as a
+  git-backed config repository with commit-keyed revisions, `rollback`, `history` and the managed-field list).
+- **One-way on write:** the file → live state. The platform never writes back to git or opens a PR; `sync` only
+  fast-forwards the local clone. Generating a manifest from live state exists (`manifest.generate`), but committing it
+  is a manual step.
+- Covers: services, env refs (never secret values), build/provider config, health checks, resource limits, domains,
+  volumes, dependency policy and preview policy. Not every UI field has a manifest equivalent yet.
 
 ## Deployment approval gate
 

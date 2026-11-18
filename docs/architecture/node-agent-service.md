@@ -43,13 +43,13 @@ with a LOWER node id holds it, otherwise it moves to the next salt and persists 
 `{wireguardKey, meshAddress, endpoint, listenPort}` in the roster (`AgentInfo.overlay`), so the rest of the swarm can
 plan against it. `WireguardTick.convergeOnce` then persists its own identity, `ensureInterface(address, /16)` and
 `wg syncconf`s a config of every peer (allowed IP `/32`, keepalive 25 s), and reports `interfaceUp`/handshakes through
-`node.status`. The pass is **opt-in** (`MESH_WIREGUARD_ENABLED`), because the old agent still owns `deployer-mesh` during
-the migration; the port is `MESH_WIREGUARD_PORT` (51820).
+`node.status`. The pass is **opt-in** (`MESH_WIREGUARD_ENABLED`, set by the container spec because it writes the host
+kernel); the port is `MESH_WIREGUARD_PORT` (51820).
 
-**The node door answers what the old control API did.** `node.status` (interface state, mesh address, peers and their
-last handshake) and `node.settings` (the replicated settings, read-only) are served on the unix socket only, next to
-`node.state`/`node.configure`; `roster.setting` remains the write path. The API's `NodeDoorClient` reads it through
-`NODE_AGENT_SOCKET`, the same socket the services' relay link uses.
+**The service door answers what the old control API did.** `node.status` (interface state, mesh address, peers and their
+last handshake), `node.settings` (the replicated settings, read-only) and `node.state` are served on the `0660` service
+socket; `roster.setting` remains the write path. `node.configure` is not on that socket — it is admin-only
+(`0600`). The API's `NodeDoorClient` reads through `NODE_AGENT_SOCKET`, the same socket the services' relay link uses.
 
 **Join tokens are revocable.** A token now carries a `jti` (two tokens issued in the same millisecond differ), and
 `roster.revoke` stores the token in the agent's local store; `roster.check` and `roster.join` refuse it from then on,
@@ -412,8 +412,11 @@ future CLI will drive the same `roster.token` and `roster.join` procedures.
 
 **Who owns the node-local database.** The agent, because it is the only service on every node. It holds the node's
 identity, credential and seeds, the replicated settings and the revoked join tokens — and, since 2026-10-30, the node's
-own record: `node.state` and `node.configure` are served on the node door (the unix socket) and nowhere else, so a peer
-agent can neither read nor write another node's configuration. The record lives in `agent.db` in a `node_config` table;
+own record: `node.state` and `node.configure` are served only on a local unix socket and never on the peer door, so a
+peer agent can neither read nor write another node's configuration. They are split by socket: `node.state` is on the
+service door (readable by the node's own services), `node.configure` is admin-only — it is absent from
+`SERVICE_DOOR_PROCEDURES` and reachable only through the `0600` admin socket (`service-door.ts:6`,
+`mesh-transport.service.ts:106`). The record lives in `agent.db` in a `node_config` table;
 a fresh node has **no row** and reports `configured: false`, and it is created by writing that row (setup, the API, a
 future CLI), never by an environment variable. `node.configure` is a patch: it stamps `configuredAt` on the first
 write, moves `updatedAt` on every write, and leaves unnamed fields alone.
@@ -432,8 +435,8 @@ The record carries the whole `node_config` row, so it replaces it: the API's nod
 agent-first (`makeAgentFirstNodeConfigRepository` in `@deployer/node-state`, wired with `agentNodeRecords()`), so
 `find` answers from the record while the agent answers and `upsert` writes it; only a silent agent (absent, too old,
 or a timeout) leaves the local SQLite file as the source and the destination. Because the record carries the row, it
-also carries the mesh shared secret; the node door's trust boundary (the socket's file permissions) is what protects
-it, exactly as it protects the SQLite file.
+also carries the mesh shared secret; the unix sockets' file permissions (`0660` to read, `0600` to configure) are what
+protect it, exactly as they protect the SQLite file.
 
 The readers that used to run the repository synchronously (`runSyncUnwrapped`) now await it
 (`runPromiseUnwrapped`): asking the agent is I/O. `node_mesh_config` has not moved: it is still written locally and
@@ -443,11 +446,16 @@ The node id must outlive the join. It is generated once and stored, so a join do
 
 ## How a service reaches its agent without the credential
 
-The agent listens on two doors. The network door (the service's HTTP port, `/mesh/ws`) is for other agents and is
-guarded by the swarm's credential. The node door is a unix socket, `run/agent.sock` in the agent's data directory, for the
-services of its own node; the socket's file permissions are the only credential there, so a service never holds the swarm's
-secret and there is nothing in it to leak or to rotate. It is also the only door that routes the `node` router, so the
-node's configuration is not addressable from the network at all.
+The agent listens on three surfaces, at three trust levels. The **peer door** (the service's HTTP port, `/mesh/ws`) is
+for other agents and is guarded by the swarm's credential; it never serves the `node` router. The **service door** is a
+unix socket, `run/agent.sock` in the agent's data directory (`NODE_AGENT_SOCKET`), mode `0660`, for the services of its
+own node — but it is an **allowlist** (`SERVICE_DOOR_PROCEDURES`), not the whole local router. The **admin door** is a
+second unix socket, `run/agent.admin.sock` (`NODE_AGENT_ADMIN_SOCKET`), mode `0600`, mounted only into the
+operator-facing processes, and it serves everything. So a service can read `node.state`/`node.status`/`node.settings`
+and write `node.labels`, but `node.configure`, `roster.token`/`join`/`rotate`/`block` and the platform-secret operations
+exist only on the admin door (`service-door.ts:6`, `mesh-transport.service.ts:106`, `mesh-transport.service.ts:186`).
+The socket's file permissions are the only credential there, so a service never holds the swarm's secret and there is
+nothing in it to leak or to rotate, and the node's configuration is not addressable from the network at all.
 
 The routers are **declared, not hand-assembled**. A procedure class extends `MeshController` and lists its methods in a
 `static procedures` map (`{ door, group, contract }` per method); each named method returns
@@ -477,9 +485,12 @@ that socket:
   agent relaying a call) or a direct grant's token (a caller the agent sent), and the agent checks both. An answer is
   remembered for 30 seconds, and an agent that cannot be reached refuses the peer: unknown is not trusted.
 
-Known limits, stated plainly: the swarm credential is one shared secret with no rotation yet, a token cannot be revoked
-before it expires, the advertised address defaults to the host's name (no overlay-address discovery yet), and a service
-on the node reaches its agent through the socket, so it never holds the credential.
+Known limits, stated plainly: rotating the swarm credential is implemented (`roster.rotate`, with a 24 h grace on the
+previous secret), a join token can be revoked before it expires (`roster.revoke` writes it to the agent's
+`revoked_tokens` store and `roster.check`/`roster.join` refuse it), and the advertised address is resolved from
+`MESH_ADVERTISE_URL`, then the declared addresses, then the primary LAN address (`hostname()` only on a node with no LAN
+interface). What remains limited: revoking the swarm credential of a node the platform no longer trusts is a roster
+operation with its own authorization quorum, and no surface measures link latency, jitter or loss.
 
 ## Runtime on the mesh
 
@@ -567,12 +578,12 @@ longer imports it at all: the deployment queue no longer replicates its transiti
 docker controller no longer honours a local-only header (the node router never fans out), and the image auto-scan
 listener names its node by the id its agent generated.
 
-The WireGuard network is a different system and is still live: `@deployer/mesh-network`, `apps/mesh-agent` (which
-manages the WireGuard interface, the ingress doors and the cluster settings) and the shared `mesh-agent` module that
-talks to it (`MeshAgentClient`, `MeshAdmissionService`, `ClusterSettingsService`). Edge, ingress, the Traefik supervisor,
-the swarm join and the enrollment's WireGuard admission use it. It carries the traffic between nodes; the mesh agent
-service decides which node a call goes to. `requireMesh()` and the peer-token helpers in `@deployer/auth` are part of
-the auth surface and also stay until they are retired on their own.
+The WireGuard network is a different system from routing, and it now lives in the agent too: the key pair and address
+are in the agent's store, the peer config is applied with `wg syncconf` by
+`apps/api/tier/node-agent/src/network/wireguard.service.ts`, and the interface state is reported through `node.status`.
+Edge, ingress, the Traefik supervisor and the swarm join consume that state; they do not run their own WireGuard
+implementation. `@deployer/mesh-network`, `apps/mesh-agent` and the shared `mesh-agent` module do not exist any more
+(removed 2026-10-30), and the old `requireMesh()` gate is gone with them.
 
 ## Services and their clients on the mesh
 

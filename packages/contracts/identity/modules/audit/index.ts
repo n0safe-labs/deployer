@@ -9,6 +9,8 @@ export const authAuditEventRowSchema = z.object({
     action: z.string(),
     actorId: z.string().nullable(),
     targetId: z.string().nullable(),
+    /** `success` unless the producer recorded a refusal. */
+    result: z.enum(['success', 'refused']),
     ip: z.string().nullable(),
     userAgent: z.string().nullable(),
     detail: z.record(z.string(), z.unknown()),
@@ -54,7 +56,7 @@ export const auditListContract = auditOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
-/** The same rows as CSV, bounded at 5000 with a `truncated` flag so a capped export never looks complete. */
+/** The same rows as CSV, drained in full; `limit` bounds one page, not the export. */
 export const auditExportContract = auditOps
     .list()
     .path('/audit/export')

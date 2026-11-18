@@ -3,7 +3,7 @@ import { ORPCError } from '@orpc/client'
 import { Implement } from '@orpc/nest'
 
 import type { PlatformRole } from '@deployer/auth'
-import { accessDeferred, procedure } from '@deployer/nest-effect'
+import { accessDeferred, accessDelegated, procedure } from '@deployer/nest-effect'
 import { deploymentContract } from '@deployer/runtime-contracts'
 import {
     requireAuth,
@@ -29,6 +29,14 @@ const READ_SCOPE_REASON =
 /** A mutation names a stored resource whose project the service resolves before acting (`SEC-010`). */
 const WRITE_SCOPE_REASON =
     'the deployment service checks project membership against the stored deployment/service before acting'
+
+/** A PEER call: the relaying service signs the claim that authenticates it, and the runtime checks the delivery inside. */
+const EVENT_PEER_REASON =
+    'fleet relays a provider event and signs the claim that authenticates it; the trigger service checks the delivery inside'
+
+/** A PEER call: fleet owns the preview lifecycle and signs the claim; the runtime checks the preview it acts on inside. */
+const PREVIEW_PEER_REASON =
+    'fleet owns the preview lifecycle and signs the claim that authenticates the call; the runtime checks the preview it tears down or starts inside'
 
 @Controller()
 export class DeploymentController {
@@ -64,6 +72,7 @@ export class DeploymentController {
         // for by a signed system-actor claim. A user session cannot reach this procedure.
         return procedure(deploymentContract.triggerFromEvent)
             .use(requireSystemActor('runtime'))
+            .use(accessDelegated(EVENT_PEER_REASON))
             .effect(function* ({ input, context }) {
                 const trigger = yield* DeploymentEventTriggerService
                 return yield* trigger.trigger(
@@ -82,9 +91,50 @@ export class DeploymentController {
     teardownPreview() {
         return procedure(deploymentContract.teardownPreview)
             .use(requireSystemActor('runtime'))
+            .use(accessDelegated(PREVIEW_PEER_REASON))
             .effect(function* ({ input }) {
                 const teardown = yield* PreviewTeardownService
                 return yield* teardown.teardown(input.params.deploymentId)
+            })
+    }
+
+    /**
+     * PROJ-164: execute a resolved PREVIEW plan — every dependency the PR graph
+     * names, not just the linked service. Peer-only: fleet resolves the plan from
+     * the webhook and calls this as the system actor.
+     */
+    @Implement(deploymentContract.deployPreviewRun)
+    deployPreviewRun() {
+        return procedure(deploymentContract.deployPreviewRun)
+            .use(requireSystemActor('runtime'))
+            .use(accessDelegated(PREVIEW_PEER_REASON))
+            .effect(function* ({ input, context }) {
+                const deployments = yield* DeploymentService
+                const source = context.systemActor.source
+                return yield* deployments.deployPreviewRun(
+                    input,
+                    source,
+                    null,
+                    source
+                )
+            })
+    }
+
+    /** PROJ-164: release what a preview RUN created (PR close, TTL sweep). Idempotent. */
+    @Implement(deploymentContract.teardownPreviewRun)
+    teardownPreviewRun() {
+        return procedure(deploymentContract.teardownPreviewRun)
+            .use(requireSystemActor('runtime'))
+            .use(accessDelegated(PREVIEW_PEER_REASON))
+            .effect(function* ({ input, context }) {
+                const deployments = yield* DeploymentService
+                const source = context.systemActor.source
+                return yield* deployments.teardownRun(
+                    input.params.runId,
+                    source,
+                    null,
+                    source
+                )
             })
     }
 

@@ -98,6 +98,7 @@ function DeploymentActions({
     svc,
     actionPending,
     rollbackable,
+    permissions,
     onRetry,
     onCancel,
     onRollback,
@@ -106,6 +107,7 @@ function DeploymentActions({
     svc?: ServiceRef
     actionPending: boolean
     rollbackable: boolean
+    permissions: { retry: boolean; cancel: boolean; rollback: boolean }
     onRetry: (id: string) => void
     onCancel: (id: string) => void
     onRollback: (id: string) => void
@@ -117,7 +119,12 @@ function DeploymentActions({
                     type="button"
                     variant="outline"
                     size="sm"
-                    disabled={actionPending}
+                    disabled={actionPending || !permissions.cancel}
+                    title={
+                        permissions.cancel
+                            ? undefined
+                            : 'Requires the deployment:cancel permission'
+                    }
                     onClick={() => {
                         onCancel(row.id)
                     }}
@@ -131,7 +138,12 @@ function DeploymentActions({
                     type="button"
                     variant="outline"
                     size="sm"
-                    disabled={actionPending}
+                    disabled={actionPending || !permissions.retry}
+                    title={
+                        permissions.retry
+                            ? undefined
+                            : 'Requires the deployment:create permission'
+                    }
                     onClick={() => {
                         onRetry(row.id)
                     }}
@@ -145,7 +157,12 @@ function DeploymentActions({
                     type="button"
                     variant="outline"
                     size="sm"
-                    disabled={actionPending}
+                    disabled={actionPending || !permissions.rollback}
+                    title={
+                        permissions.rollback
+                            ? undefined
+                            : 'Requires the deployment:rollback permission'
+                    }
                     onClick={() => {
                         onRollback(row.id)
                     }}
@@ -181,6 +198,7 @@ export function DeploymentsTable({
     onToggleFavourite,
     rollbackable,
     actionPending,
+    permissions,
     onRetry,
     onCancel,
     onRollback,
@@ -194,6 +212,7 @@ export function DeploymentsTable({
     /** Ids whose previous successful run (same service + environment) exists. */
     rollbackable: ReadonlySet<string>
     actionPending: boolean
+    permissions: { retry: boolean; cancel: boolean; rollback: boolean }
     onRetry: (id: string) => void
     onCancel: (id: string) => void
     onRollback: (id: string) => void
@@ -302,6 +321,7 @@ export function DeploymentsTable({
                                     svc={svc}
                                     actionPending={actionPending}
                                     rollbackable={rollbackable.has(d.id)}
+                                    permissions={permissions}
                                     onRetry={onRetry}
                                     onCancel={onCancel}
                                     onRollback={onRollback}
@@ -451,6 +471,7 @@ export function DeploymentsTable({
                                         svc={svc}
                                         actionPending={actionPending}
                                         rollbackable={rollbackable.has(d.id)}
+                                        permissions={permissions}
                                         onRetry={onRetry}
                                         onCancel={onCancel}
                                         onRollback={onRollback}

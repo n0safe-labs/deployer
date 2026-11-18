@@ -24,6 +24,8 @@ import { GitHubModule } from '@deployer/shared/core/modules/git/github/github.mo
 import { ServiceClient, type ServiceClientShape } from '@deployer/shared/server'
 
 import { DnsProviderGateway } from '@/modules/network/dns-provider.gateway'
+import { ServiceStore } from '@/modules/service/repositories/service.repository'
+import { PreviewTopologyService } from '@/modules/service/services/preview-topology.service'
 
 import {
     EnvironmentScopeLive,
@@ -125,6 +127,13 @@ export class ProjectDomainModule extends createModuleContext(
                 inject: [CoreEventStreamPoolService],
             },
             { provide: ProjectStore, useValue: ProjectStore.live },
+            // The preview dry-run resolver reads the dependency graph; the project
+            // domain owns no business rule over it, so it is only read here.
+            { provide: ServiceStore, useValue: ServiceStore.live },
+            {
+                provide: PreviewTopologyService,
+                useValue: PreviewTopologyService.live,
+            },
             {
                 provide: EnvironmentVariableStore,
                 useValue: EnvironmentVariableStore.live,
@@ -157,6 +166,9 @@ export class ProjectDomainModule extends createModuleContext(
             DnsProvider,
             ProjectStore,
             ProjectDb,
+            // A domain delete releases the provider records of the services it maps: the
+            // record ids live on the service row, and the domain module has no store of its own.
+            ServiceStore,
             ProjectService,
             ProjectScope,
             RuntimeConfigurationAccessor,

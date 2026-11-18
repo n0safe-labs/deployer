@@ -20,6 +20,7 @@ export const clusterEndpoints = {
     promoteNode: orpc.cluster.promoteNode,
     demoteNode: orpc.cluster.demoteNode,
     removeNode: orpc.cluster.removeNode,
+    pruneImages: orpc.cluster.pruneImages,
     services: {
         list: orpc.cluster.listServices,
         stream: orpc.cluster.streamServices,

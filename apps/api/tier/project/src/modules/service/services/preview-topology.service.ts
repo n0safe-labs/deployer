@@ -63,6 +63,7 @@ export class PreviewTopologyServiceImpl {
                     serviceId: e.serviceId,
                     dependsOnServiceId: e.dependsOnServiceId,
                     isRequired: e.isRequired,
+                    targetConfig: e.targetConfig,
                 }))
                 deps.set(id, edgeList)
                 for (const e of edgeList) {

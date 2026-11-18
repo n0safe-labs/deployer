@@ -13,6 +13,7 @@ import {
 
 import { attempt } from '../../../core/effects'
 import { RuntimeInvalid } from '../../../core/runtime.errors'
+import { RegistryCredentials } from '../registry-credentials.service'
 
 import { SwarmComposeRealizer } from '../swarm/swarm-compose-realizer.service'
 
@@ -33,7 +34,10 @@ const COMPOSE_CANDIDATES = [
 ] as const
 
 /** What the compose runner reads from the Effect context while it runs. */
-export type ComposeRunnerServices = DockerEngine | SwarmComposeRealizer
+export type ComposeRunnerServices =
+    | DockerEngine
+    | SwarmComposeRealizer
+    | RegistryCredentials
 
 /**
  * ComposeRuntimeRunner — a compose project becomes a real swarm stack.

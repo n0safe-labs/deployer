@@ -21,6 +21,21 @@ export {
 } from './dependency-plan'
 
 export {
+    assertPreviewDatabaseName,
+    isPreviewDatabaseName,
+    previewDatabaseCreateCommand,
+    previewDatabaseDropCommand,
+    previewDatabaseRestoreCommand,
+    previewDatabaseSchemaCopyCommand,
+    previewDatabaseSeedStrategy,
+    quotePreviewDatabase,
+    shouldProvisionPreviewDatabase,
+    type PreviewDatabaseCommand,
+    type PreviewDatabaseSeed,
+    type PreviewDatabaseSeedStrategy,
+} from './preview-database'
+
+export {
     planDatabaseBranch,
     previewDatabaseName,
     DATABASE_BRANCH_QUOTA_UNITS,

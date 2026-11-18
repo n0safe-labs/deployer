@@ -9,7 +9,6 @@ import {
     HardDrive,
     Pencil,
     Plus,
-    Shield,
     Terminal,
     Trash2,
     Upload,
@@ -58,7 +57,6 @@ interface DockerContainerFilesTabProps {
     onUploadFiles: (files: FileList | null) => void
     modeRootPath: string
     onRenameFile: (path: string, type: DockerFileEntry['type']) => void
-    onChmodFile: (path: string, type: DockerFileEntry['type']) => void
     onDownloadFile: (path: string) => void
     onDeletePath: (path: string, type: DockerFileEntry['type']) => void
     onGoToTerminalPath: (path: string, type: DockerFileEntry['type']) => void
@@ -86,7 +84,6 @@ export function DockerContainerFilesTab({
     onUploadFiles,
     modeRootPath,
     onRenameFile,
-    onChmodFile,
     onDownloadFile,
     onDeletePath,
     onGoToTerminalPath,
@@ -268,17 +265,6 @@ export function DockerContainerFilesTab({
                                 >
                                     <Pencil className="h-3 w-3" />
                                 </button>
-                                <button
-                                    type="button"
-                                    title="Change permission"
-                                    className="text-muted-foreground hover:bg-muted hover:text-foreground inline-flex h-7 w-7 items-center justify-center rounded-sm transition-colors"
-                                    onClick={(event) => {
-                                        event.stopPropagation()
-                                        onChmodFile(entry.path, entry.type)
-                                    }}
-                                >
-                                    <Shield className="h-3 w-3" />
-                                </button>
                             </>
                         ) : null}
                         {entry.type === 'file' ? (
@@ -366,15 +352,6 @@ export function DockerContainerFilesTab({
                                 >
                                     <Pencil className="mr-2 h-4 w-4" />
                                     Rename
-                                </ContextMenuItem>
-
-                                <ContextMenuItem
-                                    onSelect={() => {
-                                        onChmodFile(entry.path, entry.type)
-                                    }}
-                                >
-                                    <Shield className="mr-2 h-4 w-4" />
-                                    Change permission
                                 </ContextMenuItem>
                             </>
                         ) : null}

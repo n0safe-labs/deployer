@@ -590,6 +590,27 @@ describe('PushService', () => {
 
             expect(report).toMatchObject({ success: 0, failed: 1, total: 1 })
             expect(repository.deactivate).toHaveBeenCalledWith('sub-1')
+            expect(report.reason).toContain('410')
+        })
+
+        it("reports the push service's reason, not just the count", async () => {
+            repository.findVapidKeys.mockReturnValue(Effect.succeed(vapid))
+            repository.listByUser.mockReturnValue(
+                Effect.succeed([subscription()])
+            )
+            // A 403 with a body is the difference between an expired endpoint and a
+            // VAPID misconfiguration; a count alone cannot tell them apart.
+            vi.mocked(webpush.sendNotification).mockRejectedValue({
+                statusCode: 403,
+                body: 'VAPID public key does not match',
+            })
+
+            const report = await send([owner.userId])
+
+            expect(report).toMatchObject({ success: 0, failed: 1 })
+            expect(report.reason).toContain('403')
+            expect(report.reason).toContain('VAPID public key does not match')
+            expect(repository.deactivate).not.toHaveBeenCalled()
         })
 
         it('says nothing was attempted when the account has no keypair', async () => {

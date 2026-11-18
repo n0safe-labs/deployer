@@ -61,10 +61,7 @@ import {
     providerConfigIssues,
     serviceConfigIssues,
 } from './service-config-validation'
-import {
-    requiredDependents,
-    resolveDependencyGraph,
-} from './service-dependency-graph'
+import { resolveDependencyGraph } from './service-dependency-graph'
 import {
     emptyEffectiveConfig,
     foldServiceChain,
@@ -74,6 +71,10 @@ import {
     ServiceEventService,
     type ServiceEventServiceImpl,
 } from './service-event.service'
+import {
+    orphanedRecordReason,
+    releaseServiceDnsRecords,
+} from './service-network.service'
 import { resolveServiceVolumes } from './service-volumes'
 
 type StreamEventWithMeta<T extends object> = T & {
@@ -348,74 +349,113 @@ type SubServiceDependencyNode = {
     children?: SubServiceDependencyNode[]
 }
 
-/** Namespace-aware dependency tree for the sub-services below `parentId`. */
-function buildSubServiceDependenciesTree(
-    parentId: string
-): Effect.Effect<
-    SubServiceDependencyNode[],
-    Error,
-    ServiceStore | DatabasePort
-> {
-    return Effect.gen(function* () {
-        const services = yield* ServiceStore
-        const children = yield* services.listChildren(parentId)
-        const nodes: SubServiceDependencyNode[] = []
-        for (const child of children) {
-            const dependencies = yield* services.getDependencies(child.id)
-            const grandchildren = yield* buildSubServiceDependenciesTree(
-                child.id
-            )
-            nodes.push({
-                serviceId: child.id,
-                serviceName: child.name,
-                serviceType: child.type,
-                dependencies,
-                ...(grandchildren.length > 0
-                    ? { children: grandchildren }
-                    : {}),
-            })
-        }
-        return nodes
-    })
+/** The project's edge rows, as `listDependencyEdges` returns them. */
+type ServiceDependencyEdge = Effect.Success<
+    ReturnType<ServiceStoreShape['listDependencyEdges']>
+>[number]
+
+/** A stored edge, shaped for the dependency-list contract. */
+function toDependency(edge: ServiceDependencyEdge): ServiceDependency {
+    return {
+        id: edge.id,
+        serviceId: edge.serviceId,
+        dependsOnServiceId: edge.dependsOnServiceId,
+        dependsOnService: {
+            id: edge.dependsOnServiceId,
+            name: edge.dependsOnName,
+            type: edge.dependsOnType,
+        },
+        isRequired: edge.isRequired,
+        targetConfig: edge.targetConfig,
+        createdAt: edge.createdAt,
+    }
 }
 
-function wouldIntroduceDependencyCycle(
+/** Edges grouped by their CONSUMER, so the tree is built in one pass. */
+function groupDependenciesByService(
+    edges: readonly ServiceDependencyEdge[]
+): Map<string, ServiceDependencyEdge[]> {
+    const byService = new Map<string, ServiceDependencyEdge[]>()
+    for (const edge of edges) {
+        const list = byService.get(edge.serviceId) ?? []
+        list.push(edge)
+        byService.set(edge.serviceId, list)
+    }
+    return byService
+}
+
+/** Every descendant of a subtree node, root excluded, depth-first. */
+function flattenSubtree(node: SubtreeNode): SubtreeNode[] {
+    const descendants: SubtreeNode[] = []
+    const walk = (current: SubtreeNode): void => {
+        for (const child of current.children) {
+            descendants.push(child)
+            walk(child)
+        }
+    }
+    walk(node)
+    return descendants
+}
+
+/**
+ * Namespace-aware dependency tree for the descendants below `root`.
+ *
+ * ONE subtree query + ONE project-edge query replace the per-node
+ * `listChildren`/`getDependencies` walk that made a deep tree O(n) round trips.
+ */
+function buildSubServiceDependenciesTree(
+    root: SubtreeNode,
+    byService: ReadonlyMap<string, ServiceDependencyEdge[]>
+): SubServiceDependencyNode[] {
+    const build = (nodes: readonly SubtreeNode[]): SubServiceDependencyNode[] =>
+        nodes.map((node) => {
+            const children = build(node.children)
+            return {
+                serviceId: node.id,
+                serviceName: node.name,
+                serviceType: node.type,
+                dependencies: (byService.get(node.id) ?? []).map(toDependency),
+                ...(children.length > 0 ? { children } : {}),
+            }
+        })
+    return build(root.children)
+}
+
+/**
+ * Would adding `serviceId -> dependsOnServiceId` close a cycle?
+ *
+ * The whole project graph is already loaded (`listDependencyEdges`), so this is
+ * one in-memory reachability walk instead of a `getDependencies` query per
+ * visited node.
+ */
+function dependencyCreatesCycle(
+    edges: readonly ServiceDependencyEdge[],
     serviceId: string,
     dependsOnServiceId: string
-) {
-    return Effect.gen(function* () {
-        const services = yield* ServiceStore
-        const queue: string[] = [dependsOnServiceId]
-        const visited = new Set<string>()
+): boolean {
+    if (serviceId === dependsOnServiceId) return true
 
-        while (queue.length > 0) {
-            const currentServiceId = queue.shift()
-            if (!currentServiceId || visited.has(currentServiceId)) {
-                continue
-            }
+    const adjacency = new Map<string, string[]>()
+    for (const edge of edges) {
+        const list = adjacency.get(edge.serviceId) ?? []
+        list.push(edge.dependsOnServiceId)
+        adjacency.set(edge.serviceId, list)
+    }
 
-            if (currentServiceId === serviceId) {
-                return true
-            }
-
-            visited.add(currentServiceId)
-
-            const dependencies =
-                yield* services.getDependencies(currentServiceId)
-            for (const dependency of dependencies) {
-                const downstreamServiceId = dependency.dependsOnServiceId
-                if (
-                    typeof downstreamServiceId === 'string' &&
-                    downstreamServiceId.length > 0 &&
-                    !visited.has(downstreamServiceId)
-                ) {
-                    queue.push(downstreamServiceId)
-                }
-            }
+    // Adding `serviceId -> target` closes a cycle iff `serviceId` is already
+    // reachable from `target`.
+    const queue = [dependsOnServiceId]
+    const visited = new Set<string>()
+    while (queue.length > 0) {
+        const current = queue.shift()
+        if (!current || visited.has(current)) continue
+        if (current === serviceId) return true
+        visited.add(current)
+        for (const next of adjacency.get(current) ?? []) {
+            if (!visited.has(next)) queue.push(next)
         }
-
-        return false
-    })
+    }
+    return false
 }
 
 /** Narrow a core envelope to a service stream event, dropping unknown names. */
@@ -1067,20 +1107,37 @@ export class ServiceServiceImpl {
             yield* assertServiceRemovable(existing)
 
             // PROJ-091 gating: deleting a service that another service marks as a
-            // REQUIRED dependency would leave that cascade unbuildable. Refuse
-            // with names; optional dependents cascade away as before.
+            // REQUIRED dependency would leave that cascade unbuildable. The gate
+            // covers the WHOLE subtree this delete cascades: a child's required
+            // dependents break when the parent goes, and the implicit
+            // `child -> parent` edge is NOT a blocker (both rows are deleted).
+            const subtree = yield* services.findWithSubtree(id)
+            const descendants = subtree ? flattenSubtree(subtree) : []
+            const deletedIds = new Set([
+                existing.id,
+                ...descendants.map((node) => node.id),
+            ])
             const edges = yield* services.listDependencyEdges(
                 existing.projectId
             )
-            const blockers = requiredDependents(id, edges)
+            const blockers = edges.filter(
+                (edge) =>
+                    edge.isRequired &&
+                    deletedIds.has(edge.dependsOnServiceId) &&
+                    !deletedIds.has(edge.serviceId)
+            )
             if (blockers.length > 0) {
+                const names = [
+                    ...new Set(
+                        blockers.map(
+                            (edge) => edge.serviceName || edge.serviceId
+                        )
+                    ),
+                ]
                 return yield* Effect.fail(
                     new ProjectConflict({
-                        reason: `Service is a required dependency of ${blockers
-                            .map(
-                                (edge) =>
-                                    `'${edge.serviceName || edge.serviceId}'`
-                            )
+                        reason: `Service is a required dependency of ${names
+                            .map((name) => `'${name}'`)
                             .join(
                                 ', '
                             )}; remove or make those dependencies optional first`,
@@ -1088,17 +1145,40 @@ export class ServiceServiceImpl {
                 )
             }
 
+            // The rows the cascade removes are not the only thing the service owns: its
+            // provisioned DNS records live in the provider's zone and nothing names them
+            // once the row is gone. Release them first; an orphan is reported, not dropped.
+            const orphans = yield* Effect.forEach(
+                deletedIds,
+                (serviceId) => releaseServiceDnsRecords(serviceId),
+                { concurrency: 1 }
+            ).pipe(Effect.map((groups) => groups.flat()))
+            if (orphans.length > 0) {
+                return yield* Effect.fail(
+                    new ProjectConflict({
+                        reason: orphanedRecordReason(orphans),
+                    })
+                )
+            }
+
             yield* services.delete(id)
 
-            yield* events.emitEffect(
-                'serviceDeleted',
-                { serviceId: id },
-                {
-                    serviceId: id,
-                    projectId: existing.projectId,
-                    timestamp: new Date().toISOString(),
-                }
-            )
+            // One event per row the cascade removed, so the runtime teardown
+            // consumer accounts for the descendants too.
+            for (const deleted of [
+                { id: existing.id, name: existing.name },
+                ...descendants,
+            ]) {
+                yield* events.emitEffect(
+                    'serviceDeleted',
+                    { serviceId: deleted.id },
+                    {
+                        serviceId: deleted.id,
+                        projectId: existing.projectId,
+                        timestamp: new Date().toISOString(),
+                    }
+                )
+            }
         })
     }
 
@@ -1149,11 +1229,26 @@ export class ServiceServiceImpl {
         return Effect.gen(function* () {
             const services = yield* ServiceStore
 
-            yield* assertServiceAccess(serviceId, requesterId, 'read')
-            const dependencies = yield* services.getDependencies(serviceId)
-            const subServices =
-                yield* buildSubServiceDependenciesTree(serviceId)
-            return { dependencies, subServices }
+            const service = yield* assertServiceAccess(
+                serviceId,
+                requesterId,
+                'read'
+            )
+            // Two queries for the whole tree: the persisted subtree (materialized
+            // path) and the project's edges. The old version walked
+            // child-by-child and issued `getDependencies` per node.
+            const subtree = yield* services.findWithSubtree(service.id)
+            const byService = groupDependenciesByService(
+                yield* services.listDependencyEdges(service.projectId)
+            )
+            return {
+                dependencies: (byService.get(service.id) ?? []).map(
+                    toDependency
+                ),
+                subServices: subtree
+                    ? buildSubServiceDependenciesTree(subtree, byService)
+                    : [],
+            }
         })
     }
 
@@ -1166,7 +1261,8 @@ export class ServiceServiceImpl {
         serviceId: string,
         requesterId: string,
         input: {
-            environment: 'production' | 'staging' | 'preview' | 'development'
+            /** Free-form: project environments are not a fixed enum. */
+            environment: string
             pullRequestNumber?: number
             branch?: string
         }
@@ -1234,7 +1330,8 @@ export class ServiceServiceImpl {
                 )
             }
 
-            const introducesCycle = yield* wouldIntroduceDependencyCycle(
+            const introducesCycle = dependencyCreatesCycle(
+                yield* services.listDependencyEdges(service.projectId),
                 serviceId,
                 dependsOnServiceId
             )
@@ -1357,21 +1454,48 @@ export class ServiceServiceImpl {
                 requesterId,
                 'admin'
             )
-            const children = yield* services.listChildren(service.id)
-            const edges = yield* services.listDependencyEdges(service.projectId)
-            const dependents = edges
-                .filter((edge) => edge.dependsOnServiceId === service.id)
-                .map((edge) => ({
-                    serviceId: edge.serviceId,
-                    name: edge.serviceName,
-                    isRequired: edge.isRequired,
-                }))
+            // The delete cascades the whole subtree, so report every descendant
+            // (not only direct children) and count dependents that point INTO
+            // the subtree from outside it. A `child -> parent` edge is inside the
+            // deletion and must not read as a blocker.
+            const subtree = yield* services.findWithSubtree(service.id)
+            const descendants = subtree ? flattenSubtree(subtree) : []
+            const deletedIds = new Set([
+                service.id,
+                ...descendants.map((node) => node.id),
+            ])
+            const edges = yield* services.listDependencyEdges(
+                service.projectId
+            )
+            const byDependent = new Map<
+                string,
+                { serviceId: string; name: string; isRequired: boolean }
+            >()
+            for (const edge of edges) {
+                if (
+                    !deletedIds.has(edge.dependsOnServiceId) ||
+                    deletedIds.has(edge.serviceId)
+                ) {
+                    continue
+                }
+                const existing = byDependent.get(edge.serviceId)
+                if (existing) {
+                    existing.isRequired ||= edge.isRequired
+                } else {
+                    byDependent.set(edge.serviceId, {
+                        serviceId: edge.serviceId,
+                        name: edge.serviceName || edge.serviceId,
+                        isRequired: edge.isRequired,
+                    })
+                }
+            }
+            const dependents = [...byDependent.values()]
 
             return {
                 serviceId: service.id,
                 projectId: service.projectId,
                 name: service.name,
-                children: children.map((child) => ({
+                children: descendants.map((child) => ({
                     id: child.id,
                     name: child.name,
                 })),

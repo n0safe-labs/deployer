@@ -29,7 +29,7 @@ describePageStates('Settings hub', {
         },
     },
     empty: { action: /open|go to|connect|account/i },
-    adminOnly: /users & access|this node/i,
+    adminOnly: /this node/i,
 })
 
 describePageStates('Settings account', {

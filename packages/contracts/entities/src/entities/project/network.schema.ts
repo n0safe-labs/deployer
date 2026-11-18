@@ -95,6 +95,21 @@ export const serviceNetworkConfigSchema = z
         visibility: routeVisibilitySchema.default('public'),
         /** Edge TLS policy. */
         tls: networkTlsSchema,
+        /**
+         * Provider records this service created. A provider record is not a row:
+         * without the id (and the provider/zone that holds it) a later delete of
+         * the service or binding cannot remove it.
+         */
+        dnsRecords: z
+            .array(
+                z.object({
+                    id: z.string(),
+                    providerId: z.string(),
+                    zoneId: z.string(),
+                    name: z.string(),
+                })
+            )
+            .default([]),
     })
     .strict()
 export type ServiceNetworkConfig = z.infer<typeof serviceNetworkConfigSchema>

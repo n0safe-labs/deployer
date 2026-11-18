@@ -16,7 +16,8 @@ Build a production-ready open-core self-hosted deployment platform (Vercel/Rende
 - Multi-service projects with dependency graphs and cascade deploys
 - Preview environments per branch/PR with scale-to-zero and wake-on-access
 - Mesh-based multi-node coordination (ORPC EventIterator over HTTP/SSE, gossip ring)
-- Config-as-code (`deployer.yaml`) with bidirectional PR-based sync
+- Config-as-code (`deployer.yaml`): plan / apply / generate / drift, plus a git-backed config repository with
+  commit-keyed revisions and rollback. One-way on write — no PR write-back.
 - Public ORPC API with API key auth
 
 See [Platform Product Specification](/docs/architecture/platform-product-spec) for the full authoritative spec.

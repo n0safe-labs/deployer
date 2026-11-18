@@ -20,6 +20,7 @@ import { Input } from '@n0safe-labs/ui/components/shadcn/input'
 import { Label } from '@n0safe-labs/ui/components/shadcn/label'
 
 import { authClient } from '@/lib/auth'
+import { getErrorMessage } from '@/lib/orpc/typed-errors'
 import { AuthResetPassword, AuthSignin } from '@/routes'
 
 /** The reset token, read once from the URL (same reason as the device page: no prerender-time suspension). */
@@ -54,6 +55,10 @@ function ResetPasswordPage() {
                 return
             }
             setDone(true)
+        } catch (error) {
+            toast.error(
+                getErrorMessage(error, 'The link is invalid or expired')
+            )
         } finally {
             setBusy(false)
         }

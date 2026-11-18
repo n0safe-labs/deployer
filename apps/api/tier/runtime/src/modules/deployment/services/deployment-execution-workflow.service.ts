@@ -20,6 +20,7 @@ import type {
 
 import { lift } from '../../../core/effects'
 import { RuntimeInvalid, RuntimeNotFound } from '../../../core/runtime.errors'
+import { TERMINAL_DEPLOYMENT_STATUSES } from '../repositories/deployment.repository'
 import {
     deploymentStorageBindingSchema,
     type DeploymentStorageBinding,
@@ -709,6 +710,18 @@ export function makeDeploymentExecutionWorkflow(
         observability?: DeploymentObservabilityContext | null
     ) {
         const deployment = await getDeploymentById(deploymentId)
+        // A cancelled/pruned attempt must not start a container at all: the success write at the end of
+        // this function is refused for a terminal row, so starting one would leave a routed container
+        // that no deployment claims and that the orphan sweep cannot see (its row still exists).
+        if (
+            (TERMINAL_DEPLOYMENT_STATUSES as readonly string[]).includes(
+                deployment.status
+            )
+        ) {
+            throw new RuntimeInvalid({
+                reason: `Deployment '${deploymentId}' is already '${deployment.status}'; refusing to start its container`,
+            })
+        }
         const deployStartedAt = deployment.deployStartedAt
             ? new Date(deployment.deployStartedAt)
             : new Date()
@@ -1020,18 +1033,29 @@ export function makeDeploymentExecutionWorkflow(
                 stage: 'active',
             })
 
-            await deploymentRepository.persistBuildArtifacts(deploymentId, {
-                deployStartedAt,
-                deployCompletedAt,
-                containerName: runtimeResult.containerName,
-                containerImage: runtimeResult.containerImage,
-                domainUrl,
-                healthCheckUrl: runtimeResult.healthGate.healthCheckUrl,
-                status: 'success',
-                phase: 'active',
-                phaseProgress: 100,
-                metadata,
-            })
+            const persisted = await deploymentRepository.persistBuildArtifacts(
+                deploymentId,
+                {
+                    deployStartedAt,
+                    deployCompletedAt,
+                    containerName: runtimeResult.containerName,
+                    containerImage: runtimeResult.containerImage,
+                    domainUrl,
+                    healthCheckUrl: runtimeResult.healthGate.healthCheckUrl,
+                    status: 'success',
+                    phase: 'active',
+                    phaseProgress: 100,
+                    metadata,
+                }
+            )
+            // The repository refuses a status write to a terminal row. A null here means this attempt was
+            // cancelled (or pruned) while it was deploying: logging "completed" and returning as if the
+            // deploy had landed is exactly the false success this gate exists to stop.
+            if (persisted === null) {
+                throw new RuntimeInvalid({
+                    reason: `Deployment '${deploymentId}' became terminal while it was deploying; the container it started cannot be recorded as a successful deployment`,
+                })
+            }
 
             await deploymentRepository.insertLog(deploymentId, {
                 level: 'info',

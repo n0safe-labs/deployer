@@ -78,14 +78,16 @@ export class GlobalClusterNodesRepository extends Context.Service<
                             lastSeenAt: now,
                             updatedAt: now,
                         })
+                        // A heartbeat is presence, not a lifecycle decision: `status` is owned by
+                        // admission/revocation (a draining or revoked node must stay that way) and
+                        // `healthy` by whoever measures health. Only the fields a heartbeat can know
+                        // are written back (CLUSTER-010).
                         .onConflictDoUpdate({
                             target: clusterNodes.nodeId,
                             set: {
                                 serverUrl,
                                 displayName,
                                 swarmNodeId: options?.swarmNodeId ?? undefined,
-                                status: 'active',
-                                healthy: true,
                                 lastSeenAt: now,
                                 updatedAt: now,
                             },

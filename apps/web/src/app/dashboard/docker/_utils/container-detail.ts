@@ -8,7 +8,6 @@ export const METRIC_CHART_WINDOW_SIZE = 40
 export const METRIC_HISTORY_LIMIT = 120
 
 export type ContainerOrchestrator = 'compose' | 'swarm' | 'kubernetes'
-export type LayerStatus = 'verified' | 'cached' | 'warning' | 'pending'
 
 /** Matches a runtime event to this container by (possibly shortened) id or by name. */
 export function matchesRuntimeTarget(
@@ -34,7 +33,11 @@ export function matchesRuntimeTarget(
     return idMatches || nameMatches
 }
 
-/** Placeholder entity used when only inspect data is available (container not in the list). */
+/**
+ * Placeholder entity used when only inspect data is available (container not in
+ * the list). It carries the real id as its name and nothing invented: the
+ * inspect response has no project/service, so those read `unknown` on screen.
+ */
 export function buildFallbackContainer(
     id: string,
     generatedAt: string
@@ -42,7 +45,7 @@ export function buildFallbackContainer(
     return {
         id,
         hash: id,
-        name: `container-${id.slice(0, 8)}`,
+        name: id,
         projectId: 'unknown',
         serviceId: 'unknown',
         stackId: null,
@@ -57,7 +60,7 @@ export function buildFallbackContainer(
         networkIds: [],
         volumeIds: [],
         managedBy: 'orphan',
-        managedReason: 'inspect_fallback',
+        managedReason: null,
         managedDeploymentId: null,
         managedServiceId: null,
         managedProjectId: null,
@@ -68,24 +71,6 @@ export function buildFallbackContainer(
         createdAt: generatedAt,
         updatedAt: generatedAt,
     }
-}
-
-/** Flat 24-minute baseline built from the container's current CPU/memory, replaced as live points arrive. */
-export function buildBaseMetrics(
-    detail: Pick<DockerContainer, 'cpuPercent' | 'memoryPercent'>,
-    now = Date.now()
-): DockerContainerMetricPoint[] {
-    const cpu = detail.cpuPercent ?? 0
-    const memory = detail.memoryPercent ?? 0
-    return Array.from({ length: 24 }).map((_, index) => ({
-        at: new Date(now - (23 - index) * 60_000).toISOString(),
-        cpu,
-        memory,
-        networkRxKb: 0,
-        networkTxKb: 0,
-        ioReadKb: 0,
-        ioWriteKb: 0,
-    }))
 }
 
 export function summarizeMetrics(points: DockerContainerMetricPoint[]) {
@@ -194,29 +179,6 @@ export function buildComposeRows(
                 compose.profiles.length > 0 ? compose.profiles.join(', ') : '—',
         },
     ]
-}
-
-/** Deterministic per-layer badge derived from the layer id (kept from the original behaviour). */
-export function resolveLayerStatus(
-    layerId: string,
-    hasHighRisk: boolean
-): LayerStatus {
-    let hash = 0
-    for (let i = 0; i < layerId.length; i += 1)
-        hash = (hash * 31 + layerId.charCodeAt(i)) >>> 0
-    if (hasHighRisk && hash % 4 === 0) return 'warning'
-    if (hash % 5 === 0) return 'pending'
-    if (hash % 3 === 0) return 'cached'
-    return 'verified'
-}
-
-export function layerStatusVariant(
-    status: LayerStatus
-): 'default' | 'secondary' | 'destructive' | 'outline' {
-    if (status === 'verified') return 'default'
-    if (status === 'cached') return 'secondary'
-    if (status === 'warning') return 'destructive'
-    return 'outline'
 }
 
 export function joinContainerPath(directory: string, name: string): string {

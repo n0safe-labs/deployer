@@ -10,13 +10,13 @@ import {
 
 const serviceOps = standard.zod(serviceObjectShape, 'service')
 
-const serviceListConfig = createFilterConfig(serviceOps)
+const serviceListQuery = createFilterConfig(serviceOps)
     .withPagination({
         defaultLimit: 20,
         maxLimit: 100,
         includeOffset: true,
     } as const)
-    .withSorting(['createdAt', 'name', 'updatedAt'] as const, {
+    .withSorting(['createdAt', 'name', 'type', 'updatedAt'] as const, {
         defaultField: 'createdAt',
         defaultDirection: 'desc',
     })
@@ -39,11 +39,15 @@ const serviceListConfig = createFilterConfig(serviceOps)
             operators: ['eq', 'isNull'] as const,
         },
     })
-    .buildConfig()
 
-export const serviceListConfigSchemas = serviceListConfig
+// Reusable query configuration schemas
+export const serviceListConfigSchemas = serviceListQuery.buildConfig()
+
+// The DB side consumes this SAME spec (see ServiceStoreImpl.list).
+export const serviceListSpec = serviceListQuery.buildSpec()
+
 export const serviceListContract = serviceOps
-    .list(serviceListConfig)
+    .list(serviceListConfigSchemas)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 export type ServiceListInput = ComputeInputSchema<

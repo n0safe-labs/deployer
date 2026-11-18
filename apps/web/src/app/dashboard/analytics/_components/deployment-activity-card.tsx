@@ -24,6 +24,9 @@ import { AuthDashboardProjects } from '@/routes'
 import { selectAnalyticsCardState } from '../_utils/history-state'
 
 import { CardBody, DataSourceBadge, NotRecordedNotice } from './card-states'
+import { LiveStreamStatus } from './live-stream'
+
+import type { LiveQueryState } from '../_utils/history-state'
 
 const config = {
     deployments: { label: 'Deployments', color: 'var(--chart-1)' },
@@ -42,6 +45,7 @@ export function DeploymentActivityCard({
     rangeLabel,
     loading,
     error,
+    stream,
     onRetry,
 }: {
     buckets: DeploymentBucket[]
@@ -49,6 +53,7 @@ export function DeploymentActivityCard({
     rangeLabel: string
     loading: boolean
     error: boolean
+    stream: LiveQueryState
     onRetry: () => void
 }) {
     const total = buckets.reduce((s, b) => s + b.deployments, 0)
@@ -154,6 +159,7 @@ export function DeploymentActivityCard({
                         </tbody>
                     </table>
                 </CardBody>
+                <LiveStreamStatus query={stream} staleAfterMs={130_000} />
             </CardContent>
         </Card>
     )

@@ -1,6 +1,7 @@
 import { and, desc, eq, lt } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
+import type { AuthAuditAction } from '@deployer/auth/audit'
 import { authAuditEvents } from '@deployer/nest-schema/global/identity/audit'
 
 import {
@@ -8,12 +9,25 @@ import {
     type DatabaseShape,
 } from '@identity/core/database/database.port'
 
+import type { PlatformAuditAction } from './platform-audit-events'
+
+/** The closed vocabulary a row's action comes from: the auth catalog, plus the platform actions the consumer maps. */
+export type AuditAction = AuthAuditAction | PlatformAuditAction
+
+/** Did the action succeed, or was it refused? Stored in `detail` so the trail stays one append-only table. */
+export type AuditResult = 'success' | 'refused'
+
+const resultOf = (detail: Record<string, unknown>): AuditResult =>
+    detail.result === 'refused' ? 'refused' : 'success'
+
 /** One audit row, as the viewer reads it. */
 export type AuditRow = {
     readonly id: number
     readonly action: string
     readonly actorId: string | null
     readonly targetId: string | null
+    /** `success` unless the producer recorded a refusal. */
+    readonly result: AuditResult
     readonly ip: string | null
     readonly userAgent: string | null
     readonly detail: Record<string, unknown>
@@ -35,9 +49,10 @@ export type AuditPage = {
 
 /** One event to append. `action` comes from the catalog in `@deployer/auth/audit`. */
 export type NewAuditEvent = {
-    readonly action: string
+    readonly action: AuditAction
     readonly actorId?: string | undefined
     readonly targetId?: string | undefined
+    readonly result?: AuditResult | undefined
     readonly ip?: string | undefined
     readonly userAgent?: string | undefined
     readonly detail?: Record<string, unknown> | undefined
@@ -47,6 +62,13 @@ export type AuditRepositoryShape = {
     readonly list: (
         query: AuditQuery
     ) => Effect.Effect<AuditPage, never, DatabasePort>
+    /**
+     * Every row the filters match, drained page by page. Export uses this so a cap on the request's
+     * `limit` bounds one page, not the whole trail.
+     */
+    readonly listAll: (
+        query: AuditQuery
+    ) => Effect.Effect<readonly AuditRow[], never, DatabasePort>
     /** Append one event. Writes never read back; the trail is append-only by construction. */
     readonly append: (
         event: NewAuditEvent
@@ -76,7 +98,12 @@ export class AuditRepository extends Context.Service<
                         targetId: event.targetId ?? null,
                         ip: event.ip ?? null,
                         userAgent: event.userAgent ?? null,
-                        detail: event.detail ?? {},
+                        // The result lives in `detail`: adding a column would need a migration for a
+                        // value the reader can already derive, and the table stays append-only.
+                    detail: {
+                        ...(event.detail ?? {}),
+                        result: event.result ?? 'success',
+                    },
                     })
                 })
             })
@@ -119,6 +146,7 @@ export class AuditRepository extends Context.Service<
                                 action: row.action,
                                 actorId: row.actorId,
                                 targetId: row.targetId,
+                                result: resultOf(row.detail),
                                 ip: row.ip,
                                 userAgent: row.userAgent,
                                 detail: row.detail,
@@ -128,6 +156,28 @@ export class AuditRepository extends Context.Service<
                         meta: { limit: query.limit, hasMore },
                     }
                 })
+            })
+        }
+
+        listAll(
+            query: AuditQuery
+        ): ReturnType<AuditRepositoryShape['listAll']> {
+            return Effect.gen({ self: this }, function* () {
+                const data: AuditRow[] = []
+                let beforeId = query.beforeId
+                // Cursor on the id, not an offset: rows are append-only, so an export that runs for a
+                // while never skips or repeats one.
+                for (;;) {
+                    const page = yield* this.list({
+                        ...query,
+                        ...(beforeId === undefined ? {} : { beforeId }),
+                    })
+                    data.push(...page.data)
+                    if (!page.meta.hasMore) return data
+                    const last = page.data[page.data.length - 1]
+                    if (last === undefined) return data
+                    beforeId = last.id
+                }
             })
         }
     }

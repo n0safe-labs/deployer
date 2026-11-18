@@ -123,6 +123,12 @@ const credentialOf = Effect.fn('CloudflareAppService.getCredentials')(
             return yield* new FleetNotFound({
                 reason: `DNS provider not found: ${providerId}`,
             })
+        // A row of another provider type must never be read with this adapter: the stored token belongs
+        // to someone else's API, and sending it to Cloudflare is how a cross-provider row leaks a secret.
+        if (row.providerType !== 'cloudflare')
+            return yield* new FleetInvalid({
+                reason: `DNS provider '${providerId}' is a ${row.providerType} account, not a Cloudflare one`,
+            })
         if (!row.isActive)
             return yield* new FleetInvalid({
                 reason: `DNS provider is inactive: ${providerId}`,

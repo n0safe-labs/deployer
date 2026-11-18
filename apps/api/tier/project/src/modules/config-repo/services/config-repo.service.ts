@@ -500,10 +500,15 @@ class ConfigRepoServiceImpl
                 const store = yield* ConfigRepoStore
                 const policy = yield* this.policy()
                 yield* git.ensure()
+                // Drift is measured from the commit this platform last APPLIED,
+                // not from HEAD: a newer commit that was never applied is a
+                // pending change, not drift.
+                const latest = yield* store.latestApplied()
+                const target = commit ?? latest?.commitSha ?? null
                 const sha =
-                    commit === undefined
+                    target === null
                         ? yield* this.head(git)
-                        : yield* git.resolveCommit(commit)
+                        : yield* git.resolveCommit(target)
                 const info = yield* git.commitInfo(sha)
                 const trust = evaluateCommitTrust(info, policy)
                 const snapshot = yield* store.snapshot()
@@ -753,7 +758,6 @@ class ConfigRepoServiceImpl
                     (entry) => ({
                         project: entry.composed.name,
                         ownerId: entry.ownerId,
-                        ownerEmail: entry.composed.ownerEmail,
                         projectId: entry.exists ? entry.projectId : null,
                         manifest: entry.composed.manifest as unknown as Record<
                             string,
@@ -767,8 +771,7 @@ class ConfigRepoServiceImpl
                     })
                 )
 
-                const appliedProjects = yield* store.applyProjects(writes)
-                const row = yield* store.recordRevision({
+                const result = yield* store.applyProjects(writes, {
                     commitSha: commit.sha,
                     parents: commit.parents,
                     authorName: commit.authorName,
@@ -789,13 +792,14 @@ class ConfigRepoServiceImpl
                     },
                     appliedBy: revision.actor.userId,
                 })
+                const row = result.revision
 
                 return {
                     commit: commit.sha,
                     planHash: loaded.plan.planHash,
                     revisionId: row?.id ?? null,
                     applied: true,
-                    projects: appliedProjects as ConfigRepoAppliedProject[],
+                    projects: result.projects as ConfigRepoAppliedProject[],
                     appliedAt: row?.appliedAt.toISOString() ?? appliedAt,
                 } satisfies ConfigApplyResult
             })

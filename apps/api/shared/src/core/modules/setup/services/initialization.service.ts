@@ -448,7 +448,27 @@ export class InitializationService extends Context.Service<
             // event service handles the actual emission (buffering,
             // persistence, Subjects).
             const tracker = new SetupStepTracker()
+
+            /**
+             * The run's terminal state, so only ONE can ever reach the stream.
+             *
+             * `runInitialize` emits `completed` and the catch below emits `error`;
+             * a failure AFTER provisioning succeeded (the post-run config re-read)
+             * used to append a second terminal to the same run — a timeline that
+             * says "completed" and then "failed" is unreadable and leaves the
+             * wizard choosing which one to believe.
+             */
+            let terminal: 'completed' | 'error' | null = null
             const emit: EmitEvent = (event) => {
+                if (event.type === 'completed' || event.type === 'error') {
+                    if (terminal !== null) {
+                        this.logger.warn(
+                            `Ignoring a second terminal setup event (${event.type}) — this run already ended as ${terminal}`
+                        )
+                        return
+                    }
+                    terminal = event.type
+                }
                 this.setupEventService.emit('progress', {}, event)
             }
 

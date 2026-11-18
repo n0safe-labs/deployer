@@ -8,6 +8,7 @@ import {
     clusterSnapshotSchema,
     swarmConfigViewSchema,
     swarmParticipationInputSchema,
+    swarmParticipationSchema,
     swarmNodeResourcesSchema,
     swarmServiceRuntimeSchema,
     swarmTaskRuntimeSchema,
@@ -33,12 +34,29 @@ export type ClusterMasterView = z.infer<typeof clusterMasterViewSchema>
 export const clusterNodeInventoryRowSchema = clusterNodeSchema.extend({
     hostname: z.string().default(''),
     isLeader: z.boolean().default(false),
-    state: z.enum(['active', 'down']).default('active'),
+    /**
+     * The engine's own state for this node (`docker node ls`, or the drift sweep's
+     * "no longer in the swarm" mark). Deliberately required: defaulting it to `active`
+     * would let a producer that omits it report a dead node as healthy.
+     */
+    state: z.enum(['active', 'down']),
     lastSeenAt: z.string().nullable().default(null),
 })
 export type ClusterNodeInventoryRow = z.infer<
     typeof clusterNodeInventoryRowSchema
 >
+
+/**
+ * The swarm participation a RESPONSE may carry. `joinToken` is omitted from the schema, not merely
+ * nulled by the service: a cluster-admin secret must not have a field it could be serialized into.
+ * The INPUT schema (`swarmParticipationInputSchema`) keeps it, because that is how it arrives.
+ */
+export const clusterSwarmParticipationViewSchema =
+    swarmParticipationSchema.omit({ joinToken: true })
+
+export const clusterSwarmConfigViewSchema = swarmConfigViewSchema.extend({
+    participation: clusterSwarmParticipationViewSchema,
+})
 
 export const clusterNodeLabelUpdateInputSchema = z.object({
     nodeId: z.string().min(1),
@@ -501,11 +519,11 @@ export const clusterStreamTasksContract = tasksOps
     .build()
 
 export const clusterGetSwarmConfigContract = standard
-    .zod(swarmConfigViewSchema, 'swarmConfigView')
+    .zod(clusterSwarmConfigViewSchema, 'swarmConfigView')
     .list()
     .path('/swarm-config')
     .input(z.object({}))
-    .output(swarmConfigViewSchema)
+    .output(clusterSwarmConfigViewSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
@@ -517,21 +535,21 @@ export const clusterGetSwarmConfigContract = standard
  * emits on change, so the panel updates without a timer in every tab.
  */
 export const clusterStreamSwarmConfigContract = standard
-    .zod(swarmConfigViewSchema, 'swarmConfigView')
+    .zod(clusterSwarmConfigViewSchema, 'swarmConfigView')
     .list()
     .path('/swarm-config/stream')
     .input(z.object({}))
-    .output((b) => b.observable(swarmConfigViewSchema))
+    .output((b) => b.observable(clusterSwarmConfigViewSchema))
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
 /** Persist the participation config and converge immediately (post-setup). */
 export const clusterSetSwarmConfigContract = standard
-    .zod(swarmConfigViewSchema, 'swarmConfigView')
+    .zod(clusterSwarmConfigViewSchema, 'swarmConfigView')
     .create()
     .path('/swarm-config')
     .input((b) => b.body(swarmParticipationInputSchema))
-    .output(swarmConfigViewSchema)
+    .output(clusterSwarmConfigViewSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 

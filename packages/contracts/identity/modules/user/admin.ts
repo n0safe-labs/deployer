@@ -42,7 +42,13 @@ export const userSetBannedContract = userOps
 export const userRevokeSessionsContract = userOps
     .create()
     .path('/{id}/revoke-sessions')
-    .input((b) => b.params(z.object({ id: userSchema.shape.id })))
+    // A POST with nothing to send. Declared explicitly: `.create()` otherwise
+    // defaults the body to the entity, which no caller can supply here.
+    .input((b) =>
+        b
+            .params(z.object({ id: userSchema.shape.id }))
+            .body(z.object({}))
+    )
     .output(z.object({ revoked: z.literal(true) }))
     .tags('User')
     .errors((e) => [...standardDomainErrorContracts(e)])

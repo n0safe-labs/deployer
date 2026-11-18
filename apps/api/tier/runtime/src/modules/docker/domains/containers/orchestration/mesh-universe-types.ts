@@ -30,6 +30,7 @@ export type DockerListMeta = {
     limit: number
     offset: number
     hasMore: boolean
+    nextCursor?: string | null
 }
 
 export type DockerListResult<T> = {

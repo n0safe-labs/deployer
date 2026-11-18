@@ -44,7 +44,18 @@ export default AuthDashboardProjectsProjectIdDependencies.Route(
                 }>(
                     queryClient,
                     serviceEndpoints.crud.list.queryOptions({
-                        input: { query: { limit: 100, offset: 0 } },
+                        input: {
+                            query: {
+                                filter: {
+                                    projectId: {
+                                        operator: 'eq',
+                                        value: projectId,
+                                    },
+                                },
+                                limit: 100,
+                                offset: 0,
+                            },
+                        },
                     })
                 )
 

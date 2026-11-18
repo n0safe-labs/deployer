@@ -379,3 +379,52 @@ describe('CloudflareTunnelService.getTunnelToken', () => {
         ).resolves.toEqual({ token: null, error: null })
     })
 })
+
+/**
+ * Deleting a tunnel must converge even when it is already gone: the operator can remove the stack
+ * tunnel from Cloudflare's own dashboard, and a teardown that then fails forever is a lane nobody
+ * can turn off (the replicated state keeps the dead tunnel id).
+ */
+describe('CloudflareTunnelService.deleteTunnel', () => {
+    function buildAppService(remove: () => Promise<unknown>) {
+        const client = {
+            zeroTrust: {
+                tunnels: { cloudflared: { delete: vi.fn(remove) } },
+            },
+        }
+        const appService = {
+            getAppView: vi.fn(() =>
+                Effect.succeed({
+                    isActive: true,
+                    name: 'main',
+                    features: { dnsManagement: true, tunnelManagement: true },
+                } satisfies Partial<DnsProviderAppView>)
+            ),
+            buildClient: vi.fn(() => Effect.succeed(client)),
+            getOrResolveAccountId: vi.fn(() => Effect.succeed('account-1')),
+        }
+        return tunnelServiceOver(appService)
+    }
+
+    it('treats a tunnel Cloudflare no longer has as deleted', async () => {
+        const service = buildAppService(() =>
+            Promise.reject(
+                Object.assign(new Error('Tunnel not found'), { status: 404 })
+            )
+        )
+
+        await expect(run(service.deleteTunnel('p1', 'tunnel-1'))).resolves.toBe(
+            true
+        )
+    })
+
+    it('still fails when Cloudflare refuses for another reason', async () => {
+        const service = buildAppService(() =>
+            Promise.reject(new Error('permission denied'))
+        )
+
+        await expect(run(service.deleteTunnel('p1', 'tunnel-1'))).rejects.toThrow(
+            'permission denied'
+        )
+    })
+})

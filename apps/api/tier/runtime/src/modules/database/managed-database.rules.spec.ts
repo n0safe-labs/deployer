@@ -110,7 +110,7 @@ describe('databaseConnectionString', () => {
 })
 
 describe('databaseDumpCommand', () => {
-    it('base64-wraps the dump and silences stderr per engine', () => {
+    it('dumps to a file and fails the exec when the dump fails', () => {
         for (const engine of [
             'postgres',
             'mysql',
@@ -121,8 +121,13 @@ describe('databaseDumpCommand', () => {
             const [shell, flag, script] = databaseDumpCommand(engine)
             expect(shell).toBe('sh')
             expect(flag).toBe('-c')
-            expect(script).toContain('base64')
-            expect(script).toContain('2>/dev/null')
+            // `cmd | base64` reports base64's status, so a dump that died
+            // halfway looked like a successful one. The dump lands in a file
+            // first and its own exit status decides the exec.
+            expect(script).not.toContain('| base64')
+            expect(script).toContain('set -e')
+            expect(script).toContain('base64 "/tmp/deployer-backup.dump"')
+            expect(script).toContain('|| { cat')
         }
     })
 })

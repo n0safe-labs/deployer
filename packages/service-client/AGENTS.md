@@ -24,6 +24,7 @@ await identityService.user.getById({ ... });
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
 | `BaseClient`            | Copies a contract's **leaf** procedures onto the instance as bound, non-enumerable methods, keyed by their path in the router. |
 | `ServiceClientRegistry` | Caches one client per service, and sets auth headers **per request** via a fetch hook rather than per client.                  |
+| `callService`           | One attempt: a deadline (`ServiceTimeout`), a typed unreachable failure, and a retry policy that only replays safe calls.       |
 
 ## Rules
 
@@ -37,6 +38,13 @@ await identityService.user.getById({ ... });
 - **Headers are per request, not per client.** A client is cached per service
   because its construction is expensive; the credentials change per request, so
   they are applied in the fetch hook.
+- **Retries are safe or absent.** A failed connection is replayed only for an
+  idempotent method (never POST/PATCH); a `401` is replayed once, for any method,
+  only when re-minting produced different credentials — the service refused before
+  running anything. A timeout is never replayed: the request may have been applied.
+- **Every call has a deadline.** `ServiceTimeout` is a `bad_gateway`, and the mesh
+  link is wrapped too (`withServiceDeadline`); an unanswered call must not hold a
+  caller forever, on either transport.
 - **`FlatLeaves<T, Depth = 3>` is a depth-limited type-level walk.** Three is the
   depth every contract in this repo needs. Deepening it costs compile time
   everywhere the type is instantiated, so raise it only with a measured reason.

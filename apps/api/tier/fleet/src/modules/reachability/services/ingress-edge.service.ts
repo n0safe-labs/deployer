@@ -57,7 +57,7 @@ import { NodeAgentUnsupported } from '../reachability.errors'
 import { HostnamesPort, NodeAgentPort } from '../reachability.ports'
 
 import { EdgeDnsService } from './edge-dns.service'
-import { planLaneDnsRecords } from './lane-dns-plan'
+import { isPubliclyResolvable, planLaneDnsRecords } from './lane-dns-plan'
 
 /** Converge DNS on this cadence too: mesh addresses and public addresses change. */
 export const DNS_RECONCILE_INTERVAL_MS = 10 * 60_000
@@ -148,6 +148,18 @@ function consoleUrls(
 }
 
 /**
+ * The private lane's wildcard, when the lane asks for one a public provider can serve.
+ *
+ * Kept next to `planLaneDnsRecords`'s rule so a lane change retires exactly the name the plan
+ * used to own (a renamed or disabled private domain would otherwise leave its A records behind).
+ */
+function privateLaneRecord(lanes: IngressLanes): RetiredDnsName | null {
+    if (!lanes.private.enabled || !isPubliclyResolvable(lanes.private.domain))
+        return null
+    return { name: `*.${lanes.private.domain}`, accountId: null }
+}
+
+/**
  * Tag and implementation together: the tag is the contract, `live` the one implementation.
  *
  * Every use case below IS the logic: the collaborator a step needs is yielded in that step. There is no
@@ -216,7 +228,11 @@ export class IngressEdgeService extends Context.Service<
                             accountId: record.preferredAccountId,
                         }))
                     ),
-                    Effect.orElseSucceed((): RetiredDnsName[] => [])
+                    Effect.catch((error) =>
+                        Effect.logWarning(
+                            `DNS records of the current public edge could not be read, so they will not be retired: ${describe(error)}`
+                        ).pipe(Effect.as([] as RetiredDnsName[]))
+                    )
                 )
             })
         }
@@ -360,6 +376,10 @@ export class IngressEdgeService extends Context.Service<
                 const lanes = parsed.data
 
                 const retired = yield* this.retiredNames(current)
+                // A private lane that is renamed or turned off stops owning its wildcard: retire it too,
+                // or the old A records stay behind pointing at addresses the lane no longer serves.
+                const previousPrivate = privateLaneRecord(current)
+                if (previousPrivate !== null) retired.push(previousPrivate)
 
                 // 1. The new edge must exist before the lanes claim it.
                 if (lanes.public !== null) {

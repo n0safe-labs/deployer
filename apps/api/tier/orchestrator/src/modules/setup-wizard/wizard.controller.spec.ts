@@ -37,6 +37,15 @@ interface Mocks {
     state: { getNodeStatus: ReturnType<typeof vi.fn> }
 }
 
+/** The minimum a local trigger must carry to build an install. */
+const completeLocalTrigger = {
+    strategy: 'local',
+    name: 'Admin',
+    email: 'admin@example.test',
+    password: 'a-strong-password',
+    serverUrl: 'http://setup.test',
+} as const
+
 describe('WizardController — post-setup refusal (SEC-012 / SETUP-036)', () => {
     let mocks: Mocks
     let controller: WizardController
@@ -94,12 +103,32 @@ describe('WizardController — post-setup refusal (SEC-012 / SETUP-036)', () => 
         controller.triggerInitialize()
 
         await expect(
-            lastHandler()({ input: { strategy: 'local' } })
+            lastHandler()({ input: completeLocalTrigger })
         ).resolves.toMatchObject({
             status: 201,
             body: { accepted: true, delivered: true },
         })
         expect(mocks.gate.open).toHaveBeenCalledOnce()
+    })
+
+    it('refuses a trigger that cannot produce a working install, before the gate', async () => {
+        controller.triggerInitialize()
+
+        // A client that bypasses the input schema must not get as far as writing
+        // `node_config` or starting a swarm: the gate has no undo.
+        await expect(
+            lastHandler()({
+                input: { strategy: 'local', serverUrl: 'http://setup.test' },
+            })
+        ).rejects.toMatchObject({ code: 'BAD_REQUEST' })
+        expect(mocks.gate.open).not.toHaveBeenCalled()
+
+        await expect(
+            lastHandler()({
+                input: { ...completeLocalTrigger, serverUrl: undefined },
+            })
+        ).rejects.toMatchObject({ code: 'BAD_REQUEST' })
+        expect(mocks.gate.open).not.toHaveBeenCalled()
     })
 
     it('does not dial a database probe the API refuses', async () => {

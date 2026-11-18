@@ -1,4 +1,9 @@
-import z from 'zod/v4'
+import {
+    previewRunPlanSchema,
+    type PreviewDependencyMode,
+    type PreviewRunDependency,
+    type PreviewRunPlan,
+} from '@deployer/runtime-contracts'
 
 import { RuntimeInvalid } from '../../../core/runtime.errors'
 
@@ -9,60 +14,18 @@ import { RuntimeInvalid } from '../../../core/runtime.errors'
  * defensively, because the plan crosses a boundary and a wrong mode must fail loudly, and it holds
  * the pure rules the executor needs: which modes are owned, what a resource is called, what is
  * refused.
+ *
+ * The plan's SHAPE lives beside the procedure that carries it
+ * (`@deployer/runtime-contracts/modules/deployment/previews`), so the caller is validated against
+ * exactly what this module parses. These re-exports keep the domain module the one name the rest of
+ * the deployment code imports the plan from.
  */
 
-export const previewDependencyModeSchema = z.enum([
-    /** Reuse the project's stable resource (its DB, its API). Never mutated. */
-    'shared',
-    /** Reuse the staging resource of the same project. Never mutated. */
-    'staging',
-    /** A resource this run creates and owns. */
-    'isolated',
-    /** A throwaway resource this run creates and owns. */
-    'ephemeral',
-    /** A resource outside the platform; only its URL is linked. */
-    'external',
-])
-export type PreviewDependencyMode = z.infer<typeof previewDependencyModeSchema>
-
-export const previewDependencySeedSchema = z.enum([
-    'none',
-    'schema',
-    'latest-backup',
-])
-
-export const previewRunDependencySchema = z.object({
-    /** The key the plan uses in `dependsOn` and `links` (`db`, `api`, `web`). */
-    key: z.string().min(1),
-    /** The deployer service to deploy when the mode is owned. Absent for an external link. */
-    serviceId: z.uuid().nullable().optional(),
-    /** Keys this dependency must be deployed after. */
-    dependsOn: z.array(z.string().min(1)).default([]),
-    mode: previewDependencyModeSchema,
-    /** Schema/backup seeding. Only legal on resources this run creates — never on a shared one. */
-    seed: previewDependencySeedSchema.default('none'),
-    /** A URL to link when the dependency is external. */
-    externalUrl: z.string().min(1).nullable().optional(),
-    /** A pinned resource name; the executor derives a run-scoped one when absent. */
-    resourceId: z.string().min(1).nullable().optional(),
-})
-export type PreviewRunDependency = z.infer<typeof previewRunDependencySchema>
-
-export const previewRunPlanSchema = z.object({
-    projectId: z.uuid(),
-    /** The key of the entry service (the front end): deployed after every dependency. */
-    rootKey: z.string().min(1),
-    dependencies: z.array(previewRunDependencySchema).min(1),
-    /**
-     * Resolved link values per dependency key: `{ db: { DATABASE_URL: '…' } }`. The executor injects
-     * them into the environment of every deployment that depends on that key.
-     */
-    links: z.record(
-        z.string(),
-        z.record(z.string(), z.string())
-    ).default({}),
-})
-export type PreviewRunPlan = z.infer<typeof previewRunPlanSchema>
+export type {
+    PreviewDependencyMode,
+    PreviewRunDependency,
+    PreviewRunPlan,
+}
 
 export function parsePreviewRunPlan(value: unknown): PreviewRunPlan {
     const parsed = previewRunPlanSchema.safeParse(value)

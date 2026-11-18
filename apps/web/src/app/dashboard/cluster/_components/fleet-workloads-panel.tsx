@@ -35,8 +35,11 @@ import {
     StatusBadge,
 } from '@/components/dashboard'
 import { useClusterServices, useClusterTasks } from '@/domains/cluster/hooks'
+import { useIsPlatformAdmin } from '@/lib/access/platform-role'
 
 import { CopyId } from '../../_components/copy-id-button'
+
+import { SwarmServiceActions } from './swarm-service-actions'
 
 interface ServiceRow {
     id: string
@@ -74,6 +77,7 @@ interface TaskRow {
  */
 export function FleetWorkloadsPanel() {
     const [serviceFilter, setServiceFilter] = useState<string>('all')
+    const canManage = useIsPlatformAdmin()
 
     const {
         data: servicesData,
@@ -81,7 +85,11 @@ export function FleetWorkloadsPanel() {
         error,
         refetch,
     } = useClusterServices()
-    const { data: tasksData, isLoading: tasksLoading } = useClusterTasks(
+    const {
+        data: tasksData,
+        isLoading: tasksLoading,
+        isError: tasksError,
+    } = useClusterTasks(
         serviceFilter === 'all' ? {} : { serviceId: serviceFilter }
     )
 
@@ -108,7 +116,7 @@ export function FleetWorkloadsPanel() {
                 serviceName: t.serviceName,
                 nodeId: t.nodeId,
                 slot: t.slot,
-                state: t.state || t.desiredState,
+                state: t.state,
                 desiredState: t.desiredState,
                 error: t.error ?? null,
                 image: t.image,
@@ -149,18 +157,25 @@ export function FleetWorkloadsPanel() {
                 <StatStripItem
                     icon={ListTree}
                     label="Tasks"
-                    value={tasks.length}
+                    value={tasksError ? undefined : tasks.length}
+                    hint={tasksError ? 'read failed' : undefined}
                 />
                 <StatStripItem
                     icon={Layers}
                     label="Running"
-                    value={`${String(runningTasks)} / ${String(tasks.length)}`}
+                    value={
+                        tasksError
+                            ? undefined
+                            : `${String(runningTasks)} / ${String(tasks.length)}`
+                    }
                     tone={
-                        runningTasks === tasks.length
-                            ? 'live'
-                            : tasks.length === 0
-                              ? undefined
-                              : 'pending'
+                        tasksError
+                            ? undefined
+                            : runningTasks === tasks.length
+                              ? 'live'
+                              : tasks.length === 0
+                                ? undefined
+                                : 'pending'
                     }
                 />
             </StatStrip>
@@ -192,13 +207,16 @@ export function FleetWorkloadsPanel() {
                                     Running
                                 </TableHead>
                                 <TableHead>Image</TableHead>
+                                <TableHead className="text-right">
+                                    Actions
+                                </TableHead>
                             </TableRow>
                         </TableHeader>
                         <TableBody>
                             {services.length === 0 ? (
                                 <TableRow>
                                     <TableCell
-                                        colSpan={5}
+                                        colSpan={6}
                                         className="text-muted-foreground py-10 text-center text-sm"
                                     >
                                         No swarm services yet. A service shows
@@ -264,11 +282,24 @@ export function FleetWorkloadsPanel() {
                                         <TableCell className="text-muted-foreground max-w-80 truncate font-mono text-xs">
                                             {service.image || '—'}
                                         </TableCell>
+                                        <TableCell className="text-right">
+                                            <SwarmServiceActions
+                                                service={service}
+                                                disabled={!canManage}
+                                            />
+                                        </TableCell>
                                     </TableRow>
                                 ))
                             )}
                         </TableBody>
                     </Table>
+                    <p className="text-muted-foreground mt-3 text-xs">
+                        Scale applies to replicated services only. A global
+                        service runs one task per node, and the API refuses to
+                        scale it rather than silently switching it to
+                        replicated. The menu item stays disabled for that
+                        reason.
+                    </p>
                 </CardContent>
             </Card>
 
@@ -304,7 +335,13 @@ export function FleetWorkloadsPanel() {
                     </Select>
                 </CardHeader>
                 <CardContent>
-                    {tasksLoading ? (
+                    {tasksError ? (
+                        <p role="status" className="text-status-pending text-sm">
+                            The task list could not be read, so task placement is
+                            unknown — not empty. The services above still come
+                            from their own read.
+                        </p>
+                    ) : tasksLoading ? (
                         <Skeleton aria-busy="true" className="h-40 w-full" />
                     ) : (
                         <Table stickyHeader containerClassName="max-h-96">

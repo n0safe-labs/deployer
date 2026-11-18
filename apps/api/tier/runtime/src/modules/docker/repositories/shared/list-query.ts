@@ -2,6 +2,11 @@
  * The filtering, sorting and paging every docker list endpoint shares. Pure functions over the contract's
  * `{ filter: { key: { operator, value } }, sortBy, limit, offset }` input, tested without an engine.
  */
+import {
+    paginateByKeyset,
+    type KeysetPageOptions,
+} from '@deployer/shared/core/utils/keyset-cursor.utils'
+
 export type ParsedFilterEntry = { operator: string; value: unknown }
 
 export type ContractFilterKeys<TInput> = Extract<
@@ -14,6 +19,7 @@ export type ContractFilterKeys<TInput> = Extract<
 export type PaginatedListInput = {
     limit: number
     offset: number
+    cursor?: string
 }
 
 export type SortableListInput = {
@@ -94,7 +100,8 @@ export function matchNullableStringEq(
 export function sortItems<T>(
     items: T[],
     input: SortableListInput,
-    getComparableValue: (item: T, sortBy: string) => string | number
+    getComparableValue: (item: T, sortBy: string) => string | number,
+    getId?: (item: T) => string
 ): T[] {
     const sortBy = input.sortBy ?? 'updatedAt'
     const direction = input.sortDirection === 'asc' ? 1 : -1
@@ -105,11 +112,37 @@ export function sortItems<T>(
 
         if (av < bv) return -1 * direction
         if (av > bv) return 1 * direction
+
+        // Tie-break on the id: without it, equal timestamps have no order and a page boundary
+        // between them can drop or repeat rows.
+        if (getId) {
+            const aid = getId(a)
+            const bid = getId(b)
+            if (aid < bid) return -1 * direction
+            if (aid > bid) return 1 * direction
+        }
+
         return 0
     })
 }
 
-export function paginate<T>(items: T[], input: PaginatedListInput) {
+/**
+ * A page of `items`, by keyset when `keyset` carries a usable cursor, by offset otherwise.
+ * Keyset ignores `offset` and derives `hasMore` from what remains after the cursor.
+ */
+export function paginate<T>(
+    items: T[],
+    input: PaginatedListInput,
+    keyset?: KeysetPageOptions<T>
+) {
+    const keysetPage = keyset
+        ? paginateByKeyset(items, input.limit, input.offset, {
+              ...keyset,
+              cursor: input.cursor,
+          })
+        : null
+    if (keysetPage) return keysetPage
+
     const total = items.length
     const data = items.slice(input.offset, input.offset + input.limit)
     return {

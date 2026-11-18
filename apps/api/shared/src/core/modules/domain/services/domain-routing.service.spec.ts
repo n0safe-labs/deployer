@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { provideTo } from '@n0safe-labs/effect-core'
 
 import { TraefikRepository } from '../../traefik/repositories/traefik.repository'
+import { TraefikSyncService } from '../../traefik/services/traefik-sync.service'
 import { TraefikVariableResolverService } from '../../traefik/services/traefik-variable-resolver.service'
 import { ServiceDomainMappingRepository } from '../repositories/service-domain-mapping.repository'
 
@@ -22,7 +23,8 @@ const urlRow = {
 /** The live class over the tags each method yields — the shape channels, exercised. */
 const routing = (
     mappings: Partial<ServiceDomainMappingRepository['Service']>,
-    traefik: Partial<TraefikRepository['Service']> = {}
+    traefik: Partial<TraefikRepository['Service']> = {},
+    sync: Partial<TraefikSyncService['Service']> = {}
 ) =>
     provideTo(
         new DomainRoutingService.live(),
@@ -35,6 +37,10 @@ const routing = (
                 Effect.provideService(
                     TraefikRepository,
                     traefik as TraefikRepository['Service']
+                ),
+                Effect.provideService(
+                    TraefikSyncService,
+                    sync as TraefikSyncService['Service']
                 ),
                 Effect.provideService(
                     TraefikVariableResolverService,
@@ -91,6 +97,34 @@ describe('DomainRoutingService', () => {
         expect(
             await Effect.runPromise(service.removePreviewRoute('s1', 'p.x.com'))
         ).toBe(false)
+    })
+
+    it('retires the routes when the service has no mapping left', async () => {
+        const retired: string[] = []
+        const service = routing(
+            { findServiceUrlRows: () => Effect.succeed([]) },
+            {
+                getServiceConfigByServiceId: () =>
+                    Effect.succeed({ id: 'c1' } as never),
+                getDomainRoutesByConfigId: () =>
+                    Effect.succeed([
+                        { id: 'r1' },
+                        { id: 'r2' },
+                    ] as never),
+                updateDomainRoute: (id: string) => {
+                    retired.push(id)
+                    return Effect.succeed({} as never)
+                },
+            },
+            { syncServiceConfiguration: () => Effect.void as never }
+        )
+        const result = await Effect.runPromise(service.syncServiceRoutes('s1'))
+        expect(result).toMatchObject({
+            success: false,
+            reason: 'no_domain_mappings',
+        })
+        // Both hosts the config still carried are retired, not just the primary.
+        expect(retired).toEqual(['r1', 'r2'])
     })
 
     it('surfaces the storage failure of the mapping read', async () => {

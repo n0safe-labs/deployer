@@ -18,8 +18,14 @@ import type { ProjectDomainRepositoryShape } from '../repositories/project-domai
 const AUTO_VERIFICATION_INTERVAL = '1 minute'
 /** A missing record may appear at any moment (propagation): retry every sweep. */
 const PENDING_RETRY_MS = 30_000
-/** A negative is retried too (rate-limited, not exponential: no attempt counter is stored), so a late fix needs no click. */
+/** A negative is retried too (rate-limited, not exponential), until the attempt cap, so a late fix needs no click. */
 const FAILED_RETRY_MS = 60_000
+/**
+ * A definitive miss is retried, but not forever: after this many the sweep stops asking DNS and the
+ * row stays `failed` (the status that means "needs attention") until an operator fixes the record
+ * and retries by hand.
+ */
+const MAX_VERIFICATION_ATTEMPTS = 20
 
 export type DomainVerificationServiceShape = ServiceLifecycleShape & {
     /** `deployer-verify-{random}-{domain}`: the domain is in the token so a token cannot be reused for another one. Pure. */
@@ -92,6 +98,38 @@ TTL: 3600 (or minimum allowed)
 
 The record is checked automatically; you can also trigger verification manually.
       `.trim(),
+    }
+}
+
+/**
+ * How many definitive misses this domain has recorded.
+ *
+ * The count lives in `metadata.verification` — the record the sweep already writes — so it needs no
+ * column, no migration and no contract field. An old row without one reads as zero.
+ */
+const verificationAttempts = (metadata: unknown): number => {
+    const verification = (
+        metadata as { verification?: { attempts?: unknown } } | null
+    )?.verification
+    const attempts = verification?.attempts
+    return typeof attempts === 'number' && attempts > 0 ? attempts : 0
+}
+
+/** Rewrite the counter in place, keeping what the last probe saw. */
+const withVerificationAttempts = (
+    metadata: unknown,
+    attempts: number
+): Record<string, unknown> => {
+    const current = (metadata ?? {}) as Record<string, unknown>
+    const verification = current.verification
+    return {
+        ...current,
+        verification: {
+            ...(typeof verification === 'object' && verification !== null
+                ? verification
+                : {}),
+            attempts,
+        },
     }
 }
 
@@ -193,6 +231,14 @@ export class DomainVerificationService extends Context.Service<
                     lookup.observed.includes(projectDomain.verificationToken)
 
                 const now = new Date()
+                // Only a definitive answer counts: an unanswered lookup proves nothing, and a
+                // success is not a miss.
+                const priorAttempts = verificationAttempts(projectDomain.metadata)
+                const attempts =
+                    !verified && lookup.status !== 'unknown'
+                        ? priorAttempts + 1
+                        : priorAttempts
+                const capped = attempts >= MAX_VERIFICATION_ATTEMPTS
                 // "What we saw" is kept on the row so the UI can explain a miss without another DNS call.
                 const metadata = {
                     ...(projectDomain.metadata ?? {}),
@@ -200,6 +246,7 @@ export class DomainVerificationService extends Context.Service<
                         checkedAt: now.toISOString(),
                         status: lookup.status,
                         observed: lookup.observed,
+                        attempts,
                         ...(lookup.status === 'unknown'
                             ? { error: lookup.error }
                             : {}),
@@ -268,10 +315,14 @@ export class DomainVerificationService extends Context.Service<
                 return {
                     success: false,
                     status: 'failed',
-                    message: 'DNS record not found or token mismatch',
+                    message: capped
+                        ? `Automatic verification paused after ${String(attempts)} attempts`
+                        : 'DNS record not found or token mismatch',
                     error: {
                         code: 'DNS_VERIFICATION_FAILED',
-                        details: `Expected TXT ${recordName} to contain "${projectDomain.verificationToken}". We saw: ${seen}. DNS changes can take up to 48 hours to propagate; verification is retried automatically.`,
+                        details: capped
+                            ? `Expected TXT ${recordName} to contain "${projectDomain.verificationToken}". We saw: ${seen}. Automatic verification is paused after ${String(attempts)} attempts: fix the DNS record, then verify again.`
+                            : `Expected TXT ${recordName} to contain "${projectDomain.verificationToken}". We saw: ${seen}. DNS changes can take up to 48 hours to propagate; verification is retried automatically.`,
                     },
                 } satisfies VerifyDomainResult
             })
@@ -299,8 +350,18 @@ export class DomainVerificationService extends Context.Service<
             domainId: string
         ): ReturnType<DomainVerificationServiceShape['retryVerification']> {
             return Effect.gen({ self: this }, function* () {
+                const existing = yield* this.projectDomains.findById(domainId)
                 yield* this.projectDomains.update(domainId, {
                     verificationStatus: 'pending',
+                    // A manual retry re-arms the sweep: the cap bounds one unattended streak.
+                    ...(existing
+                        ? {
+                              metadata: withVerificationAttempts(
+                                  existing.metadata,
+                                  0
+                              ),
+                          }
+                        : {}),
                     updatedAt: new Date(),
                 })
                 return yield* this.verifyProjectDomain(projectId, domainId)
@@ -318,6 +379,13 @@ export class DomainVerificationService extends Context.Service<
                 const now = Date.now()
                 // `findPending` returns pending AND failed rows; back off per row instead of skipping failed forever.
                 const pending = candidates.filter((domain) => {
+                    // The cap is what stops the sweep: a capped row is a `failed` row an operator
+                    // must fix (or retry by hand), not a domain we keep asking DNS about forever.
+                    if (
+                        verificationAttempts(domain.metadata) >=
+                        MAX_VERIFICATION_ATTEMPTS
+                    )
+                        return false
                     const last = domain.lastVerificationAttempt?.getTime()
                     if (last === undefined) return true
                     const interval =

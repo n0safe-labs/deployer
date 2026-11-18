@@ -32,16 +32,20 @@ function drizzleAuditSink<TSchema extends AnyRelations>(
     database: NodePgDatabase<TSchema>
 ): AuthAuditSink {
     const insert = (event: AuthAuditEvent): void => {
-        void database
-            .insert(authAuditEvents)
-            .values({
-                action: event.action,
-                actorId: event.actorId ?? null,
-                targetId: event.targetId ?? null,
-                ip: event.ip ?? null,
-                userAgent: event.userAgent ?? null,
-                detail: event.detail ?? {},
-            })
+        // `Promise.resolve().then(...)` on purpose: a synchronous throw from the query builder (a codec
+        // rejecting a value, a closed pool) would otherwise escape this fire-and-forget sink into the
+        // auth hook that already succeeded. Wrapped, every failure is a logged rejection.
+        void Promise.resolve()
+            .then(() =>
+                database.insert(authAuditEvents).values({
+                    action: event.action,
+                    actorId: event.actorId ?? null,
+                    targetId: event.targetId ?? null,
+                    ip: event.ip ?? null,
+                    userAgent: event.userAgent ?? null,
+                    detail: { ...(event.detail ?? {}), result: 'success' },
+                })
+            )
             .catch((error: unknown) => {
                 logger.warn(
                     `audit write failed for "${event.action}": ${getErrorMessage(error)}`

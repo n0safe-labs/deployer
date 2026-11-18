@@ -567,6 +567,10 @@ export function ApiKeysCard() {
             setFreshKey(key)
             setName('')
             await reload()
+        } catch (err) {
+            toast.error('Could not create key', {
+                description: err instanceof Error ? err.message : undefined,
+            })
         } finally {
             setCreating(false)
         }
@@ -1069,6 +1073,14 @@ export function SecurityPostureCard({ enabled }: { enabled: boolean }) {
         }
     }
 
+    const stop = async () => {
+        const disabled = await twoFactor.disable()
+        if (disabled) {
+            toast.success('Two-factor authentication is off')
+            window.location.reload()
+        }
+    }
+
     return (
         <Card>
             <CardHeader>
@@ -1121,7 +1133,7 @@ export function SecurityPostureCard({ enabled }: { enabled: boolean }) {
                                     <AlertDialogAction
                                         variant="destructive"
                                         onClick={() => {
-                                            void twoFactor.disable()
+                                            void stop()
                                         }}
                                     >
                                         Turn off 2FA

@@ -170,9 +170,13 @@ image portable, and both are explicit:
    appears only in the create/update inputs, and only to rotate it.
    `RegistriesService.authForImage(image)` is the consumer seam: it answers the
    `authconfig` (`X-Registry-Auth`) for the image's host through
-   `@deployer/docker`'s `resolveRegistryAuth`, or `null` for a public image.
-   `checkConnection` probes `GET /v2/` with the stored credential and reports
-   `{reachable, status, detail}` — an unreachable registry is a result, not a 500.
+   `@deployer/docker`'s `sameRegistryHost`/`toRegistryAuthConfig`, or `null` when
+   no row serves the host. A row that exists but cannot be used (inactive, or no
+   secret) FAILS instead of degrading to an anonymous pull.
+   `checkConnection` follows the registry's `Bearer` challenge — `/v2/`, the
+   challenge's token endpoint with the stored credential, then `/v2/` again with
+   the token — and reports `{reachable, status, detail}`; an unreachable registry
+   is a result, not a 500.
 
 2. **Push, then deploy the digest.** `@deployer/docker`'s `images.push` returns
    a `PushedImage` whose repo digest is read back from the engine's
@@ -181,8 +185,19 @@ image portable, and both are explicit:
    is not, so the digest reference — not the local tag — is what another node
    should pull.
 
-What is still missing (tracked as `CLUSTER-049`/`CLUSTER-051`): the runner/publisher
-resolves its push credential from `DEPLOYER_REGISTRY` env today, not from the
-store, and the swarm runner does not yet pass `with-registry-auth` /
-`registryAuth` for a private image. The store and the auth resolver exist so that
-is a wiring change, not a new subsystem.
+3. **One stored credential, every hop (CLUSTER-049/051).** The rows are the only
+   credential source: `DEPLOYER_REGISTRY` names the push prefix, never the
+   username/password. Runtime reads the same `registries` table through
+   `RegistryCredentials` (`modules/runners/registry-credentials.service.ts`) and
+   hands the payload to:
+
+   - `RegistryPublisher` → `images.push` (`authconfig`);
+   - the docker runner → `containers.create({ registryAuth })` →
+     `images.ensurePresent`/`pull` (`authconfig`);
+   - the swarm runner and the compose realizer → `swarmServices.create/update`
+     as `X-Registry-Auth`, so a node that never built the image can pull it;
+   - the artifact builder → `build.image({ registryConfig })`, the engine's
+     `X-Registry-Config`, so a private base image in a Dockerfile resolves.
+
+   An image on the platform's own push host with no stored row fails with a
+   message naming the registry; credentials are never logged or returned.

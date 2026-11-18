@@ -45,10 +45,6 @@ import { IdChip } from '../../../../_components/workload/CopyButton'
 import { RelativeTime } from '../../../../_components/workload/RelativeTime'
 import { InlineError } from '../../../../_components/workload/WorkloadStates'
 import { formatDate } from '../../../_utils/helpers'
-import {
-    defaultPreviewPattern,
-    resolvePreviewUrlPattern,
-} from '../../../_utils/previewUrl'
 
 interface PreviewEnvironment {
     id: string
@@ -107,7 +103,7 @@ export function DashboardServicePreviewsView() {
         refetch: refetchPreviews,
     } = useServicePreviews(serviceId)
 
-    // Primary domain mapping (used as the preview base when no explicit URL is stored).
+    // Primary domain mapping, shown as context for the preview template.
     const primaryDomain = useMemo(() => {
         const mappings = (serviceDomainsData ?? []) as {
             fullUrl: string
@@ -130,17 +126,38 @@ export function DashboardServicePreviewsView() {
         [previewsData]
     )
 
+    /**
+     * Backing deployment by id, when it is in the project's recent deployment
+     * window. A preview outside that window renders `unknown` — the API's
+     * service-scoped read model does not carry a deployment status itself.
+     */
+    const deploymentById = useMemo(() => {
+        const map = new Map<string, PreviewDeployment>()
+        for (const dep of deploymentsData?.data ?? []) map.set(dep.id, dep)
+        return map
+    }, [deploymentsData])
+
     const previewBase = primaryDomain?.fullUrl ?? null
 
     const promotePreview = usePromoteServicePreview()
 
     const handlePromote = async (previewName: string, subdomain: string) => {
         try {
-            await promotePreview.mutateAsync({
+            const result = await promotePreview.mutateAsync({
                 params: { serviceId },
                 body: { previewName: subdomain },
             })
-            toast.success(`Preview promoted to a stable domain: ${previewName}`)
+            if (!result.promoted) {
+                toast.error(`Preview not promoted: ${previewName}`, {
+                    description:
+                        result.reason ??
+                        'The API reported the promotion did not happen.',
+                })
+                return
+            }
+            toast.success(
+                `Preview promoted to a stable domain: ${result.host ?? previewName}`
+            )
         } catch (err) {
             toast.error('Failed to promote preview', {
                 description: isDefinedORPCError(err)
@@ -150,25 +167,14 @@ export function DashboardServicePreviewsView() {
         }
     }
 
-    const resolvePreviewUrl = (dep: PreviewDeployment): string | null => {
-        // 1. Explicit URL stored on the deployment.
+    /** Only a URL the deployment actually stored is shown; nothing is derived. */
+    const deploymentUrl = (dep: PreviewDeployment): string | null => {
         const meta = dep.metadata ?? {}
-        const stored =
+        return (
             dep.domainUrl ??
             (typeof meta.resolvedUrl === 'string' ? meta.resolvedUrl : null) ??
             (typeof meta.previewUrl === 'string' ? meta.previewUrl : null)
-        if (stored) return stored
-        // 2. Compute from branch/PR against the service's primary domain.
-        if (!previewBase) return null
-        const branch =
-            dep.sourceConfig?.branch ??
-            (typeof meta.branchName === 'string' ? meta.branchName : null)
-        const prNumber =
-            dep.sourceConfig?.pullRequestNumber ??
-            (typeof meta.prNumber === 'number' ? meta.prNumber : null)
-        const host = previewBase.replace(/^https?:\/\//, '')
-        const pattern = defaultPreviewPattern(host)
-        return `https://${resolvePreviewUrlPattern(pattern, { serviceId, branchName: branch, prNumber })}`
+        )
     }
 
     if (serviceLoading)
@@ -204,7 +210,9 @@ export function DashboardServicePreviewsView() {
                     <CardTitle>Preview Environments</CardTitle>
                     <CardDescription>
                         Branch-based preview deployments for{' '}
-                        <strong>{service.name}</strong>.
+                        <strong>{service.name}</strong>. Previews are created by
+                        the provider webhook; creating one on demand is not
+                        exposed by the API yet.
                     </CardDescription>
                 </CardHeader>
                 <CardContent>
@@ -212,8 +220,15 @@ export function DashboardServicePreviewsView() {
                         <div className="border-primary/30 bg-primary/5 mb-4 flex items-center gap-2 rounded-lg border px-3 py-2 text-sm">
                             <Globe className="text-primary size-4" />
                             <span className="text-muted-foreground">
-                                Previews resolve from your primary domain:
+                                {service.preview?.subdomainTemplate
+                                    ? 'Preview template under your primary domain:'
+                                    : 'Service primary domain:'}
                             </span>
+                            {service.preview?.subdomainTemplate ? (
+                                <code className="text-foreground font-mono font-medium">
+                                    {service.preview.subdomainTemplate}
+                                </code>
+                            ) : null}
                             <code className="text-foreground font-mono font-medium">
                                 {previewBase}
                             </code>
@@ -241,6 +256,9 @@ export function DashboardServicePreviewsView() {
                                     ? new Date(p.expiresAt).getTime() < now
                                     : false
                                 const remaining = daysLeft(p.expiresAt, now)
+                                const backing = p.deploymentId
+                                    ? deploymentById.get(p.deploymentId)
+                                    : undefined
                                 return (
                                     <div
                                         key={p.id}
@@ -256,7 +274,9 @@ export function DashboardServicePreviewsView() {
                                             >
                                                 {p.isActive && !expired
                                                     ? 'Active'
-                                                    : 'Expired'}
+                                                    : expired
+                                                      ? 'Expired'
+                                                      : 'Inactive'}
                                             </Badge>
                                             {p.webhookTriggered && (
                                                 <Badge
@@ -278,6 +298,21 @@ export function DashboardServicePreviewsView() {
                                             </a>
                                         </div>
                                         <div className="text-muted-foreground flex shrink-0 items-center gap-3 text-sm">
+                                            {backing ? (
+                                                <StatusBadge
+                                                    status={backing.status}
+                                                />
+                                            ) : (
+                                                <Badge variant="outline">
+                                                    deployment unknown
+                                                </Badge>
+                                            )}
+                                            {p.deploymentId ? (
+                                                <IdChip
+                                                    id={p.deploymentId}
+                                                    label="Copy backing deployment id"
+                                                />
+                                            ) : null}
                                             {p.metadata?.branchName && (
                                                 <span>
                                                     branch:{' '}
@@ -348,7 +383,7 @@ export function DashboardServicePreviewsView() {
                             </TableHeader>
                             <TableBody>
                                 {previewDeployments.map((dep) => {
-                                    const url = resolvePreviewUrl(dep)
+                                    const url = deploymentUrl(dep)
                                     return (
                                         <TableRow key={dep.id}>
                                             <TableCell>

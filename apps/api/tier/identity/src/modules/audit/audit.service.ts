@@ -1,4 +1,4 @@
-import { Context, Effect } from 'effect'
+import { Context, Effect, Option } from 'effect'
 
 import {
     CurrentActor,
@@ -59,6 +59,7 @@ const CSV_HEADER = [
     'action',
     'actorId',
     'targetId',
+    'result',
     'ip',
     'userAgent',
     'detail',
@@ -88,6 +89,7 @@ export function auditRowsToCsv(rows: readonly AuditRow[]): string {
             row.action,
             row.actorId,
             row.targetId,
+            row.result,
             row.ip,
             row.userAgent,
             JSON.stringify(row.detail),
@@ -124,23 +126,27 @@ export class AuditService extends Context.Service<
         record(event: NewAuditEvent): ReturnType<AuditServiceShape['record']> {
             const repository = this.repository
             return Effect.gen(function* () {
-                // The client's address and agent, taken from the request this call runs for. REQUIRED: a worker or
-                // seed provides `systemRequest`, which simply carries no address, instead of the audit path guessing.
-                const request = yield* HttpRequest
+                // The client's address and agent, taken from the request this call runs for. A worker or
+                // seed provides `systemRequest`, which simply carries no address. The lookup is optional
+                // on purpose: a missing/odd request must not skip the write that follows it.
+                const request = Option.getOrUndefined(
+                    yield* Effect.serviceOption(HttpRequest)
+                )
                 const source = {
                     ip: event.ip ?? clientAddressOf(request),
                     userAgent:
                         event.userAgent ?? headerOf(request, 'user-agent'),
                 }
-                return yield* repository
-                    .append({ ...event, ...source })
-                    .pipe(
-                        Effect.catchCause(() =>
-                            Effect.logWarning(
-                                `audit write failed for "${event.action}"`
-                            )
+                return yield* repository.append({ ...event, ...source }).pipe(
+                    // Fire-and-forget: the row is best effort, the decision it describes is not. A write
+                    // that throws is logged, never re-raised into the mutation that already committed.
+                    Effect.catchCause((cause) =>
+                        Effect.logWarning(
+                            `audit write failed for "${event.action}"`,
+                            cause
                         )
                     )
+                )
             })
         }
 
@@ -166,13 +172,14 @@ export class AuditService extends Context.Service<
                         new ForbiddenError('actor lacks audit:export')
                     )
                 }
-                const page = yield* repository.list(query)
+                // Drain every page: `query.limit` bounds one read, not the export. The CSV is one
+                // string because the contract returns one; a trail larger than memory would need a
+                // streamed endpoint, which nothing asks for yet.
+                const rows = yield* repository.listAll(query)
                 return {
-                    csv: auditRowsToCsv(page.data),
-                    rows: page.data.length,
-                    // The repository fetches `limit + 1`; `hasMore` therefore means "the cap cut the result", which an
-                    // export must say out loud rather than silently truncate.
-                    truncated: page.meta.hasMore,
+                    csv: auditRowsToCsv(rows),
+                    rows: rows.length,
+                    truncated: false,
                 }
             })
         }

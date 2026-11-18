@@ -53,6 +53,7 @@ import {
     RemoveUserDialog,
     SetPasswordDialog,
 } from './_components/user-dialogs'
+import { actionHash } from './_utils/action-hash'
 
 function SettingsUsersPage() {
     const { data: session } = useSession()
@@ -77,13 +78,14 @@ function SettingsUsersPage() {
     // The UI hides what the role cannot do; the API still refuses it. `user:delete` is deliberately NOT used here: that
     // action has an approval path, so the button stays and the refusal offers to file the request.
     const canBan = useCan('user:ban')
+    const canUnban = useCan('user:unban')
+    const canInvite = useCan('user:create')
     const canSetRole = useCan('user:set-role')
     const canSetPassword = useCan('user:set-password')
     const canImpersonate = useCan('user:impersonate')
     const canListSessions = useCan('session:list')
-    // One page-level gate, the same capability the settings tab strip uses. The per-action `useCan` checks below narrow it;
-    // no second `isAdmin` boolean is introduced.
-    const canManageSettings = useCan('settings:manage')
+    // One page-level gate, the capability `GET /user` itself needs; the per-action `useCan` checks below narrow it.
+    const canReadUsers = useCan('user:list')
     const [inviteOpen, setInviteOpen] = useState(false)
     const [statusFilter, setStatusFilter] = useState<
         'all' | 'active' | 'banned'
@@ -158,14 +160,14 @@ function SettingsUsersPage() {
         isLoading,
         error: usersError,
         refetch,
-    } = useUserList(listInput)
+    } = useUserList(listInput, { enabled: canReadUsers })
 
     const {
         banUserAsync,
         unbanUserAsync,
         setRoleAsync,
         removeUserAsync,
-        setPassword,
+        setPasswordAsync,
         impersonate,
         isLoading: actionLoading,
     } = useAdminActions()
@@ -204,21 +206,14 @@ function SettingsUsersPage() {
         setSelectedUser(user)
     }
 
-    const confirmBan = async (input: {
-        reason: string | undefined
-        expiresInSeconds: number | undefined
-    }) => {
+    const confirmBan = async () => {
         if (selectedUser === null) return
         try {
-            await banUserAsync({
-                userId: selectedUser.id,
-                banReason: input.reason,
-                banExpiresIn: input.expiresInSeconds,
-            })
+            await banUserAsync({ userId: selectedUser.id })
             setSelectedUser(null)
             void refetch()
         } catch {
-            // The admin hook toasts the failure; leave the dialog open so the operator can correct and retry.
+            // The admin hook toasts the failure; leave the dialog open so the operator can retry.
         }
     }
 
@@ -261,15 +256,18 @@ function SettingsUsersPage() {
             setRemoveTarget(null)
             void refetch()
         } catch (error) {
-            const message =
-                error instanceof Error ? error.message : String(error)
-            const actionHash = /([a-f0-9]{64})/.exec(message)?.[1]
-            if (actionHash !== undefined) {
+            const message = getErrorMessage(error)
+            // The refusal names the action but carries no digest. The approval is bound to the exact `user.delete` of
+            // this id, so file the request with the canonical hash of that action.
+            if (/approval required/i.test(message)) {
                 setRemoveTarget(null)
-                setApprovalRequest({ user: target, actionHash })
+                setApprovalRequest({
+                    user: target,
+                    actionHash: await actionHash('user.delete', target.id),
+                })
                 return
             }
-            toast.error(getErrorMessage(error))
+            toast.error(message)
         }
     }
 
@@ -288,11 +286,11 @@ function SettingsUsersPage() {
 
     const surfaceCardClass = 'border-border/60 bg-card/40 backdrop-blur-xl'
 
-    if (!canManageSettings) {
+    if (!canReadUsers) {
         return (
             <PageErrorState
                 title="Not for this account"
-                message="Managing people and roles needs the settings:manage capability. Ask a platform administrator."
+                message="Listing people needs the user:list capability. Ask a platform administrator."
             />
         )
     }
@@ -354,6 +352,7 @@ function SettingsUsersPage() {
                     <>
                         <Button
                             variant="default"
+                            hidden={!canInvite}
                             onClick={() => {
                                 setInviteOpen(true)
                             }}
@@ -392,7 +391,7 @@ function SettingsUsersPage() {
                 ))}
             </dl>
 
-            <PendingInvitationsCard />
+            {canInvite ? <PendingInvitationsCard /> : null}
 
             <Card className={surfaceCardClass}>
                 <CardHeader>
@@ -610,7 +609,7 @@ function SettingsUsersPage() {
                                                         disabled={
                                                             actionLoading.unban
                                                         }
-                                                        hidden={!canBan}
+                                                        hidden={!canUnban}
                                                     >
                                                         <ShieldCheck className="mr-1 h-4 w-4" />
                                                         Unban
@@ -752,8 +751,8 @@ function SettingsUsersPage() {
                     onClose={() => {
                         setSelectedUser(null)
                     }}
-                    onConfirm={({ reason, expiresInSeconds }) => {
-                        void confirmBan({ reason, expiresInSeconds })
+                    onConfirm={() => {
+                        void confirmBan()
                     }}
                 />
             ) : null}
@@ -822,8 +821,15 @@ function SettingsUsersPage() {
                         setPasswordTarget(null)
                     }}
                     onConfirm={({ password }) => {
-                        setPassword({ userId: passwordTarget.id, password })
-                        setPasswordTarget(null)
+                        void setPasswordAsync({
+                            userId: passwordTarget.id,
+                            password,
+                        }).then(
+                            () => {
+                                setPasswordTarget(null)
+                            },
+                            () => undefined
+                        )
                     }}
                 />
             ) : null}

@@ -46,7 +46,9 @@ import {
     userContract,
 } from '@deployer/identity-contracts'
 import {
+    configRepoContract,
     domainContract,
+    manifestContract,
     projectContract,
     serviceContract,
     servicePreviewTopologyContract,
@@ -94,6 +96,11 @@ export function serviceSurface() {
 
         // project
         project: projectContract,
+        // The git-backed configuration surface the configuration page calls: the
+        // contract exists and the service serves it, but it was never mounted on
+        // the public surface, so the page could only render its gap state.
+        configRepo: configRepoContract,
+        manifest: manifestContract,
         service: serviceContract,
         servicePreviewTopology: servicePreviewTopologyContract,
         domain: domainContract,

@@ -77,12 +77,15 @@ export const serviceDependencyTargetConfigSchema = z
                     "mode 'external' cannot own teardown: set lifecycle 'keep'",
             })
         }
-        if (config.seed !== 'none' && config.mode === 'shared') {
+        if (
+            config.seed !== 'none' &&
+            config.mode !== 'isolated' &&
+            config.mode !== 'ephemeral'
+        ) {
             ctx.addIssue({
                 code: z.ZodIssueCode.custom,
                 path: ['seed'],
-                message:
-                    "seed applies only to targets a run creates (isolated/ephemeral); 'shared' is deployed as-is",
+                message: `seed applies only to targets a run creates (isolated/ephemeral); '${config.mode}' is reused or linked as-is`,
             })
         }
     })

@@ -32,7 +32,18 @@ export default AuthDashboardProjectsProjectIdDeployments.Route(
                         input: { params: { id: projectId } },
                     }),
                     serviceEndpoints.crud.list.queryOptions({
-                        input: { query: { limit: 100, offset: 0 } },
+                        input: {
+                            query: {
+                                filter: {
+                                    projectId: {
+                                        operator: 'eq',
+                                        value: projectId,
+                                    },
+                                },
+                                limit: 100,
+                                offset: 0,
+                            },
+                        },
                     }),
                     deploymentEndpoints.list.queryOptions({
                         input: {

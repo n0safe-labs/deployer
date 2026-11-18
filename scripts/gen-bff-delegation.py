@@ -68,6 +68,8 @@ TARGETS: list[tuple[str, str, str, str, str]] = [
     ("service", "project", "serviceContract", "project", "@deployer/project-contracts"),
     ("domain", "project", "domainContract", "project", "@deployer/project-contracts"),
     ("servicePreviewTopology", "project", "servicePreviewTopologyContract", "project", "@deployer/project-contracts"),
+    ("configRepo", "project", "configRepoContract", "project", "@deployer/project-contracts"),
+    ("manifest", "project", "manifestContract", "project", "@deployer/project-contracts"),
     ("deployment", "runtime", "deploymentContract", "runtime", "@deployer/runtime-contracts"),
     ("docker", "runtime", "dockerContract", "runtime", "@deployer/runtime-contracts"),
     ("cluster", "fleet", "clusterContract", "fleet", "@deployer/fleet-contracts"),

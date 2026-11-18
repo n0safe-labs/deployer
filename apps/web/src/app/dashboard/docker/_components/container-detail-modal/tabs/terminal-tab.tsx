@@ -34,6 +34,7 @@ const CONNECTION_LABEL: Record<
     none: { text: 'Not connected', variant: 'outline' },
     opening: { text: 'Connecting…', variant: 'secondary' },
     connected: { text: 'Connected', variant: 'default' },
+    disconnected: { text: 'Disconnected', variant: 'destructive' },
     closed: { text: 'Session closed', variant: 'destructive' },
 }
 
@@ -58,6 +59,9 @@ interface DockerContainerTerminalTabProps {
     containerName: string
     connectionState: TerminalConnectionState
     openError: unknown
+    /** The output stream dropped while the session is still open on the server. */
+    streamError: unknown
+    onReconnectStream: () => void
     terminalSessions: DockerTerminalSessionViewModel[]
     activeTerminalSessionId: string | null
     isSending: boolean
@@ -74,6 +78,8 @@ export function DockerContainerTerminalTab({
     containerName,
     connectionState,
     openError,
+    streamError,
+    onReconnectStream,
     terminalSessions,
     activeTerminalSessionId,
     isSending,
@@ -114,6 +120,12 @@ export function DockerContainerTerminalTab({
             : openError
               ? 'The engine rejected the request.'
               : null
+    const streamErrorMessage =
+        streamError instanceof Error
+            ? streamError.message
+            : streamError
+              ? 'The terminal stream closed without a reason.'
+              : null
 
     return (
         <div className="flex min-h-0 flex-1 flex-col gap-3">
@@ -133,6 +145,30 @@ export function DockerContainerTerminalTab({
                     they are in a volume.
                 </AlertDescription>
             </Alert>
+
+            {streamErrorMessage ? (
+                <Alert variant="destructive" role="status">
+                    <AlertTitle>Terminal stream disconnected</AlertTitle>
+                    <AlertDescription className="space-y-2">
+                        <p>
+                            Output stopped arriving. The session may still be
+                            open on the server; the transcript above is kept.
+                            Reason:{' '}
+                            <span className="font-mono text-xs">
+                                {streamErrorMessage}
+                            </span>
+                        </p>
+                        <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={onReconnectStream}
+                        >
+                            Reconnect
+                        </Button>
+                    </AlertDescription>
+                </Alert>
+            ) : null}
 
             {openErrorMessage ? (
                 <Alert variant="destructive">

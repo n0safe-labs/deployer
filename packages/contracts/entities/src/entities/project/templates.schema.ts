@@ -11,6 +11,8 @@ export const templateVariableSchema = z.object({
 
 export const variableTemplateSchema = z.object({
     id: z.uuid(),
+    /** Owning project; null marks a platform-curated template readable by every project. */
+    projectId: z.uuid().nullable(),
     name: z.string(),
     description: z.string().nullable(),
     variables: z.array(templateVariableSchema),

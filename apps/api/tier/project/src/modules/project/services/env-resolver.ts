@@ -14,7 +14,8 @@ import type { ResolvedPreviewNode } from '@deployer/project-contracts/modules/se
  * the service's own value beats both.
  *
  * ── REFERENCES ─────────────────────────────────────────────────────────────
- * A value may be a whole-value reference `${{dep.<service>.<field>}}`:
+ * A value may be a whole-value reference `${{dep.<service>.<field>}}`
+ * (`${{<service>.<field>}}` is the same thing, as written on a dependency edge):
  *   - `<field>` names a variable key in the dependency's resolved env, or
  *   - `internalUrl` → `http://<name>:<port>` (requires the dependency's port),
  *   - `url` → `https://<first custom domain>` (requires a configured domain).
@@ -148,8 +149,14 @@ export function sha256(value: string): string {
     return createHash('sha256').update(value).digest('hex')
 }
 
-/** A whole-value reference: `${{dep.<service>.<field>}}`. */
-const REFERENCE = /^\$\{\{\s*dep\.([A-Za-z0-9_-]+)\.([A-Za-z0-9_]+)\s*\}\}$/
+/**
+ * A whole-value reference. Two forms are accepted:
+ *  - `${{dep.<service>.<field>}}` — the env layer's own form,
+ *  - `${{<service>.<field>}}` — the form `serviceDependencyTargetConfigSchema.link`
+ *    documents and validates (a dependency edge names the service directly).
+ */
+const REFERENCE =
+    /^\$\{\{\s*(?:dep\.)?([A-Za-z0-9_-]+)\.([A-Za-z0-9_]+)\s*\}\}$/
 
 /** Where an edge's target actually runs, after the preview hop + PROJ-164 policy. */
 export type EnvEdgeTarget =

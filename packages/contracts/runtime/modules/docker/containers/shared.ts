@@ -27,6 +27,7 @@ const dockerContainerListBuilder = createFilterConfig(dockerContainerOps)
         defaultLimit: 50,
         maxLimit: 500,
         includeOffset: true,
+        includeCursor: true,
     } as const)
     .withSorting(['createdAt', 'updatedAt', 'name', 'status'] as const, {
         defaultField: 'updatedAt',
@@ -81,6 +82,7 @@ export const dockerContainerListMetaSchema = z.object({
     limit: z.number().int().positive(),
     offset: z.number().int().nonnegative(),
     hasMore: z.boolean(),
+    nextCursor: z.string().nullish(),
 })
 
 const dockerContainerGroupedSingleItemSchema = z.object({

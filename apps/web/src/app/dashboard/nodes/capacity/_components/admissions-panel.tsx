@@ -58,7 +58,9 @@ export function AdmissionsPanel({
     const [pendingRejection, setPendingRejection] = useState<string | null>(
         null
     )
-    const { data, isLoading } = useFleetAdmissionRequests({ status })
+    const { data, isLoading, isError, refetch } = useFleetAdmissionRequests({
+        status,
+    })
     const resolve = useResolveFleetAdmissionRequest()
     const canManage = useIsPlatformAdmin()
     const requests = data?.items ?? []
@@ -175,7 +177,20 @@ export function AdmissionsPanel({
                     </p>
                 )}
 
-                {isLoading ? (
+                {isError ? (
+                    <p role="status" className="text-muted-foreground text-sm">
+                        Admission requests could not be read, so the queue is
+                        unknown — not empty.{' '}
+                        <Button
+                            variant="link"
+                            size="sm"
+                            className="h-auto p-0"
+                            onClick={() => void refetch()}
+                        >
+                            Retry
+                        </Button>
+                    </p>
+                ) : isLoading ? (
                     <p className="text-muted-foreground text-sm">
                         Loading requests…
                     </p>

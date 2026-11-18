@@ -81,6 +81,10 @@ export function StepUpCard() {
                         <span className="text-muted-foreground">
                             Checking this session…
                         </span>
+                    ) : status.error !== null ? (
+                        <span className="text-destructive">
+                            {status.error}
+                        </span>
                     ) : open && expiresLabel !== null ? (
                         <span className="text-emerald-600">
                             Verified — critical actions are unlocked until{' '}

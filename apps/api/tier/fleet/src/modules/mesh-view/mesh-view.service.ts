@@ -13,6 +13,7 @@ import {
     type NodeAgentNodesResult,
     type NodeAgentSnapshot,
 } from '@deployer/contracts-entities'
+import { NODE_ID_LABEL } from '@deployer/mesh-client'
 import { domainError } from '@n0safe-labs/effect-core'
 
 import { FleetInvalid } from '../../core/fleet.errors'
@@ -38,9 +39,24 @@ export class MeshAgentCallFailed extends domainError(
 
 /** The shapes of what an agent answers, parsed instead of trusted: the answer comes over a socket. */
 const agentInfoSchema = z.object({
+    /** The agent's own mesh id (`node-<uuid>`), not the platform node id. */
     nodeId: z.string().min(1),
     address: z.string(),
+    /** The facts the node publishes, including `deployer.node-id`: the platform id `cluster_nodes` is keyed by. */
+    labels: z.record(z.string(), z.string()).default({}),
 })
+
+/**
+ * The id the dashboard and the fleet know a node by.
+ *
+ * The roster names an agent by its mesh id; the platform names the node by the UUID the API wrote as the
+ * `deployer.node-id` label. A node the API has not labelled yet keeps its agent id, which is still a unique node.
+ */
+const platformNodeIdOf = (agent: {
+    readonly nodeId: string
+    readonly labels: Readonly<Record<string, string>>
+}): string => agent.labels[NODE_ID_LABEL] ?? agent.nodeId
+
 const viewSchema = z.object({
     self: agentInfoSchema,
     agents: z.array(agentInfoSchema),
@@ -93,12 +109,35 @@ const asCallFailure = (
         ? error
         : new MeshAgentCallFailed({ path, cause: error })
 
-const nodesOf = (link: Link) =>
+type AgentView = z.infer<typeof viewSchema>
+
+const viewOf = (link: Link) =>
     ask(link, ['roster', 'view'], {}, viewSchema).pipe(
-        Effect.mapError((error) => asCallFailure(error, 'roster.view')),
-        Effect.map(({ self, agents }): NodeAgentNode[] => [
-            { ...self, local: true },
-            ...agents.map((agent) => ({ ...agent, local: false })),
+        Effect.mapError((error) => asCallFailure(error, 'roster.view'))
+    )
+
+const nodesOf = ({ self, agents }: AgentView): NodeAgentNode[] => [
+    {
+        nodeId: platformNodeIdOf(self),
+        address: self.address,
+        local: true,
+    },
+    ...agents.map((agent) => ({
+        nodeId: platformNodeIdOf(agent),
+        address: agent.address,
+        local: false,
+    })),
+]
+
+/** The agent id → platform id map of one view, used to name a replica by the node the dashboard shows. */
+const platformIdsOf = ({
+    self,
+    agents,
+}: AgentView): ReadonlyMap<string, string> =>
+    new Map(
+        [self, ...agents].map((agent): [string, string] => [
+            agent.nodeId,
+            platformNodeIdOf(agent),
         ])
     )
 
@@ -112,13 +151,12 @@ const localNodeWith = (agent: MeshAgentShape) =>
                 local: true,
             } satisfies NodeAgentNode
         }
-        const { self } = yield* ask(
-            link,
-            ['roster', 'view'],
-            {},
-            viewSchema
-        ).pipe(Effect.mapError((error) => asCallFailure(error, 'roster.view')))
-        return { ...self, local: true } satisfies NodeAgentNode
+        const { self } = yield* viewOf(link)
+        return {
+            nodeId: platformNodeIdOf(self),
+            address: self.address,
+            local: true,
+        } satisfies NodeAgentNode
     })
 
 const snapshotWith = (agent: MeshAgentShape) =>
@@ -131,7 +169,7 @@ const snapshotWith = (agent: MeshAgentShape) =>
                 replicas: [],
             } satisfies NodeAgentSnapshot
         }
-        const nodes = yield* nodesOf(link)
+        const view = yield* viewOf(link)
         const { replicas } = yield* ask(
             link,
             ['directory', 'snapshot'],
@@ -142,10 +180,15 @@ const snapshotWith = (agent: MeshAgentShape) =>
                 asCallFailure(error, 'directory.snapshot')
             )
         )
+        // A replica names the node it runs on, and the snapshot's nodes carry the platform id: the two must agree.
+        const platformIds = platformIdsOf(view)
         return {
             generatedAt: new Date().toISOString(),
-            nodes,
-            replicas,
+            nodes: nodesOf(view),
+            replicas: replicas.map((replica) => ({
+                ...replica,
+                nodeId: platformIds.get(replica.nodeId) ?? replica.nodeId,
+            })),
         } satisfies NodeAgentSnapshot
     })
 
@@ -205,7 +248,7 @@ export class MeshView extends Context.Service<MeshView, MeshViewShape>()(
                 const items =
                     link === undefined
                         ? [yield* localNodeWith(agent)]
-                        : yield* nodesOf(link)
+                        : nodesOf(yield* viewOf(link))
                 return { items } satisfies NodeAgentNodesResult
             })
         }
@@ -290,10 +333,12 @@ export class MeshView extends Context.Service<MeshView, MeshViewShape>()(
             input: NodeAgentJoinTokenInput
         ): ReturnType<MeshViewShape['issueToken']> {
             return Effect.gen(function* () {
-                const link = (yield* MeshAgent).link()
+                // The ADMIN door: `roster.token` is not on the service door, which is what stops a compromised service
+                // from issuing itself the swarm's credential.
+                const link = (yield* MeshAgent).adminLink()
                 if (link === undefined) {
                     return yield* new FleetInvalid({
-                        reason: 'This node has no mesh agent, so it cannot issue a join token',
+                        reason: 'This node has no mesh agent admin door, so it cannot issue a join token',
                     })
                 }
                 const token: NodeAgentJoinTokenResult = yield* ask(

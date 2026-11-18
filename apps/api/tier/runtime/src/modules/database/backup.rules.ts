@@ -1,4 +1,10 @@
-import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from 'node:crypto'
+import {
+    createCipheriv,
+    createDecipheriv,
+    createHash,
+    hkdfSync,
+    randomBytes,
+} from 'node:crypto'
 
 /**
  * Backup artifacts are encrypted CLIENT-SIDE with AES-256-GCM before they touch
@@ -54,6 +60,14 @@ export function openBackup(sealed: Buffer, secret: string): Buffer {
     decipher.setAuthTag(tag)
     // A wrong key or a corrupted artifact fails here, not silently: GCM authenticates.
     return Buffer.concat([decipher.update(ciphertext), decipher.final()])
+}
+
+/**
+ * SHA-256 of the SEALED artifact: what the execution row records and what a
+ * restore re-checks before it writes anything. HEX, so it survives JSON.
+ */
+export function backupChecksum(sealed: Buffer): string {
+    return createHash('sha256').update(sealed).digest('hex')
 }
 
 // ─── Cron ───────────────────────────────────────────────────────────────────

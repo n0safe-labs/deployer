@@ -168,6 +168,12 @@ export const collaborator = (over: Record<string, unknown> = {}) => ({
 })
 
 export const projectsFixtures: FixtureMap = {
+    // Deployment build/deploy output. The service logs view reads it per
+    // service/deployment; an empty page is the only state the unit specs need.
+    useDeploymentLogs: {
+        empty: { logs: [], hasMore: false },
+        populated: { logs: [], hasMore: false },
+    },
     useResolvedServiceEnvironment: {
         empty: { environments: [] },
         populated: { environments: [] },

@@ -8,7 +8,7 @@ import { prefetchAll } from '@/lib/server/query'
 import { AuthDashboardProjectsProjectIdServicesServiceIdDeployments } from '@/routes'
 
 import {
-    CONTAINER_INPUT,
+    containersInput,
     DashboardServiceDeploymentsView,
 } from './deployments-view'
 
@@ -45,7 +45,7 @@ export default AuthDashboardProjectsProjectIdServicesServiceIdDeployments.Route(
                         },
                     }),
                     dockerEndpoints.containers.list.queryOptions({
-                        input: CONTAINER_INPUT,
+                        input: containersInput(projectId, serviceId),
                     }),
                     projectEndpoints.listEnvironments.queryOptions({
                         input: { params: { id: projectId }, query: {} },

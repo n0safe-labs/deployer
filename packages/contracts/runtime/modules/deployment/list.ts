@@ -20,6 +20,7 @@ const deploymentListConfig = createFilterConfig(deploymentOps)
         defaultLimit: 20,
         maxLimit: 100,
         includeOffset: true,
+        includeCursor: true,
     } as const)
     .withSorting(['createdAt', 'updatedAt', 'status'] as const, {
         defaultField: 'createdAt',

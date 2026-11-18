@@ -10,6 +10,7 @@ import { AuditController } from './modules/audit/controllers/audit.controller'
 import { PushController } from './modules/push/controllers/push.controller'
 import { RoleController } from './modules/role/controllers/role.controller'
 import { InvitationController } from './modules/role/invitations/controllers/invitation.controller'
+import { StepUpController } from './modules/step-up/controllers/step-up.controller'
 import { UserController } from './modules/user/controllers/user.controller'
 
 /**
@@ -19,33 +20,9 @@ import { UserController } from './modules/user/controllers/user.controller'
  * only logs it, so a route added without a declaration still serves every signed-in caller and nobody notices. This walks
  * the contract the service actually mounts, so a new procedure fails the suite until someone says what it needs.
  *
- * The exceptions are named one by one, with the reason. A growing list is the signal that the annotation pass is behind.
- */
-
-/** Procedures that are deliberately undeclared, with why. */
-const UNDECLARED = new Map<string, string>([
-    [
-        'approval.require',
-        'internal system-actor route (`requireSystemActor()`): a peer names the account it authenticated, the claim is bound to it, and the real check runs inside, in the approval ledger',
-    ],
-    [
-        'stepUp.assertCritical',
-        'internal system-actor route (`requireSystemActor()`): a peer service names the session it authenticated and the check is the step-up proof itself',
-    ],
-    [
-        'analytics.generateReport',
-        'reports have no permission yet: generating and deleting one is not a read, and `analytics:read` would be a lie',
-    ],
-    ['analytics.deleteReport', 'reports: see analytics.generateReport'],
-    ['analytics.createReportConfig', 'reports: see analytics.generateReport'],
-    ['analytics.updateReportConfig', 'reports: see analytics.generateReport'],
-    ['analytics.deleteReportConfig', 'reports: see analytics.generateReport'],
-])
-
-/**
- * Controllers that declare access themselves (`accessRequired`, `accessSelf`, `accessPublic`), so their contracts carry no
- * declaration. The audit calls each controller method and reads the middleware chain the host would mount. This list only
- * grows until it covers every controller (`AUTHZ-012`); then this whole file is replaced by the boot audit.
+ * Every procedure now declares in its controller (`accessRequired`, `accessSelf`, `accessPublic`, `accessDelegated`), so
+ * the contract carries no decision. The audit calls each controller method and reads the middleware chain the host would
+ * mount (`AUTHZ-012`, `SEC-064`).
  */
 const userAudit = auditController(new UserController(), 'user')
 const converted: AccessAudit[] = [
@@ -56,6 +33,7 @@ const converted: AccessAudit[] = [
     auditController(new RoleController(), 'role'),
     auditController(new AnalyticsController(), 'analytics'),
     auditController(new PushController(), 'push'),
+    auditController(new StepUpController(), 'stepUp'),
 ]
 const declaredInController = new Set(
     converted.flatMap((audit) => audit.declared)
@@ -111,9 +89,8 @@ describe('identity authz declarations', () => {
         ).toEqual([])
     })
 
-    it('declares access on every procedure, except the named exceptions', () => {
+    it('declares access on every procedure', () => {
         const undeclared = paths
-            .filter((path) => !UNDECLARED.has(path))
             .filter((path) => !declaredInController.has(path))
             .filter(
                 (path) =>
@@ -123,11 +100,9 @@ describe('identity authz declarations', () => {
         expect(undeclared).toEqual([])
     })
 
-    it('has every converted controller method declared or named as an exception', () => {
+    it('has every converted controller method declared', () => {
         const undeclared = undeclaredInController.filter(
-            (path) =>
-                !UNDECLARED.has(path) &&
-                declared(identityContract, path.split('.')) === undefined
+            (path) => declared(identityContract, path.split('.')) === undefined
         )
         expect(undeclared).toEqual([])
     })
@@ -142,17 +117,6 @@ describe('identity authz declarations', () => {
         expect(
             userAudit.declared.filter((path) => !paths.includes(path))
         ).toEqual([])
-    })
-
-    it('keeps the exception list honest: each entry really is undeclared', () => {
-        const stale = [...UNDECLARED.keys()]
-            .filter((path) => paths.includes(path))
-            .filter(
-                (path) =>
-                    declared(identityContract, path.split('.')) !== undefined
-            )
-
-        expect(stale).toEqual([])
     })
 
     it('names a permission or `self` on the mutations, never a bare allow', () => {

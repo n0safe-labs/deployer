@@ -4,11 +4,13 @@ import { describe, expect, it, vi } from 'vitest'
 import { ForbiddenError } from '@n0safe-labs/errors'
 import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { ProjectDomainRepository } from '@deployer/shared/core/modules/domain/repositories/project-domain.repository'
+import { ServiceDomainMappingRepository } from '@deployer/shared/core/modules/domain/repositories/service-domain-mapping.repository'
 import { DomainVerificationService } from '@deployer/shared/core/modules/domain/services/domain-verification.service'
 import { IngressLanesService } from '@deployer/shared/core/modules/platform-ingress/services/ingress-lanes.service'
 import { ClusterSettings } from '@deployer/shared/core/modules/mesh-node/cluster-settings'
 import { ProjectAccessRepository } from '@deployer/shared/core/modules/project/repositories/project-access.repository'
 import { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
+import { DomainRouteSync } from '@deployer/shared/core/modules/traefik/ports/domain-route-sync.port'
 
 import { DomainProjectServiceImpl } from './domain-project.service'
 
@@ -52,6 +54,9 @@ function world(
         ...overrides,
     }
     const verification = {
+        generateVerificationToken: vi.fn(
+            (domain: string) => `deployer-verify-test-${domain}`
+        ),
         getVerificationInstructions: vi.fn(() => instructions),
         verifyProjectDomain: vi.fn(() =>
             Effect.succeed({
@@ -123,9 +128,17 @@ describe('DomainProjectService.verifyProjectDomain', () => {
                 })
             ),
         }
+        const repository = { findById: vi.fn(() => Effect.succeed(row)) }
+        const mappings = {
+            findByProjectDomainId: vi.fn(() => Effect.succeed([])),
+        }
+        const routes = {
+            syncServiceRoutes: vi.fn(() => Effect.succeed({ success: true })),
+        }
         return {
             access: accessService,
             verification,
+            routes,
             effect: new DomainProjectServiceImpl()
                 .verifyProjectDomain({
                     projectId: 'p1',
@@ -142,6 +155,15 @@ describe('DomainProjectService.verifyProjectDomain', () => {
                                 DomainVerificationService,
                                 verification as never
                             ),
+                            Context.add(
+                                ProjectDomainRepository,
+                                repository as never
+                            ),
+                            Context.add(
+                                ServiceDomainMappingRepository,
+                                mappings as never
+                            ),
+                            Context.add(DomainRouteSync, routes as never),
                             Context.add(DatabasePort, {} as never),
                             Context.add(ProjectAccessRepository, {} as never)
                         )
@@ -164,6 +186,8 @@ describe('DomainProjectService.verifyProjectDomain', () => {
             'p1',
             'd1'
         )
+        // Nothing is mapped yet, so the sync has no route to touch.
+        expect(t.routes.syncServiceRoutes).not.toHaveBeenCalled()
     })
 
     it('refuses a viewer before the verifier runs', async () => {

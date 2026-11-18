@@ -5,6 +5,7 @@ import { useState } from 'react'
 import type {
     DockerContainer,
     DockerContainerInspectDetail,
+    DockerContainerLinks,
 } from '@deployer/contracts-entities'
 import {
     Tabs,
@@ -24,6 +25,7 @@ import {
     resolveOrchestrator,
 } from '../../_utils/container-detail'
 import { DockerContainerLogsTab } from '../../containers/_components/container-detail-modal/logs-tab'
+import { LogsDisconnectedBanner } from '../../logs/_components/logs-banners'
 import { DockerEngineError } from '../docker-engine-error'
 import { DockerDetailLoadingState } from '../docker-loading-states'
 
@@ -71,6 +73,9 @@ interface ContainerModalTabsProps {
     detail: DockerContainer
     inspectDetail: DockerContainerInspectDetail | null
     inspectLoading: boolean
+    links: DockerContainerLinks | null
+    linksLoading: boolean
+    linksError: boolean
     metrics: ReturnType<typeof useContainerMetrics>
     logs: ReturnType<typeof useContainerLogs>
     processes: ReturnType<typeof useContainerProcesses>
@@ -88,6 +93,9 @@ export function ContainerModalTabs({
     detail,
     inspectDetail,
     inspectLoading,
+    links,
+    linksLoading,
+    linksError,
     metrics,
     logs,
     processes,
@@ -137,6 +145,10 @@ export function ContainerModalTabs({
                         inspectDetail={inspectDetail}
                         metricSummary={metrics.metricSummary}
                         metricChartData={metrics.metricChartData}
+                        hasSamples={metrics.hasSamples}
+                        links={links}
+                        linksLoading={linksLoading}
+                        linksError={linksError}
                     />
                 )}
             </TabsContent>
@@ -145,16 +157,16 @@ export function ContainerModalTabs({
                 <DockerContainerLayersTab
                     containerLayers={security.layers}
                     expandedLayerId={expandedLayerId}
-                    securityVulnerabilitiesCount={
-                        security.vulnerabilities.length
-                    }
                     onToggleLayer={(layerId) => {
                         setExpandedLayerId((previous) =>
                             previous === layerId ? null : layerId
                         )
                     }}
-                    layerStatus={security.layerStatus}
-                    layerStatusVariant={security.layerStatusVariant}
+                    layerRiskById={security.layerRiskById}
+                    hasCompletedScan={security.hasCompletedScan}
+                    unmappedVulnerabilityCount={
+                        security.unmappedVulnerabilityCount
+                    }
                 />
             </TabsContent>
 
@@ -188,21 +200,29 @@ export function ContainerModalTabs({
                         }}
                     />
                 ) : (
-                    <DockerContainerLogsTab
-                        liveLogs={logs.liveLogs}
-                        streamingEnabled={logs.streamingEnabled}
-                        onToggleStreaming={logs.toggleStreaming}
-                        onReset={logs.reset}
-                        hasMoreHistory={logs.hasMoreHistory}
-                        isLoadingHistory={logs.isLoadingHistory}
-                        onLoadOlderLogs={logs.loadOlder}
-                        timeRange={logs.timeRange}
-                        onApplyTimeRange={logs.applyTimeRange}
-                        onClearTimeRange={logs.clearTimeRange}
-                        streamingLogsSupported={
-                            inspectDetail?.streamingLogsSupported ?? false
-                        }
-                    />
+                    <>
+                        {logs.streamError ? (
+                            <LogsDisconnectedBanner
+                                error={logs.streamError}
+                                onReconnect={logs.reconnectStream}
+                            />
+                        ) : null}
+                        <DockerContainerLogsTab
+                            liveLogs={logs.liveLogs}
+                            streamingEnabled={logs.streamingEnabled}
+                            onToggleStreaming={logs.toggleStreaming}
+                            onReset={logs.reset}
+                            hasMoreHistory={logs.hasMoreHistory}
+                            isLoadingHistory={logs.isLoadingHistory}
+                            onLoadOlderLogs={logs.loadOlder}
+                            timeRange={logs.timeRange}
+                            onApplyTimeRange={logs.applyTimeRange}
+                            onClearTimeRange={logs.clearTimeRange}
+                            streamingLogsSupported={
+                                inspectDetail?.streamingLogsSupported ?? false
+                            }
+                        />
+                    </>
                 )}
             </TabsContent>
 
@@ -252,7 +272,6 @@ export function ContainerModalTabs({
                     onUploadFiles={files.uploadFiles}
                     modeRootPath={files.modeRootPath}
                     onRenameFile={files.startRename}
-                    onChmodFile={files.chmod}
                     onDownloadFile={files.download}
                     onDeletePath={files.requestDelete}
                     onGoToTerminalPath={terminal.goToPath}
@@ -311,6 +330,8 @@ export function ContainerModalTabs({
                     isSending={terminal.isSending}
                     connectionState={terminal.connectionState}
                     openError={terminal.openError}
+                    streamError={terminal.streamError}
+                    onReconnectStream={terminal.reconnectStream}
                     onCreateTerminalSession={terminal.createSession}
                     onActivateTerminalSession={terminal.activateSession}
                     onCloseTerminalSession={terminal.closeSession}

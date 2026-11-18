@@ -9,6 +9,7 @@ import { AnalyticsDelegationController } from './modules/delegation/generated/an
 import { ApprovalDelegationController } from './modules/delegation/generated/approval.delegation'
 import { AuditDelegationController } from './modules/delegation/generated/audit.delegation'
 import { ClusterDelegationController } from './modules/delegation/generated/cluster.delegation'
+import { DatabaseDelegationController } from './modules/delegation/generated/database.delegation'
 import { DeploymentDelegationController } from './modules/delegation/generated/deployment.delegation'
 import { DockerDelegationController } from './modules/delegation/generated/docker.delegation'
 import { DomainDelegationController } from './modules/delegation/generated/domain.delegation'
@@ -26,6 +27,7 @@ import { SecretsDelegationController } from './modules/delegation/generated/secr
 import { ServiceDelegationController } from './modules/delegation/generated/service.delegation'
 import { ServicePreviewTopologyDelegationController } from './modules/delegation/generated/servicePreviewTopology.delegation'
 import { StepUpDelegationController } from './modules/delegation/generated/stepUp.delegation'
+import { TemplateDelegationController } from './modules/delegation/generated/template.delegation'
 import { UserDelegationController } from './modules/delegation/generated/user.delegation'
 
 /**
@@ -87,6 +89,7 @@ describe('bff generated delegation declares access', () => {
         new ApprovalDelegationController(),
         new AuditDelegationController(),
         new ClusterDelegationController(),
+        new DatabaseDelegationController(),
         new DeploymentDelegationController(),
         new DockerDelegationController(),
         new DomainDelegationController(),
@@ -104,6 +107,7 @@ describe('bff generated delegation declares access', () => {
         new ServiceDelegationController(),
         new ServicePreviewTopologyDelegationController(),
         new StepUpDelegationController(),
+        new TemplateDelegationController(),
         new UserDelegationController(),
     ]
     const audits = controllers.map((controller) =>
@@ -112,11 +116,11 @@ describe('bff generated delegation declares access', () => {
 
     it('leaves no generated procedure undeclared', () => {
         expect(audits.flatMap((audit) => audit.undeclared)).toEqual([])
-        expect(audits.flatMap((audit) => audit.declared)).toHaveLength(371)
+        expect(audits.flatMap((audit) => audit.declared)).toHaveLength(402)
     })
 
     it('marks every generated procedure delegated, never public', () => {
         expect(audits.flatMap((audit) => audit.publicSurface)).toEqual([])
-        expect(audits.flatMap((audit) => audit.delegated)).toHaveLength(371)
+        expect(audits.flatMap((audit) => audit.delegated)).toHaveLength(402)
     })
 })

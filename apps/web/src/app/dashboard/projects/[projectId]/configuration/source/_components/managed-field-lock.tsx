@@ -6,60 +6,42 @@ import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
 import { cn } from '@n0safe-labs/ui/lib/utils'
 
 /**
- * "Managed by file" lock for a field the config repository owns.
+ * "Managed by file" lock for one resource the applied manifest owns.
  *
- * The API says WHICH fields the file owns (`managedFields`); this marks them
- * and shows the declaring file. It is presentation only — the API is the
- * boundary and refuses a write to a locked field on its own.
+ * The API says WHICH fields the file owns (`configRepo.managed`); this marks
+ * them. Presentation only — the services refuse a UI write to a locked field
+ * on their own.
  */
 export function ManagedFieldLock({
-    field,
-    source,
-    value,
+    resource,
+    name,
+    fields,
     className,
 }: {
-    field: string
-    source: string
-    value?: string | null
+    resource: string
+    name: string
+    fields: readonly string[]
     className?: string
 }) {
     return (
         <div
             className={cn(
-                'flex items-center justify-between gap-3 rounded-md border border-dashed px-3 py-2',
+                'flex flex-wrap items-center justify-between gap-3 rounded-md border border-dashed px-3 py-2',
                 className
             )}
         >
-            <div className="min-w-0">
-                <p className="truncate font-mono text-xs">{field}</p>
-                {value ? (
-                    <p className="text-muted-foreground truncate text-xs">
-                        {value}
-                    </p>
-                ) : null}
+            <div className="flex min-w-0 items-center gap-2">
+                <Badge variant="outline" className="shrink-0 gap-1">
+                    <Lock aria-hidden />
+                    {resource}
+                </Badge>
+                <span className="truncate font-mono text-xs">{name}</span>
             </div>
-            <Badge
-                variant="outline"
-                className="shrink-0 gap-1"
-                title={`Declared in ${source}`}
-            >
-                <Lock aria-hidden />
-                {source}
-            </Badge>
+            {fields.length > 0 ? (
+                <span className="text-muted-foreground truncate text-xs">
+                    {fields.join(', ')}
+                </span>
+            ) : null}
         </div>
-    )
-}
-
-/** Compact lock marker for a single value the file owns. */
-export function FileManagedBadge({ source }: { source: string }) {
-    return (
-        <Badge
-            variant="outline"
-            className="gap-1"
-            title={`Declared in ${source}`}
-        >
-            <Lock aria-hidden />
-            Managed by file
-        </Badge>
     )
 }

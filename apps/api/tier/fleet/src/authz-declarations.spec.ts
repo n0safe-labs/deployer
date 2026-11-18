@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest'
 
 import { fleetServiceContract } from '@deployer/fleet-contracts'
-import { auditController, type AccessAudit } from '@deployer/nest-effect'
+import {
+    auditController,
+    controllerDeclarations,
+    type AccessAudit,
+} from '@deployer/nest-effect'
+import {
+    readDeclarationViolations,
+    requiredPermissions,
+} from '@deployer/shared/core/authz/declaration-rules'
 
 import { ClusterController } from './modules/cluster/controllers/cluster.controller'
 import { FleetController } from './modules/fleet/controllers/fleet.controller'
@@ -129,6 +137,20 @@ describe('fleet authz declarations', () => {
             ['reachability', 17],
             ['secrets', 4],
         ])
+    })
+
+    it('gates every probe as a read, never as a mutate', () => {
+        // `refreshCertificates` only probes and refreshes the inventory rows: it must not need `edge:manage`.
+        expect(
+            readDeclarationViolations(
+                requiredPermissions(
+                    controllerDeclarations(
+                        new ReachabilityController(),
+                        'reachability'
+                    )
+                )
+            )
+        ).toEqual([])
     })
 
     it('accounts for every namespace the service binds', () => {

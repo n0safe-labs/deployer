@@ -22,6 +22,8 @@ import {
     isPlatformAdmin,
 } from '@project/core/utils/actor.utils'
 
+import { PreviewTopologyService } from '@/modules/service/services/preview-topology.service'
+
 import { DeploymentRuleService } from '../services/deployment-rule.service'
 import { EnvironmentStatusService } from '../services/environment-status.service'
 import { EnvironmentVariableService } from '../services/environment-variable.service'
@@ -400,15 +402,36 @@ export class ProjectController {
             )
             .effect(function* ({ input, context }) {
                 const variables = yield* EnvironmentVariableService
+                const topology = yield* PreviewTopologyService
                 const required = (input.query?.required ?? '')
                     .split(',')
                     .map((key) => key.trim())
                     .filter((key) => key.length > 0)
+                // PROJ-164: the preview engine's hops are the only source for how a
+                // preview resolves its dependencies; without them the matrix falls
+                // back to the edge's release policy for every environment.
+                const preview = yield* topology.resolve(input.params.serviceId, {
+                    environment: 'preview',
+                })
+                const previewNodes = new Map(
+                    preview.nodes
+                        // `root` is the service itself, not a dependency.
+                        .filter(
+                            (node) =>
+                                node.resolution !== 'root' &&
+                                // A legacy `derive` hop with no PR/branch input has
+                                // no environment to resolve against.
+                                node.targetEnvironment !== 'undefined'
+                        )
+                        // Keyed by the DEPENDENCY's id: that is what an edge looks up.
+                        .map((node) => [node.serviceId, node] as const)
+                )
                 return yield* variables.resolveForService(
                     input.params.id,
                     input.params.serviceId,
                     actorFromContext(context).userId,
-                    required
+                    required,
+                    previewNodes
                 )
             })
     }

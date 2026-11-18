@@ -76,9 +76,11 @@ export class HealthServiceModule extends createModuleContext({
         PreflightModule.forRoot({ dependencies: DEPENDENCIES.platform }),
         ServiceHealthModule,
         // The real probes: Terminus indicators with a streaming registry. Declared
-        // `platform` (not `database`) because this service's entire job is to report
-        // the platform's health, so it must check everything it can.
-        HealthModule.forRoot({ indicators: 'platform' }),
+        // `database`, matching the dependencies this process actually gates on
+        // (`DEPENDENCIES.database`). A `redis` probe here would report this service down
+        // for a dependency it has no probe for and does not use — the platform's Redis
+        // health is covered by identity/runtime, which do.
+        HealthModule.forRoot({ indicators: 'database' }),
         // `.effect()` handlers resolve services from `effect/context`; the runtime
         // contributes that context per request without changing the shared policy.
         EffectHostModule,

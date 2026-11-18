@@ -1,18 +1,19 @@
-import { Context, Effect } from 'effect'
+import { Cause, Context, Effect } from 'effect'
 
 import { TemplateService } from './template.service'
 
 /**
  * Seeds the built-in catalogue once, at boot (FEAT-002).
  *
- * A failed seed is logged and ignored: a database that is not migrated yet must
- * not take the whole service down, and the next boot retries. The catalogue is
- * also readable from the static module, so a missing seed degrades to fewer
- * rows, never to a broken read.
+ * A failed seed is REPORTED and fails boot: the catalogue is the feature's whole
+ * data set, and an empty list reads as "no templates" rather than "the schema
+ * is not migrated". The common cause is a missing table (`relation
+ * "deployment_templates" does not exist`), i.e. the global migrations have not
+ * been applied to this database.
  */
 export class TemplateCatalogueSeeder extends Context.Service<
     TemplateCatalogueSeeder,
-    { readonly onModuleInit: () => Effect.Effect<void> }
+    { readonly onModuleInit: () => Effect.Effect<void, unknown> }
 >()('project/TemplateCatalogueSeeder') {
     static readonly live = {
         onModuleInit: () =>
@@ -25,9 +26,9 @@ export class TemplateCatalogueSeeder extends Context.Service<
                     )
                 }
             }).pipe(
-                Effect.catchCause((cause) =>
-                    Effect.logWarning(
-                        `template catalogue seed skipped: ${String(cause)}`
+                Effect.tapCause((cause) =>
+                    Effect.logError(
+                        `template catalogue seed failed — apply the global migrations (packages/nest/schema/migrations/global) and restart: ${Cause.pretty(cause)}`
                     )
                 )
             ),

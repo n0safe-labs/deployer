@@ -13,6 +13,9 @@ import { StatusBadge } from '@/components/dashboard'
 import { AuthDashboardProjects } from '@/routes'
 
 import { CardBody, DataSourceBadge } from './card-states'
+import { LiveStreamStatus } from './live-stream'
+
+import type { LiveQueryState } from '../_utils/history-state'
 
 export interface ServiceHealthRow {
     serviceName: string
@@ -26,12 +29,14 @@ export function ServiceHealthCard({
     source,
     loading,
     error,
+    stream,
     onRetry,
 }: {
     rows: ServiceHealthRow[]
     source: string | undefined
     loading: boolean
     error: boolean
+    stream: LiveQueryState
     onRetry: () => void
 }) {
     return (
@@ -84,6 +89,7 @@ export function ServiceHealthCard({
                         ))}
                     </ul>
                 </CardBody>
+                <LiveStreamStatus query={stream} staleAfterMs={35_000} />
             </CardContent>
         </Card>
     )

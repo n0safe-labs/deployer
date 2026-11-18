@@ -15,8 +15,9 @@ import {
 } from '@/components/dashboard'
 import {
     useDockerDeploymentList,
-    useDockerImageEventsStream,
     useDockerImageListSuspense,
+    useDockerRuntimeEventSubscriber,
+    useDockerRuntimeSseState,
 } from '@/domains/docker/hooks'
 
 import { DockerEngineError } from '../_components/docker-engine-error'
@@ -70,7 +71,18 @@ export function ImagesView() {
     )
     const deploymentQuery = useDockerDeploymentList(DEPLOYMENT_LIST_INPUT)
     const imageQuery = useDockerImageListSuspense(DEPLOYMENT_LIST_INPUT)
-    useDockerImageEventsStream({ query: {} })
+    const sse = useDockerRuntimeSseState()
+    // The layout already owns the runtime stream; subscribing to it is what makes
+    // a pull/delete refresh this list. A page-level stream here was a second
+    // connection whose events were discarded.
+    useDockerRuntimeEventSubscriber({
+        cooldownMs: 1000,
+        filter: (event) => event.source === 'image',
+        onEvent: () => {
+            void imageQuery.refetch()
+            void deploymentQuery.refetch()
+        },
+    })
     const deployments = useMemo(
         () => deploymentQuery.data?.data ?? [],
         [deploymentQuery.data]
@@ -291,6 +303,10 @@ export function ImagesView() {
                     <p className="text-muted-foreground mt-2 text-xs">
                         Removing and pruning images is not available from
                         the dashboard yet; use the node&apos;s Docker CLI.
+                        {sse.status === 'error' ||
+                        sse.status === 'disconnected'
+                            ? ' Live updates are paused; use Refresh.'
+                            : ''}
                     </p>
                 </div>
             </section>

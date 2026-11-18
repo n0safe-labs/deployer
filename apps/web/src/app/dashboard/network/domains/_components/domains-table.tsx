@@ -62,8 +62,8 @@ export function DomainsTable({
                     {domains.length} domain{domains.length === 1 ? '' : 's'}.
                     Ownership is proven with a DNS record; reachability (does it
                     resolve to this stack and answer over HTTP) is checked on
-                    load. Certificate state and redirects are not in the domain
-                    API yet.
+                    load. Certificate state is on the Certificates page;
+                    redirects are not in the domain API yet.
                 </CardDescription>
             </CardHeader>
             <CardContent>

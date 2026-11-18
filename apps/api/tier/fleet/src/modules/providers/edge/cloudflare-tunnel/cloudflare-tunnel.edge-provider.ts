@@ -148,7 +148,11 @@ const teardownWith = (tunnels: TunnelApi, store: StoreApi) =>
     Effect.gen(function* () {
         const current = yield* readState(store)
         if (current === null) return
-        yield* tunnels.deleteTunnel(current.accountId, current.tunnelId)
+        // The wildcard CNAME is the record the tunnel's `*.<domain>` route hangs off: deleting the
+        // tunnel without it leaves a record pointing at a dead `{tunnelId}.cfargotunnel.com`.
+        yield* tunnels.deleteTunnel(current.accountId, current.tunnelId, {
+            hostname: current.wildcard,
+        })
         yield* store.clear(CLOUDFLARE_TUNNEL_EDGE_ID)
         yield* Effect.logInfo(
             `Deleted stack tunnel ${current.tunnelId} (account ${current.accountId})`
@@ -211,6 +215,9 @@ export class CloudflareTunnelEdge extends Context.Service<
                 if (current !== null && current.accountId !== accountId)
                     yield* teardownWith(tunnels, store)
                 current = yield* readState(store)
+                // The wildcard this tunnel routed BEFORE this call: a renamed lane domain must not
+                // keep its old `*.<domain>` rule, or the tunnel keeps serving a name the stack dropped.
+                const previousWildcard = current?.wildcard ?? null
 
                 if (current === null) {
                     yield* Effect.logInfo(
@@ -237,7 +244,8 @@ export class CloudflareTunnelEdge extends Context.Service<
                     accountId,
                     current.tunnelId,
                     wildcard,
-                    ctx.ingressTarget
+                    ctx.ingressTarget,
+                    previousWildcard
                 )
             })
         }
@@ -281,7 +289,10 @@ export class CloudflareTunnelEdge extends Context.Service<
                     yield* EdgeStateStore,
                     ctx.lane
                 )
-                if (current === null) return []
+                // Only the wildcard the tunnel ACTUALLY routes may be published: a lane that was written
+                // without a successful provision would otherwise get a CNAME the tunnel does not answer.
+                if (current === null || current.wildcard !== `*.${ctx.lane.domain}`)
+                    return []
                 return [
                     {
                         name: `*.${ctx.lane.domain}`,

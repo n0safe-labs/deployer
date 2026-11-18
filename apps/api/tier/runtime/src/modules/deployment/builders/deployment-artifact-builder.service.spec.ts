@@ -8,6 +8,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { DeploymentProviderBuilderRunnerStateMachineService } from '@deployer/shared/core/modules/deployment/services/deployment-provider-builder-runner-state-machine.service'
 
 import { RuntimeInvalid } from '../../../core/runtime.errors'
+import { RegistryCredentials } from '../../runners/registry-credentials.service'
 import { provideTo, run } from '../../runners/testing'
 
 import { BuilderRegistry } from './builder-registry.service'
@@ -114,7 +115,11 @@ const createService = (
             Effect.provideService(
                 BuilderRegistry,
                 createRegistry(dockerService)
-            )
+            ),
+            Effect.provideService(RegistryCredentials, {
+                list: () => Effect.succeed([]),
+                authForImage: () => Effect.succeed(null),
+            } as never)
         )
     )
     return {
@@ -357,8 +362,8 @@ describe('DeploymentArtifactBuilder', () => {
         })
         expect(dockerService.buildImage).toHaveBeenCalledWith(
             extractedDir,
-            expect.stringContaining('deployer/'),
-            {}
+            'deployer/svc-zip-1:dep-zip-1-dockerfile',
+            { cacheFrom: ['deployer/svc-zip-1:cache'] }
         )
         expect(image).toContain('deployer/')
     })

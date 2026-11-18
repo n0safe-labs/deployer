@@ -82,6 +82,25 @@ function DockerImageDetailContent({
         return parsed.success ? parsed.data : null
     }, [inspectQuery.data])
 
+    // The catalog snapshot and the inspect read are separate calls: an image
+    // can be missing from a stale catalog while inspect answers. Prefer the
+    // snapshot, fall back to the inspected fields rather than claiming it is gone.
+    const snapshot = useMemo(
+        () =>
+            detail ??
+            (inspectDetail
+                ? {
+                      registry: inspectDetail.registry,
+                      repository: inspectDetail.repository,
+                      tag: inspectDetail.tag,
+                      digest: inspectDetail.digest,
+                      sizeBytes: inspectDetail.sizeBytes,
+                      lastSeenAt: inspectDetail.lastSeenAt,
+                  }
+                : null),
+        [detail, inspectDetail]
+    )
+
     const refetchInspect = inspectQuery.refetch
     const session = useImageScanSession({
         id,
@@ -186,7 +205,7 @@ function DockerImageDetailContent({
                     ) : null}
                 </DialogHeader>
 
-                {detail ? (
+                {snapshot ? (
                     <Tabs
                         value={activeTab}
                         onValueChange={(value: string) => {
@@ -219,7 +238,7 @@ function DockerImageDetailContent({
                             <ImageOverviewTab
                                 imageId={id}
                                 inspect={inspectDetail}
-                                snapshot={detail}
+                                snapshot={snapshot}
                             />
                         </TabsContent>
                         <TabsContent value="layers" className={TAB_PANEL_CLASS}>
@@ -245,7 +264,13 @@ function DockerImageDetailContent({
                             />
                         </TabsContent>
                         <TabsContent value="labels" className={TAB_PANEL_CLASS}>
-                            <ImageLabelsTab labels={detail.labels} />
+                            <ImageLabelsTab
+                                labels={
+                                    detail?.labels ??
+                                    inspectDetail?.labels ??
+                                    {}
+                                }
+                            />
                         </TabsContent>
                     </Tabs>
                 ) : snapshotQuery.error ? (

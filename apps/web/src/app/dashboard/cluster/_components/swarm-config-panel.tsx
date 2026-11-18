@@ -7,8 +7,8 @@
  * converges via cluster.setSwarmConfig.
  */
 
-import { useQueryClient } from '@tanstack/react-query'
-import { Loader2, Save } from 'lucide-react'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { Loader2, LogOut, Save } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
 
@@ -41,12 +41,41 @@ import {
 import { clusterEndpoints } from '@/domains/cluster/endpoints'
 import { useSetSwarmConfig, useSwarmConfig } from '@/domains/cluster/hooks'
 import { useIsPlatformAdmin } from '@/lib/access/platform-role'
+import { orpc } from '@/lib/orpc'
+import { getErrorMessage } from '@/lib/orpc/typed-errors'
 
 export function SwarmConfigPanel() {
     const { data: view, isPending, error, refetch } = useSwarmConfig()
     const setConfig = useSetSwarmConfig()
     const canManage = useIsPlatformAdmin()
     const queryClient = useQueryClient()
+    const [leaving, setLeaving] = useState(false)
+    const leave = useMutation(
+        orpc.cluster.leaveSwarm.mutationOptions({
+            onSuccess: () => {
+                void queryClient.invalidateQueries({
+                    queryKey: clusterEndpoints.swarmConfig.get.queryKey({
+                        input: {},
+                    }),
+                })
+                void queryClient.invalidateQueries({
+                    queryKey: clusterEndpoints.getSnapshot.queryKey({
+                        input: {},
+                    }),
+                })
+                toast.success('This engine left the swarm')
+                setLeaving(false)
+            },
+            onError: (err) => {
+                toast.error('Could not leave the swarm', {
+                    description: getErrorMessage(
+                        err,
+                        'The API did not answer.'
+                    ),
+                })
+            },
+        })
+    )
     // The user's edits (or the last saved view); until then the draft is derived from the server view.
     const [edited, setDraft] = useState<SwarmParticipationDraft | null>(null)
     const [confirming, setConfirming] = useState(false)
@@ -55,6 +84,7 @@ export function SwarmConfigPanel() {
         [view]
     )
     const draft = edited ?? serverDraft
+    const engineState = view?.engineState
 
     const dirty =
         view && draft
@@ -218,6 +248,61 @@ export function SwarmConfigPanel() {
                                 Apply changes
                             </Button>
                         </div>
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3">
+                            <p className="text-muted-foreground text-xs">
+                                Leaving only affects this node. Its tasks move
+                                elsewhere and it stops taking part in the
+                                cluster; other nodes are untouched.
+                            </p>
+                            <Button
+                                variant="outline"
+                                size="sm"
+                                className="text-destructive gap-1.5"
+                                disabled={leave.isPending || setConfig.isPending}
+                                onClick={() => {
+                                    setLeaving(true)
+                                }}
+                            >
+                                <LogOut className="h-3.5 w-3.5" /> Leave swarm…
+                            </Button>
+                        </div>
+                        <Dialog open={leaving} onOpenChange={setLeaving}>
+                            <DialogContent>
+                                <DialogHeader>
+                                    <DialogTitle>
+                                        Make this engine leave the swarm?
+                                    </DialogTitle>
+                                    <DialogDescription>
+                                        {engineState === 'inactive'
+                                            ? 'This engine is not in a swarm, so the API reports nothing to leave without calling the engine.'
+                                            : engineState === 'pending'
+                                              ? 'This engine is still joining (pending). The API leaves anyway: a join in flight still owns engine state, so pending is not treated as “nothing to do”.'
+                                              : 'The engine leaves the cluster. Its tasks are rescheduled on other nodes, and if it is a manager the manager count (and so quorum) drops.'}
+                                    </DialogDescription>
+                                </DialogHeader>
+                                <DialogFooter>
+                                    <Button
+                                        variant="outline"
+                                        onClick={() => {
+                                            setLeaving(false)
+                                        }}
+                                    >
+                                        Cancel
+                                    </Button>
+                                    <Button
+                                        variant="destructive"
+                                        disabled={leave.isPending}
+                                        onClick={() => {
+                                            leave.mutate({ force: false })
+                                        }}
+                                    >
+                                        {leave.isPending
+                                            ? 'Leaving…'
+                                            : 'Leave swarm'}
+                                    </Button>
+                                </DialogFooter>
+                            </DialogContent>
+                        </Dialog>
                         <Dialog open={confirming} onOpenChange={setConfirming}>
                             <DialogContent>
                                 <DialogHeader>

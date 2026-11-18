@@ -118,6 +118,32 @@ const pushStatusCode = (error: unknown): number | undefined => {
 }
 
 /**
+ * What the push service said, in its own words.
+ *
+ * A `WebPushError` carries the status AND the response body (`push subscription has
+ * unsubscribed`, a VAPID mismatch message). That body is the only thing that tells an
+ * expired endpoint apart from a misconfigured keypair, so a report that only counts the
+ * failures leaves the operator with a number they cannot act on.
+ */
+const pushFailureReason = (error: unknown): string => {
+    const status = pushStatusCode(error)
+    const record =
+        error !== null && typeof error === 'object'
+            ? (error as { body?: unknown; message?: unknown })
+            : null
+    const detail =
+        typeof record?.body === 'string' && record.body.length > 0
+            ? record.body
+            : typeof record?.message === 'string' && record.message.length > 0
+              ? record.message
+              : null
+    const clipped = detail === null ? '' : `: ${detail.slice(0, 200)}`
+    if (status !== undefined)
+        return `push service answered ${String(status)}${clipped}`
+    return detail ?? 'push delivery failed'
+}
+
+/**
  * The push domain's use cases, composed as Effects.
  *
  * Rules stay synchronous and are lifted with `rule`; database work is an Effect from the repository. Each refusal is a
@@ -314,6 +340,7 @@ export class PushService extends Context.Service<
                 let failed = 0
                 let total = 0
                 let configured = false
+                let firstFailure: string | undefined
 
                 for (const userId of userIds) {
                     const vapid = yield* subscriptions.findVapidKeys(userId)
@@ -366,6 +393,7 @@ export class PushService extends Context.Service<
                             continue
                         }
                         failed += 1
+                        firstFailure ??= pushFailureReason(attempt.cause)
                         const status = pushStatusCode(attempt.cause)
                         if (status === 404 || status === 410)
                             yield* subscriptions.deactivate(device.id)
@@ -374,7 +402,7 @@ export class PushService extends Context.Service<
 
                 const reason =
                     total > 0
-                        ? undefined
+                        ? firstFailure
                         : configured
                           ? 'no active subscriptions'
                           : 'no VAPID keypair for the recipient'

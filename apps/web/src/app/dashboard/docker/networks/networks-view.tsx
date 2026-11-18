@@ -9,8 +9,9 @@ import { Input } from '@n0safe-labs/ui/components/shadcn/input'
 import { useSafeQueryParamStatesFromZod } from '@n0safe-labs/use-safe-query-param-states-from-zod'
 
 import {
-    useDockerRuntimeEventSubscriber,
     useDockerNetworkList,
+    useDockerRuntimeEventSubscriber,
+    useDockerRuntimeSseState,
 } from '@/domains/docker/hooks'
 
 import { DockerEngineError } from '../_components/docker-engine-error'
@@ -52,6 +53,7 @@ export function DockerNetworksView() {
         NETWORK_LIST_QUERY_SCHEMA
     )
     const networkQuery = useDockerNetworkList(NETWORK_LIST_INPUT)
+    const sse = useDockerRuntimeSseState()
     // Rides the docker layout's shared runtime stream: a page-level stream was a
     // second connection whose result was thrown away and never refreshed the list.
     const { refetch: refetchNetworks } = networkQuery
@@ -225,6 +227,9 @@ export function DockerNetworksView() {
                     {filtered.length} of {networks.length} network
                     {networks.length === 1 ? '' : 's'}. Creating and removing
                     networks is not available here yet.
+                    {sse.status === 'error' || sse.status === 'disconnected'
+                        ? ' Live updates are paused; use Refresh.'
+                        : ''}
                 </p>
                 <div className="ml-auto">
                     <DockerExportActions

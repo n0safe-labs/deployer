@@ -23,7 +23,8 @@ export const projectUpdateCollaboratorContract = projectCollaboratorOps
     )
     .output((b) => b.entitySchema)
     .errors((e) => [
-        // 404 for unknown project/user; 409 when demoting the last owner.
+        // 404 for unknown project/user; 403 for the owner's row (ownership is
+        // transferred, never patched) or a role at/above the caller's own.
         ...standardDomainErrorContracts(e),
     ])
     .build()

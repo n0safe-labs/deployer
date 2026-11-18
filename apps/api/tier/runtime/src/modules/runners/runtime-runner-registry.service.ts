@@ -19,6 +19,7 @@ import {
 import { prepareDockerfileExecutionInput } from './dockerfile/dockerfile-runtime-runner.service'
 import { prepareNixpacksExecutionInput } from './nixpacks/nixpacks-runtime-runner.service'
 import { prepareRailpackExecutionInput } from './railpack/railpack-runtime-runner.service'
+import { RegistryCredentials } from './registry-credentials.service'
 import { RunnerEnvPort } from './runners.ports'
 import { prepareStaticSiteExecutionInput } from './static/static-runtime-runner.service'
 import { SwarmComposeRealizer } from './swarm/swarm-compose-realizer.service'
@@ -57,6 +58,7 @@ export type RunnerRegistryServices =
     | DockerEngine
     | TraefikService
     | SwarmCluster
+    | RegistryCredentials
     | RunnerEnvPort
 
 export class RuntimeRunnerRegistry extends Context.Service<

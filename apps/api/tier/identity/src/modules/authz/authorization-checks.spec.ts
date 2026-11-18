@@ -12,6 +12,10 @@ import {
     matrixViolations,
     type AccessDescriptor,
 } from '@deployer/nest-effect'
+import {
+    readDeclarationViolations,
+    requiredPermissions,
+} from '@deployer/shared/core/authz/declaration-rules'
 
 import { AnalyticsController } from '@identity/modules/analytics/controllers/analytics.controller'
 import { ApprovalController } from '@identity/modules/approval/controllers/approval.controller'
@@ -59,32 +63,8 @@ function declarations(): Declared[] {
 
 const declarationsOf = declarations()
 
-/** A route whose name promises a read must be guarded by a read-risk permission. */
-const READ_LIKE =
-    /^(get|list|find|read|status|check|count|export|download|content|summary)/u
-
 const reasonOf = (descriptor: AccessDescriptor): string =>
     'reason' in descriptor ? descriptor.reason : ''
-
-/**
- * The guard itself, as a function so a failing fixture proves it refuses rather than merely observing today's code.
- *
- * A route whose name promises a read must be guarded by a read-risk permission; anything else is either the wrong
- * declaration or the wrong verb.
- */
-export function readLikeViolations(
-    entries: readonly { path: string; permission: string }[]
-): string[] {
-    return entries.flatMap(({ path, permission }) => {
-        const verb = path.slice(path.indexOf('.') + 1)
-        if (!READ_LIKE.test(verb)) return []
-        if (!isPermission(permission)) return []
-        const risk = PERMISSIONS[permission].risk
-        return risk !== 'read'
-            ? [`${path} reads but requires ${permission} (${risk})`]
-            : []
-    })
-}
 
 describe('authorization declarations (SEC-065)', () => {
     it('finds declarations to check', () => {
@@ -108,28 +88,22 @@ describe('authorization declarations (SEC-065)', () => {
     })
 
     it('never guards a read-like route with a mutating permission', () => {
-        const violations = readLikeViolations(
-            declarationsOf.flatMap(({ path, descriptor }) =>
-                descriptor.kind === 'required'
-                    ? descriptor.requirements.map((requirement) => ({
-                          path,
-                          permission: requirement.permission,
-                      }))
-                    : []
-            )
-        )
-        expect(violations).toEqual([])
+        expect(
+            readDeclarationViolations(requiredPermissions(declarationsOf))
+        ).toEqual([])
     })
 
     it('the read-like guard fails a fixture instead of passing everything', () => {
         expect(
-            readLikeViolations([
+            readDeclarationViolations([
                 { path: 'user.get', permission: 'user:delete' },
                 { path: 'user.update', permission: 'user:delete' },
             ])
         ).toEqual(['user.get reads but requires user:delete (destructive)'])
         expect(
-            readLikeViolations([{ path: 'user.get', permission: 'user:get' }])
+            readDeclarationViolations([
+                { path: 'user.get', permission: 'user:get' },
+            ])
         ).toEqual([])
     })
 

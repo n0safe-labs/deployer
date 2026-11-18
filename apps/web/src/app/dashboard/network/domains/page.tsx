@@ -31,7 +31,7 @@ export default AuthDashboardNetworkDomains.Route(
                 <PageFrame
                     eyebrow="Network"
                     title="Domains"
-                    description="Every custom domain across your projects: ownership, bindings, reachability and the next step. Certificate expiry and redirect rules are not exposed by the API yet."
+                    description="Every custom domain across your projects: ownership, bindings, reachability and the next step. Certificate state is on the Certificates page; redirect rules are not exposed by the API."
                 />
             ),
             loader: async ({ queryClient }) => {

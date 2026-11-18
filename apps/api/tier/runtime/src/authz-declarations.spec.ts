@@ -1,0 +1,50 @@
+import { describe, expect, it } from 'vitest'
+
+import { auditController } from '@deployer/nest-effect'
+
+import { DatabaseController } from './modules/database/controllers/database.controller'
+import { DeploymentController } from './modules/deployment/controllers/deployment.controller'
+import { DockerSwarmDataController } from './modules/docker/controllers/docker-swarm-data.controller'
+import { DockerController } from './modules/docker/controllers/docker.controller'
+
+/**
+ * Every procedure this service exposes declares what it requires (`AUTHZ-012`, `SEC-064`).
+ *
+ * The declarations live in the controllers; this walks the controllers the service mounts and fails when one is added
+ * without a declaration. The permission each one names is covered by the catalog's own tests; the audit here is about
+ * the *presence* of a decision, which is what a new route silently drops.
+ */
+const audited = new Map<string, ReturnType<typeof auditController>>([
+    ['database', auditController(new DatabaseController(), 'database')],
+    ['deployment', auditController(new DeploymentController(), 'deployment')],
+    ['docker', auditController(new DockerController(), 'docker')],
+    [
+        'dockerSwarmData',
+        auditController(new DockerSwarmDataController(), 'dockerSwarmData'),
+    ],
+])
+
+describe('runtime authz declarations', () => {
+    it('declares access on every procedure it mounts', () => {
+        expect(
+            [...audited.values()].flatMap((audit) => audit.undeclared)
+        ).toEqual([])
+    })
+
+    it('keeps the converted surface whole: a dropped method fails here before the boot does', () => {
+        expect(
+            [...audited].map(([name, audit]) => [name, audit.declared.length])
+        ).toEqual([
+            ['database', 13],
+            ['deployment', 55],
+            ['docker', 35],
+            ['dockerSwarmData', 6],
+        ])
+    })
+
+    it('gates nothing public', () => {
+        expect(
+            [...audited.values()].flatMap((audit) => audit.publicSurface)
+        ).toEqual([])
+    })
+})

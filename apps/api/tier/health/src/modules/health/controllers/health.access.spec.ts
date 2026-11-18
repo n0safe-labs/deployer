@@ -3,6 +3,7 @@ import '@orpc/effect/extensions/effect'
 import { Context, Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
+import { AccessPolicy } from '@deployer/nest-effect'
 import { effectContext } from '@deployer/nest-effect/testing'
 import { callProcedure } from '@deployer/orpc-utils/testing'
 import type { UserSession } from '@deployer/shared/core/modules/auth/orpc/auth-utils'
@@ -52,7 +53,16 @@ function contextFor(session: UserSession | null) {
                     healthRegistryFake(() => Effect.succeed(healthSnapshot()))
                 ),
                 Context.add(UptimeSource, () => 1),
-                Context.add(SessionResolver, resolver)
+                Context.add(SessionResolver, resolver),
+                // `accessRequired` reads the process policy; `off` is the honest
+                // default for a spec that asserts the middleware chain, not rollout.
+                Context.add(AccessPolicy, {
+                    store: {
+                        capabilities: () =>
+                            Promise.resolve({ permissions: [], sources: [] }),
+                    },
+                    mode: 'off',
+                } as never)
             )
         ),
     }

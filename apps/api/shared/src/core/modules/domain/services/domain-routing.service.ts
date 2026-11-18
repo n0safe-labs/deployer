@@ -245,13 +245,36 @@ export class DomainRoutingService extends Context.Service<
                 const traefikSync = yield* TraefikSyncService
                 const urls = yield* this.resolveServiceUrls(serviceId)
                 const primary = pickPrimary(urls)
-                if (primary === undefined)
+                if (primary === undefined) {
+                    // The last mapping is gone: retire whatever routes the config still has, or the
+                    // host the service used to answer on keeps serving until the next deployment.
+                    const config =
+                        yield* traefikRepository.getServiceConfigByServiceId(
+                            serviceId
+                        )
+                    if (config) {
+                        const active =
+                            yield* traefikRepository.getDomainRoutesByConfigId(
+                                config.id,
+                                true
+                            )
+                        yield* Effect.forEach(active, (route) =>
+                            traefikRepository.updateDomainRoute(route.id, {
+                                isActive: false,
+                            })
+                        )
+                        if (active.length > 0)
+                            yield* traefikSync.syncServiceConfiguration(
+                                config.id
+                            )
+                    }
                     return {
                         success: false,
                         reason: 'no_domain_mappings',
                         urls: [],
                         primaryUrl: null,
                     }
+                }
 
                 const port = options?.port ?? 80
                 const healthCheck = {

@@ -17,10 +17,16 @@ import type { Request, Response, NextFunction, RequestHandler } from 'express'
  * opaque — every `/setup/*` call is still forwarded byte-for-byte.
  *
  * A claim URL (`/?claim=<token>`) is exchanged for an HttpOnly cookie so the
- * token does not stay in the address bar, history or Referer. The token is
- * single-use for CLAIMING: once `/setup/trigger` succeeds, a second claim link
- * is refused. The cookie keeps working until the run finishes, because a retry
- * after a failed stage is legitimate.
+ * token does not stay in the address bar, history or Referer. The LINK is
+ * single-use: redeeming it once (or a successful `/setup/trigger`) refuses every
+ * later exchange, so a leaked URL cannot re-claim a run that is already going.
+ * The exchanged cookie keeps working until the run finishes, because a retry
+ * after a failed stage is legitimate — it is a bearer for THIS run, not a second
+ * way to claim.
+ *
+ * The claim also EXPIRES (`CLAIM_TTL_MS` after this process issued it). Setup
+ * keeps no state, so the window is anchored to the process that printed the URL:
+ * a claim link is not a permanent key to a node that was never configured.
  *
  * ── WHAT IT GUARDS ─────────────────────────────────────────────────────────
  * Only the operations that mutate or probe: `trigger`, the probes, the mesh
@@ -38,6 +44,29 @@ export const SETUP_CLAIM_COOKIE = 'deployer_setup_claim'
 
 /** How long the exchanged cookie lives. Long enough for a full onboarding run plus retries. */
 const CLAIM_COOKIE_MAX_AGE_SECONDS = 8 * 60 * 60
+
+/**
+ * How long a claim stays usable after this process issues it.
+ *
+ * Setup is stateless, so the only honest anchor is the process that minted (or
+ * logged) the claim URL: a restart mints/logs a new window, and a long-dead
+ * link cannot be replayed against a node that is still unconfigured.
+ */
+export const CLAIM_TTL_MS = 24 * 60 * 60 * 1000
+
+/**
+ * The facts this middleware tracks for the run.
+ *
+ * `completed` — a successful `/setup/trigger` ended the run, so no new claim.
+ * `exchanged` — the claim LINK was redeemed once; the cookie stays valid.
+ * `expiresAt` — absolute deadline (epoch ms); defaults to `CLAIM_TTL_MS` from
+ * guard construction when the caller does not pin it.
+ */
+export type SetupClaimState = {
+    completed: boolean
+    exchanged?: boolean
+    expiresAt?: number
+}
 
 /**
  * Paths that need the claim.
@@ -100,17 +129,29 @@ export const generateClaimToken = (): string =>
 /**
  * Build the guard.
  *
- * `state` carries the one mutation this middleware tracks: a successful
- * `/setup/trigger` closes claiming for the rest of the run.
+ * `state` carries what this middleware tracks: the claim link was redeemed
+ * (`exchanged`), a successful `/setup/trigger` ended the run (`completed`), and
+ * the absolute deadline for the whole claim.
  */
 export function createSetupClaimGuard(
     token: string,
-    state: { completed: boolean } = { completed: false }
+    state: SetupClaimState = { completed: false }
 ): RequestHandler {
     if (!isUsableClaimToken(token)) {
         throw new Error(
             'SETUP_CLAIM_TOKEN must be at least 16 characters, or omitted so the app can generate one'
         )
+    }
+
+    const expiresAt = state.expiresAt ?? Date.now() + CLAIM_TTL_MS
+    const expired = (): boolean => Date.now() >= expiresAt
+
+    /** One refusal for both the link and the mutating paths, so the reason is identical. */
+    const refuseExpired = (res: Response): void => {
+        res.status(410).json({
+            message:
+                'The setup claim has expired — restart the setup service to mint a new claim URL',
+        })
     }
 
     return (req: Request, res: Response, next: NextFunction): void => {
@@ -122,6 +163,10 @@ export function createSetupClaimGuard(
         // to the same path WITHOUT the token.
         const query = req.query.claim
         if (typeof query === 'string' && query.length > 0) {
+            if (expired()) {
+                refuseExpired(res)
+                return
+            }
             if (state.completed) {
                 res.status(410).json({
                     message:
@@ -129,16 +174,31 @@ export function createSetupClaimGuard(
                 })
                 return
             }
+            // Single-use: one redemption per run. The cookie set by the first
+            // exchange keeps working for retries, so this never locks the
+            // operator out of the run they are watching.
+            if (state.exchanged === true) {
+                res.status(410).json({
+                    message:
+                        'This setup claim link was already used — keep the wizard open on this origin (its claim cookie is still valid for this run)',
+                })
+                return
+            }
             if (!timingSafeEqual(query, token)) {
                 res.status(401).json({ message: 'Invalid setup claim token' })
                 return
             }
+            state.exchanged = true
             res.cookie(SETUP_CLAIM_COOKIE, token, {
                 httpOnly: true,
                 sameSite: 'strict',
                 secure: req.secure,
                 path: '/',
-                maxAge: CLAIM_COOKIE_MAX_AGE_SECONDS * 1000,
+                // Never outlive the claim itself.
+                maxAge: Math.min(
+                    CLAIM_COOKIE_MAX_AGE_SECONDS * 1000,
+                    Math.max(1_000, expiresAt - Date.now())
+                ),
             })
             res.redirect(302, path)
             return
@@ -146,6 +206,11 @@ export function createSetupClaimGuard(
 
         if (!isClaimedPath(path)) {
             next()
+            return
+        }
+
+        if (expired()) {
+            refuseExpired(res)
             return
         }
 
@@ -157,8 +222,9 @@ export function createSetupClaimGuard(
             return
         }
 
-        // A successful trigger is what makes this token single-use. The response
-        // is still the orchestrator's; only its status is observed.
+        // A successful trigger ends the RUN: the link stays retired and a retry is
+        // still possible through the cookie. The response is still the
+        // orchestrator's; only its status is observed.
         if (path === '/setup/trigger' || path === '/setup/trigger/') {
             res.on('finish', () => {
                 if (res.statusCode < 400) state.completed = true

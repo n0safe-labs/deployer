@@ -53,6 +53,23 @@ describe('service dependency target config (PROJ-164)', () => {
         ).toBe(true)
     })
 
+    it('refuses a seed on any resource the run does not create', () => {
+        // Matching the runtime executor: only isolated/ephemeral are created by a run.
+        expect(
+            serviceDependencyTargetConfigSchema.safeParse({
+                mode: 'staging',
+                environment: 'staging',
+                seed: 'latest-backup',
+            }).success
+        ).toBe(false)
+        expect(
+            serviceDependencyTargetConfigSchema.safeParse({
+                mode: 'ephemeral',
+                seed: 'schema',
+            }).success
+        ).toBe(true)
+    })
+
     it('maps modes to cascade dispositions', () => {
         expect(cascadeDisposition('shared')).toBe('deploy')
         expect(cascadeDisposition('isolated')).toBe('deploy')

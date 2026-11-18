@@ -83,9 +83,7 @@ const customContracts = {
     /**
      * Check if user has specific permissions
      */
-    /**
-     * Ban a user
-     */
+    /** Ban a user. The identity procedure is a boolean flag: no reason, no expiry. */
     banUser: custom({
         input: banUserSchema,
         keys: (i) => ['admin', 'banUser', i],
@@ -202,6 +200,14 @@ const customContracts = {
             orpc.user.revokeSession.call({
                 params: { id: input.userId, sessionId: input.sessionId },
             }),
+    }),
+
+    /** End every credential a user holds (`session:delete`). */
+    revokeAllSessions: custom({
+        input: userSessionsSchema,
+        keys: (i) => ['admin', 'revokeAllSessions', i],
+        handler: async (input) =>
+            orpc.user.revokeSessions.call({ params: { id: input.userId } }),
     }),
 
     /**

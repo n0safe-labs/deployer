@@ -11,6 +11,7 @@ import type { RequirementsOf } from '@n0safe-labs/effect-core'
 
 import { RuntimeInvalid } from '../../../core/runtime.errors'
 import { resolveContainerImage } from '../base/container-image.guard'
+import { RegistryCredentials } from '../registry-credentials.service'
 
 import { RunnerEnvPort } from '../runners.ports'
 
@@ -41,6 +42,7 @@ export type DockerRuntimeRunnerRequirements =
     | DockerEngine
     | TraefikService
     | RunnerEnvPort
+    | RegistryCredentials
     | RequirementsOf<TraefikServiceShape>
 
 /**
@@ -299,6 +301,11 @@ export class DockerRuntimeRunner extends Context.Service<
                         ),
                     catch: (cause) => cause,
                 })
+                // The image may be a private one the platform pushed; the pull must authenticate with
+                // the stored credential instead of failing anonymously at the daemon.
+                const credentialSource = yield* RegistryCredentials
+                const registryAuth =
+                    yield* credentialSource.authForImage(containerImage)
                 const managedLabels = {
                     'deployer.managed': 'true',
                     'deployer.managed_by': 'deployment_service',
@@ -366,6 +373,7 @@ export class DockerRuntimeRunner extends Context.Service<
                     const created = yield* docker.containers.create({
                         Image: containerImage,
                         name: containerName,
+                        ...(registryAuth === null ? {} : { registryAuth }),
                         Labels: {
                             ...storageMaterialization.labels,
                             ...sanitizedExecutorLabels,

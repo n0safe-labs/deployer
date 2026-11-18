@@ -24,16 +24,18 @@ import {
     StreamReconnectBanner,
 } from '@/components/dashboard'
 import { PageSkeleton } from '@/components/dashboard/Skeletons'
-import {
-    useDockerContainerList,
-    useDockerDeploymentList,
-} from '@/domains/docker/hooks'
+import { useDeploymentList } from '@/domains/deployment/hooks'
+import { useDockerContainerList } from '@/domains/docker/hooks'
 import { useMeshSseState } from '@/domains/mesh/hooks'
 import { formatDateTime as formatDate } from '@/lib/format/date'
 import { AuthDashboardProjectsProjectIdServicesServiceIdLogs } from '@/routes'
 import { useParams } from '@/routes/hooks'
 
 import { InlineError } from '../../../../../_components/workload/WorkloadStates'
+import {
+    serviceContainersInput,
+    serviceDeploymentsInput,
+} from '../_utils/log-queries'
 import {
     filterServiceActivity,
     formatActivityLines,
@@ -44,13 +46,6 @@ import {
 } from '../_utils/service-activity'
 
 import { ReplicaSidebar } from './replica-sidebar'
-
-export const LIST_INPUT = {
-    query: {
-        limit: 300,
-        offset: 0,
-    },
-} as const
 
 export function ServiceEventsTab() {
     const params = useParams(
@@ -86,9 +81,13 @@ export function ServiceEventsTab() {
         isLoading: deploymentLoading,
         error: deploymentError,
         refetch: refetchDeployments,
-    } = useDockerDeploymentList(LIST_INPUT)
-    const { data: containerData, isLoading: containerLoading } =
-        useDockerContainerList(LIST_INPUT)
+    } = useDeploymentList(serviceDeploymentsInput(serviceId))
+    const {
+        data: containerData,
+        isLoading: containerLoading,
+        error: containerError,
+        refetch: refetchContainers,
+    } = useDockerContainerList(serviceContainersInput(projectId, serviceId))
     const {
         state: meshState,
         status: meshSseStatus,
@@ -233,6 +232,16 @@ export function ServiceEventsTab() {
                 title="Could not load service activity"
                 error={deploymentError}
                 onRetry={() => void refetchDeployments()}
+            />
+        )
+    }
+
+    if (containerError) {
+        return (
+            <InlineError
+                title="Could not load this service's replicas"
+                error={containerError}
+                onRetry={() => void refetchContainers()}
             />
         )
     }

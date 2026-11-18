@@ -35,6 +35,20 @@ describe('preview run plan (PROJ-164 consumption)', () => {
         const parsed = parsePreviewRunPlan(plan())
         expect(parsed.rootKey).toBe('web')
         expect(parsed.dependencies).toHaveLength(2)
+        // A plan written before `kind` existed stays a service; a database says so.
+        expect(
+            parsed.dependencies.map((dependency) => dependency.kind)
+        ).toEqual(['service', 'service'])
+        expect(
+            parsePreviewRunPlan(
+                plan({
+                    dependencies: [
+                        dependency('db', { kind: 'database' }),
+                        dependency('web', { dependsOn: ['db'] }),
+                    ],
+                })
+            ).dependencies[0]?.kind
+        ).toBe('database')
     })
 
     it('refuses an invalid plan instead of guessing', () => {

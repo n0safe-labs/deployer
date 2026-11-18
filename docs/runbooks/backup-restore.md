@@ -175,3 +175,96 @@ the node-state volume too.
 | `checksum mismatch` | The archive was truncated in transit; copy it again. Do not restore it. |
 | `volume … already holds a database` | You are restoring onto a used node. Use a fresh node, or remove the volume deliberately after confirming it is expendable. |
 | `pg_restore failed` | The dump is intact (checksums passed); read the SQL error. A dump from a newer server major cannot be loaded by an older image — the manifest records the image. |
+
+## Managed database backups (FEAT-012)
+
+A managed database (service of type `database`) has its own schedule and execution
+history, separate from the platform snapshot above. `POST /databases/:id/backups`
+runs one now; a schedule is a 5-field cron evaluated once a minute by
+`DatabaseBackupScheduler`.
+
+**Artifact.** `$DATABASE_BACKUP_DIR/<databaseId>/<executionId>.dbk`, mode `0600`
+under a `0700` directory. The default (`storage/backups` under the API's working
+directory) is inside the container and does **not** survive a redeploy: set
+`DATABASE_BACKUP_DIR` to a mounted volume on the runtime service. The format is
+`DBK1 | salt(16) | iv(12) | tag(16) | ciphertext`, AES-256-GCM under a key derived
+with HKDF-SHA256 from the node's platform secret, so a copied directory is useless
+without that node's `node_config.platform_secret`.
+
+**What an execution records.** `sizeBytes` is the sealed artifact's length,
+`checksum` its SHA-256 (hex), and `startedAt`/`finishedAt` the duration. A dump
+that fails — including a `pg_dump` that dies midway — is a `failed` row carrying
+the engine's error; it is never a `succeeded` row with a truncated artifact.
+
+**Verify:**
+
+```bash
+sha256sum "$DATABASE_BACKUP_DIR/<databaseId>/<executionId>.dbk"
+# must equal the execution's `checksum`
+```
+
+### Restore a Postgres backup into a stopped database
+
+Postgres only; for the other engines the artifact is a `mysqldump`/`mariadb-dump`
+/`mongodump`/RDB stream and the same stop-copy-start shape applies manually.
+
+1. **Stop the database** so the data volume is free (`stop-first` means no second
+   task can start on it):
+
+   ```bash
+   curl -X POST "$API/databases/$DATABASE_ID/stop" -H "authorization: Bearer $TOKEN"
+   ```
+
+2. **Decrypt** the artifact on the node that holds the platform secret (run from the
+   repository; this reuses the exact code that wrote it):
+
+   ```bash
+   cd apps/api/tier/runtime
+   PLATFORM_SECRET='<node_config.platform_secret>' \
+     bun --bun -e '
+       import { readFileSync } from "node:fs"
+       import { openBackup } from "./src/modules/database/backup.rules"
+       process.stdout.write(openBackup(readFileSync(process.argv[1]), process.env.PLATFORM_SECRET))
+     ' "$DATABASE_BACKUP_DIR/<databaseId>/<executionId>.dbk" > /tmp/restore.dump
+   ```
+
+   A checksum mismatch or a wrong secret fails here (GCM authenticates); do not
+   restore an artifact that does not open.
+
+3. **Restore with the database stopped** — a temporary server on the same volume,
+   same image and credentials as the managed service:
+
+   ```bash
+   docker run --rm -d --name deployer-restore \
+     --user postgres \
+     -e POSTGRES_DB="$DATABASE_NAME" -e POSTGRES_USER="$DATABASE_USER" \
+     -e POSTGRES_PASSWORD="$DATABASE_PASSWORD" \
+     -v "$DATABASE_VOLUME:/var/lib/postgresql/data" \
+     "$DATABASE_IMAGE" sleep infinity
+
+   docker exec -i deployer-restore sh -c '
+     set -e
+     postgres -k /tmp -h 127.0.0.1 &
+     pid=$!
+     until pg_isready -q -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"; do sleep 1; done
+     PGPASSWORD="$POSTGRES_PASSWORD" pg_restore -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists --no-owner
+     kill "$pid"
+   ' < /tmp/restore.dump
+
+   docker rm -f deployer-restore
+   rm -f /tmp/restore.dump
+   ```
+
+   The dump is a single-database `pg_dump -Fc` without `-C`, so `pg_restore -d`
+   targets the existing database and `--clean` replaces its objects.
+
+4. **Start the database** and sign in to the application that uses it:
+
+   ```bash
+   curl -X POST "$API/databases/$DATABASE_ID/start" -H "authorization: Bearer $TOKEN"
+   ```
+
+An automated restore-into-scratch drill is FEAT-013, not this procedure. The
+preview database strategy `restore-latest-backup` already restores a recorded
+artifact into a NEW database through the same decrypt path, so it is the
+low-risk drill to exercise first.

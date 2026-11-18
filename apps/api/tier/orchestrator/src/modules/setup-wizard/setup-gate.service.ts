@@ -3,6 +3,7 @@ import { Context } from 'effect'
 
 import { runSyncUnwrapped } from '@n0safe-labs/effect-core'
 
+import { resolveManagedGlobalDbUrl, splitManagedEnv } from '@deployer/env'
 import type { EnvService } from '@deployer/shared/config/env/env.module'
 import type { LocalNodeConfig } from '@deployer/shared/core/modules/node-state/local-node-config.service'
 
@@ -427,10 +428,18 @@ class SetupGateServiceImpl {
      * choice, so it is not part of the wizard's payload — but it IS the URL the
      * API must read, and this is the one place that knows both.
      *
+     * Resolved through the SAME helper the API's pool uses (explicit URL, else the
+     * `MANAGED_GLOBAL_DB_*` parts), so a deployment that sets only the parts no
+     * longer persists `null` here while the pool connects to a URL built from
+     * them — the setup seed and the sign-in would otherwise target two hosts.
+     *
      * Returns `null` when nothing is configured, which is the honest answer: the
      * API then provisions its own.
      */
     managedDatabaseUrl(): string | null {
+        const managed = splitManagedEnv(this.env).globalDb
+        if (managed.enabled) return resolveManagedGlobalDbUrl(managed)
+
         const url = this.env.get('MANAGED_GLOBAL_DB_URL')
         return typeof url === 'string' && url.trim().length > 0
             ? url.trim()

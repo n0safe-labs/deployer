@@ -55,6 +55,7 @@ export class PublishedBuilderStrategy implements BuilderStrategy {
                 deploymentId: context.deploymentId,
                 image: result.image,
                 cacheTag: createImageCacheTag(context.serviceId),
+                registryCredentials: context.registryCredentials ?? [],
                 ...(context.onProgressLine
                     ? { onProgressLine: context.onProgressLine }
                     : {}),

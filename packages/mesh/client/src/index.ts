@@ -33,8 +33,10 @@ export {
     type NodeDoorsSetting,
 } from './doors'
 export {
+    DEFAULT_AGENT_ADMIN_SOCKET,
     DEFAULT_AGENT_SOCKET,
     agentLink,
+    nodeAgentAdminLink,
     nodeAgentLink,
     serviceLink,
     type ServiceLinkOptions,

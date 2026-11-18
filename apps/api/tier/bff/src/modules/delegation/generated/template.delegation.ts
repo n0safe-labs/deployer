@@ -10,213 +10,228 @@ import { Controller } from '@nestjs/common'
 import { Implement } from '@orpc/nest'
 
 import { templateContract } from '@deployer/bff-contracts'
-import { procedure } from '@deployer/nest-effect'
+import { accessDelegated, procedure } from '@deployer/nest-effect'
 
 import { ServiceClients } from '../../../clients/service-clients'
+
+const DELEGATED =
+    'project decides this procedure; the BFF forwards the caller credentials'
 
 @Controller()
 export class TemplateDelegationController {
     @Implement(templateContract.list)
     list() {
-        return procedure(templateContract.list).effect(function* ({ input }) {
-            const clients = yield* ServiceClients
-            return yield* clients.effectFor('project', templateContract).list(input)
-        })
+        return procedure(templateContract.list)
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('project', templateContract)
+                    .list(input)
+            })
     }
 
     @Implement(templateContract.findById)
     findById() {
-        return procedure(templateContract.findById).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('project', templateContract)
-                .findById(input)
-        })
+        return procedure(templateContract.findById)
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('project', templateContract)
+                    .findById(input)
+            })
     }
 
     @Implement(templateContract.create)
     create() {
-        return procedure(templateContract.create).effect(function* ({ input }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('project', templateContract)
-                .create(input)
-        })
+        return procedure(templateContract.create)
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('project', templateContract)
+                    .create(input)
+            })
     }
 
     @Implement(templateContract.update)
     update() {
-        return procedure(templateContract.update).effect(function* ({ input }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('project', templateContract)
-                .update(input)
-        })
+        return procedure(templateContract.update)
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('project', templateContract)
+                    .update(input)
+            })
     }
 
     @Implement(templateContract.delete)
     delete() {
-        return procedure(templateContract.delete).effect(function* ({ input }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('project', templateContract)
-                .delete(input)
-        })
+        return procedure(templateContract.delete)
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('project', templateContract)
+                    .delete(input)
+            })
     }
 
     @Implement(templateContract.getCompatibilityMatrix)
     getCompatibilityMatrix() {
-        return procedure(templateContract.getCompatibilityMatrix).effect(
-            function* ({ input }) {
+        return procedure(templateContract.getCompatibilityMatrix)
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
                 const clients = yield* ServiceClients
                 return yield* clients
                     .effectFor('project', templateContract)
                     .getCompatibilityMatrix(input)
-            }
-        )
+            })
     }
 
     @Implement(templateContract.validateCompatibility)
     validateCompatibility() {
-        return procedure(templateContract.validateCompatibility).effect(
-            function* ({ input }) {
+        return procedure(templateContract.validateCompatibility)
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
                 const clients = yield* ServiceClients
                 return yield* clients
                     .effectFor('project', templateContract)
                     .validateCompatibility(input)
-            }
-        )
+            })
     }
 
     @Implement(templateContract.validate)
     validate() {
-        return procedure(templateContract.validate).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('project', templateContract)
-                .validate(input)
-        })
+        return procedure(templateContract.validate)
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('project', templateContract)
+                    .validate(input)
+            })
     }
 
     @Implement(templateContract.validateStructural)
     validateStructural() {
-        return procedure(templateContract.validateStructural).effect(
-            function* ({ input }) {
+        return procedure(templateContract.validateStructural)
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
                 const clients = yield* ServiceClients
                 return yield* clients
                     .effectFor('project', templateContract)
                     .validateStructural(input)
-            }
-        )
+            })
     }
 
     @Implement(templateContract.validateSemantic)
     validateSemantic() {
-        return procedure(templateContract.validateSemantic).effect(
-            function* ({ input }) {
+        return procedure(templateContract.validateSemantic)
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
                 const clients = yield* ServiceClients
                 return yield* clients
                     .effectFor('project', templateContract)
                     .validateSemantic(input)
-            }
-        )
+            })
     }
 
     @Implement(templateContract.validateSet)
     validateSet() {
-        return procedure(templateContract.validateSet).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('project', templateContract)
-                .validateSet(input)
-        })
+        return procedure(templateContract.validateSet)
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('project', templateContract)
+                    .validateSet(input)
+            })
     }
 
     @Implement(templateContract.resolve)
     resolve() {
-        return procedure(templateContract.resolve).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('project', templateContract)
-                .resolve(input)
-        })
+        return procedure(templateContract.resolve)
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('project', templateContract)
+                    .resolve(input)
+            })
     }
 
     @Implement(templateContract.resolveSet)
     resolveSet() {
-        return procedure(templateContract.resolveSet).effect(function* ({
-            input,
-        }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('project', templateContract)
-                .resolveSet(input)
-        })
+        return procedure(templateContract.resolveSet)
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('project', templateContract)
+                    .resolveSet(input)
+            })
     }
 
     @Implement(templateContract.listVersionMigrations)
     listVersionMigrations() {
-        return procedure(templateContract.listVersionMigrations).effect(
-            function* ({ input }) {
+        return procedure(templateContract.listVersionMigrations)
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
                 const clients = yield* ServiceClients
                 return yield* clients
                     .effectFor('project', templateContract)
                     .listVersionMigrations(input)
-            }
-        )
+            })
     }
 
     @Implement(templateContract.previewVersionMigration)
     previewVersionMigration() {
-        return procedure(templateContract.previewVersionMigration).effect(
-            function* ({ input }) {
+        return procedure(templateContract.previewVersionMigration)
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
                 const clients = yield* ServiceClients
                 return yield* clients
                     .effectFor('project', templateContract)
                     .previewVersionMigration(input)
-            }
-        )
+            })
     }
 
     @Implement(templateContract.applyVersionMigration)
     applyVersionMigration() {
-        return procedure(templateContract.applyVersionMigration).effect(
-            function* ({ input }) {
+        return procedure(templateContract.applyVersionMigration)
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
                 const clients = yield* ServiceClients
                 return yield* clients
                     .effectFor('project', templateContract)
                     .applyVersionMigration(input)
-            }
-        )
+            })
     }
 
     @Implement(templateContract.install)
     install() {
-        return procedure(templateContract.install).effect(function* ({ input }) {
-            const clients = yield* ServiceClients
-            return yield* clients
-                .effectFor('project', templateContract)
-                .install(input)
-        })
+        return procedure(templateContract.install)
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('project', templateContract)
+                    .install(input)
+            })
     }
 
     @Implement(templateContract.listInstallations)
     listInstallations() {
-        return procedure(templateContract.listInstallations).effect(
-            function* ({ input }) {
+        return procedure(templateContract.listInstallations)
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
                 const clients = yield* ServiceClients
                 return yield* clients
                     .effectFor('project', templateContract)
                     .listInstallations(input)
-            }
-        )
+            })
     }
 }

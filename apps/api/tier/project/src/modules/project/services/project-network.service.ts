@@ -15,7 +15,15 @@ import { DnsProvider } from '@project/core/ports/dns-provider.port'
 import { isProvisionableRecordType } from '@/modules/network/dns-record-validation'
 import { forwardedAuthHeaders } from '@/modules/network/forwarded-auth'
 
-import { ProjectInvalid, ResourceNotFound } from '../domain/project.errors'
+import {
+    FILE_MANAGED_PROJECT_REFUSAL,
+    isFileManagedProjectMetadata,
+} from '../domain/managed'
+import {
+    ProjectConflict,
+    ProjectInvalid,
+    ResourceNotFound,
+} from '../domain/project.errors'
 import { attempt, refuse } from '../project-effects'
 import { ProjectStore } from '../repositories/project.repository'
 import { assertProjectAccess } from './project-access'
@@ -227,6 +235,16 @@ export class ProjectNetworkServiceImpl {
             if (!project) {
                 return yield* Effect.fail(
                     new ResourceNotFound({ entity: 'Project', id: projectId })
+                )
+            }
+
+            // `baseDomain` and `network` are manifest-owned when the project is
+            // file-managed; the next apply would undo a dashboard write.
+            if (isFileManagedProjectMetadata(project.metadata)) {
+                return yield* Effect.fail(
+                    new ProjectConflict({
+                        reason: FILE_MANAGED_PROJECT_REFUSAL,
+                    })
                 )
             }
 

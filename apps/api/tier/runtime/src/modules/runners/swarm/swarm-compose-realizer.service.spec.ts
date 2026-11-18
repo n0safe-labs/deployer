@@ -5,6 +5,8 @@ import { DockerEngine, DockerNotFound } from '@deployer/docker'
 
 import { RuntimeInvalid } from '../../../core/runtime.errors'
 
+import { RegistryCredentials } from '../registry-credentials.service'
+
 import { SwarmComposeRealizer } from './swarm-compose-realizer.service'
 
 const FULL_COMPOSE = `
@@ -79,7 +81,13 @@ describe('SwarmComposeRealizer', () => {
         Effect.runPromise(
             realizer
                 .executeComposePlan(plan)
-                .pipe(Effect.provideService(DockerEngine, engine as never))
+                .pipe(
+                    Effect.provideService(DockerEngine, engine as never),
+                    Effect.provideService(RegistryCredentials, {
+                        list: () => Effect.succeed([]),
+                        authForImage: () => Effect.succeed(null),
+                    } as never)
+                )
         )
     const invalid = (yaml: string) => {
         const exit = Effect.runSyncExit(realizer.parseComposeYaml(yaml))
@@ -366,7 +374,8 @@ describe('SwarmComposeRealizer', () => {
                 expect.objectContaining({
                     Name: expect.stringContaining('deployer-proj-1-'),
                 }),
-                false
+                false,
+                undefined
             )
             expect(dockerService.createSwarmService).not.toHaveBeenCalled()
             expect(summary.updatedServices.length).toBe(2)

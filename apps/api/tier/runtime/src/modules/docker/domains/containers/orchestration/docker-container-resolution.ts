@@ -23,6 +23,7 @@ import {
     applyContainerFilters,
     buildDaemonScopedContainerFingerprint,
     computeSharedDaemonDiagnostics,
+    containerKeyset,
     dedupeResponsesByResponder,
     groupContainersForInventory,
     mergeContainerHealth,
@@ -172,7 +173,8 @@ export class DockerContainerResolution extends Context.Service<
                         const paginated = paginate(
                             sorted,
                             input.limit,
-                            input.offset
+                            input.offset,
+                            containerKeyset(input)
                         )
 
                         this.logger.debug(
@@ -214,6 +216,8 @@ export class DockerContainerResolution extends Context.Service<
                     ...input,
                     limit: MESH_FANOUT_LIMIT,
                     offset: 0,
+                    // Grouping pages by offset over the whole universe; a cursor would cut it short.
+                    cursor: undefined,
                 }
 
                 if (options?.localOnly) {

@@ -96,6 +96,14 @@ export class NodeInventoryService extends Context.Service<
                 // Cluster gate: nothing to inventory outside an active swarm.
                 const snapshot = yield* cluster.getLocalClusterSnapshot()
                 if (snapshot.localNodeState !== 'active') return 0
+                // A worker cannot list the swarm's nodes (manager-only API); retrying it every sweep
+                // only produced a permanent warning. It still enrolls itself and keeps its own row.
+                if (!snapshot.controlAvailable) {
+                    yield* this.enroll({
+                        swarmNodeId: snapshot.localNode.nodeId,
+                    })
+                    return 0
+                }
 
                 // The sweep's start bounds what may be marked down: a node another sweep touched
                 // after this instant is newer than this observation, so it is not "missing".

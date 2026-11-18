@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+    backupChecksum,
     cronMatches,
     nextCronRun,
     openBackup,
@@ -32,6 +33,16 @@ describe('backup encryption', () => {
 
     it('refuses a short secret', () => {
         expect(() => sealBackup(Buffer.from('x'), 'short')).toThrow(/too short/)
+    })
+
+    it('checksums the sealed artifact, not the plaintext', () => {
+        const plaintext = Buffer.from('dump-bytes')
+        const first = sealBackup(plaintext, SECRET)
+        const second = sealBackup(plaintext, SECRET)
+        expect(backupChecksum(first)).toMatch(/^[0-9a-f]{64}$/)
+        // A fresh salt/iv each time, so two seals of the same dump differ.
+        expect(backupChecksum(first)).not.toBe(backupChecksum(second))
+        expect(backupChecksum(first)).toBe(backupChecksum(first))
     })
 })
 

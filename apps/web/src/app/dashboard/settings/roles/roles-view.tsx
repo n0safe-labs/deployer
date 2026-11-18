@@ -123,10 +123,10 @@ function DeleteRoleDialog({
  * escalate through this page.
  */
 export function SettingsRolesView() {
-    // One page-level gate, the same capability the settings tab strip uses; `role:write` narrows the actions below.
-    const canManageSettings = useCan('settings:manage')
+    // One page-level gate, the capability `GET /roles` itself needs; `role:write` narrows the actions below.
+    const canRead = useCan('role:read')
     const canWrite = useCan('role:write')
-    const query = useManagedRoles()
+    const query = useManagedRoles({ enabled: canRead })
     const remove = useDeleteRole()
     const [creating, setCreating] = useState(false)
     const [editing, setEditing] = useState<ManagedRole | null>(null)
@@ -160,11 +160,11 @@ export function SettingsRolesView() {
         void query.refetch()
     }
 
-    if (!canManageSettings) {
+    if (!canRead) {
         return (
             <PageErrorState
                 title="Not for this account"
-                message="Managing roles needs the settings:manage capability. Ask a platform administrator."
+                message="Reading the role catalogue needs the role:read capability. Ask a platform administrator."
             />
         )
     }
@@ -286,7 +286,9 @@ export function SettingsRolesView() {
                                                     </div>
                                                 ) : (
                                                     <span className="text-muted-foreground text-xs">
-                                                        re-seeded from code
+                                                        {role.isSystem
+                                                            ? 're-seeded from code'
+                                                            : 'needs role:write'}
                                                     </span>
                                                 )}
                                             </TableCell>

@@ -1,6 +1,9 @@
 import { CartesianGrid, Line, LineChart, XAxis, YAxis } from 'recharts'
 
-import type { DockerContainerInspectDetail } from '@deployer/contracts-entities'
+import type {
+    DockerContainerInspectDetail,
+    DockerContainerLinks,
+} from '@deployer/contracts-entities'
 import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
 import {
     ChartContainer,
@@ -10,6 +13,8 @@ import {
     ChartTooltipContent,
     type ChartConfig,
 } from '@n0safe-labs/ui/components/shadcn/chart'
+
+import type { ReactNode } from 'react'
 
 const overviewChartConfig = {
     cpu: {
@@ -52,6 +57,26 @@ interface DockerContainerOverviewTabProps {
         cpu: number
         memory: number
     }[]
+    /** False until a real `metrics` event arrived — nothing is seeded. */
+    hasSamples: boolean
+    links: DockerContainerLinks | null
+    linksLoading: boolean
+    linksError: boolean
+}
+
+function LinkField({
+    label,
+    children,
+}: {
+    label: string
+    children: ReactNode
+}) {
+    return (
+        <div className="bg-muted/30 min-w-0 rounded px-2 py-1.5">
+            <p className="text-muted-foreground">{label}</p>
+            <div className="truncate font-mono text-xs">{children}</div>
+        </div>
+    )
 }
 
 export function DockerContainerOverviewTab({
@@ -59,6 +84,10 @@ export function DockerContainerOverviewTab({
     inspectDetail,
     metricSummary,
     metricChartData,
+    hasSamples,
+    links,
+    linksLoading,
+    linksError,
 }: DockerContainerOverviewTabProps) {
     return (
         <div className="space-y-3 text-sm">
@@ -150,17 +179,57 @@ export function DockerContainerOverviewTab({
                         <div className="rounded bg-blue-500/10 px-2 py-1.5 text-blue-700 dark:text-blue-300">
                             <p>RX total</p>
                             <p className="font-semibold">
-                                {Math.round(metricSummary.rxTotal)} KB
+                                {hasSamples
+                                    ? `${Math.round(metricSummary.rxTotal)} KB`
+                                    : '—'}
                             </p>
                         </div>
                         <div className="rounded bg-purple-500/10 px-2 py-1.5 text-purple-700 dark:text-purple-300">
                             <p>TX total</p>
                             <p className="font-semibold">
-                                {Math.round(metricSummary.txTotal)} KB
+                                {hasSamples
+                                    ? `${Math.round(metricSummary.txTotal)} KB`
+                                    : '—'}
                             </p>
                         </div>
                     </div>
                 </div>
+            </div>
+
+            <div className="rounded border p-3 text-xs">
+                <p className="text-muted-foreground mb-2">
+                    Linked records (from the deployment database)
+                </p>
+                {linksLoading ? (
+                    <p className="text-muted-foreground">
+                        Loading the linked deployment, service and project…
+                    </p>
+                ) : linksError ? (
+                    <p className="text-destructive">
+                        The linked records could not be read. The engine data
+                        below is unaffected.
+                    </p>
+                ) : links &&
+                  (links.deployment || links.service || links.project) ? (
+                    <div className="grid gap-2 md:grid-cols-3">
+                        <LinkField label="Project">
+                            {links.project?.name ?? '—'}
+                        </LinkField>
+                        <LinkField label="Service">
+                            {links.service?.name ?? '—'}
+                        </LinkField>
+                        <LinkField label="Deployment">
+                            {links.deployment
+                                ? `${links.deployment.status} · ${links.deployment.environment}`
+                                : '—'}
+                        </LinkField>
+                    </div>
+                ) : (
+                    <p className="text-muted-foreground">
+                        No deployment, service or project is recorded for this
+                        container.
+                    </p>
+                )}
             </div>
 
             <div className="rounded border p-3">
@@ -170,14 +239,29 @@ export function DockerContainerOverviewTab({
                     </p>
                     <div className="flex items-center gap-2">
                         <Badge variant="outline">
-                            CPU {metricSummary.cpuCurrent.toFixed(1)}%
+                            CPU{' '}
+                            {hasSamples
+                                ? `${metricSummary.cpuCurrent.toFixed(1)}%`
+                                : '—'}
                         </Badge>
                         <Badge variant="outline">
-                            Memory {metricSummary.memCurrent.toFixed(1)}%
+                            Memory{' '}
+                            {hasSamples
+                                ? `${metricSummary.memCurrent.toFixed(1)}%`
+                                : '—'}
                         </Badge>
                     </div>
                 </div>
 
+                {!hasSamples ? (
+                    <p className="text-muted-foreground border border-dashed p-4 text-xs">
+                        No metrics sample has arrived for this container yet.
+                        The chart fills in from the engine&apos;s live
+                        `metrics` events; nothing is estimated.
+                    </p>
+                ) : null}
+
+                {hasSamples ? (
                 <ChartContainer
                     config={overviewChartConfig}
                     className="aspect-auto h-56 w-full"
@@ -231,31 +315,40 @@ export function DockerContainerOverviewTab({
                         />
                     </LineChart>
                 </ChartContainer>
+                ) : null}
             </div>
 
             <div className="grid gap-2 text-xs md:grid-cols-4">
                 <div className="bg-muted/30 rounded border p-2">
                     CPU peak:{' '}
                     <span className="font-semibold">
-                        {metricSummary.cpuPeak.toFixed(1)}%
+                        {hasSamples
+                            ? `${metricSummary.cpuPeak.toFixed(1)}%`
+                            : '—'}
                     </span>
                 </div>
                 <div className="bg-muted/30 rounded border p-2">
                     Mem peak:{' '}
                     <span className="font-semibold">
-                        {metricSummary.memPeak.toFixed(1)}%
+                        {hasSamples
+                            ? `${metricSummary.memPeak.toFixed(1)}%`
+                            : '—'}
                     </span>
                 </div>
                 <div className="bg-muted/30 rounded border p-2">
                     RX now:{' '}
                     <span className="font-semibold">
-                        {metricSummary.rxCurrent.toFixed(0)} KB/s
+                        {hasSamples
+                            ? `${metricSummary.rxCurrent.toFixed(0)} KB/s`
+                            : '—'}
                     </span>
                 </div>
                 <div className="bg-muted/30 rounded border p-2">
                     TX now:{' '}
                     <span className="font-semibold">
-                        {metricSummary.txCurrent.toFixed(0)} KB/s
+                        {hasSamples
+                            ? `${metricSummary.txCurrent.toFixed(0)} KB/s`
+                            : '—'}
                     </span>
                 </div>
             </div>

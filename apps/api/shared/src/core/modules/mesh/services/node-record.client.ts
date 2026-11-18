@@ -4,6 +4,7 @@ import {
     agentLink,
     createMeshClient,
     type PooledLink,
+    nodeAgentAdminLink,
     nodeAgentLink,
 } from '@deployer/mesh-client'
 
@@ -81,10 +82,16 @@ type AgentNodeClient = {
 }
 
 export type NodeRecordOptions = {
-    /** The agent's local socket. Defaults to the node's agent (`nodeAgentLink`). */
+    /** The agent's local socket. Defaults to the node's agent door (`nodeAgentLink`). */
     readonly socketPath?: string
     /** Tests inject a link instead of opening a socket. */
     readonly link?: ClientLink<ClientContext>
+    /**
+     * Which door to use. `node.configure` is admin-only (the service door's
+     * allowlist excludes it, F-06), so a write on the service door silently fell
+     * back to the local file; reads may use either.
+     */
+    readonly door?: 'service' | 'admin'
     /** How long to wait for the agent before treating it as absent. */
     readonly timeoutMs?: number
 }
@@ -107,7 +114,10 @@ export async function writeNodeRecord(
     patch: Partial<NodeRecordConfig>,
     options: NodeRecordOptions = {}
 ): Promise<NodeRecord | null> {
-    return callAgent(options, (client) => client.node.configure(patch))
+    return callAgent(
+        { door: 'admin', ...options },
+        (client) => client.node.configure(patch)
+    )
 }
 
 /** The record's platform node id, or null when the node has not been configured yet (or the agent is silent). */
@@ -127,7 +137,9 @@ async function callAgent(
     const link =
         options.link ??
         (options.socketPath === undefined
-            ? nodeAgentLink()
+            ? options.door === 'admin'
+                ? nodeAgentAdminLink()
+                : nodeAgentLink()
             : agentLink(options.socketPath))
     if (link === undefined) return null
 

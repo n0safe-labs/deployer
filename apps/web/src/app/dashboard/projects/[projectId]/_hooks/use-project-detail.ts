@@ -47,7 +47,13 @@ export function useProjectDetail() {
         isLoading: servicesLoading,
         refetch: refetchServices,
     } = useServiceList({
-        query: { limit: 100, offset: 0 },
+        query: {
+            filter: {
+                projectId: { operator: 'eq' as const, value: projectId },
+            },
+            limit: 100,
+            offset: 0,
+        },
     })
 
     // Filter services to current project — TOP-LEVEL only. Sub-services are
@@ -92,6 +98,8 @@ export function useProjectDetail() {
     // Deployments
     const {
         data: deploymentsData,
+        isLoading: deploymentsLoading,
+        error: deploymentsError,
         refetch: refetchDeployments,
         dataUpdatedAt: deploymentsUpdatedAt,
     } = useDeploymentList({
@@ -134,6 +142,8 @@ export function useProjectDetail() {
         subServiceNodes,
         deployments,
         deploymentsUpdatedAt,
+        deploymentsLoading,
+        deploymentsError,
         dependencies,
         isLoading: projectLoading || servicesLoading,
         error: projectError,

@@ -101,12 +101,17 @@ import {
     type CascadeDependencyEdge,
 } from './deployment-cascade.policy'
 import {
+    PreviewDatabaseService,
+    type PreviewDatabaseResource,
+} from './preview-run.database'
+import {
     assertPreviewRunSafe,
     injectPreviewLinks,
     isOwnedPreviewMode,
     parsePreviewRunPlan,
     previewResourceName,
     type PreviewRunDependency,
+    type PreviewRunPlan,
 } from './preview-run.plan'
 import type { DeploymentRunRepositoryShape } from '../repositories/deployment-run.repository'
 import type { CodeProviderRegistryShape } from '../../providers/code/shared/code-provider-registry.service'
@@ -360,6 +365,8 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
         DeploymentExecutionCheckpoint
     >()
     const nodeLifecycleByRun = new Map<string, DeploymentNodeLifecycleEvent[]>()
+    /** Provisioner for the databases an owned preview dependency creates. */
+    const previewDatabases = new PreviewDatabaseService.live()
 
     /** Registers the deployment namespace on the shared event sync; it needs nothing to stop. */
     function registerEventNamespace(): void {
@@ -1571,7 +1578,13 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
     async function deployPreviewRun(
         input: { plan: unknown },
         userId: string,
-        actorPlatformRole: PlatformRole | null = null
+        actorPlatformRole: PlatformRole | null = null,
+        /**
+         * A verified system actor (fleet relaying a webhook): it has no project
+         * membership and no user row, so it is recorded AS the system and acts with
+         * platform authority — the signed claim already proved it holds the secret.
+         */
+        systemActor: string | null = null
     ): Promise<{
         runId: string
         waves: {
@@ -1585,6 +1598,22 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
     }> {
         const plan = parsePreviewRunPlan(input.plan)
         assertPreviewRunSafe(plan)
+        const system =
+            systemActor === null
+                ? null
+                : systemActor.startsWith('system:')
+                  ? systemActor
+                  : `system:${systemActor}`
+        const accessRole: PlatformRole | null =
+            system === null ? actorPlatformRole : 'operator'
+        const attribution = {
+            triggeredBy: system === null ? userId : null,
+            systemActor: system,
+        }
+        // The run's links, completed from the resolved topology the plan carries.
+        // Built ONCE: the same map is injected into every deployment and persisted
+        // on the run, so a restart re-queues the values the run was planned with.
+        const links = previewRunLinks(plan)
         const dependencyByKey = new Map(
             plan.dependencies.map((dependency) => [dependency.key, dependency])
         )
@@ -1598,7 +1627,7 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
             root.serviceId,
             userId,
             ['owner', 'maintainer', 'deployer'],
-            actorPlatformRole
+            accessRole
         )
 
         const edges = plan.dependencies.flatMap((dependency) =>
@@ -1617,6 +1646,8 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
 
         const runId = randomUUID()
         const createdDeployments: string[] = []
+        // Databases this run created; a failure drops exactly these, never a reused one.
+        const createdDatabases: PreviewDatabaseResource[] = []
         try {
             await host.runUnwrapped(
                 deploymentRuns.createRun({
@@ -1625,12 +1656,16 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
                     rootServiceId: root.serviceId,
                     environment: 'preview',
                     plan: {},
-                    actor: { userId },
+                    actor: system === null ? { userId } : { system },
                 })
             )
 
             const waves: DeploymentRunWave[] = []
             const queueInputs: Record<string, DeploymentQueueEnqueueInput> = {}
+            // The plan's links plus the URLs of databases this run creates.
+            const runLinks: Record<string, Record<string, string>> = {
+                ...links,
+            }
 
             const deployDependency = async (
                 dependency: PreviewRunDependency,
@@ -1646,14 +1681,31 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
                     serviceId,
                     userId,
                     ['owner', 'maintainer', 'deployer'],
-                    actorPlatformRole
+                    accessRole
                 )
+                // Only an owned database creates anything; shared/staging/external return `null`
+                // and keep the plan's link untouched.
+                const database = await host.runUnwrapped(
+                    previewDatabases.provision({
+                        runId,
+                        projectId: plan.projectId,
+                        dependency,
+                    })
+                )
+                if (database) {
+                    createdDatabases.push(database.resource)
+                    runLinks[dependency.key] = {
+                        ...(runLinks[dependency.key] ?? {}),
+                        ...database.link,
+                    }
+                }
                 const attempt = await resolveDeploymentAttempt(
                     { serviceId, environment: 'preview' },
-                    { triggeredBy: userId, systemActor: null }
+                    attribution
                 )
                 createdDeployments.push(attempt.deployment.id)
                 const resourceId =
+                    database?.resource.resourceId ??
                     dependency.resourceId ??
                     previewResourceName(runId, dependency.key)
                 const claimed = await host.runUnwrapped(
@@ -1676,7 +1728,7 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
                     {
                         runId,
                         resourceId,
-                        links: plan.links,
+                        links: runLinks,
                         dependsOnKeys: dependency.dependsOn,
                     }
                 )
@@ -1726,7 +1778,7 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
                 rootKey: plan.rootKey,
                 waves: waves.sort((a, b) => a.index - b.index),
                 queue: queueInputs,
-                links: plan.links,
+                links: runLinks,
             }
             await host.runUnwrapped(
                 deploymentRuns.updateRun(runId, {
@@ -1770,8 +1822,52 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
                     )
                 )
             }
+            // Only the databases this run created are dropped; a reused staging/shared one is not.
+            await bestEffort(() =>
+                host.runUnwrapped(previewDatabases.release(createdDatabases))
+            )
             throw error
         }
+    }
+
+    /**
+     * PROJ-164: the links a preview run injects, completed from the topology the plan resolved.
+     *
+     * The plan names an endpoint only for an `external` hop (`externalUrl`); every other value the
+     * preview resolver produced is already concrete. A value that is still a `${{…}}` reference is
+     * NOT injectable — writing it would hand the container the literal text, and substituting the
+     * release value would point the preview at the environment it must not touch. It fails instead,
+     * naming the variable. Nothing is ever backfilled silently.
+     */
+    function previewRunLinks(
+        plan: PreviewRunPlan
+    ): Record<string, Record<string, string>> {
+        const externalUrls = new Map(
+            plan.dependencies.flatMap((dependency) =>
+                dependency.mode === 'external' && dependency.externalUrl
+                    ? [[dependency.key, dependency.externalUrl] as const]
+                    : []
+            )
+        )
+        const links: Record<string, Record<string, string>> = {}
+        for (const [key, values] of Object.entries(plan.links)) {
+            const resolved: Record<string, string> = {}
+            for (const [name, value] of Object.entries(values)) {
+                if (value.includes('${{')) {
+                    const url = externalUrls.get(key)
+                    if (!url) {
+                        throw new RuntimeInvalid({
+                            reason: `Preview link '${key}.${name}' is unresolved ('${value}'); the runtime will not inject a reference, and will not fall back to the release value`,
+                        })
+                    }
+                    resolved[name] = url
+                    continue
+                }
+                resolved[name] = value
+            }
+            links[key] = resolved
+        }
+        return links
     }
 
     /** Adds the preview run's link values and ownership markers to a prepared enqueue input. */
@@ -1961,7 +2057,9 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
     async function teardownRun(
         runId: string,
         userId: string,
-        actorPlatformRole: PlatformRole | null = null
+        actorPlatformRole: PlatformRole | null = null,
+        /** A verified system actor (fleet on PR close / TTL sweep): recorded and authorised as the system. */
+        systemActor: string | null = null
     ): Promise<{
         runId: string
         alreadyTornDown: boolean
@@ -1975,11 +2073,14 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
         if (!run) {
             throw new RuntimeNotFound({ reason: `Run '${runId}' not found` })
         }
+        // Same rule as the deploy side: a system actor has no project membership to check.
+        const accessRole: PlatformRole | null =
+            systemActor === null ? actorPlatformRole : 'operator'
         await assertDeploymentServiceAccess(
             run.rootServiceId,
             userId,
             ['owner', 'maintainer', 'deployer'],
-            actorPlatformRole
+            accessRole
         )
         if (run.status === 'torn_down') {
             return { runId, alreadyTornDown: true, released: [] }
@@ -2004,7 +2105,7 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
                         deploymentId,
                         userId,
                         `preview teardown of run ${runId}`,
-                        actorPlatformRole
+                        accessRole
                     )
                 )
             }
@@ -3151,18 +3252,39 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
                 reason: 'Invalid worker/lock token for queue completion',
             })
         }
-        // A deploy, retry, or rollback finished → its container/domain routing
-        // may have changed → the ingress must publish the new Host rules.
-        if (
-            existing.type === 'deploy' ||
-            existing.type === 'rollback' ||
-            existing.type === 'retry'
-        ) {
-            ingressRefresher.refresh()
-        }
-        // DEPLOY-080: a cascade/preview wave advances only after this job is durably succeeded.
-        if (runMetaOf(existing.metadata) !== null) {
-            await advanceRun(existing)
+        // The job is durably `succeeded` at this point. Post-completion bookkeeping must never turn that
+        // into an error: a throwing refresh or wave advance made the worker try to FAIL an
+        // already-succeeded job. It is recorded on the deployment instead, because a stalled wave needs an
+        // operator to see it — nothing sweeps runs that stopped advancing.
+        try {
+            // A deploy, retry, or rollback finished → its container/domain routing
+            // may have changed → the ingress must publish the new Host rules.
+            if (
+                existing.type === 'deploy' ||
+                existing.type === 'rollback' ||
+                existing.type === 'retry'
+            ) {
+                ingressRefresher.refresh()
+            }
+            // DEPLOY-080: a cascade/preview wave advances only after this job is durably succeeded.
+            if (runMetaOf(existing.metadata) !== null) {
+                await advanceRun(existing)
+            }
+        } catch (error) {
+            const deploymentId = existing.payload.deploymentId
+            if (deploymentId) {
+                await bestEffort(() =>
+                    deploymentRepository.insertLog(deploymentId, {
+                        level: 'error',
+                        message: `Post-completion bookkeeping failed for job ${jobId}: ${error instanceof Error ? error.message : String(error)}`,
+                        phase: 'deploying',
+                        step: 'post_completion',
+                        stage: 'queue',
+                        correlationId: deploymentId,
+                        metadata: { structured: true, jobId },
+                    })
+                )
+            }
         }
         return completion
     }
@@ -3223,39 +3345,51 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
             })
         }
 
+        const jobFailed = failure.transition.job.status === 'failed'
+        const failedDeploymentId = failure.failedJob.payload.deploymentId
         if (
+            jobFailed &&
             failure.failedJob.type === 'rollback' &&
-            failure.failedJob.payload.deploymentId
+            failedDeploymentId
         ) {
-            void host.runUnwrapped(
-                workflow.persistRollbackExecutionFailure(
-                    failure.failedJob.payload.deploymentId,
-                    getResultString(
-                        failure.failedJob.payload.context,
-                        'rollbackId'
-                    ),
-                    getResultString(
-                        failure.failedJob.payload.context,
-                        'fromDeploymentId'
-                    ),
-                    input.error
+            // Awaited: a detached write left the row non-terminal ("deploying") after the job was already
+            // failed, and its rejection was unhandled. The queue transition is durable; this is bookkeeping,
+            // so a pruned row is logged away rather than turned into an RPC error.
+            await bestEffort(() =>
+                host.runUnwrapped(
+                    workflow.persistRollbackExecutionFailure(
+                        failedDeploymentId,
+                        getResultString(
+                            failure.failedJob.payload.context,
+                            'rollbackId'
+                        ),
+                        getResultString(
+                            failure.failedJob.payload.context,
+                            'fromDeploymentId'
+                        ),
+                        input.error
+                    )
                 )
             )
-        } else if (failure.failedJob.payload.deploymentId) {
+        } else if (jobFailed && failedDeploymentId) {
             // W-Queue (Q4): deploy/retry failures now persist to the deployment
             // row (previously only rollback was persisted, leaving deploys stuck
-            // at "building" after queue exhaust).
-            void host.runUnwrapped(
-                workflow.persistDeploymentExecutionFailure(
-                    failure.failedJob.payload.deploymentId,
-                    input.error
+            // at "building" after queue exhaust). A RETRYABLE failure re-queues the
+            // same job, so it is not terminal: writing `failed` here made the row
+            // terminal while the retry was still coming, and the terminal guard then
+            // silently refused that retry's `building`/`success` writes.
+            await bestEffort(() =>
+                host.runUnwrapped(
+                    workflow.persistDeploymentExecutionFailure(
+                        failedDeploymentId,
+                        input.error
+                    )
                 )
             )
         }
 
         // DEPLOY-080: a terminal failure of a wave member stops the run when it is required.
-        // A retryable failure re-queues the same job, so it is not terminal and must not block.
-        if (failure.transition.job.status === 'failed') {
+        if (jobFailed) {
             await blockRunAfterFailure(failure.failedJob, input.error)
         }
 

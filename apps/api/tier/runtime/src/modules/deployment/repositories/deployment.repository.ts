@@ -43,6 +43,10 @@ import {
     type GlobalDatabase,
 } from '@deployer/shared/core/modules/database/services/global-database.service'
 import { listBuilder } from '@deployer/shared/core/utils/drizzle-filter.utils'
+import {
+    decodeKeysetCursor,
+    encodeKeysetCursor,
+} from '@deployer/shared/core/utils/keyset-cursor.utils'
 import { isRecord } from '@n0safe-labs/type-guards'
 
 import { runtimeDbOver } from '../../../core/database/runtime-db'
@@ -321,13 +325,6 @@ export class DeploymentRepository {
             )
         }
 
-        const whereClause =
-            conditions.length === 0
-                ? undefined
-                : conditions.length === 1
-                  ? conditions[0]
-                  : and(...conditions)
-
         const sortColumn =
             sort === 'updatedAt'
                 ? deployments.updatedAt
@@ -336,6 +333,46 @@ export class DeploymentRepository {
                   : deployments.createdAt
         const orderClause =
             direction === 'asc' ? asc(sortColumn) : desc(sortColumn)
+
+        // Keyset page: `(sortColumn, id)` strictly after the cursor. A cursor minted for another
+        // sort field (or not decodable) is ignored, so the offset path below still answers.
+        const decoded = decodeKeysetCursor(input.cursor)
+        const keysetValue =
+            decoded && sort !== 'status' ? new Date(decoded.value) : null
+        const keyset =
+            decoded &&
+            decoded.sortBy === sort &&
+            (!keysetValue || !Number.isNaN(keysetValue.getTime()))
+                ? decoded
+                : null
+        const keysetBound = keyset
+            ? sort === 'status'
+                ? keyset.value
+                : keysetValue
+            : null
+
+        // Count what the filters match, not just what remains after the cursor: `meta.total` means
+        // the same thing on every page.
+        const filterClause =
+            conditions.length === 0
+                ? undefined
+                : conditions.length === 1
+                  ? conditions[0]
+                  : and(...conditions)
+
+        if (keyset && keysetBound !== null) {
+            const cmp = direction === 'asc' ? sql.raw('>') : sql.raw('<')
+            conditions.push(
+                sql`(${sortColumn} ${cmp} ${keysetBound} OR (${sortColumn} = ${keysetBound} AND ${deployments.id} ${cmp} ${keyset.id}))`
+            )
+        }
+
+        const whereClause =
+            conditions.length === 0
+                ? undefined
+                : conditions.length === 1
+                  ? conditions[0]
+                  : and(...conditions)
 
         const dataQuery =
             filter.nodeId?.operator === 'eq' &&
@@ -381,23 +418,48 @@ export class DeploymentRepository {
                           eq(services.id, deployments.serviceId)
                       )
 
+        const pageLimit = keyset ? input.limit + 1 : input.limit
+
         const [rows, totalResult] = await Promise.all([
             (whereClause ? dataQuery.where(whereClause) : dataQuery)
-                .orderBy(orderClause)
-                .limit(input.limit)
-                .offset(input.offset),
-            whereClause ? countQuery.where(whereClause) : countQuery,
+                .orderBy(
+                    orderClause,
+                    direction === 'asc'
+                        ? asc(deployments.id)
+                        : desc(deployments.id)
+                )
+                .limit(pageLimit)
+                .offset(keyset ? 0 : input.offset),
+            filterClause ? countQuery.where(filterClause) : countQuery,
         ])
 
         const total = totalResult[0]?.count ?? 0
+        const page = keyset ? rows.slice(0, input.limit) : rows
+        const hasMore = keyset
+            ? rows.length > input.limit
+            : input.offset + input.limit < total
+        const lastRow = page[page.length - 1]?.deployment
 
         return {
-            data: rows.map((row) => toDto(row.deployment)),
+            data: page.map((row) => toDto(row.deployment)),
             meta: {
                 total,
                 limit: input.limit,
                 offset: input.offset,
-                hasMore: input.offset + input.limit < total,
+                hasMore,
+                nextCursor:
+                    keyset && hasMore && lastRow
+                        ? encodeKeysetCursor({
+                              sortBy: sort,
+                              value:
+                                  sort === 'status'
+                                      ? lastRow.status
+                                      : sort === 'updatedAt'
+                                        ? lastRow.updatedAt.toISOString()
+                                        : lastRow.createdAt.toISOString(),
+                              id: lastRow.id,
+                          })
+                        : null,
             },
         }
     }

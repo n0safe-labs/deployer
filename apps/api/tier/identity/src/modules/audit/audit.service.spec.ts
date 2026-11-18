@@ -1,7 +1,12 @@
 import { Effect, Layer } from 'effect'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { Actor, CurrentActor } from '@n0safe-labs/effect-core'
+import {
+    Actor,
+    CurrentActor,
+    HttpRequest,
+    systemRequest,
+} from '@n0safe-labs/effect-core'
 import { ForbiddenError } from '@n0safe-labs/errors'
 
 import { DatabasePort } from '@identity/core/database/database.port'
@@ -19,6 +24,7 @@ const row = (overrides: Partial<AuditRow> = {}): AuditRow => ({
     action: 'role-change',
     actorId: 'admin-1',
     targetId: 'user-1',
+    result: 'success',
     ip: '10.0.0.1',
     userAgent: 'vitest, with a comma',
     detail: { role: 'admin' },
@@ -33,10 +39,12 @@ const page = (rows: AuditRow[], hasMore = false): AuditPage => ({
 
 describe('AuditService', () => {
     const list = vi.fn()
+    const listAll = vi.fn()
 
     beforeEach(() => {
         vi.clearAllMocks()
         list.mockImplementation(() => Effect.succeed(page([row()])))
+        listAll.mockImplementation(() => Effect.succeed([row()]))
     })
 
     /** The service over a fake repository, run as one actor. */
@@ -56,11 +64,13 @@ describe('AuditService', () => {
                         AuditService,
                         new AuditService.live({
                             list,
+                            listAll,
                             append: () => Effect.void,
                         } satisfies AuditRepositoryShape)
                     ),
                     Layer.succeed(AuditRepository, {
                         list,
+                        listAll,
                         append: () => Effect.void,
                     } as AuditRepositoryShape),
                     Layer.succeed(
@@ -95,9 +105,9 @@ describe('AuditService', () => {
         expect(list).not.toHaveBeenCalled()
     })
 
-    it('exports the rows an admin asked for, and says when the cap cut them', async () => {
-        list.mockImplementation(() =>
-            Effect.succeed(page([row(), row({ id: 6 })], true))
+    it('exports every page, not just the first one', async () => {
+        listAll.mockImplementation(() =>
+            Effect.succeed([row(), row({ id: 6 })])
         )
 
         const result = await Effect.runPromise(
@@ -106,11 +116,33 @@ describe('AuditService', () => {
             )
         )
 
-        expect(result).toMatchObject({ rows: 2, truncated: true })
+        expect(result).toMatchObject({ rows: 2, truncated: false })
         expect(result.csv.split('\n')[0]).toBe(
-            'id,createdAt,action,actorId,targetId,ip,userAgent,detail'
+            'id,createdAt,action,actorId,targetId,result,ip,userAgent,detail'
         )
-        expect(list).toHaveBeenCalledWith({ limit: 2, action: 'role-change' })
+        expect(result.csv).toContain(',success,')
+        expect(listAll).toHaveBeenCalledWith({ limit: 2, action: 'role-change' })
+    })
+
+    it('never lets a failed append escape into the mutation it describes', async () => {
+        const service = new AuditService.live({
+            list,
+            listAll,
+            append: () => Effect.die('audit db down'),
+        })
+
+        await expect(
+            Effect.runPromise(
+                Effect.gen(function* () {
+                    const audit = yield* AuditService
+                    yield* audit.record({ action: 'user-updated' })
+                }).pipe(
+                    Effect.provideService(AuditService, service),
+                    Effect.provideService(DatabasePort, {} as never),
+                    Effect.provide(Layer.succeed(HttpRequest, systemRequest))
+                )
+            )
+        ).resolves.toBeUndefined()
     })
 
     it('quotes a field that carries a separator', () => {

@@ -37,33 +37,3 @@ export function statusBadgeVariant(
 ): StatusBadgeVariant {
     return statusMeta(status).variant
 }
-
-/**
- * Normalize an identifier string to UPPER_SNAKE_CASE.
- */
-export function normalizeIdentifierSegment(input: string): string {
-    return input
-        .toUpperCase()
-        .replace(/[^A-Z0-9_]/g, '_')
-        .replace(/_+/g, '_')
-        .replace(/^_|_$/g, '')
-}
-
-/**
- * Check if a dependency is reachable for a given environment scope.
- */
-export function isDependencyEnabledInScope(
-    _dependency: unknown,
-    _scope: string
-): boolean {
-    // Placeholder — actual logic depends on service config data
-    return true
-}
-
-/**
- * Resolve which target scope a dependency routes to.
- */
-export function resolveDependencyTargetScope(_input: unknown): string {
-    // Placeholder — actual logic depends on dependency policy
-    return 'production'
-}

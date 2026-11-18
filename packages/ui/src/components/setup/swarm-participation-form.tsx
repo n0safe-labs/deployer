@@ -44,15 +44,23 @@ export interface SwarmParticipationDraft {
     joinAddrs: string
 }
 
-export function participationDraftFromView(
-    view: SwarmConfigView
-): SwarmParticipationDraft {
+export function participationDraftFromView(view: {
+    participation: {
+        mode: SwarmConfigView['participation']['mode']
+        policy: SwarmConfigView['participation']['policy']
+        advertiseAddr: string | null
+        /** Absent on the response view: the token is never returned. */
+        joinToken?: string | null
+        joinAddrs: readonly string[]
+    }
+}): SwarmParticipationDraft {
     const p = view.participation
     return {
         mode: p.mode,
         policy: p.policy,
         advertiseAddr: p.advertiseAddr ?? '',
-        joinToken: p.joinToken ?? '',
+        // The response view omits the token (it is never returned); an input view may carry it.
+        joinToken: ('joinToken' in p ? p.joinToken : null) ?? '',
         joinAddrs: p.joinAddrs.join(', '),
     }
 }

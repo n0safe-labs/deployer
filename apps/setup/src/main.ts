@@ -71,6 +71,9 @@ async function bootstrap(): Promise<void> {
         `🔑 Claim URL: http://${setupPublicUrl()}/?claim=${setupClaim.token}${setupClaim.generated ? ' (generated for this process)' : ''}`
     )
     log.info(
+        `🔑 The claim link is single-use and expires at ${new Date(setupClaim.expiresAt).toISOString()}`
+    )
+    log.info(
         '⏳ Awaiting setup — GET /setup/health is proxied to the orchestrator'
     )
 

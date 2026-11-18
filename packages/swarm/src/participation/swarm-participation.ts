@@ -286,19 +286,13 @@ class SwarmParticipationImpl implements SwarmParticipationShape {
 
     private persistSnapshot(
         snapshot: ClusterSnapshot
-    ): Effect.Effect<
-        void,
-        never,
-        SwarmCluster | DockerEngine | ClusterNodeRepository
-    > {
+    ): Effect.Effect<void, never, ClusterNodeRepository> {
         return Effect.gen(function* () {
-            const cluster = yield* SwarmCluster
             const clusterNode = yield* ClusterNodeRepository
-            // Tokens stay server-side: read from the engine, never from the response-shaped snapshot.
-            const joinTokens = yield* cluster
-                .getJoinTokens()
-                .pipe(Effect.catch(() => Effect.succeed(null)))
-            return yield* clusterNode.upsertFromSnapshot(snapshot, joinTokens)
+            // The JOIN TOKENS are not persisted: nothing reads them back, and a plaintext copy in
+            // local SQLite is a cluster-admin secret at rest for no benefit. Grants read them from
+            // the engine at the moment they are issued.
+            return yield* clusterNode.upsertFromSnapshot(snapshot)
         }).pipe(
             Effect.flatMap((row) =>
                 Effect.logInfo(
@@ -313,18 +307,11 @@ class SwarmParticipationImpl implements SwarmParticipationShape {
         )
     }
 
-    private joinExisting(
+    /** The preconditions of `mode=join`, checked BEFORE a lone cluster is left. Returns the token. */
+    private validatedJoinToken(
         cfg: SwarmParticipationConfig
-    ): Effect.Effect<
-        ClusterSnapshot,
-        ParticipationError,
-        SwarmCluster | DockerEngine | SwarmParticipationDefaultsService
-    > {
-        return Effect.gen({ self: this }, function* () {
-            const cluster = yield* SwarmCluster
-            yield* Effect.logInfo(
-                `Swarm participation: joining existing cluster at ${cfg.joinAddrs.join(', ') || 'configured addrs'} (policy=${cfg.policy})`
-            )
+    ): Effect.Effect<string, SwarmInvalid> {
+        return Effect.gen(function* () {
             if (cfg.joinAddrs.length === 0) {
                 return yield* Effect.fail(
                     new SwarmInvalid({
@@ -339,8 +326,25 @@ class SwarmParticipationImpl implements SwarmParticipationShape {
                     })
                 )
             }
+            return cfg.joinToken
+        })
+    }
+
+    private joinExisting(
+        cfg: SwarmParticipationConfig
+    ): Effect.Effect<
+        ClusterSnapshot,
+        ParticipationError,
+        SwarmCluster | DockerEngine | SwarmParticipationDefaultsService
+    > {
+        return Effect.gen({ self: this }, function* () {
+            const cluster = yield* SwarmCluster
+            const joinToken = yield* this.validatedJoinToken(cfg)
+            yield* Effect.logInfo(
+                `Swarm participation: joining existing cluster at ${cfg.joinAddrs.join(', ') || 'configured addrs'} (policy=${cfg.policy})`
+            )
             yield* cluster.joinCluster({
-                joinToken: cfg.joinToken,
+                joinToken,
                 remoteAddrs: cfg.joinAddrs,
                 meshAddress: yield* this.meshAddress(),
             })
@@ -390,6 +394,9 @@ class SwarmParticipationImpl implements SwarmParticipationShape {
                 const loneAutoFounded =
                     current.nodeCount <= 1 && current.managerCount <= 1
                 if (cfg.mode === 'join' && loneAutoFounded) {
+                    // Validate the target BEFORE leaving: a failed join after leaving would strand
+                    // the node with no cluster at all.
+                    yield* this.validatedJoinToken(cfg)
                     yield* Effect.logWarning(
                         "Swarm participation switched to 'join' — leaving the lone auto-founded cluster before joining the target one"
                     )
@@ -399,8 +406,11 @@ class SwarmParticipationImpl implements SwarmParticipationShape {
                         current,
                         yield* this.policyFor(cfg, current)
                     )
-                    yield* this.persistSnapshot(current)
-                    return current
+                    // The engine is the source of truth: report and persist what it says NOW, not
+                    // the snapshot read before the policy write (which may have been refused).
+                    const after = yield* cluster.getLocalClusterSnapshot()
+                    yield* this.persistSnapshot(after)
+                    return after
                 }
             }
             const snapshot =
@@ -411,8 +421,9 @@ class SwarmParticipationImpl implements SwarmParticipationShape {
                 snapshot,
                 yield* this.policyFor(cfg, snapshot)
             )
-            yield* this.persistSnapshot(snapshot)
-            return snapshot
+            const after = yield* cluster.getLocalClusterSnapshot()
+            yield* this.persistSnapshot(after)
+            return after
         })
     }
 

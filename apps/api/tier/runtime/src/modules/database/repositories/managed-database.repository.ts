@@ -89,6 +89,7 @@ export function toBackupExecution(
         finishedAt: row.finishedAt ?? null,
         sizeBytes: row.sizeBytes,
         storageKey: row.storageKey ?? null,
+        checksum: row.checksum ?? null,
         encryption: row.encryption,
         error: row.error ?? null,
         prunedCount: row.prunedCount,
@@ -539,6 +540,7 @@ export class ManagedDatabaseStoreImpl {
             status: 'succeeded' | 'failed'
             sizeBytes?: number
             storageKey?: string | null
+            checksum?: string | null
             error?: string | null
             prunedCount?: number
         }
@@ -555,6 +557,7 @@ export class ManagedDatabaseStoreImpl {
                             finishedAt: new Date(),
                             sizeBytes: result.sizeBytes ?? 0,
                             storageKey: result.storageKey ?? null,
+                            checksum: result.checksum ?? null,
                             error: result.error ?? null,
                             prunedCount: result.prunedCount ?? 0,
                         })

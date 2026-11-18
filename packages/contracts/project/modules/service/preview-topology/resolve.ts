@@ -121,14 +121,10 @@ export const previewTopologyResolveContract = previewTopologyOps
             .params((p) => p`/${p('serviceId', z.uuid())}`)
             .body(
                 z.object({
-                    environment: z
-                        .enum([
-                            'production',
-                            'staging',
-                            'preview',
-                            'development',
-                        ])
-                        .default('preview'),
+                    // Environments are free-form per project (`environments.name`),
+                    // so a fixed enum would refuse every custom env a preview
+                    // attaches to; `production` reuse is refused by the resolver.
+                    environment: z.string().min(1).default('preview'),
                     pullRequestNumber: z.number().int().positive().optional(),
                     branch: z.string().optional(),
                 })

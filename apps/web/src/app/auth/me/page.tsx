@@ -67,7 +67,7 @@ import {
     SecurityPostureCard,
 } from '@/components/account/security-cards'
 import { authClient, useSession } from '@/lib/auth'
-import { AuthDashboardSettingsAccount, AuthMe } from '@/routes'
+import { AuthDashboardSettingsAccount, AuthMe, AuthSignin } from '@/routes'
 
 import { AccountsSection } from './_components/accounts-section'
 
@@ -236,12 +236,24 @@ const ProfilePage: React.FC = () => {
                             <p className="text-muted-foreground">
                                 Please sign in to manage your profile
                             </p>
+                            <Button asChild className="mt-4" variant="outline">
+                                <AuthSignin.Link
+                                    search={{ redirectTo: AuthMe() }}
+                                >
+                                    Sign in
+                                </AuthSignin.Link>
+                            </Button>
                         </div>
                     </CardContent>
                 </Card>
             </div>
         )
     }
+
+    const twoFactorEnabled = Boolean(
+        (session.user as { twoFactorEnabled?: boolean } | undefined)
+            ?.twoFactorEnabled
+    )
 
     return (
         <div className="container mx-auto max-w-6xl px-4 py-8">
@@ -593,7 +605,9 @@ const ProfilePage: React.FC = () => {
                                     </div>
                                 </div>
 
-                                {/* Two-Factor Authentication */}
+                                {/* Two-factor enrolment lives in the Security tab
+                                (SecurityPostureCard), which owns the real
+                                password → authenticator → confirm flow. */}
                                 <div className="flex items-center justify-between rounded-lg border border-dashed p-4">
                                     <div className="flex items-center gap-3">
                                         <div className="bg-muted rounded-full p-2">
@@ -604,18 +618,21 @@ const ProfilePage: React.FC = () => {
                                                 Two-Factor Authentication
                                             </p>
                                             <p className="text-muted-foreground text-sm">
-                                                Not configured
+                                                {twoFactorEnabled
+                                                    ? 'Enabled'
+                                                    : 'Not enabled — enrol from the Security tab.'}
                                             </p>
                                         </div>
                                     </div>
-                                    <Button
-                                        variant="outline"
-                                        size="sm"
-                                        disabled
+                                    <Badge
+                                        variant={
+                                            twoFactorEnabled
+                                                ? 'default'
+                                                : 'outline'
+                                        }
                                     >
-                                        <Key className="mr-2 h-4 w-4" />
-                                        Enable
-                                    </Button>
+                                        {twoFactorEnabled ? 'On' : 'Off'}
+                                    </Badge>
                                 </div>
 
                                 {/* Info Box */}

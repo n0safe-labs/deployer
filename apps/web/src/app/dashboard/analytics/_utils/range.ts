@@ -59,6 +59,18 @@ export function coerceTimeRange(value: string | null): TimeRange {
         : '1d'
 }
 
+/**
+ * Deployment usage is bucketed per day, and its procedure accepts only day-sized
+ * windows. A sub-day range is answered with the last 24 hours; the card says so.
+ */
+export type DeploymentUsageRange = '1d' | '3d' | '7d' | '30d' | '90d'
+
+export function deploymentUsageRange(range: TimeRange): DeploymentUsageRange {
+    if (range === '1h' || range === '6h' || range === '12h') return '1d'
+    if (range === '1y') return '90d'
+    return range
+}
+
 const pad = (n: number): string => String(n).padStart(2, '0')
 const MONTHS = [
     'Jan',

@@ -11,9 +11,14 @@ import { DashboardServicePreviewsView } from './previews-view'
  * Service → Previews.
  *
  * Four caller-scoped reads build the surface: the service, its domain mappings
- * (the preview base), the project's latest deployments (the preview runs) and the
- * provisioned preview environments. All prefetched with the same
- * `queryOptions({ input })` the view's hooks use.
+ * (the preview base), the project's latest deployments (the preview runs and the
+ * status of each preview's backing deployment) and the provisioned preview
+ * environments. All prefetched with the same `queryOptions({ input })` the
+ * view's hooks use.
+ *
+ * GAP(preview-run): creating/re-running a preview on demand has no contract
+ * procedure yet (a sibling agent is adding the preview RUN contract). This
+ * screen shows, promotes, and never fabricates a preview that does not exist.
  */
 
 export default AuthDashboardProjectsProjectIdServicesServiceIdPreviews.Route(

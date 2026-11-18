@@ -111,7 +111,7 @@ describe('RegistriesService', () => {
             }),
             store()
         )
-        expect(created.host).toBe('index.docker.io')
+        expect(created.host).toBe('docker.io')
         expect(created).not.toHaveProperty('password')
     })
 
@@ -150,13 +150,62 @@ describe('RegistriesService', () => {
         ).resolves.toBeNull()
     })
 
-    it('ignores an inactive credential', async () => {
-        await expect(
-            run(
-                service.authForImage('ghcr.io/org/app:1'),
-                store({ list: () => Effect.succeed([row({ isActive: false })]) })
-            )
-        ).resolves.toBeNull()
+    it('fails instead of silently pulling anonymously from a disabled credential', async () => {
+        const exit = await Effect.runPromiseExit(
+            service
+                .authForImage('ghcr.io/org/app:1')
+                .pipe(
+                    Effect.provideService(
+                        RegistriesStore,
+                        store({
+                            list: () =>
+                                Effect.succeed([row({ isActive: false })]),
+                        })
+                    ),
+                    Effect.provideService(FleetDb, {} as never),
+                    Effect.provideService(DatabasePort, {} as never)
+                )
+        )
+        expect(Exit.isFailure(exit)).toBe(true)
+        if (Exit.isFailure(exit)) {
+            expect(String(exit.cause)).toContain('disabled')
+        }
+    })
+
+    it('authenticates the probe through the Bearer challenge', async () => {
+        const fetchSpy = vi
+            .spyOn(globalThis, 'fetch')
+            .mockImplementation(async (input, init) => {
+                const url = String(input)
+                const authorization =
+                    new Headers(init?.headers).get('authorization') ?? ''
+                if (url.includes('/token')) {
+                    return new Response(JSON.stringify({ token: 't' }), {
+                        status: 200,
+                    })
+                }
+                if (authorization.startsWith('Bearer ')) {
+                    return new Response(null, { status: 200 })
+                }
+                return new Response(null, {
+                    status: 401,
+                    headers: {
+                        'www-authenticate':
+                            'Bearer realm="https://ghcr.io/token",service="ghcr.io"',
+                    },
+                })
+            })
+        try {
+            const result = await run(service.checkConnection('r1'), store())
+            expect(result).toEqual({
+                reachable: true,
+                status: 200,
+                detail: null,
+            })
+            expect(fetchSpy).toHaveBeenCalledTimes(3)
+        } finally {
+            fetchSpy.mockRestore()
+        }
     })
 
     it('reports an unreachable registry instead of raising', async () => {

@@ -168,7 +168,7 @@ export type UserServiceShape = {
     ) => Effect.Effect<
         void,
         UserFailure,
-        Ambient | UserRepository | DatabasePort | StepUpService
+        Ambient | UserRepository | DatabasePort | StepUpService | AuditService
     >
     readonly delete: (
         id: string
@@ -558,6 +558,8 @@ function makeUserService(
                 : yield* users.update(id, next)
 
             const audit = yield* AuditService
+            const emailChanged =
+                next.email !== undefined && next.email !== current.email
             if (banChanged) {
                 yield* audit.record({
                     action: next.banned === true ? 'ban' : 'unban',
@@ -565,11 +567,21 @@ function makeUserService(
                     targetId: id,
                 })
             }
-            if (next.email !== undefined && next.email !== current.email) {
+            if (emailChanged) {
                 yield* audit.record({
                     action: 'email-change',
                     actorId: actor.userId,
                     targetId: id,
+                })
+            }
+            // A profile edit that touches neither the ban nor the address still mutated a row: name,
+            // image, verification. Without this it was the one user write with no audit entry.
+            if (!banChanged && !emailChanged) {
+                yield* audit.record({
+                    action: 'user-updated',
+                    actorId: actor.userId,
+                    targetId: id,
+                    detail: { fields: Object.keys(next) },
                 })
             }
 
@@ -765,6 +777,14 @@ function makeUserService(
             })
 
             yield* users.revokeCredentials(id)
+
+            const audit = yield* AuditService
+            yield* audit.record({
+                action: 'session-revoked',
+                actorId: actor.userId,
+                targetId: id,
+                detail: { all: true },
+            })
         }),
 
         delete: Effect.fn('UserService.delete')(function* (id) {

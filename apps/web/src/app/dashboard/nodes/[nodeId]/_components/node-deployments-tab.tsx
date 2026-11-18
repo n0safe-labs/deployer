@@ -2,6 +2,7 @@
 
 import { ArrowRight, Rocket } from 'lucide-react'
 
+import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import {
     Card,
     CardContent,
@@ -35,8 +36,14 @@ export interface DeploymentRow {
 
 export function NodeDeploymentsTab({
     deployments,
+    isLoading = false,
+    isError = false,
+    onRetry,
 }: {
     deployments: readonly DeploymentRow[]
+    isLoading?: boolean
+    isError?: boolean
+    onRetry?: () => void
 }) {
     return (
         <Card>
@@ -52,7 +59,26 @@ export function NodeDeploymentsTab({
                 </CardDescription>
             </CardHeader>
             <CardContent>
-                {deployments.length === 0 ? (
+                {isError ? (
+                    <p role="status" className="text-muted-foreground text-sm">
+                        This node&apos;s deployments could not be read, so the
+                        list is unknown — not empty.{' '}
+                        {onRetry ? (
+                            <Button
+                                variant="link"
+                                size="sm"
+                                className="h-auto p-0"
+                                onClick={onRetry}
+                            >
+                                Retry
+                            </Button>
+                        ) : null}
+                    </p>
+                ) : isLoading ? (
+                    <p className="text-muted-foreground text-sm">
+                        Loading deployments…
+                    </p>
+                ) : deployments.length === 0 ? (
                     <EmptyState
                         icon={Rocket}
                         title="No deployments on this node yet"

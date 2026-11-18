@@ -21,12 +21,11 @@ export const listUsersSchema = z.object({
 })
 
 /**
- * Ban user schema - Better Auth expects flat object
+ * Ban user schema - the identity procedure takes only the flag; reason and
+ * expiry are not part of the contract.
  */
 export const banUserSchema = z.object({
     userId: z.string().min(1, 'User ID is required'),
-    banReason: z.string().optional(),
-    banExpiresIn: z.number().int().positive().optional(),
 })
 
 /**

@@ -3,7 +3,13 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import { Context, Effect } from 'effect'
 
 import type { TemplateListInput } from '@deployer/bff-contracts'
+import {
+    appTemplateConfigSchema,
+    databaseTemplateConfigSchema,
+} from '@deployer/contracts-entities'
 import type {
+    AppTemplateConfig,
+    DatabaseTemplateConfig,
     DeploymentTemplate,
     TemplateCompatibilityValidationInput,
     TemplateCompatibilityValidationResult,
@@ -30,6 +36,8 @@ import {
 } from '@deployer/runtime-contracts'
 import { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
 import { ServiceClient } from '@deployer/shared/server'
+
+import { ProjectDb } from '@project/core/database/project-db'
 
 import { forwardedAuthHeaders } from '@/modules/network/forwarded-auth'
 import {
@@ -74,19 +82,61 @@ function isInstallable(
     return template.kind === 'app' || template.kind === 'database'
 }
 
-type AppConfig = {
-    image?: string
-    port?: number
-    env?: Record<string, string>
-    generatedSecrets?: Record<string, 'password' | 'hex32' | 'uuid'>
+type InstallConfig =
+    | { readonly kind: 'app'; readonly config: AppTemplateConfig }
+    | { readonly kind: 'database'; readonly config: DatabaseTemplateConfig }
+
+/** A stored config that no longer matches its kind schema is a refusal, not a crash. */
+function configInvalid(
+    template: DeploymentTemplate,
+    error: {
+        readonly issues: readonly { path: PropertyKey[]; message: string }[]
+    }
+): ProjectInvalid {
+    const details = error.issues.map((entry) => {
+        const path = entry.path.map((part) => String(part)).join('.')
+        return path.length > 0 ? `${path}: ${entry.message}` : entry.message
+    })
+    return new ProjectInvalid({
+        reason: `Template "${template.key}" (${template.kind}) has an invalid config: ${details.join('; ')}`,
+    })
 }
 
-type DatabaseConfig = {
-    engine?: 'postgres' | 'mysql' | 'mariadb' | 'mongodb' | 'redis'
-    image?: string
-    port?: number
-    databaseName?: string
-    username?: string
+/** Which rows install must create, from the template's declared config. */
+function installConfig(
+    template: DeploymentTemplate
+): Effect.Effect<InstallConfig, ProjectInvalid> {
+    return Effect.suspend((): Effect.Effect<InstallConfig, ProjectInvalid> => {
+        if (template.kind === 'database') {
+            const parsed = databaseTemplateConfigSchema.safeParse(template.config)
+            return parsed.success
+                ? Effect.succeed({ kind: 'database', config: parsed.data })
+                : Effect.fail(configInvalid(template, parsed.error))
+        }
+        const parsed = appTemplateConfigSchema.safeParse(template.config)
+        return parsed.success
+            ? Effect.succeed({ kind: 'app', config: parsed.data })
+            : Effect.fail(configInvalid(template, parsed.error))
+    })
+}
+
+/**
+ * `volumeMounts` in the form the deploy resolver reads.
+ *
+ * The mount is emitted unnamed on purpose: a template-level `volume` name would
+ * be shared by every install of that template, so the runtime derives a stable
+ * name from the created service id instead (`stableVolumeName`).
+ */
+function templateVolumeMounts(
+    mounts: readonly {
+        readonly volume: string
+        readonly target: string
+        readonly readOnly: boolean
+    }[]
+): string[] {
+    return mounts.map((mount) =>
+        mount.readOnly ? `${mount.target}:ro` : mount.target
+    )
 }
 
 /**
@@ -95,8 +145,9 @@ type DatabaseConfig = {
  * Install is the point of the feature: it creates a real project, environment
  * and service through the existing use cases, then provisions a managed
  * database on the runtime (FEAT-006) or triggers the existing deployment
- * runner. A provisioning failure removes the service row it created, so an
- * install never leaves a half-row behind.
+ * runner. The environment, service, link and installation commit in ONE
+ * transaction; the runtime call runs after it, and a failure removes those
+ * rows again (and the project when this install created it).
  */
 export class TemplateServiceImpl {
     // ── Catalogue / CRUD ────────────────────────────────────────────────────
@@ -269,9 +320,20 @@ export class TemplateServiceImpl {
     resolveSet(input: TemplateSetResolveInput) {
         return Effect.gen({ self: this }, function* () {
             const byKind: TemplateSetResolveResult['byKind'] = {}
-            for (const kind of Object.keys(
-                input.byKind
-            ) as (keyof typeof input.byKind)[]) {
+            const kinds = (
+                Object.keys(input.byKind) as (keyof typeof input.byKind)[]
+            ).filter((kind) => input.byKind[kind] !== undefined)
+            const issues: TemplateSetResolveResult['issues'] = []
+            if (kinds.length === 0) {
+                issues.push({
+                    code: 'template.set.empty',
+                    message:
+                        'The set names no kind to resolve; pass at least one chain under byKind',
+                    severity: 'error',
+                    path: ['byKind'],
+                })
+            }
+            for (const kind of kinds) {
                 const chain = input.byKind[kind]
                 if (chain === undefined) continue
                 const result = yield* this.resolve({
@@ -281,13 +343,12 @@ export class TemplateServiceImpl {
                     strict: input.strict,
                 })
                 ;(byKind as Record<string, unknown>)[kind] = result
+                issues.push(...result.issues)
             }
-            const resolvedKinds = Object.values(byKind) as TemplateSetResolveResult['byKind'][keyof TemplateSetResolveResult['byKind']][]
-            const issues = resolvedKinds.flatMap(
-                (result) => result?.issues ?? []
-            )
             return {
-                resolved: resolvedKinds.every((result) => result?.resolved),
+                resolved:
+                    kinds.length > 0 &&
+                    kinds.every((kind) => byKind[kind]?.resolved === true),
                 byKind,
                 issues,
             }
@@ -310,6 +371,7 @@ export class TemplateServiceImpl {
             toVersion: input.targetVersion,
             direction: input.direction,
             config: input.sourceConfig,
+            kind: input.kind,
         })
         return {
             canMigrate: preview.canMigrate,
@@ -343,7 +405,26 @@ export class TemplateServiceImpl {
                     })
                 )
             }
-            const preview = this.previewVersionMigration(input)
+            if (template.kind !== input.kind) {
+                return yield* Effect.fail(
+                    new ProjectInvalid({
+                        reason: `Template is a ${template.kind}, not a ${input.kind}; the transform was built for another kind`,
+                    })
+                )
+            }
+            if (template.version !== input.sourceVersion) {
+                return yield* Effect.fail(
+                    new ProjectInvalid({
+                        reason: `Template is at ${template.version}, not the source version ${input.sourceVersion}; preview the migration against the stored version`,
+                    })
+                )
+            }
+            // The transform runs against what is STORED, not against a caller echo:
+            // the row is what an install reads.
+            const preview = this.previewVersionMigration({
+                ...input,
+                sourceConfig: template.config,
+            })
             const result: TemplateVersionMigrationApplyResult = {
                 applied: false,
                 dryRun: input.dryRun,
@@ -396,6 +477,7 @@ export class TemplateServiceImpl {
             const serviceService = yield* ServiceService
             const access = yield* ProjectAccessService
             const clients = yield* ServiceClient
+            const database = yield* ProjectDb
 
             const template = yield* store.findById(input.templateId)
             if (template === null)
@@ -413,6 +495,8 @@ export class TemplateServiceImpl {
                 )
             }
 
+            const declared = yield* installConfig(template)
+
             if (input.projectId !== undefined) {
                 yield* access.assertProjectAccess(input.projectId, requesterId, [
                     'owner',
@@ -420,16 +504,20 @@ export class TemplateServiceImpl {
                 ])
             }
 
-            const project =
-                input.projectId !== undefined
-                    ? yield* projects.findById(input.projectId)
-                    : yield* projectService.createProject({
-                          name:
-                              input.projectName ??
-                              input.name ??
-                              `${template.name} install`,
-                          ownerId: requesterId,
-                      })
+            // The project is created first, outside the install transaction, because
+            // the service use case proves access against it on a separate connection.
+            // A failed install deletes it again (below), so nothing is left behind.
+            const requestedProjectId = input.projectId
+            const projectWasCreated = requestedProjectId === undefined
+            const project = projectWasCreated
+                ? yield* projectService.createProject({
+                      name:
+                          input.projectName ??
+                          input.name ??
+                          `${template.name} install`,
+                      ownerId: requesterId,
+                  })
+                : yield* projects.findById(requestedProjectId)
             if (project === null)
                 return yield* Effect.fail(
                     new ResourceNotFound({
@@ -438,51 +526,33 @@ export class TemplateServiceImpl {
                     })
                 )
 
-            const environments = yield* projects.findEnvironmentsByProject(
-                project.id
-            )
-            const environment =
-                environments.find(
-                    (candidate) => candidate.name === input.environment
-                ) ??
-                (yield* projects.createEnvironment({
-                    projectId: project.id,
-                    name: input.environment,
-                    kind:
-                        input.environment === 'preview' ? 'preview' : 'stable',
-                    type: input.environment,
-                    createdBy: requesterId,
-                }))
-
             const name = input.name ?? template.key
-            const appConfig = template.config as AppConfig
-            const dbConfig = template.config as DatabaseConfig
             const env: Record<string, string> = {
-                ...(template.kind === 'app' ? (appConfig.env ?? {}) : {}),
+                ...(declared.kind === 'app' ? declared.config.env : {}),
                 ...input.env,
             }
-            if (template.kind === 'app') {
+            if (declared.kind === 'app') {
                 for (const [key, generator] of Object.entries(
-                    appConfig.generatedSecrets ?? {}
+                    declared.config.generatedSecrets
                 )) {
                     env[key] = secretFor(generator)
                 }
             }
 
             const create: ServiceCreateInput =
-                template.kind === 'database'
+                declared.kind === 'database'
                     ? {
                           projectId: project.id,
                           name,
                           type: 'database',
                           providerId: 'manual',
                           builderId: 'manual',
-                          port: dbConfig.port,
+                          port: declared.config.port,
                           environmentVariables: env,
                           metadata: {
                               templateId: template.id,
                               templateKey: template.key,
-                              engine: dbConfig.engine,
+                              engine: declared.config.engine,
                           },
                       }
                     : {
@@ -491,44 +561,104 @@ export class TemplateServiceImpl {
                           type: 'application',
                           providerId: 'container-registry',
                           builderId: 'manual',
-                          port: appConfig.port,
+                          port: declared.config.port,
                           providerConfig: {
-                              sourceUrl: appConfig.image ?? name,
+                              sourceUrl: declared.config.image,
                               branch: 'main',
                               rootPath: '/',
                               buildContext: '.',
-                              image: appConfig.image,
+                              image: declared.config.image,
                               autoSyncEnabled: false,
                               webhookEnabled: false,
                               authSecretRef: 'none',
                           },
+                          builderConfig: {
+                              strategy: 'rolling',
+                              networkMode: 'bridge',
+                              gracefulShutdownSeconds: 30,
+                              ports: [],
+                              secretRefs: [],
+                              volumeMounts: templateVolumeMounts(
+                                  declared.config.mounts
+                              ),
+                              args: declared.config.args,
+                              ...(declared.config.command.length > 0
+                                  ? {
+                                        startCommand:
+                                            declared.config.command.join(' '),
+                                    }
+                                  : {}),
+                          },
                           environmentVariables: env,
+                          // The installer generated these: they must be marked
+                          // secret or the read seam would return them in clear.
+                          secretEnvironmentVariables: Object.keys(
+                              declared.config.generatedSecrets
+                          ),
                           metadata: {
                               templateId: template.id,
                               templateKey: template.key,
                           },
                       }
 
-            const service = yield* serviceService.createService(
-                create,
-                requesterId
-            )
-            yield* projects.upsertServiceEnvironmentLink({
-                serviceId: service.id,
-                environmentId: environment.id,
-                isEnabled: true,
-            })
+            // Rows and the installation record commit in ONE transaction. The
+            // runtime call runs AFTER it: the runtime service reads the service row
+            // on its own connection, so an uncommitted row would be invisible (and
+            // the managed-database FK would not see it). A failed runtime call
+            // removes exactly what the install created.
+            const { installation, serviceId } = yield* database
+                .transaction(
+                    Effect.gen(function* () {
+                        const environments =
+                            yield* projects.findEnvironmentsByProject(
+                                project.id
+                            )
+                        const environment =
+                            environments.find(
+                                (candidate) =>
+                                    candidate.name === input.environment
+                            ) ??
+                            (yield* projects.createEnvironment({
+                                projectId: project.id,
+                                name: input.environment,
+                                kind:
+                                    input.environment === 'preview'
+                                        ? 'preview'
+                                        : 'stable',
+                                type: input.environment,
+                                createdBy: requesterId,
+                            }))
+
+                        const service = yield* serviceService.createService(
+                            create,
+                            requesterId
+                        )
+                        yield* projects.upsertServiceEnvironmentLink({
+                            serviceId: service.id,
+                            environmentId: environment.id,
+                            isEnabled: true,
+                        })
+                        const installation = yield* store.createInstallation({
+                            template,
+                            install: input,
+                            projectId: project.id,
+                            environmentId: environment.id,
+                            serviceId: service.id,
+                            createdBy: requesterId,
+                        })
+                        return { installation, serviceId: service.id }
+                    })
+                )
+                .pipe(
+                    Effect.onError(() =>
+                        projectWasCreated
+                            ? Effect.ignore(projects.delete(project.id))
+                            : Effect.void
+                    )
+                )
 
             const provision = Effect.gen(function* () {
-                if (template.kind === 'database') {
-                    if (dbConfig.engine === undefined) {
-                        return yield* Effect.fail(
-                            new ProjectInvalid({
-                                reason: 'The database template names no engine',
-                            })
-                        )
-                    }
-                    const engine = dbConfig.engine
+                if (declared.kind === 'database') {
                     const headers = yield* forwardedAuthHeaders()
                     yield* Effect.tryPromise({
                         try: () =>
@@ -540,12 +670,14 @@ export class TemplateServiceImpl {
                                 )
                                 .create({
                                     projectId: project.id,
-                                    serviceId: service.id,
+                                    serviceId,
                                     name,
-                                    engine,
-                                    image: dbConfig.image,
-                                    databaseName: dbConfig.databaseName,
-                                    username: dbConfig.username,
+                                    engine: declared.config.engine,
+                                    image: declared.config.image,
+                                    databaseName: declared.config.databaseName,
+                                    username: declared.config.username,
+                                    publicPortTimeoutSeconds:
+                                        input.publicPortTimeoutSeconds,
                                 }),
                         catch: (cause) =>
                             new ProjectInvalid({
@@ -569,7 +701,7 @@ export class TemplateServiceImpl {
                                 () => headers
                             )
                             .trigger({
-                                serviceId: service.id,
+                                serviceId,
                                 environment: input.environment,
                             }),
                     catch: (cause) =>
@@ -585,24 +717,19 @@ export class TemplateServiceImpl {
             })
 
             const deploymentId = yield* provision.pipe(
-                Effect.catch((failure) =>
-                    services
-                        .delete(service.id)
-                        .pipe(
-                            Effect.ignore,
-                            Effect.flatMap(() => Effect.fail(failure))
-                        )
+                Effect.onError(() =>
+                    Effect.ignore(
+                        Effect.gen(function* () {
+                            yield* services.delete(serviceId)
+                            yield* store.deleteInstallation(installation.id)
+                            if (projectWasCreated) {
+                                yield* projects.delete(project.id)
+                            }
+                        })
+                    )
                 )
             )
 
-            const installation = yield* store.createInstallation({
-                template,
-                install: input,
-                projectId: project.id,
-                environmentId: environment.id,
-                serviceId: service.id,
-                createdBy: requesterId,
-            })
             return deploymentId === null
                 ? installation
                 : yield* store.markInstallationDeployment(

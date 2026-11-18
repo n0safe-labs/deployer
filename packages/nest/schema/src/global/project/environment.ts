@@ -26,7 +26,7 @@ import {
 } from '@deployer/nest-schema/global/project/deployment'
 import { zodEnumToPgEnumValues } from '@deployer/nest-schema/global/utils/zod-enum'
 
-import { encryptedText } from '../../codecs/codec-registry'
+import { encryptedJson, encryptedText } from '../../codecs/codec-registry'
 // Environment kinds (the primitive TYPE: stable | preview | ephemeral)
 export const environmentKindEnum = pgEnum('environment_kind', [
     ...zodEnumToPgEnumValues(environmentKindSchema),
@@ -247,7 +247,7 @@ export const environmentVariables = pgTable('environment_variables', {
     template: text('template'), // Template with ${} placeholders for dynamic variables
     resolutionStatus:
         variableResolutionStatusEnum('resolution_status').default('resolved'),
-    resolvedValue: text('resolved_value'), // Resolved value for dynamic variables
+    resolvedValue: encryptedText('resolved_value'), // Resolved value for dynamic variables — a secret too, so sealed like `value`.
     resolutionError: text('resolution_error'), // Error message if resolution fails
     lastResolved: timestamp('last_resolved'),
     // Variable references for dependency tracking
@@ -323,8 +323,10 @@ export const variableTemplates = pgTable('variable_templates', {
     }),
     name: text('name').notNull(),
     description: text('description'),
-    // Template content
-    variables: jsonb('variables')
+    // Template content. Sealed as one document: a template may carry a
+    // defaultValue, and a secret in a variable template must not persist in
+    // clear (PROJ-008 / PROJ-020). The column stays jsonb.
+    variables: encryptedJson('variables')
         .$type<
             {
                 key: string

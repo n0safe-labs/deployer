@@ -16,11 +16,22 @@ import { DomainVerificationService } from '@deployer/shared/core/modules/domain/
 import { IngressLanesService } from '@deployer/shared/core/modules/platform-ingress/services/ingress-lanes.service'
 import {
     isReservedHost,
+    normalizeHost,
     reservedHosts,
 } from '@deployer/shared/core/modules/platform-ingress/services/reserved-hosts'
 import { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
 
+import { ProjectConflict } from '@/modules/project/domain/project.errors'
 import { toFailure, refuse } from '@/modules/project/project-effects'
+import {
+    orphanedRecordReason,
+    releaseServiceDnsRecords,
+} from '@/modules/service/services/service-network.service'
+
+import {
+    resyncProjectDomainRoutes,
+    resyncServiceRoutes,
+} from './resync-domain-routes'
 
 export type AddProjectDomainInput = {
     readonly projectId: string
@@ -51,9 +62,32 @@ function assertAccess(projectId: string, requesterId: string) {
 
 /** The project-domain use cases, composed as Effects over the shared tables. */
 export class DomainProjectServiceImpl {
-    addProjectDomain(input: AddProjectDomainInput, requesterId: string) {
+    /**
+     * One primary domain per project.
+     *
+     * `is_primary` has no partial unique index, so nothing in the database keeps two rows from claiming
+     * it; routing then picks whichever row was created first. Clearing the others is what makes the flag
+     * mean what the UI and `pickPrimary` read.
+     */
+    private clearOtherPrimaries(projectId: string, keepId: string) {
         return Effect.gen(function* () {
+            const domains = yield* ProjectDomainRepository
+            const others = (yield* refuse(
+                domains.findByProjectId(projectId)
+            )).filter((row) => row.id !== keepId && row.isPrimary)
+            yield* Effect.forEach(others, (row) =>
+                refuse(domains.update(row.id, { isPrimary: false }))
+            )
+        })
+    }
+
+    addProjectDomain(input: AddProjectDomainInput, requesterId: string) {
+        return Effect.gen({ self: this }, function* () {
             yield* assertAccess(input.projectId, requesterId)
+
+            // One spelling per host: DNS is case-insensitive, but the unique index and every lookup are
+            // not, so `Example.COM` would be a second row (and a second Host rule) for one name.
+            const domain = normalizeHost(input.domain)
 
             // A tenant may not claim a host the platform itself answers on (NET-006):
             // the ingress drops such routes, but rejecting the name here is what tells
@@ -64,24 +98,22 @@ export class DomainProjectServiceImpl {
                 current.private.domain,
                 current.public?.domain,
             ])
-            if (isReservedHost(input.domain, reserved)) {
+            if (isReservedHost(domain, reserved)) {
                 return yield* Effect.fail(
-                    toFailure(
-                        new DomainReservedHostError({ domain: input.domain })
-                    )
+                    toFailure(new DomainReservedHostError({ domain }))
                 )
             }
 
             const domains = yield* ProjectDomainRepository
             const existing = yield* refuse(
-                domains.findByProjectAndDomain(input.projectId, input.domain)
+                domains.findByProjectAndDomain(input.projectId, domain)
             )
             if (existing) {
                 return yield* Effect.fail(
                     toFailure(
                         new DomainAlreadyExistsError({
                             projectId: input.projectId,
-                            domain: input.domain,
+                            domain,
                         })
                     )
                 )
@@ -89,24 +121,27 @@ export class DomainProjectServiceImpl {
 
             const verification = yield* DomainVerificationService
             const verifiedElsewhere = yield* refuse(
-                domains.isVerifiedInOtherProject(input.domain, input.projectId)
+                domains.isVerifiedInOtherProject(domain, input.projectId)
             )
             if (verifiedElsewhere) {
                 return yield* Effect.fail(
                     toFailure(
                         new DomainAlreadyExistsError({
                             projectId: input.projectId,
-                            domain: input.domain,
+                            domain,
                         })
                     )
                 )
             }
 
-            const verificationToken = crypto.randomUUID().replace(/-/g, '')
+            // The service's own generator: the token carries the domain, so one minted for another
+            // domain can never be accepted here.
+            const verificationToken =
+                verification.generateVerificationToken(domain)
             const projectDomain = yield* refuse(
                 domains.create({
                     projectId: input.projectId,
-                    domain: input.domain,
+                    domain,
                     // Verification is TXT-only: one record, one verifier, one dialog.
                     verificationMethod: 'txt_record',
                     verificationToken,
@@ -116,13 +151,15 @@ export class DomainProjectServiceImpl {
                     isPrimary: input.isPrimary,
                 })
             )
+            if (projectDomain.isPrimary)
+                yield* this.clearOtherPrimaries(
+                    projectDomain.projectId,
+                    projectDomain.id
+                )
 
             // One source of truth: the verifier generates the instructions the dialog and the DNS form render.
             const verificationInstructions =
-                verification.getVerificationInstructions(
-                    input.domain,
-                    verificationToken
-                )
+                verification.getVerificationInstructions(domain, verificationToken)
 
             // Check immediately; a miss is retried by the sweep, so the operator never has to click Verify.
             yield* verification
@@ -130,7 +167,7 @@ export class DomainProjectServiceImpl {
                 .pipe(
                     Effect.catch((error) =>
                         Effect.logWarning(
-                            `Initial verification of ${input.domain} failed: ${error.message}`
+                            `Initial verification of ${domain} failed: ${error.message}`
                         )
                     )
                 )
@@ -249,7 +286,7 @@ export class DomainProjectServiceImpl {
     }
 
     updateProjectDomain(input: UpdateProjectDomainInput, requesterId: string) {
-        return Effect.gen(function* () {
+        return Effect.gen({ self: this }, function* () {
             const domains = yield* ProjectDomainRepository
 
             const projectDomain = yield* refuse(
@@ -286,6 +323,14 @@ export class DomainProjectServiceImpl {
                     )
                 )
             }
+            if (updated.isPrimary)
+                yield* this.clearOtherPrimaries(
+                    updated.projectId,
+                    updated.id
+                )
+
+            // A domain-wide edit is a routing change for every service mapped to it.
+            yield* resyncProjectDomainRoutes(updated)
 
             return DomainAdapter.toProjectDomainContract(updated)
         })
@@ -300,12 +345,24 @@ export class DomainProjectServiceImpl {
             yield* assertAccess(input.projectId, input.requesterId)
 
             const verification = yield* DomainVerificationService
-            return yield* refuse(
+            const result = yield* refuse(
                 verification.verifyProjectDomain(
                     input.projectId,
                     input.domainId
                 )
             )
+
+            // A verified domain is routeable: the services already mapped to it must agree now.
+            if (result.success) {
+                const domains = yield* ProjectDomainRepository
+                const projectDomain = yield* refuse(
+                    domains.findById(input.domainId)
+                )
+                if (projectDomain)
+                    yield* resyncProjectDomainRoutes(projectDomain)
+            }
+
+            return result
         })
     }
 
@@ -332,9 +389,37 @@ export class DomainProjectServiceImpl {
 
             yield* assertAccess(projectDomain.projectId, input.requesterId)
 
-            const affectedServices = yield* refuse(
-                mappings.countByProjectDomainId(input.domainId)
+            const affected = yield* refuse(
+                mappings.findByProjectDomainId(input.domainId)
             )
+            const affectedServices = affected.length
+
+            // Each mapping's provider record lives in the zone, not in the row the cascade
+            // removes; release them now or nothing can name them afterwards. An
+            // already-missing record is fine, one the provider refuses to delete is reported.
+            const orphans = yield* Effect.forEach(
+                [...new Set(affected.map((row) => row.serviceId))],
+                (serviceId) =>
+                    releaseServiceDnsRecords(
+                        serviceId,
+                        affected
+                            .filter((row) => row.serviceId === serviceId)
+                            .map((row) =>
+                                row.subdomain
+                                    ? `${row.subdomain}.${projectDomain.domain}`
+                                    : projectDomain.domain
+                            )
+                    ),
+                { concurrency: 1 }
+            ).pipe(Effect.map((groups) => groups.flat()))
+            if (orphans.length > 0) {
+                return yield* Effect.fail(
+                    new ProjectConflict({
+                        reason: orphanedRecordReason(orphans),
+                    })
+                )
+            }
+
             const deleted = yield* refuse(domains.delete(input.domainId))
             if (!deleted) {
                 return yield* Effect.fail(
@@ -345,6 +430,14 @@ export class DomainProjectServiceImpl {
                     )
                 )
             }
+
+            // The rows are gone and with them their mappings: retire the host rules they produced,
+            // or a deleted host keeps answering until the next deployment.
+            yield* Effect.forEach(
+                [...new Set(affected.map((row) => row.serviceId))],
+                (serviceId) =>
+                    resyncServiceRoutes(serviceId, projectDomain.domain)
+            )
 
             return {
                 success: true,

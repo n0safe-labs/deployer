@@ -23,6 +23,11 @@ export type BuildImageOptions = {
     readonly buildArgs?: Record<string, string>
     readonly onProgressLine?: (line: string) => void
     /**
+     * Credentials for the build's base-image pulls, sent as the engine's `X-Registry-Config`. A
+     * private `FROM` cannot be fetched anonymously, and the engine resolves each one by host.
+     */
+    readonly registryConfig?: Docker.RegistryConfig
+    /**
      * Images whose layers seed the build cache, in priority order (the Engine API's `cachefrom`).
      * Reusing the service's previous image tag is what makes a redeploy of a small change rebuild
      * only the changed layers instead of all of them.
@@ -130,6 +135,10 @@ class BuildImpl implements BuildShape {
                             : {}),
                         ...(options.cacheFrom && options.cacheFrom.length > 0
                             ? { cachefrom: JSON.stringify(options.cacheFrom) }
+                            : {}),
+                        ...(options.registryConfig &&
+                        Object.keys(options.registryConfig).length > 0
+                            ? { registryconfig: options.registryConfig }
                             : {}),
                         abortSignal: signal,
                     }

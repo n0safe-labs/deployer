@@ -1,7 +1,7 @@
 import { mkdir, open, unlink } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 
-import { Context, Effect } from 'effect'
+import { Context, Effect, Result } from 'effect'
 
 import type {
     DatabaseBackupExecution,
@@ -11,7 +11,12 @@ import { DockerEngine } from '@deployer/docker'
 import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
 
 import { RuntimeInvalid, RuntimeNotFound } from '../../../core/runtime.errors'
-import { nextCronRun, planRetention, sealBackup } from '../backup.rules'
+import {
+    backupChecksum,
+    nextCronRun,
+    planRetention,
+    sealBackup,
+} from '../backup.rules'
 import { databaseDumpCommand } from '../managed-database.rules'
 import { ManagedDatabaseStore } from '../repositories/managed-database.repository'
 
@@ -29,6 +34,10 @@ function backupRoot(): string {
 
 function artifactKey(databaseId: string, executionId: string): string {
     return join(databaseId, `${executionId}.dbk`)
+}
+
+function reasonOf(cause: unknown): string {
+    return cause instanceof Error ? cause.message : String(cause)
 }
 
 /** Encrypted, retention-enforced backups (FEAT-012). */
@@ -77,39 +86,60 @@ export class DatabaseBackupServiceImpl {
     }
 
     /**
-     * Run one backup. A dump that fails is recorded as a FAILED execution and
-     * returned, not thrown: the history is the place an operator looks.
+     * Run one backup. Everything after the execution row exists — finding the
+     * task, the secret, the dump, the encryption, the write — fails into the
+     * SAME handler, so no failure path leaves a row "running" and none reports
+     * success. The failed execution is returned, not thrown: the history is the
+     * place an operator looks.
      */
     runBackup(input: { databaseId: string; scheduleId?: string }) {
         return Effect.gen({ self: this }, function* () {
             const store = yield* ManagedDatabaseStore
+            const execution = yield* store.startExecution(input)
+
+            const produced = yield* this.produce(
+                input.databaseId,
+                execution.id
+            ).pipe(Effect.result)
+            if (Result.isFailure(produced)) {
+                return yield* store.finishExecution(execution.id, {
+                    status: 'failed',
+                    error: reasonOf(produced.failure),
+                })
+            }
+
+            // The new artifact is part of the retention decision: the list this
+            // reads holds the PREVIOUS successes only, so a count policy would
+            // keep one too many. The run that produced it is never pruned.
+            const prunedCount = yield* this.prune(
+                input.databaseId,
+                input.scheduleId,
+                { id: execution.id, ...produced.success }
+            ).pipe(Effect.catch(() => Effect.succeed(0)))
+
+            return yield* store.finishExecution(execution.id, {
+                status: 'succeeded',
+                ...produced.success,
+                prunedCount,
+            })
+        })
+    }
+
+    /** Dump, seal and write the artifact; what changed since the row was opened. */
+    private produce(databaseId: string, executionId: string) {
+        return Effect.gen(function* () {
             const docker = yield* DockerEngine
             const secretService = yield* PlatformSecret
             const dbService = yield* ManagedDatabaseService
 
-            const execution = yield* store.startExecution(input)
             const { database, containerId } =
-                yield* dbService.findRunningContainer(input.databaseId).pipe(
-                    Effect.catch((cause) =>
-                        Effect.gen(function* () {
-                            yield* store.finishExecution(execution.id, {
-                                status: 'failed',
-                                error:
-                                    cause instanceof Error
-                                        ? cause.message
-                                        : String(cause),
-                            })
-                            return yield* Effect.fail(cause)
-                        })
-                    )
-                )
-
+                yield* dbService.findRunningContainer(databaseId)
             const secret = yield* secretService
                 .get()
                 .pipe(
-                    Effect.catch(() => Effect.succeed(null)),
                     Effect.filterOrFail(
-                        (value): value is string => value !== null,
+                        (value): value is string =>
+                            value !== null && value.length > 0,
                         () =>
                             new RuntimeInvalid({
                                 reason: 'The platform secret is unavailable; refusing to write an unencrypted backup',
@@ -123,21 +153,13 @@ export class DatabaseBackupServiceImpl {
                     Effect.mapError(
                         (cause) =>
                             new RuntimeInvalid({
-                                reason: `The ${database.engine} dump failed: ${
-                                    cause instanceof Error
-                                        ? cause.message
-                                        : String(cause)
-                                }`,
+                                reason: `The ${database.engine} dump failed: ${reasonOf(cause)}`,
                             })
                     )
                 )
 
             const plaintext = Buffer.from(dump.output.trim(), 'base64')
             if (plaintext.length === 0) {
-                yield* store.finishExecution(execution.id, {
-                    status: 'failed',
-                    error: 'The dump command produced no output',
-                })
                 return yield* Effect.fail(
                     new RuntimeInvalid({
                         reason: 'The dump command produced no output',
@@ -145,8 +167,14 @@ export class DatabaseBackupServiceImpl {
                 )
             }
 
-            const sealed = sealBackup(plaintext, secret)
-            const storageKey = artifactKey(database.id, execution.id)
+            const sealed = yield* Effect.try({
+                try: () => sealBackup(plaintext, secret),
+                catch: (cause) =>
+                    new RuntimeInvalid({
+                        reason: `The artifact could not be sealed: ${reasonOf(cause)}`,
+                    }),
+            })
+            const storageKey = artifactKey(database.id, executionId)
             const target = join(backupRoot(), storageKey)
             yield* Effect.tryPromise({
                 try: async () => {
@@ -160,25 +188,24 @@ export class DatabaseBackupServiceImpl {
                 },
                 catch: (cause) =>
                     new RuntimeInvalid({
-                        reason: `The encrypted artifact could not be written: ${
-                            cause instanceof Error ? cause.message : String(cause)
-                        }`,
+                        reason: `The encrypted artifact could not be written: ${reasonOf(cause)}`,
                     }),
             })
 
-            const prunedCount = yield* this.prune(database.id, input.scheduleId)
-            const finished = yield* store.finishExecution(execution.id, {
-                status: 'succeeded',
+            return {
                 sizeBytes: sealed.length,
                 storageKey,
-                prunedCount,
-            })
-            return finished
+                checksum: backupChecksum(sealed),
+            }
         })
     }
 
     /** Retention across count, age and total size; artifacts and rows go together. */
-    private prune(databaseId: string, scheduleId?: string) {
+    private prune(
+        databaseId: string,
+        scheduleId: string | undefined,
+        current: { id: string; storageKey: string; sizeBytes: number }
+    ) {
         return Effect.gen(function* () {
             const store = yield* ManagedDatabaseStore
             const schedules = yield* store.listSchedules(databaseId)
@@ -194,15 +221,18 @@ export class DatabaseBackupServiceImpl {
 
             const artifacts = yield* store.succeededArtifacts(databaseId)
             const doomed = planRetention(
-                artifacts.map((artifact: DatabaseBackupExecution) => ({
-                    id: artifact.id,
-                    storageKey: artifact.storageKey,
-                    startedAt: artifact.startedAt,
-                    sizeBytes: artifact.sizeBytes,
-                })),
+                [
+                    ...artifacts.map((artifact: DatabaseBackupExecution) => ({
+                        id: artifact.id,
+                        storageKey: artifact.storageKey,
+                        startedAt: artifact.startedAt,
+                        sizeBytes: artifact.sizeBytes,
+                    })),
+                    { ...current, startedAt: new Date() },
+                ],
                 policy,
                 new Date()
-            )
+            ).filter((artifact) => artifact.id !== current.id)
             if (doomed.length === 0) return 0
 
             for (const artifact of doomed) {
@@ -224,16 +254,31 @@ export class DatabaseBackupServiceImpl {
             const now = new Date()
             const due = yield* store.dueSchedules(now)
             for (const schedule of due) {
+                // One broken schedule must not stall the others, and a failure
+                // to re-arm is retried on the next sweep.
                 yield* this.runBackup({
-                        databaseId: schedule.databaseId,
-                        scheduleId: schedule.id,
-                    })
-                    .pipe(Effect.ignore)
-                yield* store.markScheduleRun(
-                    schedule.id,
-                    now,
-                    nextCronRun(now, schedule.cron)
+                    databaseId: schedule.databaseId,
+                    scheduleId: schedule.id,
+                }).pipe(
+                    Effect.catchCause((cause) =>
+                        Effect.logWarning(
+                            `backup for database ${schedule.databaseId} failed: ${String(cause)}`
+                        )
+                    )
                 )
+                yield* store
+                    .markScheduleRun(
+                        schedule.id,
+                        now,
+                        nextCronRun(now, schedule.cron)
+                    )
+                    .pipe(
+                        Effect.catchCause((cause) =>
+                            Effect.logWarning(
+                                `backup schedule ${schedule.id} could not be re-armed: ${String(cause)}`
+                            )
+                        )
+                    )
             }
             return due.length
         })

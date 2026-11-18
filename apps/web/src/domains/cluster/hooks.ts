@@ -215,6 +215,16 @@ export function useRemoveClusterNode() {
     )
 }
 
+/**
+ * Remove dangling images on this engine (`CLUSTER-057`).
+ *
+ * `all: false` keeps every tagged, unreferenced image (rollback targets); the
+ * caller refetches the disk snapshot because that read is its own cache entry.
+ */
+export function usePruneImages() {
+    return useMutation(clusterEndpoints.pruneImages.mutationOptions({}))
+}
+
 export type ClusterNodeLifecycleAction =
     | 'drain'
     | 'activate'

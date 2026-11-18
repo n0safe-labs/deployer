@@ -55,7 +55,11 @@ export function ClusterSkeleton() {
 export function ClusterView() {
     const { data: snapshot, dataUpdatedAt: snapshotUpdatedAt } =
         useClusterSnapshotSuspense()
-    const { data: nodesData } = useClusterNodes({ includeDown: true })
+    const {
+        data: nodesData,
+        isError: nodesUnavailable,
+        refetch: refetchNodes,
+    } = useClusterNodes({ includeDown: true })
     const { data: master } = useClusterMaster()
     const { data: tasksData } = useClusterTasks()
 
@@ -71,6 +75,7 @@ export function ClusterView() {
             <ClusterSummary
                 snapshot={snapshot}
                 nodes={nodesData ?? []}
+                nodesUnavailable={nodesUnavailable}
                 master={master ?? undefined}
             />
 
@@ -78,6 +83,8 @@ export function ClusterView() {
             <ClusterNodesTable
                 nodes={nodesData ?? []}
                 tasks={tasksData ?? []}
+                unavailable={nodesUnavailable}
+                onRetryNodes={() => void refetchNodes()}
             />
 
             {/* Live fleet workloads — swarm services + tasks */}

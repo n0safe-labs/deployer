@@ -32,7 +32,10 @@ import {
     isDefinedORPCError,
     UNKNOWN_ORPC_ERROR_MESSAGE,
 } from '@/lib/orpc/typed-errors'
-import { AuthDashboardProjectsProjectIdEnvironments } from '@/routes'
+import {
+    AuthDashboardProjectsProjectIdConfigurationEnvironmentsEnvironmentId,
+    AuthDashboardProjectsProjectIdEnvironments,
+} from '@/routes'
 import { useParams } from '@/routes/hooks'
 
 import { ConfirmDialog } from '../../_components/ConfirmDialog'
@@ -213,6 +216,25 @@ export function DashboardProjectEnvironmentsView() {
         }
     }
 
+    const refreshEnvironmentStatus = async (env: ProjectEnvironment) => {
+        try {
+            const result = await refreshStatus.mutateAsync({
+                params: { id: projectId, environmentId: env.id },
+            })
+            if (!result.success) {
+                toast.error(`Status refresh did not complete: ${env.name}`)
+                return
+            }
+            toast.success(`Status refreshed: ${env.name}`, {
+                description: `Checked ${new Date(result.lastChecked).toLocaleString()} (${result.status})`,
+            })
+        } catch (err) {
+            toast.error('Failed to refresh status', {
+                description: errDescription(err),
+            })
+        }
+    }
+
     if (envsQuery.isLoading)
         return (
             <PageSkeleton
@@ -277,18 +299,7 @@ export function DashboardProjectEnvironmentsView() {
                         statusById={statusById}
                         refreshing={refreshStatus.isPending}
                         onRefreshStatus={(env) => {
-                            void refreshStatus
-                                .mutateAsync({
-                                    params: {
-                                        id: projectId,
-                                        environmentId: env.id,
-                                    },
-                                })
-                                .catch((err: unknown) => {
-                                    toast.error('Failed to refresh status', {
-                                        description: errDescription(err),
-                                    })
-                                })
+                            void refreshEnvironmentStatus(env)
                         }}
                         onEdit={(env) => {
                             setDialog({ kind: 'edit', env })
@@ -303,6 +314,21 @@ export function DashboardProjectEnvironmentsView() {
                             setDialog({ kind: 'create' })
                         }}
                     />
+                    {environments.length > 0 ? (
+                        <p className="text-muted-foreground mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+                            <span>Variables and details:</span>
+                            {environments.map((env) => (
+                                <AuthDashboardProjectsProjectIdConfigurationEnvironmentsEnvironmentId.Link
+                                    key={env.id}
+                                    projectId={projectId}
+                                    environmentId={env.id}
+                                    className="text-primary underline-offset-2 hover:underline"
+                                >
+                                    {env.name}
+                                </AuthDashboardProjectsProjectIdConfigurationEnvironmentsEnvironmentId.Link>
+                            ))}
+                        </p>
+                    ) : null}
                 </CardContent>
             </Card>
 

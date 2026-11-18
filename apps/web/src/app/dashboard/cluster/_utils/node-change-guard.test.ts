@@ -128,4 +128,26 @@ describe('lifecycleConfirmationFor', () => {
         expect(c.blocked).toBeUndefined()
         expect(c.consequence).toContain('Managers go from 3 to 2')
     })
+
+    it('asks for the node name and explains a refused removal', () => {
+        const all = [node('a'), node('b')]
+        const withTask = lifecycleConfirmationFor(
+            all[0]!,
+            'remove',
+            [task({ nodeId: 'a' })],
+            all
+        )
+        expect(withTask.requiresTypedName).toBe(true)
+        expect(withTask.requiredName).toBe('a')
+        expect(withTask.blocked).toBe(true)
+        expect(withTask.blockedReason).toMatch(/running task/)
+    })
+
+    it('allows removing a worker with no running tasks', () => {
+        const all = [node('a'), node('b', { swarmRole: 'worker' })]
+        const c = lifecycleConfirmationFor(all[1]!, 'remove', [], all)
+        expect(c.blocked).toBeUndefined()
+        expect(c.requiresTypedName).toBe(true)
+        expect(c.consequence).toContain('Managers stay at 1')
+    })
 })

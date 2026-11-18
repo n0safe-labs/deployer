@@ -2,6 +2,7 @@ import type {
     PreviewSourceTemplate,
     PreviewDatabaseStrategy,
 } from '@deployer/contracts-entities'
+import type { ServiceDependencyTargetConfig } from '@deployer/project-contracts/modules/service/dependencies/shared'
 import type { ResolvedPreviewNode } from '@deployer/project-contracts/modules/service/preview-topology/resolve'
 
 /**
@@ -48,6 +49,12 @@ export type TopologyDependencyEdge = {
     serviceId: string
     dependsOnServiceId: string
     isRequired: boolean
+    /**
+     * PROJ-164 per-EDGE policy (`service_dependencies.target_config`). It is
+     * declared by this consumer, so it beats the dependency's own template; a
+     * plain `shared` is the schema default and therefore defers to it.
+     */
+    targetConfig?: ServiceDependencyTargetConfig
 }
 
 export type TopologyResolveInput = {
@@ -132,7 +139,8 @@ export function resolvePreviewTopology(
                     resolution,
                     edge,
                     depth,
-                    path
+                    path,
+                    serviceId
                 )
             }
 
@@ -140,6 +148,24 @@ export function resolvePreviewTopology(
                 if (visited.has(linked.serviceId)) continue
                 visited.add(linked.serviceId)
                 const linkedService = ctx.services.get(linked.serviceId)
+                /**
+                 * `mode: 'inherit'` (the default) follows the LINKED service's own
+                 * preview template; it is not an implicit `isolated`. A service
+                 * whose policy is `staging`/`shared` must stay reused when another
+                 * service links it, or a preview silently creates a copy of a
+                 * resource that policy says to reuse.
+                 */
+                const inherited =
+                    linked.mode === 'inherit'
+                        ? linkedService?.preview?.backendResolution
+                        : undefined
+                const mode = inherited?.mode ?? linked.mode
+                const database = databaseOf(
+                    linked.database ??
+                        (inherited && 'database' in inherited
+                            ? inherited.database
+                            : undefined)
+                )
                 const child: ResolvedPreviewNode = {
                     serviceId: linked.serviceId,
                     serviceName: linkedService?.name ?? linked.serviceId,
@@ -147,20 +173,26 @@ export function resolvePreviewTopology(
                     depth: depth + 1,
                     path: `${path}/linked:${linked.serviceId}`,
                     teardown: 'preview',
-                    reason: `Declared linked service (mode: ${linked.mode ?? 'inherit'})`,
+                    reason: `Declared linked service (mode: ${mode})`,
                 }
                 if (linked.envVar) {
                     child.envVar = linked.envVar
                     child.consumerServiceId = serviceId
                 }
-                const database = databaseOf(linked.database)
                 if (database) child.database = database
 
-                switch (linked.mode) {
+                switch (mode) {
                     case 'shared':
                         child.resolution = 'shared'
                         child.teardown = 'none'
-                        child.targetServiceId = linked.serviceId
+                        child.targetServiceId =
+                            (inherited && 'targetServiceId' in inherited
+                                ? inherited.targetServiceId
+                                : undefined) ?? linked.serviceId
+                        if (inherited && 'targetEnvironment' in inherited) {
+                            child.targetEnvironment =
+                                inherited.targetEnvironment
+                        }
                         child.reason = `Linked service reuses the long-lived instance of "${child.serviceName}"`
                         break
                     case 'staging':
@@ -170,8 +202,7 @@ export function resolvePreviewTopology(
                         child.reason = `Linked service reuses "${child.serviceName}" in staging`
                         break
                     case 'isolated':
-                    case 'inherit':
-                        child.reason = `Linked service created for this preview (mode: ${linked.mode})`
+                        child.reason = 'Linked service created for this preview (mode: isolated)'
                         break
                     case 'ephemeral':
                         child.resolution = 'ephemeral'
@@ -179,29 +210,63 @@ export function resolvePreviewTopology(
                         child.reason =
                             'Linked service created per run and destroyed with it'
                         break
-                    case 'external':
+                    case 'external': {
+                        const url =
+                            (inherited && 'url' in inherited
+                                ? inherited.url
+                                : undefined) ?? linked.externalUrl
                         child.resolution = 'external'
                         child.teardown = 'none'
-                        child.externalUrl = linked.externalUrl
-                        if (linked.credentialRef) {
-                            child.externalCredentialRef = linked.credentialRef
+                        child.externalUrl = url
+                        const credentialRef =
+                            (inherited && 'credentialRef' in inherited
+                                ? inherited.credentialRef
+                                : undefined) ?? linked.credentialRef
+                        if (credentialRef) {
+                            child.externalCredentialRef = credentialRef
                         }
-                        child.reason = `Linked service is external (${linked.externalUrl ?? 'url not set'})`
+                        child.reason = `Linked service is external (${url ?? 'url not set'})`
                         break
+                    }
                     case 'mock':
                         child.resolution = 'mock'
                         child.teardown = 'none'
-                        child.mockRef = linked.mockRef
+                        child.mockRef =
+                            (inherited && 'mockRef' in inherited
+                                ? inherited.mockRef
+                                : undefined) ?? linked.mockRef
                         child.reason = 'Linked service replaced by mock'
                         break
-                    case 'fixed':
+                    case 'fixed': {
+                        const fixedEnvironment =
+                            (inherited && 'targetEnvironment' in inherited
+                                ? inherited.targetEnvironment
+                                : undefined) ?? linked.fixedEnvironment
                         child.resolution = 'fixed'
                         child.teardown = 'none'
-                        if (linked.fixedEnvironment) {
-                            child.targetEnvironment = linked.fixedEnvironment
-                            child.reason = `Linked service pinned to ${linked.fixedEnvironment}`
+                        if (fixedEnvironment) {
+                            child.targetEnvironment = fixedEnvironment
+                            child.reason = `Linked service pinned to ${fixedEnvironment}`
                         }
                         break
+                    }
+                    case 'derive': {
+                        const derived =
+                            ctx.input[
+                                (inherited && 'fromInputKey' in inherited
+                                    ? inherited.fromInputKey
+                                    : '') as keyof TopologyResolveInput
+                            ] ??
+                            (inherited && 'fallbackEnvironment' in inherited
+                                ? inherited.fallbackEnvironment
+                                : undefined)
+                        child.resolution = 'derive'
+                        child.teardown = 'none'
+                        if (derived !== undefined) {
+                            child.targetEnvironment = String(derived)
+                        }
+                        break
+                    }
                 }
                 emit(child)
             }
@@ -215,7 +280,9 @@ export function resolvePreviewTopology(
         >['backendResolution'],
         edge: TopologyDependencyEdge,
         depth: number,
-        path: string
+        path: string,
+        /** The service whose dependency this is: the consumer a link is injected into. */
+        consumerId: string
     ): void => {
         const dep = ctx.services.get(depId)
         // A dependency may declare its own resolution; otherwise the consumer's applies.
@@ -229,7 +296,8 @@ export function resolvePreviewTopology(
             kind: 'isolated' | 'ephemeral',
             teardown: 'preview' | 'run',
             reason: string,
-            database?: ResolvedPreviewNode['database']
+            database?: ResolvedPreviewNode['database'],
+            envVar?: string
         ): void => {
             const before = nodes.length
             resolveNode(depId, 'linked-preview', childDepth, childPath)
@@ -238,7 +306,82 @@ export function resolvePreviewTopology(
             emitted.resolution = kind
             emitted.teardown = teardown
             if (database) emitted.database = database
+            if (envVar) {
+                emitted.envVar = envVar
+                emitted.consumerServiceId = consumerId
+            }
             emitted.reason = `${reason} (${edge.isRequired ? 'required' : 'optional'} dep)`
+        }
+
+        /**
+         * PROJ-164: an edge that declares a non-default policy decides this hop.
+         * `shared` is the stored default, so it cannot be distinguished from an
+         * unset edge and falls through to the dependency's own template.
+         */
+        const edgeConfig = edge.targetConfig
+        if (edgeConfig && edgeConfig.mode !== 'shared') {
+            const database = databaseOfSeed(edgeConfig.seed)
+            const envVar = Object.keys(edgeConfig.link)[0]
+            const name = dep?.name ?? depId
+            switch (edgeConfig.mode) {
+                case 'staging':
+                    emit({
+                        serviceId: depId,
+                        serviceName: name,
+                        resolution: 'staging',
+                        targetEnvironment: edgeConfig.environment ?? 'staging',
+                        ...(envVar
+                            ? { envVar, consumerServiceId: consumerId }
+                            : {}),
+                        ...(database ? { database } : {}),
+                        teardown: 'none',
+                        depth: childDepth,
+                        path: childPath,
+                        reason: `Edge reuses "${name}" in ${edgeConfig.environment ?? 'staging'} — no new instance`,
+                    })
+                    return
+                case 'external': {
+                    const backend = dep?.preview?.backendResolution
+                    emit({
+                        serviceId: depId,
+                        serviceName: name,
+                        resolution: 'external',
+                        ...(backend?.mode === 'external'
+                            ? { externalUrl: backend.url }
+                            : {}),
+                        ...(backend?.mode === 'external' &&
+                        backend.credentialRef
+                            ? { externalCredentialRef: backend.credentialRef }
+                            : {}),
+                        ...(envVar
+                            ? { envVar, consumerServiceId: consumerId }
+                            : {}),
+                        teardown: 'none',
+                        depth: childDepth,
+                        path: childPath,
+                        reason: `Edge links "${name}" outside the platform — nothing is created`,
+                    })
+                    return
+                }
+                case 'ephemeral':
+                    recurse(
+                        'ephemeral',
+                        'run',
+                        `Edge creates "${name}" per run and destroys it with the run`,
+                        database,
+                        envVar
+                    )
+                    return
+                case 'isolated':
+                    recurse(
+                        'isolated',
+                        'preview',
+                        `Edge creates "${name}" for this preview`,
+                        database,
+                        envVar
+                    )
+                    return
+            }
         }
 
         // Default: isolated per preview (recurse into the dep's own subtree).
@@ -403,5 +546,16 @@ function databaseOf(
         ...(strategy.seed.kind === 'backup' && strategy.seed.backupId
             ? { backupId: strategy.seed.backupId }
             : {}),
+    }
+}
+
+/** An edge's `seed` names the data a created database starts from. */
+function databaseOfSeed(
+    seed: ServiceDependencyTargetConfig['seed']
+): ResolvedPreviewNode['database'] {
+    if (seed === 'none') return undefined
+    return {
+        mode: 'seeded',
+        seedKind: seed === 'schema' ? 'schema' : 'backup',
     }
 }

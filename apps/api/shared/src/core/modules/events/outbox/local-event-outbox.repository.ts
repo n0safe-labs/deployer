@@ -22,6 +22,15 @@ export type { OutboxRow }
 /** How long a claimant owns a row before another dispatcher may take it. */
 const CLAIM_LEASE_MS = 30_000
 
+/**
+ * The claim is still this dispatcher's: `dispatching` and unexpired.
+ *
+ * Every write that ENDS a claim (sent, retry, dead-letter) carries this predicate, so a dispatcher whose lease expired
+ * mid-batch — a slow consumer, a stalled process — cannot overwrite the row the next claimant now owns. That is what
+ * keeps a partial batch from being committed (and notified) twice.
+ */
+const heldByUnexpiredLease = sql`${localEventOutbox.state} = 'dispatching' AND ${localEventOutbox.lockedUntil} > now()`
+
 export type LocalEventOutboxRepositoryShape = {
     /** Insert a new pending outbox item. */
     readonly enqueue: (input: {
@@ -31,18 +40,23 @@ export type LocalEventOutboxRepositoryShape = {
         eventId?: string | null
     }) => Effect.Effect<void, StorageFailure>
     /**
-     * Claim up to `limit` due items for THIS process, atomically.
+     * Claim up to `limit` due items for THIS process, atomically, oldest first.
      *
      * ── WHY THIS REPLACES `findDue` + `dispatchOne` ─────────────────────────
      * Several processes run this dispatcher against one table. A plain `SELECT ... LIMIT n` lets two of them read the same
      * rows and deliver them twice, and re-reading each row afterwards doubled the queries for no benefit.
      *
      * The claim is a single statement so there is no window between reading and marking: `FOR UPDATE SKIP LOCKED` makes
-     * concurrent claimants pass over each other's rows instead of blocking, and `RETURNING *` hands back the claimed rows
+     * concurrent claimants pass over each other's rows instead of blocking, and `RETURNING` hands back the claimed rows
      * so the caller never re-reads them. Measured against 4 concurrent claimants over 200 rows: 200 claimed, 0 duplicated.
      *
      * `state = 'dispatching'` plus `locked_until` makes the claim a LEASE, so a process that dies mid-dispatch does not
      * strand its rows — see {@link reclaimExpired}.
+     *
+     * Every claim is one ATTEMPT: `retry_count` is incremented here, so a row that keeps being reclaimed after a crash
+     * (or a dead process) spends the same budget as one whose consumer throws, and is dead-lettered instead of retried
+     * forever. The returned rows carry the incremented count and are sorted by `(created_at, id)`: `RETURNING` does not
+     * promise the sub-select's order, and the dispatcher relies on oldest-first to drain a backlog in enqueue order.
      */
     readonly claimDue: (
         limit: number,
@@ -90,18 +104,26 @@ export type LocalEventOutboxRepositoryShape = {
         eventId: string
     ) => Effect.Effect<boolean, StorageFailure>
     /** Mark an item as sent. Clears the claim so the row is no longer leased. */
-    readonly markSent: (id: string) => Effect.Effect<void, StorageFailure>
-    /** Schedule a retry (or keep pending) with an exponential backoff; dead-letters when the budget is spent. */
+    readonly markSent: (
+        id: string
+    ) => Effect.Effect<boolean, StorageFailure>
+    /**
+     * Schedule a retry with an exponential backoff, or dead-letter when the attempt budget is spent.
+     *
+     * `attempt` is the count the {@link claimDue} already recorded (1 for the first delivery). Both outcomes are
+     * guarded by the unexpired lease: a claimant whose lease was reclaimed cannot reschedule a row another dispatcher
+     * now owns.
+     */
     readonly scheduleRetry: (
         id: string,
-        retryCount: number,
+        attempt: number,
         maxRetries: number
-    ) => Effect.Effect<'retry' | 'dead_letter', StorageFailure>
-    /** Move an item to the dead-letter state. */
+    ) => Effect.Effect<'retry' | 'dead_letter' | 'lease_lost', StorageFailure>
+    /** Move an item to the dead-letter state. False when the lease was no longer held. */
     readonly markDeadLetter: (
         id: string,
-        retryCount: number
-    ) => Effect.Effect<void, StorageFailure>
+        attempt: number
+    ) => Effect.Effect<boolean, StorageFailure>
 }
 
 /**
@@ -153,6 +175,7 @@ export class LocalEventOutboxRepository extends Context.Service<
                 const claim = sql`
                     UPDATE ${localEventOutbox}
                        SET state = 'dispatching',
+                           retry_count = ${localEventOutbox.retryCount} + 1,
                            locked_until = now() + (${CLAIM_LEASE_MS} * interval '1 millisecond'),
                            updated_at = now()
                      WHERE id IN (
@@ -167,10 +190,27 @@ export class LocalEventOutboxRepository extends Context.Service<
                           FOR UPDATE SKIP LOCKED
                           LIMIT ${limit}
                      )
-                    RETURNING *
+                    RETURNING id,
+                              node_id AS "nodeId",
+                              topic,
+                              payload,
+                              state,
+                              retry_count AS "retryCount",
+                              next_retry_at AS "nextRetryAt",
+                              event_id AS "eventId",
+                              locked_until AS "lockedUntil",
+                              created_at AS "createdAt",
+                              updated_at AS "updatedAt"
                 `
+                // `db.execute` hands back the driver's rows, keyed by COLUMN name: without the casts above,
+                // `row.retryCount` is `undefined` and every retry schedules an invalid date.
                 const result = await db.execute(claim)
-                return result.rows as OutboxRow[]
+                return [...(result.rows as OutboxRow[])].sort(
+                    (left, right) =>
+                        new Date(left.createdAt).getTime() -
+                            new Date(right.createdAt).getTime() ||
+                        left.id.localeCompare(right.id)
+                )
             })
         }
 
@@ -253,7 +293,8 @@ export class LocalEventOutboxRepository extends Context.Service<
             options: Parameters<
                 LocalEventOutboxRepositoryShape['findByTopic']
             >[1]
-        ): ReturnType<LocalEventOutboxRepositoryShape['findByTopic']> {            return storage(this.database, (db) => {
+        ): ReturnType<LocalEventOutboxRepositoryShape['findByTopic']> {
+            return storage(this.database, (db) => {
                 const conditions = [eq(localEventOutbox.topic, topic)]
                 if (options.states && options.states.length > 0) {
                     conditions.push(
@@ -309,56 +350,66 @@ export class LocalEventOutboxRepository extends Context.Service<
                         lockedUntil: null,
                         updatedAt: new Date(),
                     })
-                    .where(eq(localEventOutbox.id, id))
-            ).pipe(Effect.asVoid)
+                    // Commit is a compare-and-set on the CLAIM: only the dispatcher that still holds the lease may
+                    // close the row, so a claimant whose lease expired cannot overwrite the new owner's delivery.
+                    .where(and(eq(localEventOutbox.id, id), heldByUnexpiredLease))
+                    .returning({ id: localEventOutbox.id })
+            ).pipe(Effect.map((rows) => rows.length > 0))
         }
 
         markDeadLetter(
             id: string,
-            retryCount: number
+            attempt: number
         ): ReturnType<LocalEventOutboxRepositoryShape['markDeadLetter']> {
             return storage(this.database, (db) =>
                 db
                     .update(localEventOutbox)
                     .set({
                         state: 'dead_letter',
-                        retryCount,
+                        retryCount: attempt,
                         lockedUntil: null,
                         updatedAt: new Date(),
                     })
-                    .where(eq(localEventOutbox.id, id))
-            ).pipe(Effect.asVoid)
+                    .where(and(eq(localEventOutbox.id, id), heldByUnexpiredLease))
+                    .returning({ id: localEventOutbox.id })
+            ).pipe(Effect.map((rows) => rows.length > 0))
         }
 
         scheduleRetry(
             id: string,
-            retryCount: number,
+            attempt: number,
             maxRetries: number
         ): ReturnType<LocalEventOutboxRepositoryShape['scheduleRetry']> {
             return Effect.gen({ self: this }, function* () {
-                const nextRetryCount = retryCount + 1
-                if (nextRetryCount >= maxRetries) {
-                    yield* this.markDeadLetter(id, nextRetryCount)
-                    return 'dead_letter' as const
+                // `attempt` was counted by the claim; the budget is spent, so make the row terminal.
+                if (attempt >= maxRetries) {
+                    const moved = yield* this.markDeadLetter(id, attempt)
+                    return moved ? ('dead_letter' as const) : ('lease_lost' as const)
                 }
                 const delayMs = Math.min(
                     60_000,
-                    1_000 * 2 ** Math.max(0, nextRetryCount - 1)
+                    1_000 * 2 ** Math.max(0, attempt - 1)
                 )
                 const nextRetryAt = new Date(Date.now() + delayMs)
-                yield* storage(this.database, (db) =>
+                const rows = yield* storage(this.database, (db) =>
                     db
                         .update(localEventOutbox)
                         .set({
                             state: 'pending',
-                            retryCount: nextRetryCount,
                             nextRetryAt,
                             lockedUntil: null,
                             updatedAt: new Date(),
                         })
-                        .where(eq(localEventOutbox.id, id))
+                        // Never write `retryCount`: the claim owns the attempt count, and a stale claimant must not
+                        // recycle a row the current owner is still delivering.
+                        .where(
+                            and(eq(localEventOutbox.id, id), heldByUnexpiredLease)
+                        )
+                        .returning({ id: localEventOutbox.id })
                 )
-                return 'retry' as const
+                return rows.length > 0
+                    ? ('retry' as const)
+                    : ('lease_lost' as const)
             })
         }
     }

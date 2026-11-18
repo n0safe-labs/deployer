@@ -28,7 +28,9 @@ class FakeClient extends EventEmitter {
     readonly release = vi.fn()
 }
 
-function fakePool(row: { nodeId: string; payload: unknown } | null) {
+function fakePool(
+    row: { nodeId: string; state: string; payload: unknown } | null
+) {
     const client = new FakeClient()
     const pool = {
         query: vi.fn(() => Promise.resolve({ rows: [] })),
@@ -64,6 +66,7 @@ describe('PostgresEventBus', () => {
     it('hears another replica and re-reads the durable row for the payload', async () => {
         const { client, bus, outbox } = fakePool({
             nodeId: 'node-b',
+            state: 'sent',
             payload: envelope,
         })
 
@@ -88,8 +91,39 @@ describe('PostgresEventBus', () => {
         await Effect.runPromise(Fiber.interrupt(fiber))
     })
 
+    it('ignores a row that is not committed yet', async () => {
+        const { client, bus } = fakePool({
+            nodeId: 'node-b',
+            state: 'dispatching',
+            payload: envelope,
+        })
+
+        const seen: unknown[] = []
+        const fiber = Effect.runFork(
+            bus.subscribe().pipe(
+                Stream.runForEach((event) =>
+                    Effect.sync(() => seen.push(event))
+                )
+            )
+        )
+        await vi.waitFor(() =>
+            expect(client.query).toHaveBeenCalledWith(
+                `LISTEN ${DOMAIN_EVENT_CHANNEL}`
+            )
+        )
+        client.emit('notification', { payload: EVENT_ID })
+
+        await new Promise((resolve) => setTimeout(resolve, 50))
+        expect(seen).toHaveLength(0)
+        await Effect.runPromise(Fiber.interrupt(fiber))
+    })
+
     it('ignores its own node, whose consumers already saw the row', async () => {
-        const { client, bus } = fakePool({ nodeId: 'node-a', payload: envelope })
+        const { client, bus } = fakePool({
+            nodeId: 'node-a',
+            state: 'sent',
+            payload: envelope,
+        })
 
         const seen: unknown[] = []
         const fiber = Effect.runFork(

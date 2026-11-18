@@ -14,7 +14,12 @@ import {
 } from '@n0safe-labs/ui/components/shadcn/dialog'
 import { Skeleton } from '@n0safe-labs/ui/components/shadcn/skeleton'
 
-import { useRevokeUserSession, useUserSessions } from '@/domains/admin/hooks'
+import {
+    useRevokeAllUserSessions,
+    useRevokeUserSession,
+    useUserSessions,
+} from '@/domains/admin/hooks'
+import { useCan } from '@/lib/access/permissions'
 
 /**
  * Where an account is signed in (`session:list`), and the one-session revoke (`session:revoke`).
@@ -31,6 +36,9 @@ export function SessionsDialog({
 }) {
     const query = useUserSessions(user.id)
     const revoke = useRevokeUserSession()
+    const revokeAll = useRevokeAllUserSessions()
+    const canRevoke = useCan('session:revoke')
+    const canRevokeAll = useCan('session:delete')
     const sessions = query.data?.data ?? []
 
     const end = (sessionId: string) => {
@@ -105,6 +113,7 @@ export function SessionsDialog({
                                 <Button
                                     size="sm"
                                     variant="outline"
+                                    hidden={!canRevoke}
                                     disabled={revoke.isPending}
                                     onClick={() => {
                                         end(session.id)
@@ -119,6 +128,26 @@ export function SessionsDialog({
                 </div>
 
                 <DialogFooter>
+                    {sessions.length > 0 && canRevokeAll ? (
+                        <Button
+                            variant="destructive"
+                            disabled={revokeAll.isPending}
+                            onClick={() => {
+                                revokeAll.mutate(
+                                    { userId: user.id },
+                                    {
+                                        onSuccess: () => {
+                                            void query.refetch()
+                                        },
+                                    }
+                                )
+                            }}
+                        >
+                            {revokeAll.isPending
+                                ? 'Ending…'
+                                : 'End all sessions'}
+                        </Button>
+                    ) : null}
                     <Button variant="outline" onClick={onClose}>
                         Close
                     </Button>

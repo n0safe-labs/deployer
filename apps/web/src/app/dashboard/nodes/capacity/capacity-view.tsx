@@ -65,10 +65,14 @@ function SectionIntro({
 export function CapacityView() {
     const hydrated = useHydrated()
     const { data: serversData } = useFleetServersSuspense()
-    const { data: allocationsData } = useFleetAllocations()
-    const { data: pendingData } = useFleetAdmissionRequests({
-        status: 'pending',
-    })
+    const {
+        data: allocationsData,
+        isError: allocationsError,
+    } = useFleetAllocations()
+    const { data: pendingData, isError: pendingError } =
+        useFleetAdmissionRequests({
+            status: 'pending',
+        })
     const { data: localNode } = useMeshLocalNode()
     const { state: meshEvent } = useMeshSseState()
     const now = useNow()
@@ -100,8 +104,9 @@ export function CapacityView() {
     const onlineCount = servers.filter((s) =>
         isPresent(presenceOf(s.nodeId, s.lastSeenAt, s.status))
     ).length
-    const allocations = allocationsData?.items ?? []
-    const pendingCount = pendingData?.items.length ?? 0
+    const allocations = allocationsData?.items
+    // A failed read is not "nothing queued": say unknown instead of drawing 0.
+    const pendingCount = pendingError ? undefined : pendingData?.items.length
 
     const admissions = (
         <section className="space-y-3">
@@ -127,11 +132,17 @@ export function CapacityView() {
                     label="Awaiting approval"
                     value={pendingCount}
                     hint={
-                        pendingCount === 0
-                            ? 'nothing queued'
-                            : 'needs a decision'
+                        pendingCount === undefined
+                            ? 'read failed'
+                            : pendingCount === 0
+                              ? 'nothing queued'
+                              : 'needs a decision'
                     }
-                    tone={pendingCount > 0 ? 'pending' : undefined}
+                    tone={
+                        pendingCount !== undefined && pendingCount > 0
+                            ? 'pending'
+                            : undefined
+                    }
                 />
                 <StatStripItem
                     icon={Server}
@@ -142,11 +153,12 @@ export function CapacityView() {
                 <StatStripItem
                     icon={Cpu}
                     label="Allocations"
-                    value={allocations.length}
+                    value={allocations?.length}
+                    hint={allocationsError ? 'read failed' : undefined}
                 />
             </StatStrip>
 
-            {pendingCount > 0 ? admissions : null}
+            {pendingCount !== undefined && pendingCount > 0 ? admissions : null}
 
             <section className="space-y-3">
                 <SectionIntro

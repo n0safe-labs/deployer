@@ -25,7 +25,10 @@ export {
     type ListOperationOptions,
     type ListPlainOptions,
     type BuilderFilterField,
+    type ListQuerySpec,
 } from '@deployer/orpc-utils/standard/index'
+
+export type { FilteringSchemaOutput } from '@deployer/orpc-utils/operations/zod/utils/index'
 
 // Explicitly re-export the standard module's ComputeInputSchema/ComputeOutputSchema
 // (overrides the query module's version which uses flattened filter fields)

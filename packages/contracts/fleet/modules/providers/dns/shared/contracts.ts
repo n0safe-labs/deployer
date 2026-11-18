@@ -46,13 +46,12 @@ export const dnsProviderSchema = z.object({
 
 export const createDnsProviderInputSchema = z.object({
     name: z.string().min(1, 'Name is required'),
-    providerType: z.enum([
-        'cloudflare',
-        'route53',
-        'google-dns',
-        'digitalocean',
-        'other',
-    ]),
+    /**
+     * Which adapter creates the account. A plain string on purpose: the supported set is runtime
+     * state (the adapters the DNS registry has registered), not a list this package can name
+     * without going stale — `CloudflareAppService.createApp` refuses anything it cannot serve.
+     */
+    providerType: z.string().min(1, 'Provider type is required'),
     apiToken: z.string().min(1, 'API token is required'),
     accountEmail: z.email().optional(),
     features: dnsProviderFeaturesSchema.partial().optional(),

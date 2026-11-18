@@ -25,7 +25,10 @@ const serviceDeletionImpactOutputSchema = z.object({
     serviceId: z.uuid(),
     projectId: z.uuid(),
     name: z.string(),
-    /** Sub-services deleted with this one. */
+    /**
+     * The whole descendant subtree deleted with this one, flattened. A parent
+     * deletion cascades, so listing only direct children under-reports it.
+     */
     children: z.array(z.object({ id: z.uuid(), name: z.string() })),
     /** Services whose graph references this one. */
     dependents: z.array(

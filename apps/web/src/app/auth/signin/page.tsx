@@ -31,15 +31,10 @@ import { authClient } from '@/lib/auth'
 import { getErrorMessage } from '@/lib/orpc/typed-errors'
 import { setupDestinationUrl } from '@/lib/setup-url'
 import { PageTimingLogger } from '@/lib/timing'
-import { AuthSignup } from '@/routes'
 import { AuthForgotPassword } from '@/routes'
 
 import { PasswordInput } from '../_components/password-input'
-import {
-    devConveniencesEnabled,
-    demoCredentialsEnabled,
-    signInErrorHint,
-} from '../_utils/dev-only'
+import { demoCredentialsEnabled, signInErrorHint } from '../_utils/dev-only'
 
 import { DevDemoCredentials } from './_components/dev-demo-credentials'
 import {
@@ -49,8 +44,6 @@ import {
 import { getPostSignInTarget, readUrlSearchParam } from './_utils/url'
 import { loginSchema } from './schema'
 
-/** Compile-time constant in production bundles (see `dev-only.ts`). */
-const DEV_CONVENIENCES = devConveniencesEnabled()
 /** Demo credentials need their own explicit opt-in (WEB-024). */
 const SHOW_DEMO_CREDENTIALS = demoCredentialsEnabled()
 
@@ -93,60 +86,6 @@ function SetupGate() {
                 <Spinner /> Redirecting to setup...
             </div>
         </div>
-    )
-}
-
-/**
- * The raw query string, read safely during SSR and hydration.
- *
- * `useSyncExternalStore` is the React-sanctioned way to read a browser-only
- * value: `getServerSnapshot` returns `''` for the server render and for
- * hydration, then React re-renders with the live `location.search`. That avoids
- * both a hydration mismatch and the setState-inside-an-effect pattern (which the
- * React Compiler lint rule rejects).
- *
- * No subscription is needed — the URL only changes on navigation, which
- * remounts this subtree.
- */
-/** Stable no-op: the URL only changes on navigation, which remounts this subtree. */
-function subscribeToNothing(): () => void {
-    return noop
-}
-
-function noop(): void {
-    // Intentionally empty — there is nothing to unsubscribe from.
-}
-
-function useUrlSearchString(): string {
-    return React.useSyncExternalStore(
-        subscribeToNothing,
-        () => window.location.search,
-        () => ''
-    )
-}
-
-/**
- * SignUpLink — forwards ?redirectTo/?callbackUrl to the sign-up link.
- *
- * Reads the query string via `useUrlSearchString()` rather than
- * `useSearchParams()`, which would suspend the page during prerendering and
- * empty its static shell. The link is a convenience affordance, so resolving it
- * after hydration is preferable to withholding the whole form.
- */
-function SignUpLink() {
-    const search = useUrlSearchString()
-    const params = React.useMemo(() => new URLSearchParams(search), [search])
-
-    return (
-        <AuthSignup.Link
-            search={{
-                redirectTo: params.get('redirectTo') ?? undefined,
-                callbackUrl: params.get('callbackUrl') ?? undefined,
-            }}
-            className="text-primary hover:underline"
-        >
-            Create one here
-        </AuthSignup.Link>
     )
 }
 
@@ -539,18 +478,10 @@ export default function SignInPage() {
                         )}
                     </CardContent>
                 </Card>
-                {DEV_CONVENIENCES ? (
-                    <div className="text-muted-foreground text-center text-sm">
-                        <p>
-                            Don&apos;t have an account? <SignUpLink />
-                        </p>
-                    </div>
-                ) : (
-                    <p className="text-muted-foreground text-center text-sm">
-                        Accounts are created by an administrator of this server.
-                        Ask yours for an invitation.
-                    </p>
-                )}
+                <p className="text-muted-foreground text-center text-sm">
+                    Accounts are created by an administrator of this server. Ask
+                    yours for an invitation.
+                </p>
 
                 {/* Timing Logger */}
                 <PageTimingLogger pageName="Sign In" />

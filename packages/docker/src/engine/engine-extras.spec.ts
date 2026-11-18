@@ -295,13 +295,24 @@ describe('engine.swarmNodes.remove', () => {
 describe('engine.swarmServices registry auth', () => {
     const auth = { username: 'bot', password: 'secret' }
 
-    it('sends the auth header on create', async () => {
-        const createService = vi.fn().mockResolvedValue({})
-        const engine = makeDockerEngine({ createService } as never)
+    it('sends the auth header on create, then reports the engine summary', async () => {
+        // `createService` answers the raw created object (`id`, not `ID`), so the
+        // adapter inspects the new service by name — the summary the runtime
+        // converges on must come from the engine.
+        const createService = vi.fn().mockResolvedValue({ id: 'new-id' })
+        const inspect = vi.fn().mockResolvedValue({ ID: 'new-id', Version: { Index: 1 } })
+        const engine = makeDockerEngine({
+            createService,
+            getService: () => ({ inspect }),
+        } as never)
 
-        await run(engine.swarmServices.create({}, auth))
+        const summary = await run(
+            engine.swarmServices.create({ Name: 'svc' } as never, auth)
+        )
 
-        expect(createService).toHaveBeenCalledWith(auth, {})
+        expect(createService).toHaveBeenCalledWith(auth, { Name: 'svc' })
+        expect(inspect).toHaveBeenCalled()
+        expect(summary.ID).toBe('new-id')
     })
 
     it('sends authconfig on update', async () => {

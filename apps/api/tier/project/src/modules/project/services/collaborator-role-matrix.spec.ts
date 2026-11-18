@@ -161,7 +161,10 @@ describe('collaborator role matrix (PROJ-155)', () => {
                 Effect.succeed({ id: INVITEE_ID, email: 'new@example.com' })
             ),
             createCollaborator: vi.fn((data: { role: GrantableRole }) =>
-                Effect.succeed(collaborator(INVITEE_ID, data.role))
+                Effect.succeed({
+                    ok: true as const,
+                    collaborator: collaborator(INVITEE_ID, data.role),
+                })
             ),
             updateCollaborator: vi.fn(
                 (_id: string, data: { role?: GrantableRole }) =>

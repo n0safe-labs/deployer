@@ -69,7 +69,7 @@ const channelsAccess = access({ permission: 'push:stats' })
 /** Every channel visible to the caller (platform + one project, when given). */
 export const listNotificationChannelsContract = channelOps
     .list()
-    .path('/push/channels')
+    .path('/channels')
     .input(z.object({ projectId: z.uuid().optional() }))
     .output(z.object({ channels: z.array(notificationChannelSchema) }))
     .errors((e) => [...standardDomainErrorContracts(e)])
@@ -79,7 +79,7 @@ export const listNotificationChannelsContract = channelOps
 /** Create a channel. The secret is write-only. */
 export const createNotificationChannelContract = channelOps
     .create()
-    .path('/push/channels')
+    .path('/channels')
     .input((b) => b.body(channelBodySchema))
     .output(notificationChannelSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
@@ -89,7 +89,7 @@ export const createNotificationChannelContract = channelOps
 /** Edit a channel. Omitting `url`/`signingSecret` leaves the stored secret untouched. */
 export const updateNotificationChannelContract = channelOps
     .patch()
-    .path('/push/channels/{id}')
+    .path('/channels/{id}')
     .input((b) =>
         b
             .params(z.object({ id: z.uuid() }))
@@ -106,7 +106,7 @@ export const updateNotificationChannelContract = channelOps
 
 export const deleteNotificationChannelContract = channelOps
     .delete()
-    .path('/push/channels/{id}')
+    .path('/channels/{id}')
     .input((b) => b.params(z.object({ id: z.uuid() })))
     .output(z.object({ deleted: z.literal(true) }))
     .errors((e) => [...standardDomainErrorContracts(e)])
@@ -123,7 +123,7 @@ export const testNotificationChannelOutputSchema = z.object({
 /** Send a test notification through the channel's adapter now. */
 export const testNotificationChannelContract = channelOps
     .create()
-    .path('/push/channels/{id}/test')
+    .path('/channels/{id}/test')
     .input((b) => b.params(z.object({ id: z.uuid() })))
     .output(testNotificationChannelOutputSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])

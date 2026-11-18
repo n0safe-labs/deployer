@@ -68,7 +68,9 @@ export function DeploymentLogsViewer({
     const [copied, setCopied] = useState(false)
     const viewportRef = useRef<HTMLDivElement | null>(null)
 
-    const stream = useDeploymentStream(deploymentId)
+    const stream = useDeploymentStream(deploymentId, {
+        enabled: isInProgress(status),
+    })
     const query = useDeploymentLogs(deploymentId, { limit: 500, offset: 0 })
 
     const liveStatus = useMemo(
@@ -102,13 +104,17 @@ export function DeploymentLogsViewer({
     )
 
     const lastEventAt = logs.at(-1)?.timestamp ?? null
-    const streamState: StreamConnectionStatus = stream.isError
-        ? 'error'
-        : stream.fetchStatus === 'fetching'
-          ? 'connected'
-          : stream.isLoading
-            ? 'connecting'
-            : 'disconnected'
+    // A finished run has nothing left to stream: the banner would claim a
+    // reconnect that will never happen. Only a live run needs connection state.
+    const streamState: StreamConnectionStatus = !isInProgress(status)
+        ? 'connected'
+        : stream.isError
+          ? 'error'
+          : stream.fetchStatus === 'fetching'
+            ? 'connected'
+            : stream.isLoading
+              ? 'connecting'
+              : 'disconnected'
 
     if (query.isError) {
         return (
@@ -240,11 +246,26 @@ export function DeploymentLogsViewer({
             </div>
 
             {streamState === 'connected' ? null : (
-                <StreamReconnectBanner
-                    status={streamState}
-                    lastEventAt={lastEventAt}
-                    lastError={stream.error?.message ?? null}
-                />
+                <div className="flex flex-wrap items-center gap-2">
+                    <StreamReconnectBanner
+                        status={streamState}
+                        lastEventAt={lastEventAt}
+                        lastError={stream.error?.message ?? null}
+                        className="flex-1"
+                    />
+                    <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-8"
+                        disabled={stream.isFetching}
+                        onClick={() => {
+                            void stream.refetch()
+                        }}
+                    >
+                        Reconnect
+                    </Button>
+                </div>
             )}
 
             {query.isLoading ? (

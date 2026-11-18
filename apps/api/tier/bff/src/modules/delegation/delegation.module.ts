@@ -22,10 +22,12 @@ import { ApprovalDelegationController } from './generated/approval.delegation'
 import { AuditDelegationController } from './generated/audit.delegation'
 import { ClusterDelegationController } from './generated/cluster.delegation'
 import { DatabaseDelegationController } from './generated/database.delegation'
+import { ConfigRepoDelegationController } from './generated/configRepo.delegation'
 import { DeploymentDelegationController } from './generated/deployment.delegation'
 import { DockerDelegationController } from './generated/docker.delegation'
 import { DomainDelegationController } from './generated/domain.delegation'
 import { HealthDelegationController } from './generated/health.delegation'
+import { ManifestDelegationController } from './generated/manifest.delegation'
 import { MeshDelegationController } from './generated/mesh.delegation'
 import { NodesDelegationController } from './generated/nodes.delegation'
 import { PlatformDelegationController } from './generated/platform.delegation'
@@ -49,11 +51,13 @@ export class DelegationModule extends createModuleContext({
         ApprovalDelegationController,
         AuditDelegationController,
         ClusterDelegationController,
+        ConfigRepoDelegationController,
         DatabaseDelegationController,
         DeploymentDelegationController,
         DockerDelegationController,
         DomainDelegationController,
         HealthDelegationController,
+        ManifestDelegationController,
         MeshDelegationController,
         NodesDelegationController,
         PlatformDelegationController,

@@ -134,6 +134,7 @@ function NodeLifecycleDialogBody({
 
     const run = async () => {
         const params = { nodeId: pending.node.nodeId }
+        let failedStages: { step: string; detail: string | null }[] = []
         try {
             switch (pending.action) {
                 case 'drain':
@@ -151,11 +152,29 @@ function NodeLifecycleDialogBody({
                 case 'demote':
                     await demote.mutateAsync({ params })
                     break
-                case 'remove':
-                    await remove.mutateAsync({ params, body: {} })
+                case 'remove': {
+                    const result = await remove.mutateAsync({
+                        params,
+                        body: {},
+                    })
+                    // The saga reports cleanup it could not finish (mesh revoke,
+                    // row cleanup) instead of failing the removal. Say so.
+                    failedStages = result.stages
+                        .filter((stage) => stage.status === 'failed')
+                        .map((stage) => ({
+                            step: stage.step,
+                            detail: stage.detail,
+                        }))
                     break
+                }
             }
-            if (pending.action === 'drain' && moving > 0)
+            if (failedStages.length > 0) {
+                toast.warning(`${TITLE[pending.action]} ${name} completed`, {
+                    description: failedStages
+                        .map((stage) => `${stage.step}: ${stage.detail ?? 'failed'}`)
+                        .join(' · '),
+                })
+            } else if (pending.action === 'drain' && moving > 0)
                 toast.success(
                     `Draining ${name}: ${String(moving)} running ${moving === 1 ? 'task is' : 'tasks are'} still moving off it.`
                 )

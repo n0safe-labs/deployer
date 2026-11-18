@@ -129,20 +129,34 @@ export function useDeviceAccounts(): UseDeviceAccountsResult {
         setPendingToken(sessionToken)
         setError(null)
 
-        const result = await authClient.multiSession.setActive({ sessionToken })
-        if (result.error) {
-            logger.error('Failed to switch the active account', {
-                error: result.error,
+        try {
+            const result = await authClient.multiSession.setActive({
+                sessionToken,
             })
-            setError(result.error.message ?? "Couldn't switch to that account.")
-            setPendingToken(null)
-            return
-        }
+            if (result.error) {
+                logger.error('Failed to switch the active account', {
+                    error: result.error,
+                })
+                setError(
+                    result.error.message ?? "Couldn't switch to that account."
+                )
+                return
+            }
 
-        // The server swapped the primary session cookie. Everything on this
-        // page belongs to the previous identity now, so re-read it from
-        // scratch instead of rendering the new user over the old user's data.
-        window.location.reload()
+            // The server swapped the primary session cookie. Everything on this
+            // page belongs to the previous identity now, so re-read it from
+            // scratch instead of rendering the new user over the old user's data.
+            window.location.reload()
+        } catch (error) {
+            logger.error('Failed to switch the active account', { error })
+            setError(
+                error instanceof Error
+                    ? error.message
+                    : "Couldn't switch to that account."
+            )
+        } finally {
+            setPendingToken(null)
+        }
     }, [])
 
     const removeAccount = React.useCallback(
@@ -150,31 +164,42 @@ export function useDeviceAccounts(): UseDeviceAccountsResult {
             setPendingToken(sessionToken)
             setError(null)
 
-            const result = await authClient.multiSession.revoke({
-                sessionToken,
-            })
-            if (result.error) {
+            try {
+                const result = await authClient.multiSession.revoke({
+                    sessionToken,
+                })
+                if (result.error) {
+                    logger.error('Failed to sign out of a browser account', {
+                        error: result.error,
+                    })
+                    setError(
+                        result.error.message ??
+                            "Couldn't sign out of that account."
+                    )
+                    return
+                }
+
+                if (sessionToken === activeSessionToken) {
+                    // Removing the account in use promotes another retained account
+                    // or signs this browser out entirely — either way the identity
+                    // changed, so reload rather than re-read.
+                    window.location.reload()
+                    return
+                }
+
+                await reload()
+            } catch (error) {
                 logger.error('Failed to sign out of a browser account', {
-                    error: result.error,
+                    error,
                 })
                 setError(
-                    result.error.message ?? "Couldn't sign out of that account."
+                    error instanceof Error
+                        ? error.message
+                        : "Couldn't sign out of that account."
                 )
+            } finally {
                 setPendingToken(null)
-                return
             }
-
-            setPendingToken(null)
-
-            if (sessionToken === activeSessionToken) {
-                // Removing the account in use promotes another retained account
-                // or signs this browser out entirely — either way the identity
-                // changed, so reload rather than re-read.
-                window.location.reload()
-                return
-            }
-
-            await reload()
         },
         [activeSessionToken, reload]
     )

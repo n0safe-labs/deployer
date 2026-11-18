@@ -9,6 +9,7 @@ import {
     Pause,
     Play,
     Server,
+    Trash2,
 } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { useState } from 'react'
@@ -49,11 +50,11 @@ import {
 
 import type { ClusterNodeInventoryRow } from '@deployer/fleet-contracts'
 
-import { EmptyState, StatusBadge } from '@/components/dashboard'
+import { EmptyState, PageErrorState, StatusBadge } from '@/components/dashboard'
 import {
+    useRemoveClusterNode,
     useUpdateClusterNode,
     useUpdateClusterNodeLifecycle,
-    type ClusterNodeLifecycleAction,
 } from '@/domains/cluster/hooks'
 import { useIsPlatformAdmin } from '@/lib/access/platform-role'
 import { AuthDashboardNodesNodeId } from '@/routes'
@@ -68,6 +69,7 @@ import {
     type GuardNode,
     type GuardTask,
     type NodeChange,
+    type NodeLifecycleAction,
 } from '../_utils/node-change-guard'
 
 import { ConfirmNodeChangeDialog } from './confirm-node-change-dialog'
@@ -116,29 +118,36 @@ type PendingAction =
     | {
           kind: 'lifecycle'
           node: GuardNode
-          action: ClusterNodeLifecycleAction
+          action: NodeLifecycleAction
           confirmation: Confirmation
       }
 
-const LIFECYCLE_DONE: Record<ClusterNodeLifecycleAction, string> = {
+const LIFECYCLE_DONE: Record<NodeLifecycleAction, string> = {
     drain: 'Node drained — its tasks are being rescheduled',
     activate: 'Node activated',
     pause: 'Node paused — no new tasks will be scheduled there',
     promote: 'Node promoted to manager',
     demote: 'Node demoted to worker',
+    remove: 'Node removed from the cluster',
 }
 
 /** The fleet inventory with lifecycle, role and ingress controls; risky edits go through a confirmation that states the consequence. */
 export function ClusterNodesTable({
     nodes,
     tasks = [],
+    unavailable = false,
+    onRetryNodes,
 }: {
     nodes: ClusterNodeInventoryRow[]
     tasks?: readonly GuardTask[]
+    /** The inventory read failed: the row set is unknown, not empty. */
+    unavailable?: boolean
+    onRetryNodes?: () => void
 }) {
     const router = useRouter()
     const update = useUpdateClusterNode()
     const lifecycle = useUpdateClusterNodeLifecycle()
+    const remove = useRemoveClusterNode()
     const canManage = useIsPlatformAdmin()
     const [pending, setPending] = useState<PendingAction | null>(null)
 
@@ -176,8 +185,44 @@ export function ClusterNodesTable({
 
     const applyLifecycle = (
         nodeId: string,
-        action: ClusterNodeLifecycleAction
+        action: NodeLifecycleAction
     ) => {
+        if (action === 'remove') {
+            remove.mutate(
+                { params: { nodeId }, body: {} },
+                {
+                    onSuccess: (result) => {
+                        const failed = result.stages.filter(
+                            (stage) => stage.status === 'failed'
+                        )
+                        if (failed.length > 0) {
+                            toast.warning(
+                                'Node removed, with cleanup failures',
+                                {
+                                    description: failed
+                                        .map(
+                                            (stage) =>
+                                                `${stage.step}: ${stage.detail ?? 'failed'}`
+                                        )
+                                        .join(' · '),
+                                }
+                            )
+                        } else {
+                            toast.success(LIFECYCLE_DONE.remove)
+                        }
+                        setPending(null)
+                    },
+                    onError: (err) => {
+                        toast.error(
+                            err instanceof Error
+                                ? err.message
+                                : 'Could not remove the node'
+                        )
+                    },
+                }
+            )
+            return
+        }
         lifecycle.mutate(
             { nodeId, action },
             {
@@ -204,7 +249,7 @@ export function ClusterNodesTable({
 
     const requestLifecycle = (
         node: GuardNode,
-        action: ClusterNodeLifecycleAction
+        action: NodeLifecycleAction
     ) => {
         setPending({
             kind: 'lifecycle',
@@ -219,7 +264,7 @@ export function ClusterNodesTable({
         })
     }
 
-    const busy = update.isPending || lifecycle.isPending
+    const busy = update.isPending || lifecycle.isPending || remove.isPending
 
     return (
         <Card>
@@ -239,7 +284,13 @@ export function ClusterNodesTable({
                         action.
                     </p>
                 )}
-                {nodes.length === 0 ? (
+                {unavailable ? (
+                    <PageErrorState
+                        title="Swarm inventory unavailable"
+                        message="The node list could not be read, so the fleet is unknown — not empty. Check that the API is reachable, then retry."
+                        onRetry={onRetryNodes}
+                    />
+                ) : nodes.length === 0 ? (
                     <EmptyState
                         compact
                         icon={Server}
@@ -505,6 +556,22 @@ export function ClusterNodesTable({
                                                     >
                                                         <ChevronDown /> Demote to
                                                         worker…
+                                                    </DropdownMenuItem>
+                                                    <DropdownMenuSeparator />
+                                                    <DropdownMenuItem
+                                                        className="text-destructive focus:text-destructive"
+                                                        disabled={
+                                                            !canManage || busy
+                                                        }
+                                                        onSelect={() => {
+                                                            requestLifecycle(
+                                                                guard,
+                                                                'remove'
+                                                            )
+                                                        }}
+                                                    >
+                                                        <Trash2 /> Remove from
+                                                        cluster…
                                                     </DropdownMenuItem>
                                                 </DropdownMenuContent>
                                             </DropdownMenu>

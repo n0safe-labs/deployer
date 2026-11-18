@@ -34,7 +34,8 @@ export const toServiceRuntime = (
     const spec = service.Spec
     const mode = spec.Mode
     const isGlobal = Boolean(mode?.Global)
-    const replicas = isGlobal ? null : (mode?.Replicated?.Replicas ?? 0)
+    // Docker's default for a replicated service is ONE task: an omitted `Replicas` is not zero.
+    const replicas = isGlobal ? null : (mode?.Replicated?.Replicas ?? 1)
     const serviceTasks = tasks.filter((task) => task.ServiceID === service.ID)
     const runningTasks = serviceTasks.filter(
         (task) => task.Status.State === 'running'

@@ -16,6 +16,7 @@ import { Input } from '@n0safe-labs/ui/components/shadcn/input'
 import { Label } from '@n0safe-labs/ui/components/shadcn/label'
 
 import { authClient, useSession } from '@/lib/auth'
+import { getErrorMessage } from '@/lib/orpc/typed-errors'
 import { AuthDashboardSettingsAccount } from '@/routes'
 
 /**
@@ -48,6 +49,10 @@ export function ChangeEmailCard() {
                 `Confirmation sent to ${email.trim()}. The change applies once you follow the link.`
             )
             setEmail('')
+        } catch (error) {
+            toast.error(
+                getErrorMessage(error, 'The change could not be requested')
+            )
         } finally {
             setBusy(false)
         }

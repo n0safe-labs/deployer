@@ -7,7 +7,12 @@ import type {
     RegistryView,
     UpdateRegistryInput,
 } from '@deployer/fleet-contracts'
-import { resolveRegistryAuth } from '@deployer/docker'
+import {
+    imageRegistryHost,
+    normalizeRegistryHost,
+    sameRegistryHost,
+    toRegistryAuthConfig,
+} from '@deployer/docker'
 
 import { describeFailure } from '@/core/effects'
 import {
@@ -29,17 +34,14 @@ import {
  * it answers the `X-Registry-Auth` payload for an image reference, or null for a public image.
  */
 
-/** Registry hosts are stored and compared lower-case, without scheme or trailing slash. */
-export function normalizeRegistryHost(host: string): string {
-    return host
-        .trim()
-        .toLowerCase()
-        .replace(/^https?:\/\//, '')
-        .replace(/\/+$/, '')
-}
+/**
+ * Registry hosts are stored and compared through the engine's one normalizer: lower-case, no scheme,
+ * no trailing slash, Docker Hub aliases folded to `docker.io`.
+ */
+export { normalizeRegistryHost }
 
 /** The engine's `authconfig` payload, inferred so this service does not import dockerode. */
-type RegistryAuth = ReturnType<typeof resolveRegistryAuth>
+type RegistryAuth = ReturnType<typeof toRegistryAuthConfig> | null
 
 /** The store, plus whatever its implementation yields (`FleetDb`). */
 type RegistryRequirements = RegistriesStore | RequirementsOf<RegistriesStoreShape>
@@ -67,6 +69,119 @@ function apiHost(host: string): string {
     return host === 'docker.io' ? 'registry-1.docker.io' : host
 }
 
+const PROBE_TIMEOUT_MS = 5_000
+
+/** One `WWW-Authenticate` challenge: `Bearer realm="…",service="…"`. */
+function parseChallenge(
+    header: string | null
+): { scheme: string; params: Record<string, string> } | null {
+    if (header === null) return null
+    const [scheme = '', ...parts] = header.trim().split(/\s+/)
+    if (scheme.length === 0) return null
+    const params: Record<string, string> = {}
+    for (const match of parts.join(' ').matchAll(/(\w+)="([^"]*)"/g)) {
+        const [, key, value] = match
+        if (key !== undefined && value !== undefined) params[key] = value
+    }
+    return { scheme: scheme.toLowerCase(), params }
+}
+
+/**
+ * Proves the stored credential authenticates, the way the engine does it: `/v2/` answers `401` with a
+ * `Bearer` challenge, the challenge's realm issues a token for those credentials, and only a token
+ * request is what validates them. A preemptive `Basic` header alone cannot: a token registry rejects
+ * it on `/v2/` even when the credential is right, which is why the old probe reported every private
+ * registry as unreachable.
+ */
+async function probeRegistry(
+    host: string,
+    username: string,
+    password: string
+): Promise<RegistryConnectionResult> {
+    const base = `https://${apiHost(host)}`
+    const basic = `Basic ${Buffer.from(`${username}:${password}`).toString('base64')}`
+    const signal = () => AbortSignal.timeout(PROBE_TIMEOUT_MS)
+    try {
+        const challengeResponse = await fetch(`${base}/v2/`, {
+            headers: { authorization: basic },
+            signal: signal(),
+        })
+        if (challengeResponse.ok) {
+            return {
+                reachable: true,
+                status: challengeResponse.status,
+                detail: null,
+            }
+        }
+        if (challengeResponse.status !== 401) {
+            return {
+                reachable: false,
+                status: challengeResponse.status,
+                detail: `registry answered ${String(challengeResponse.status)}`,
+            }
+        }
+
+        const challenge = parseChallenge(
+            challengeResponse.headers.get('www-authenticate')
+        )
+        if (
+            challenge?.scheme !== 'bearer' ||
+            challenge.params.realm === undefined
+        ) {
+            return {
+                reachable: false,
+                status: 401,
+                detail: 'registry rejected the credential (401)',
+            }
+        }
+        const tokenUrl = new URL(challenge.params.realm)
+        if (challenge.params.service !== undefined) {
+            tokenUrl.searchParams.set('service', challenge.params.service)
+        }
+        if (challenge.params.scope !== undefined) {
+            tokenUrl.searchParams.set('scope', challenge.params.scope)
+        }
+        const tokenResponse = await fetch(tokenUrl, {
+            headers: { authorization: basic },
+            signal: signal(),
+        })
+        if (!tokenResponse.ok) {
+            return {
+                reachable: false,
+                status: tokenResponse.status,
+                detail: `registry token endpoint rejected the credential (${String(tokenResponse.status)})`,
+            }
+        }
+        const body: unknown = await tokenResponse.json()
+        const token =
+            typeof body === 'object' && body !== null
+                ? ((body as { token?: unknown }).token ??
+                  (body as { access_token?: unknown }).access_token)
+                : undefined
+        if (typeof token !== 'string' || token.length === 0) {
+            return {
+                reachable: false,
+                status: tokenResponse.status,
+                detail: 'registry token endpoint returned no token',
+            }
+        }
+        const authorized = await fetch(`${base}/v2/`, {
+            headers: { authorization: `Bearer ${token}` },
+            signal: signal(),
+        })
+        return authorized.ok
+            ? { reachable: true, status: authorized.status, detail: null }
+            : {
+                  reachable: false,
+                  status: authorized.status,
+                  detail: `registry rejected the token (${String(authorized.status)})`,
+              }
+    } catch (error) {
+        // Only the failure, never the request: the header carries the credential.
+        return { reachable: false, status: null, detail: describeFailure(error) }
+    }
+}
+
 export type RegistriesServiceShape = {
     readonly list: () => Effect.Effect<
         RegistryView[],
@@ -87,7 +202,7 @@ export type RegistriesServiceShape = {
     readonly checkConnection: (
         id: string
     ) => Effect.Effect<RegistryConnectionResult, unknown, RegistryRequirements>
-    /** Auth for pulling/pushing `image`, or null when no active credential serves its host. */
+    /** Auth for pulling/pushing `image`; null only when no credential is stored for its host. */
     readonly authForImage: (
         image: string
     ) => Effect.Effect<RegistryAuth, unknown, RegistryRequirements>
@@ -219,35 +334,9 @@ export class RegistriesService extends Context.Service<
                         new FleetNotFound({ reason: `No registry ${id}` })
                     )
                 }
-                const basic = btoa(`${row.username}:${row.password}`)
                 // A probe reports; an unreachable registry is a result, not an exception.
-                return yield* Effect.promise(
-                    async (): Promise<RegistryConnectionResult> => {
-                        try {
-                            const response = await fetch(
-                                `https://${apiHost(row.host)}/v2/`,
-                                {
-                                    headers: {
-                                        authorization: `Basic ${basic}`,
-                                    },
-                                    signal: AbortSignal.timeout(5_000),
-                                }
-                            )
-                            return {
-                                reachable: response.ok,
-                                status: response.status,
-                                detail: response.ok
-                                    ? null
-                                    : `registry answered ${String(response.status)}`,
-                            }
-                        } catch (error) {
-                            return {
-                                reachable: false,
-                                status: null,
-                                detail: describeFailure(error),
-                            }
-                        }
-                    }
+                return yield* Effect.promise(() =>
+                    probeRegistry(row.host, row.username, row.password)
                 )
             })
         }
@@ -258,16 +347,33 @@ export class RegistriesService extends Context.Service<
             return Effect.gen(function* () {
                 const store = yield* RegistriesStore
                 const rows = yield* store.list()
-                return resolveRegistryAuth(
-                    image,
-                    rows
-                        .filter((row) => row.isActive)
-                        .map((row) => ({
-                            host: row.host,
-                            username: row.username,
-                            password: row.password,
-                        }))
+                const host = imageRegistryHost(image)
+                const row = rows.find((entry) =>
+                    sameRegistryHost(entry.host, host)
                 )
+                // No row means no credential the platform holds: a public image pulls anonymously.
+                if (row === undefined) return null
+                // A row that exists but cannot be used is never downgraded to an anonymous pull — that
+                // pull is exactly what fails with an opaque `unauthorized` at the daemon.
+                if (!row.isActive) {
+                    return yield* Effect.fail(
+                        new FleetInvalid({
+                            reason: `The registry credential for '${row.host}' is disabled, so ${image} would be pulled anonymously. Enable it or remove it.`,
+                        })
+                    )
+                }
+                if (row.password.length === 0) {
+                    return yield* Effect.fail(
+                        new FleetInvalid({
+                            reason: `The registry credential for '${row.host}' has no password or token, so ${image} cannot be pulled. Set a new credential.`,
+                        })
+                    )
+                }
+                return toRegistryAuthConfig({
+                    host: row.host,
+                    username: row.username,
+                    password: row.password,
+                })
             })
         }
     }

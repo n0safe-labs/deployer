@@ -7,7 +7,11 @@ import { createEffectClient, type EffectClient } from '@orpc/effect'
 import { OpenAPILink } from '@orpc/openapi/fetch'
 
 import { reviveDates } from '../transport/revive-dates'
-import { makeServiceFetch } from '../transport/service-fetch'
+import { withServiceDeadline } from '../transport/service-deadline'
+import {
+    DEFAULT_SERVICE_TIMEOUT_MS,
+    makeServiceFetch,
+} from '../transport/service-fetch'
 
 import type { ServiceClient, ServiceClientBinder } from '../client/types'
 import type { ContractRouterClient, RouterContract } from '@orpc/contract'
@@ -54,6 +58,13 @@ export type ServiceClientOptions = {
      * origin. Absent, the registry calls each service's origin directly, which is how a node with no agent works alone.
      */
     readonly link?: ServiceLinkFactory
+    /** Deadline for ONE outgoing call, direct or over the mesh. @default 15_000 */
+    readonly timeoutMs?: number
+    /**
+     * Extra attempts for a failed connection to an IDEMPOTENT procedure (GET/HEAD/PUT/DELETE — never a POST create).
+     * @default 1
+     */
+    readonly retries?: number
 }
 
 /**
@@ -189,7 +200,12 @@ export class ServiceClientRegistry implements ServiceClientBinder {
         // nothing to revive or normalise, and the caller's credentials ride on each call.
         if (this.options.link !== undefined) {
             const meshClient = createORPCClient<ContractRouterClient<T>>(
-                this.options.link(service, contract)
+                withServiceDeadline(this.options.link(service, contract), {
+                    service,
+                    origin: this.originFor(service),
+                    timeoutMs:
+                        this.options.timeoutMs ?? DEFAULT_SERVICE_TIMEOUT_MS,
+                })
             )
             byContract.set(contract, meshClient)
             return meshClient
@@ -210,6 +226,8 @@ export class ServiceClientRegistry implements ServiceClientBinder {
                     // The service name is passed on because an actor claim is AUDIENCE-BOUND: the header provider mints a
                     // token for the exact peer this call reaches, and one client serves every peer.
                     headers: () => this.options.headers?.(service) ?? {},
+                    timeoutMs: this.options.timeoutMs,
+                    retries: this.options.retries,
                 }),
             }),
             {

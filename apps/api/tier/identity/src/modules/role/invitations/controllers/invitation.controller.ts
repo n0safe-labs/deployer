@@ -8,7 +8,10 @@ import {
     invitationRevokeContract,
 } from '@deployer/identity-contracts'
 import { accessPublic, accessRequired, procedure } from '@deployer/nest-effect'
-import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares'
+import {
+    publicAccess,
+    requireAuth,
+} from '@deployer/shared/core/modules/auth/orpc/middlewares'
 
 import { User } from '@identity/modules/user/access/user.resource'
 
@@ -60,6 +63,7 @@ export class InvitationController {
     @Implement(invitationAcceptContract)
     accept() {
         return procedure(invitationAcceptContract)
+            .use(publicAccess())
             .use(
                 accessPublic(
                     'invitation acceptance: the hashed, single-use, expiring token is the credential'

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import {
     deriveDnsAppStatus,
+    deriveRegistryStatus,
     deriveStoredCredentialStatus,
     isEdgeAccount,
     summarizeAccounts,
@@ -86,6 +87,24 @@ describe('deriveStoredCredentialStatus', () => {
     it('is configured, never connected — there is no live check', () => {
         expect(deriveStoredCredentialStatus([{ isActive: true }]).status).toBe(
             'configured'
+        )
+    })
+})
+
+describe('deriveRegistryStatus', () => {
+    it('counts only active registries and never claims connected', () => {
+        expect(deriveRegistryStatus([])).toMatchObject({
+            status: 'inactive',
+            cta: 'connect',
+        })
+        expect(
+            deriveRegistryStatus([{ isActive: true }, { isActive: false }])
+        ).toMatchObject({
+            status: 'configured',
+            label: '1 registry configured',
+        })
+        expect(deriveRegistryStatus([{ isActive: false }]).status).toBe(
+            'inactive'
         )
     })
 })

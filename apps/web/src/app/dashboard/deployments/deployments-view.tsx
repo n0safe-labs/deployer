@@ -57,6 +57,7 @@ import {
 } from '@/domains/deployment/hooks'
 import { useNodeScope } from '@/domains/node/node-context'
 import { useServiceList } from '@/domains/service/hooks'
+import { useCan } from '@/lib/access/permissions'
 import { useSession } from '@/lib/auth'
 import { formatDateTime } from '@/lib/format/date'
 import { AuthDashboardProjects } from '@/routes'
@@ -248,6 +249,17 @@ export function DeploymentsView() {
         retryDeployment.isPending ||
         cancelDeployment.isPending ||
         rollbackDeployment.isPending
+    // The mesh-wide list is not scoped to one project, so it gates on the
+    // platform capabilities; the project pages gate on the project role. The
+    // API refuses either way.
+    const canRetryDeployment = useCan('deployment:create')
+    const canCancelDeployment = useCan('deployment:cancel')
+    const canRollbackDeployment = useCan('deployment:rollback')
+    const permissions = {
+        retry: canRetryDeployment,
+        cancel: canCancelDeployment,
+        rollback: canRollbackDeployment,
+    }
 
     const handleRetry = (id: string) => {
         retryDeployment.mutate(
@@ -631,6 +643,7 @@ export function DeploymentsView() {
                                     onToggleFavourite={toggleFavourite}
                                     rollbackable={rollbackable}
                                     actionPending={actionPending}
+                                    permissions={permissions}
                                     onRetry={handleRetry}
                                     onCancel={setCancelId}
                                     onRollback={setRollbackId}

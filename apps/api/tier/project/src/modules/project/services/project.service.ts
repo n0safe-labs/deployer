@@ -1,7 +1,10 @@
 import { Context, Effect, Stream } from 'effect'
 
 import { environmentTriggerSchema } from '@deployer/contracts-common'
-import { environmentRulesSchema } from '@deployer/contracts-entities'
+import {
+    environmentRulesSchema,
+    type ProjectNetworkConfig,
+} from '@deployer/contracts-entities'
 import type { ProjectListInput } from '@deployer/project-contracts/modules/project/list'
 import type { ProjectStreamQueryInput } from '@deployer/project-contracts/modules/project/stream'
 import { ApprovalGuard } from '@deployer/shared/core/modules/approval/approval.guard'
@@ -140,6 +143,7 @@ export class ProjectServiceImpl {
         name: string
         description?: string | null
         baseDomain?: string | null
+        network?: ProjectNetworkConfig | null
         settings?: Record<string, unknown> | null
         ownerId: string
     }) {
@@ -151,6 +155,7 @@ export class ProjectServiceImpl {
                 name: data.name,
                 description: data.description ?? null,
                 baseDomain: data.baseDomain ?? null,
+                network: data.network,
                 ownerId: data.ownerId,
                 settings: data.settings,
             })
@@ -177,6 +182,7 @@ export class ProjectServiceImpl {
             name?: string
             description?: string | null
             baseDomain?: string | null
+            network?: ProjectNetworkConfig | null
             settings?: Record<string, unknown> | null
         },
         origin: ManifestWriteOrigin = 'ui'
@@ -211,6 +217,7 @@ export class ProjectServiceImpl {
                 name: data.name,
                 description: data.description,
                 baseDomain: data.baseDomain,
+                network: data.network,
                 settings: data.settings,
             })
             if (!updated) {
@@ -265,6 +272,20 @@ export class ProjectServiceImpl {
                 )
             }
 
+            // The contract's `delete` is 409 while the project owns services:
+            // deleting it would cascade those rows (and their deployments), which
+            // is a different operation from deleting the project itself.
+            const serviceCount = yield* projects.countServices(id)
+            if (serviceCount > 0) {
+                return yield* Effect.fail(
+                    new ProjectConflict({
+                        reason: `This project still owns ${serviceCount} service${
+                            serviceCount === 1 ? '' : 's'
+                        }; deleting it would destroy them (and their deployment history). Delete the services first.`,
+                    })
+                )
+            }
+
             // Deleting a project is destructive and irreversible: whoever lacks `project:delete` needs a second person's
             // approval for THIS id, consumed atomically before the delete (`SEC-072`).
             const guard = yield* ApprovalGuard
@@ -311,11 +332,12 @@ export class ProjectServiceImpl {
         }
     ) {
         return Effect.gen(function* () {
-            const { role: actorRole } = yield* assertProjectAccessWithRole(
-                projectId,
-                requesterId,
-                'admin'
-            )
+            const { project, role: actorRole } =
+                yield* assertProjectAccessWithRole(
+                    projectId,
+                    requesterId,
+                    'admin'
+                )
 
             // Guard BEFORE the store call: an unknown role or one at/above the
             // granter's own must never reach the database.
@@ -333,6 +355,17 @@ export class ProjectServiceImpl {
                 )
             }
 
+            // Ownership is a property of the project row, not of a membership.
+            // Inviting the owner as a collaborator writes a second, contradictory
+            // role for them, so refuse it like any other ownership transfer.
+            if (targetUser.id === project.ownerId) {
+                return yield* Effect.fail(
+                    new ProjectConflict({
+                        reason: 'That user owns this project; ownership is not a collaborator role.',
+                    })
+                )
+            }
+
             const existing = yield* projects.findCollaboratorByUserAndProject(
                 targetUser.id,
                 projectId
@@ -345,22 +378,37 @@ export class ProjectServiceImpl {
                 )
             }
 
-            const collaborator = yield* projects.createCollaborator({
-                projectId,
-                userId: targetUser.id,
-                role,
-                permissions: data.permissions,
-                invitedBy: requesterId,
-            })
-            // `null` is the database refusing a second membership: the read above can be stale
-            // when two invites of the same person race, and the unique index is what decides.
-            if (!collaborator) {
+            const outcome = yield* projects.createCollaborator(
+                {
+                    projectId,
+                    userId: targetUser.id,
+                    role,
+                    permissions: data.permissions,
+                    invitedBy: requesterId,
+                },
+                projectRules.collaboratorLimit
+            )
+            // The insert decides atomically: the reads above can be stale when two
+            // invites of the same person (or of the last open seat) race.
+            if (!outcome.ok) {
+                if (outcome.reason === 'missing') {
+                    return yield* Effect.fail(
+                        new ResourceNotFound({
+                            entity: 'Project',
+                            id: projectId,
+                        })
+                    )
+                }
                 return yield* Effect.fail(
                     new ProjectConflict({
-                        reason: 'User is already a collaborator on this project',
+                        reason:
+                            outcome.reason === 'limit'
+                                ? `A project may have at most ${projectRules.collaboratorLimit} collaborators`
+                                : 'User is already a collaborator on this project',
                     })
                 )
             }
+            const collaborator = outcome.collaborator
 
             yield* events.emitEffect(
                 'projectCollaboratorInvited',
@@ -387,10 +435,22 @@ export class ProjectServiceImpl {
         data: { role?: string; permissions?: CollaboratorPermissions | null }
     ) {
         return Effect.gen(function* () {
-            const { role: actorRole } = yield* assertProjectAccessWithRole(
-                projectId,
-                requesterId,
-                'admin'
+            const { project, role: actorRole } =
+                yield* assertProjectAccessWithRole(
+                    projectId,
+                    requesterId,
+                    'admin'
+                )
+
+            // The owner identity is on the PROJECT row, so refuse it before the
+            // membership lookup: a missing row must not turn "cannot demote the
+            // owner" into a 404.
+            yield* rule(() =>
+                projectRules.assertNotOwner(
+                    project.ownerId,
+                    targetUserId,
+                    'modify'
+                )
             )
 
             const projects = yield* ProjectStore
@@ -409,7 +469,11 @@ export class ProjectServiceImpl {
             }
 
             yield* rule(() => {
-                projectRules.assertNotOwnerMembership(collaborator, 'modify')
+                projectRules.assertNotOwnerMembership(
+                    collaborator,
+                    project.ownerId,
+                    'modify'
+                )
                 projectRules.assertOutranks(actorRole, collaborator, 'modify')
             })
 
@@ -447,10 +511,21 @@ export class ProjectServiceImpl {
         targetUserId: string
     ) {
         return Effect.gen(function* () {
-            const { role: actorRole } = yield* assertProjectAccessWithRole(
-                projectId,
-                requesterId,
-                'admin'
+            const { project, role: actorRole } =
+                yield* assertProjectAccessWithRole(
+                    projectId,
+                    requesterId,
+                    'admin'
+                )
+
+            // Last owner: the project row always names one, and removal through
+            // the membership API is refused before any lookup (see `assertNotOwner`).
+            yield* rule(() =>
+                projectRules.assertNotOwner(
+                    project.ownerId,
+                    targetUserId,
+                    'remove'
+                )
             )
 
             const projects = yield* ProjectStore
@@ -470,7 +545,11 @@ export class ProjectServiceImpl {
                 )
             }
             yield* rule(() => {
-                projectRules.assertNotOwnerMembership(collaborator, 'remove')
+                projectRules.assertNotOwnerMembership(
+                    collaborator,
+                    project.ownerId,
+                    'remove'
+                )
                 projectRules.assertOutranks(actorRole, collaborator, 'remove')
             })
 
@@ -681,6 +760,20 @@ export class ProjectServiceImpl {
                     })
                 )
             }
+
+            // The delete contract is 409 while service links exist: deleting the
+            // environment cascades their per-env overrides with them.
+            const linkCount =
+                yield* projects.countServiceEnvironmentLinks(environmentId)
+            if (linkCount > 0) {
+                return yield* Effect.fail(
+                    new ProjectConflict({
+                        reason: `This environment is still linked to ${linkCount} service${
+                            linkCount === 1 ? '' : 's'
+                        }; disabling or removing those links first keeps their overrides explicit.`,
+                    })
+                )
+            }
             yield* projects.deleteEnvironment(environmentId)
 
             yield* events.emitEffect(
@@ -788,6 +881,18 @@ export class ProjectServiceImpl {
     // VARIABLE TEMPLATES
     // ========================================
 
+    /**
+     * Ownership: `variable_templates.project_id` is the owner. NULL is a
+     * platform-curated template — readable by every project, writable by none;
+     * a project may only read, update or delete a row whose `projectId` is its
+     * own. A foreign id is 404, never 403: existence is not the caller's to learn.
+     *
+     * Resolution order when variables are applied to a service environment,
+     * most specific first:
+     *   1. service override   — the value set on the service row
+     *   2. project template    — a row owned by the service's project
+     *   3. platform default    — an ownerless (NULL-owner) row
+     */
     listVariableTemplates(projectId: string, requesterId: string) {
         return Effect.gen(function* () {
             yield* assertProjectAccess(projectId, requesterId, 'read')
@@ -804,7 +909,10 @@ export class ProjectServiceImpl {
         return Effect.gen(function* () {
             yield* assertProjectAccess(projectId, requesterId, 'read')
             const projects = yield* ProjectStore
-            const template = yield* projects.findTemplateById(templateId)
+            const template = yield* projects.findTemplateById(
+                templateId,
+                projectId
+            )
             // PROJ-008: a global template (no owner) is readable everywhere; a
             // project's own template is invisible to every other project. 404,
             // not 403 — existence itself is not theirs to learn.
@@ -854,7 +962,10 @@ export class ProjectServiceImpl {
             yield* assertProjectAccess(projectId, requesterId, 'admin')
             const projects = yield* ProjectStore
 
-            const template = yield* projects.findTemplateById(templateId)
+            const template = yield* projects.findTemplateById(
+                templateId,
+                projectId
+            )
             if (!template) {
                 return yield* Effect.fail(
                     new ResourceNotFound({ entity: 'Template', id: templateId })
@@ -875,11 +986,16 @@ export class ProjectServiceImpl {
                 )
             }
 
-            const updated = yield* projects.updateTemplate(templateId, {
-                name: data.name,
-                description: data.description,
-                variables: data.variables as TemplateUpdateInput['variables'],
-            })
+            const updated = yield* projects.updateTemplate(
+                templateId,
+                projectId,
+                {
+                    name: data.name,
+                    description: data.description,
+                    variables:
+                        data.variables as TemplateUpdateInput['variables'],
+                }
+            )
             if (!updated) {
                 return yield* Effect.fail(
                     new ResourceNotFound({ entity: 'Template', id: templateId })
@@ -898,7 +1014,10 @@ export class ProjectServiceImpl {
             yield* assertProjectAccess(projectId, requesterId, 'admin')
             const projects = yield* ProjectStore
 
-            const template = yield* projects.findTemplateById(templateId)
+            const template = yield* projects.findTemplateById(
+                templateId,
+                projectId
+            )
             if (!template) {
                 return yield* Effect.fail(
                     new ResourceNotFound({ entity: 'Template', id: templateId })
@@ -917,7 +1036,7 @@ export class ProjectServiceImpl {
                     new ResourceNotFound({ entity: 'Template', id: templateId })
                 )
             }
-            yield* projects.deleteTemplate(templateId)
+            yield* projects.deleteTemplate(templateId, projectId)
         })
     }
 

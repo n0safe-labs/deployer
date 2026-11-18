@@ -1,26 +1,22 @@
 import { Inject, Logger } from '@nestjs/common'
 import { Command, CommandRunner } from 'nest-commander'
-import zod from 'zod/v4'
 
 import { runSyncUnwrapped } from '@n0safe-labs/effect-core'
-import { apiEnvSchema } from '@deployer/env'
+import { apiEnvSchema, type ApiEnv } from '@deployer/env'
 import type { EnvironmentShape } from '@deployer/environment'
 
 import { EnvService } from '@/config/env/env.module'
 
 import { CliAuthService } from '../services/cli-auth.service'
 
-// Extend the API schema with command-specific environment variables. Both
-// mirror the base schema's optionality — the boot path never requires them,
-// so the CLI must not fail env validation when they're absent:
-//   - DEFAULT_ADMIN_EMAIL absent   → graceful skip (nothing to create)
-//   - DEFAULT_ADMIN_PASSWORD absent → the service generates + logs one
-const createDefaultAdminEnvSchema = apiEnvSchema.safeExtend({
-    DEFAULT_ADMIN_EMAIL: zod.email().optional(),
-    DEFAULT_ADMIN_PASSWORD: zod.string().optional(),
-})
-
-type CreateDefaultAdminEnv = zod.infer<typeof createDefaultAdminEnvSchema>
+// `DEFAULT_ADMIN_EMAIL` and `DEFAULT_ADMIN_PASSWORD` already exist in `apiEnvSchema` and are
+// optional there — the boot path never requires them, so the CLI must not either:
+//   - DEFAULT_ADMIN_EMAIL absent or "" → graceful skip (nothing to create)
+//   - DEFAULT_ADMIN_PASSWORD absent    → the service generates + logs one
+// Re-declaring them here (an earlier `safeExtend`) replaced the base schema's empty-string
+// tolerance with a bare `zod.email()`, so compose's `DEFAULT_ADMIN_EMAIL:-` ("") failed
+// validation at CLI bootstrap for EVERY command, not just this one.
+type CreateDefaultAdminEnv = ApiEnv
 
 @Command({
     name: 'create-default-admin',
@@ -36,7 +32,7 @@ export class CreateDefaultAdminCommand extends CommandRunner {
     ) {
         super()
         this.commandEnvService = runSyncUnwrapped(
-            this.envService.use(createDefaultAdminEnvSchema)
+            this.envService.use(apiEnvSchema)
         )
     }
 

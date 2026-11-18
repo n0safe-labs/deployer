@@ -8,6 +8,7 @@ import {
     generateClaimToken,
     SETUP_CLAIM_COOKIE,
     SETUP_CLAIM_HEADER,
+    type SetupClaimState,
 } from './setup-claim'
 
 import type { Server } from 'node:http'
@@ -39,8 +40,8 @@ async function listen(server: Server): Promise<number> {
 }
 
 async function listenGuard(
-    state?: { completed: boolean }
-): Promise<{ base: string; state: { completed: boolean } }> {
+    state?: SetupClaimState
+): Promise<{ base: string; state: SetupClaimState }> {
     const effective = state ?? { completed: false }
     const app = express()
     app.use(express.json())
@@ -139,6 +140,52 @@ describe('createSetupClaimGuard', () => {
             headers: { cookie: `${SETUP_CLAIM_COOKIE}=${TOKEN}` },
         })
         expect(retry.status).toBe(201)
+    })
+
+    it('redeems the claim link ONCE and keeps the run retryable', async () => {
+        const { base, state } = await listenGuard()
+
+        const first = await fetch(`${base}/?claim=${TOKEN}`, {
+            redirect: 'manual',
+        })
+        expect(first.status).toBe(302)
+        expect(state.exchanged).toBe(true)
+
+        // A leaked link cannot re-claim a run that is already in progress.
+        const replay = await fetch(`${base}/?claim=${TOKEN}`, {
+            redirect: 'manual',
+        })
+        expect(replay.status).toBe(410)
+
+        // The cookie/header the first exchange got is the run's bearer, so a
+        // failed stage can still be retried.
+        const retry = await fetch(`${base}/setup/trigger`, {
+            method: 'POST',
+            headers: { [SETUP_CLAIM_HEADER]: TOKEN },
+        })
+        expect(retry.status).toBe(201)
+    })
+
+    it('refuses an EXPIRED claim on the link and on the mutating paths', async () => {
+        const { base } = await listenGuard({
+            completed: false,
+            expiresAt: Date.now() - 1,
+        })
+
+        const link = await fetch(`${base}/?claim=${TOKEN}`, {
+            redirect: 'manual',
+        })
+        expect(link.status).toBe(410)
+
+        const trigger = await fetch(`${base}/setup/trigger`, {
+            method: 'POST',
+            headers: { [SETUP_CLAIM_HEADER]: TOKEN },
+        })
+        expect(trigger.status).toBe(410)
+
+        // The page still renders: the operator must be able to see why it is over.
+        const page = await fetch(`${base}/setup/state`)
+        expect(page.status).toBe(418)
     })
 
     it('generates a URL-safe token and refuses a short one', () => {

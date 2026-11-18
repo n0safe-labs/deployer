@@ -14,12 +14,11 @@ import type { RegistryPushConfig } from './registry-config'
 
 const config: RegistryPushConfig = {
     prefix: 'ghcr.io/acme',
-    credential: {
-        host: 'ghcr.io',
-        username: 'robot',
-        password: 'secret',
-    },
 }
+
+const credentials = [
+    { host: 'ghcr.io', username: 'robot', password: 'secret' },
+] as const
 
 const engine = (overrides?: {
     tag?: ReturnType<typeof vi.fn>
@@ -57,6 +56,7 @@ describe('RegistryPublisher', () => {
             publisher.publish({
                 deploymentId: 'dep-1',
                 image: 'deployer/svc:dep-1-dockerfile',
+                registryCredentials: credentials,
                 cacheTag: 'deployer/svc:cache',
             })
         )
@@ -90,6 +90,7 @@ describe('RegistryPublisher', () => {
             publisher.publish({
                 deploymentId: 'dep-1',
                 image: 'deployer/svc:dep-1-dockerfile',
+                registryCredentials: credentials,
             })
         )
 
@@ -138,6 +139,7 @@ describe('RegistryPublisher', () => {
                 publisher.publish({
                     deploymentId: 'dep-1',
                     image: 'deployer/svc:dep-1-dockerfile',
+                    registryCredentials: credentials,
                 })
             )
         )
@@ -162,6 +164,7 @@ describe('RegistryPublisher', () => {
                 publisher.publish({
                     deploymentId: 'dep-1',
                     image: 'deployer/svc:dep-1-dockerfile',
+                    registryCredentials: credentials,
                 })
             )
         )

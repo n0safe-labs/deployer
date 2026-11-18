@@ -148,17 +148,21 @@ describe('ProjectService', () => {
             update: vi.fn(() => Effect.succeed(null)),
             patchSettings: vi.fn(() => Effect.succeed(null)),
             delete: vi.fn(() => Effect.void),
+            countServices: vi.fn(() => Effect.succeed(0)),
             getProjectStats: vi.fn(() =>
                 Effect.succeed({ _count: {}, latestDeployment: null })
             ),
             findCollaboratorsByProject: vi.fn(() => Effect.succeed([])),
             findCollaboratorByUserAndProject: vi.fn(() => Effect.succeed(null)),
-            createCollaborator: vi.fn(() => Effect.succeed(mockCollaborator)),
+            createCollaborator: vi.fn(() =>
+                Effect.succeed({ ok: true, collaborator: mockCollaborator })
+            ),
             updateCollaborator: vi.fn(() => Effect.succeed(null)),
             deleteCollaboratorByUserAndProject: vi.fn(() => Effect.void),
             findEnvironmentsByProject: vi.fn(() => Effect.succeed([])),
             findEnvironmentById: vi.fn(() => Effect.succeed(null)),
             countEnabledServicesForEnvironment: vi.fn(() => Effect.succeed(0)),
+            countServiceEnvironmentLinks: vi.fn(() => Effect.succeed(0)),
             findEnvironmentDeploymentStatuses: vi.fn(() =>
                 Effect.succeed({ serviceIds: [], latestStatusByService: {} })
             ),
@@ -413,6 +417,16 @@ describe('ProjectService', () => {
             expect(repository.delete).toHaveBeenCalledWith('proj-1')
         })
 
+        it('refuses to delete a project that still owns services', async () => {
+            repository.findById.mockReturnValue(Effect.succeed(mockProject))
+            repository.countServices.mockReturnValue(Effect.succeed(2))
+
+            await expect(
+                run(service.deleteProject('proj-1', 'user-1'))
+            ).rejects.toBeInstanceOf(ProjectConflict)
+            expect(repository.delete).not.toHaveBeenCalled()
+        })
+
         it('should fail with ResourceNotFound when project not found', async () => {
             await expect(
                 run(service.deleteProject('missing', 'user-1'))
@@ -456,7 +470,7 @@ describe('ProjectService', () => {
             repository.findById.mockReturnValue(Effect.succeed(mockProject)) // owner
             repository.findUserByEmail.mockReturnValue(Effect.succeed(mockUser))
             repository.createCollaborator.mockReturnValue(
-                Effect.succeed(mockCollaborator)
+                Effect.succeed({ ok: true, collaborator: mockCollaborator })
             )
 
             const result = await run(
@@ -467,6 +481,23 @@ describe('ProjectService', () => {
             )
 
             expect(result.inviteId).toBe('collab-1')
+        })
+
+        it('refuses to invite the project owner as a collaborator', async () => {
+            repository.findById.mockReturnValue(Effect.succeed(mockProject))
+            repository.findUserByEmail.mockReturnValue(
+                Effect.succeed({ ...mockUser, id: mockProject.ownerId })
+            )
+
+            await expect(
+                run(
+                    service.inviteCollaborator('proj-1', 'user-1', {
+                        email: 'other@example.com',
+                        role: 'deployer',
+                    })
+                )
+            ).rejects.toBeInstanceOf(ProjectConflict)
+            expect(repository.createCollaborator).not.toHaveBeenCalled()
         })
 
         /**
@@ -533,7 +564,7 @@ describe('ProjectService', () => {
                 })
             )
             repository.createCollaborator.mockReturnValue(
-                Effect.succeed(mockCollaborator)
+                Effect.succeed({ ok: true, collaborator: mockCollaborator })
             )
 
             await run(
@@ -544,7 +575,8 @@ describe('ProjectService', () => {
             )
 
             expect(repository.createCollaborator).toHaveBeenCalledWith(
-                expect.objectContaining({ role: 'deployer' })
+                expect.objectContaining({ role: 'deployer' }),
+                expect.any(Number)
             )
         })
 
@@ -579,10 +611,29 @@ describe('ProjectService', () => {
             ).rejects.toThrow(ProjectConflict)
         })
 
+        it('refuses an invite when the atomic insert reports a full project', async () => {
+            repository.findById.mockReturnValue(Effect.succeed(mockProject))
+            repository.findUserByEmail.mockReturnValue(Effect.succeed(mockUser))
+            repository.createCollaborator.mockReturnValue(
+                Effect.succeed({ ok: false, reason: 'limit' })
+            )
+
+            await expect(
+                run(
+                    service.inviteCollaborator('proj-1', 'user-1', {
+                        email: 'other@example.com',
+                        role: 'deployer',
+                    })
+                )
+            ).rejects.toBeInstanceOf(ProjectConflict)
+            expect(events.emitEffect).not.toHaveBeenCalled()
+        })
+
         /**
          * The read above can pass in BOTH requests: the unique index on
-         * `(project_id, user_id)` is what decides, and its loser is the `null` this checks.
-         * Without it the two inserts created two memberships and two "invited" events.
+         * `(project_id, user_id)` is what decides, and its loser is the refusal
+         * this checks. Without it the two inserts created two memberships and two
+         * "invited" events.
          */
         it('lets exactly one of two concurrent invites win, with one event', async () => {
             repository.findById.mockReturnValue(Effect.succeed(mockProject))
@@ -592,9 +643,17 @@ describe('ProjectService', () => {
             )
             let stored: typeof mockCollaborator | null = null
             repository.createCollaborator.mockImplementation(() => {
-                if (stored !== null) return Effect.succeed(null)
+                if (stored !== null) {
+                    return Effect.succeed({
+                        ok: false as const,
+                        reason: 'duplicate' as const,
+                    })
+                }
                 stored = mockCollaborator
-                return Effect.succeed(mockCollaborator)
+                return Effect.succeed({
+                    ok: true as const,
+                    collaborator: mockCollaborator,
+                })
             })
 
             const results = await Promise.allSettled([
@@ -656,6 +715,20 @@ describe('ProjectService', () => {
             await expect(
                 run(service.removeCollaborator('proj-1', 'user-1', 'user-99'))
             ).rejects.toThrow(ResourceNotFound)
+        })
+
+        it('refuses the owner even when they have no collaborator row', async () => {
+            repository.findById.mockReturnValue(Effect.succeed(mockProject))
+            repository.findCollaboratorByUserAndProject.mockReturnValue(
+                Effect.succeed(null)
+            )
+
+            await expect(
+                run(service.removeCollaborator('proj-1', 'user-1', 'user-1'))
+            ).rejects.toBeInstanceOf(ProjectForbidden)
+            expect(
+                repository.deleteCollaboratorByUserAndProject
+            ).not.toHaveBeenCalled()
         })
 
         it('should fail with ProjectForbidden when trying to remove owner', async () => {
@@ -754,6 +827,21 @@ describe('ProjectService', () => {
             await expect(
                 run(service.deleteEnvironment('proj-1', 'user-1', 'env-1'))
             ).resolves.toBeUndefined()
+        })
+
+        it('refuses to delete an environment that still has service links', async () => {
+            repository.findById.mockReturnValue(Effect.succeed(mockProject))
+            repository.findEnvironmentById.mockReturnValue(
+                Effect.succeed(mockEnvironment)
+            )
+            repository.countServiceEnvironmentLinks.mockReturnValue(
+                Effect.succeed(1)
+            )
+
+            await expect(
+                run(service.deleteEnvironment('proj-1', 'user-1', 'env-1'))
+            ).rejects.toBeInstanceOf(ProjectConflict)
+            expect(repository.deleteEnvironment).not.toHaveBeenCalled()
         })
     })
 
@@ -869,6 +957,28 @@ describe('ProjectService', () => {
             expect(repository.updateTemplate).not.toHaveBeenCalled()
         })
 
+        it('updates an owned template, scoped to the project', async () => {
+            repository.findById.mockReturnValue(Effect.succeed(mockProject))
+            repository.findTemplateById.mockReturnValue(
+                Effect.succeed(mockTemplate)
+            )
+            repository.updateTemplate.mockReturnValue(
+                Effect.succeed(mockTemplate)
+            )
+
+            await run(
+                service.updateVariableTemplate('proj-1', 'user-1', 'tmpl-1', {
+                    name: 'Renamed',
+                })
+            )
+
+            expect(repository.updateTemplate).toHaveBeenCalledWith(
+                'tmpl-1',
+                'proj-1',
+                expect.objectContaining({ name: 'Renamed' })
+            )
+        })
+
         it('refuses to delete another project template', async () => {
             repository.findById.mockReturnValue(Effect.succeed(mockProject))
             repository.findTemplateById.mockReturnValue(
@@ -896,7 +1006,10 @@ describe('ProjectService', () => {
                     service.deleteVariableTemplate('proj-1', 'user-1', 'tmpl-1')
                 )
             ).resolves.toBeUndefined()
-            expect(repository.deleteTemplate).toHaveBeenCalledWith('tmpl-1')
+            expect(repository.deleteTemplate).toHaveBeenCalledWith(
+                'tmpl-1',
+                'proj-1'
+            )
         })
 
         it('should fail with ProjectInvalid for system template', async () => {

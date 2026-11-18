@@ -7,6 +7,7 @@ import { ProjectCoreModule } from '@deployer/shared/core/modules/project/project
 
 import { DatabasePort } from '@project/core/database/database.port'
 
+import { ConfigRepoModule } from '@/modules/config-repo/config-repo.module'
 import { ProjectDomainModule } from '@/modules/project/project.module'
 import { ServiceDomainModule } from '@/modules/service/service.module'
 
@@ -16,10 +17,11 @@ import { ManifestService } from './services/manifest.service'
 /**
  * `deployer.yaml` — a project described by a file (`FEAT-087`, `PROJ-053`).
  *
- * The manifest commands are COMPOSED from the project and service domains:
- * plan reads through their services, apply writes through their services
- * (never SQL), so the release manifest, events and access checks stay in one
- * place. This module adds only the declarative layer + its lock.
+ * `plan`/`drift` read through the project and service domains. `apply` writes
+ * through the config-repo's transactional writer (the same one a git commit
+ * apply uses), so project, environments, services, edges and the lock land in
+ * ONE transaction — a failure leaves nothing half-applied. This module adds
+ * only the declarative layer + its lock.
  */
 export class ManifestDomainModule extends createModuleContext(
     {
@@ -28,6 +30,7 @@ export class ManifestDomainModule extends createModuleContext(
             ProjectCoreModule,
             ProjectDomainModule,
             ServiceDomainModule,
+            ConfigRepoModule,
         ],
         controllers: [ManifestController],
         providers: [

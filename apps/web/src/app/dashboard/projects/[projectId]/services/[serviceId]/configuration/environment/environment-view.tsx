@@ -141,6 +141,13 @@ function EnvironmentForm({
     const [editing, setEditing] = useState(false)
     const [editEnabledEnvs, setEditEnabledEnvs] = useState<EnvName[]>([])
     const [vars, setVars] = useState<EnvEntry[]>(() => storedVars(service))
+    // `secret_environment_variables` is the API's mask list: those values never
+    // leave the server, and the page must send it back or a key it marked secret
+    // stops being masked.
+    const [secretKeys, setSecretKeys] = useState<string[]>(
+        () => service.secretEnvironmentVariables ?? []
+    )
+    const secretKeySet = useMemo(() => new Set(secretKeys), [secretKeys])
     const [revealedKeys, setRevealedKeys] = useState<Set<string>>(new Set())
     const [revealAll, setRevealAll] = useState(false)
     const [query, setQuery] = useState('')
@@ -216,6 +223,11 @@ function EnvironmentForm({
             await updateService.mutateAsync({
                 id: serviceId,
                 environmentVariables: envVars,
+                // The API normalises this to keys that exist; sending the live
+                // list is what keeps newly-marked keys masked and old ones not.
+                secretEnvironmentVariables: Object.keys(envVars).filter((key) =>
+                    secretKeySet.has(key)
+                ),
             })
             toast.success(SECRET_COPY.savedTitle, {
                 description: SECRET_COPY.savedDescription,
@@ -235,6 +247,7 @@ function EnvironmentForm({
         setEditing(false)
         setEditEnabledEnvs([...enabledEnvs])
         setVars(storedVars(service))
+        setSecretKeys(service.secretEnvironmentVariables ?? [])
     }
 
     const applyTemplate = (template: (typeof templates)[number]) => {
@@ -301,6 +314,7 @@ function EnvironmentForm({
                         <Button
                             size="sm"
                             variant="outline"
+                            disabled={!canUpdate}
                             onClick={() => {
                                 setEditing(true)
                                 setEditEnabledEnvs([...enabledEnvs])
@@ -498,9 +512,10 @@ function EnvironmentForm({
                     <CardDescription className="text-xs">
                         The service layer: injected into every enabled
                         environment unless that environment (or a dependency
-                        link) overrides the key. The API returns this column in
-                        clear on read (it is not a secret store).{' '}
-                        {SECRET_COPY.lastChanged}{' '}
+                        link) overrides the key. Stored encrypted at rest; keys
+                        the API marks secret come back masked as{' '}
+                        <code className="font-mono">***</code> and are replaced
+                        only when you type a new value. {SECRET_COPY.lastChanged}{' '}
                         <RelativeTime value={service.updatedAt} />.
                     </CardDescription>
                 </CardHeader>
@@ -518,10 +533,14 @@ function EnvironmentForm({
                                 below.
                             </p>
                             <p>
-                                This list is still a plaintext JSONB column on
-                                the service row (PROJ-020); environment-layer
-                                secrets are stored encrypted and never returned
-                                by the API.
+                                The column is encrypted at rest (PROJ-020). Keys
+                                included in{' '}
+                                <code className="font-mono">
+                                    secretEnvironmentVariables
+                                </code>{' '}
+                                are masked on read, and saving the mask keeps
+                                the stored value — type a new value to replace
+                                it.
                             </p>
                         </AlertDescription>
                     </Alert>
@@ -581,7 +600,9 @@ function EnvironmentForm({
                     })()}
                     {visibleVars.map(({ entry, index: i }) => {
                         const revealed = revealAll || revealedKeys.has(entry.key)
-                        const likelySecret = isLikelySecretKey(entry.key)
+                        const isSecret = secretKeySet.has(entry.key)
+                        const looksSecret = isLikelySecretKey(entry.key)
+                        const masked = entry.value === '***'
                         return (
                             <div key={i} className="flex items-center gap-1.5">
                                 <Input
@@ -601,14 +622,31 @@ function EnvironmentForm({
                                     className="h-8 w-64 font-mono text-xs"
                                     aria-label="Variable key"
                                 />
-                                {likelySecret ? (
-                                    <Badge
+                                {isSecret || looksSecret ? (
+                                    <Button
+                                        type="button"
                                         variant="outline"
-                                        className="shrink-0 text-[10px]"
-                                        title="Name looks like a secret. The API has no secret type yet (PROJ-021), so this only hides it in the page."
+                                        size="sm"
+                                        className="h-7 shrink-0 px-1.5 text-[10px]"
+                                        aria-pressed={isSecret}
+                                        title={
+                                            isSecret
+                                                ? 'The API masks this value on read. Click to stop masking it.'
+                                                : 'The name looks secret, but the API stores it readable. Click to mark it secret.'
+                                        }
+                                        onClick={() => {
+                                            setSecretKeys((prev) =>
+                                                prev.includes(entry.key)
+                                                    ? prev.filter(
+                                                          (key) =>
+                                                              key !== entry.key
+                                                      )
+                                                    : [...prev, entry.key]
+                                            )
+                                        }}
                                     >
-                                        secret?
-                                    </Badge>
+                                        {isSecret ? 'secret' : 'mark secret?'}
+                                    </Button>
                                 ) : null}
                                 <span className="text-muted-foreground">=</span>
                                 <Input
@@ -626,7 +664,11 @@ function EnvironmentForm({
                                             setVars(nv)
                                         }
                                     }}
-                                    placeholder="value"
+                                    placeholder={
+                                        masked
+                                            ? 'stored secret — type to replace'
+                                            : 'value'
+                                    }
                                     className="h-8 flex-1 font-mono text-xs"
                                     aria-label={`Value for ${entry.key || 'variable'}`}
                                 />

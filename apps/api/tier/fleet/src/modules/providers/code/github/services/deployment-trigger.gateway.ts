@@ -1,6 +1,11 @@
 import { Context, Effect } from 'effect'
 
-import { deploymentContract } from '@deployer/runtime-contracts'
+import {
+    deploymentContract,
+    type DeployPreviewRunOutput,
+    type PreviewRunPlan,
+    type PreviewRunTeardownOutput,
+} from '@deployer/runtime-contracts'
 import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
 import { signSystemActorClaim } from '@deployer/shared/core/modules/auth/system-actor/system-actor'
 
@@ -20,6 +25,12 @@ export type PreviewTeardownRelayResult = {
     resourceRemoved: boolean
     alreadyGone: boolean
 }
+
+/** PROJ-164: what executing a preview plan answers — the run id and the waves it created. */
+export type PreviewRunRelayResult = DeployPreviewRunOutput
+
+/** PROJ-164: what releasing a preview run answers. */
+export type PreviewRunTeardownRelayResult = PreviewRunTeardownOutput
 
 /**
  * Hands a verified provider event to `svc-runtime`, which owns deployments.
@@ -51,6 +62,25 @@ export type DeploymentTriggerGatewayShape = {
         deploymentId: string
     ) => Effect.Effect<
         PreviewTeardownRelayResult,
+        unknown,
+        SystemActorClients | PlatformSecret
+    >
+    /**
+     * PROJ-164: execute a resolved PREVIEW plan — the whole dependency graph a
+     * pull request names, not just its linked service.
+     */
+    readonly deployPreviewRun: (
+        plan: PreviewRunPlan
+    ) => Effect.Effect<
+        PreviewRunRelayResult,
+        unknown,
+        SystemActorClients | PlatformSecret
+    >
+    /** PROJ-164: release what a preview run created (PR close, TTL sweep). Idempotent. */
+    readonly teardownPreviewRun: (
+        runId: string
+    ) => Effect.Effect<
+        PreviewRunTeardownRelayResult,
         unknown,
         SystemActorClients | PlatformSecret
     >
@@ -130,6 +160,34 @@ export class DeploymentTriggerGateway extends Context.Service<
                     client.teardownPreview({
                         params: { deploymentId },
                     })
+                )
+            })
+        }
+
+        deployPreviewRun(
+            plan: PreviewRunPlan
+        ): ReturnType<DeploymentTriggerGatewayShape['deployPreviewRun']> {
+            return Effect.gen({ self: this }, function* () {
+                const client = yield* this.runtimeClient(
+                    'fleet-preview-run',
+                    `deploy-${plan.rootKey}`
+                )
+                return yield* attempt((): Promise<PreviewRunRelayResult> =>
+                    client.deployPreviewRun({ plan })
+                )
+            })
+        }
+
+        teardownPreviewRun(
+            runId: string
+        ): ReturnType<DeploymentTriggerGatewayShape['teardownPreviewRun']> {
+            return Effect.gen({ self: this }, function* () {
+                const client = yield* this.runtimeClient(
+                    'fleet-preview-run-teardown',
+                    `teardown-run-${runId}`
+                )
+                return yield* attempt((): Promise<PreviewRunTeardownRelayResult> =>
+                    client.teardownPreviewRun({ params: { runId } })
                 )
             })
         }

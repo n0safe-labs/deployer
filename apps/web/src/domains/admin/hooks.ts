@@ -233,6 +233,24 @@ export function useRevokeUserSession() {
     )
 }
 
+/** End every credential an account holds (`session:delete`). */
+export function useRevokeAllUserSessions() {
+    return useMutation(
+        enhancedAdmin.revokeAllSessions.mutationOptions({
+            onSuccess: () => {
+                toast.success('Every session ended')
+            },
+            onError: (error) => {
+                toast.error(
+                    isDefinedORPCError(error)
+                        ? getErrorMessage(error, 'Failed to revoke sessions')
+                        : UNKNOWN_ORPC_ERROR_MESSAGE
+                )
+            },
+        })
+    )
+}
+
 /**
  * Set a temporary password (`AUTH-015`).
  *

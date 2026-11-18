@@ -13,10 +13,10 @@ import { DashboardProjectOverviewView } from './overview-view'
  * Project overview.
  *
  * Four caller-scoped reads make the first paint: the project itself, its
- * top-level services, its environments and its latest deployments. Each is
- * prefetched with the same `queryOptions({ input })` the view's hooks use — the
- * service list is filtered to the project on the client, so its input is the
- * unfiltered window.
+ * services, its environments and its latest deployments. Each is prefetched
+ * with the same `queryOptions({ input })` the view's hooks use — the service
+ * window is filtered to this project by the API, so a busy workspace cannot
+ * push this project's rows out of the page.
  *
  * Under `cacheComponents` the page is dynamic by default, so the loader runs per
  * request; only the CLIENT cache is fresh.
@@ -44,7 +44,18 @@ export default AuthDashboardProjectsProjectId.Route(
                     prefetch(
                         queryClient,
                         serviceEndpoints.crud.list.queryOptions({
-                            input: { query: { limit: 100, offset: 0 } },
+                            input: {
+                                query: {
+                                    filter: {
+                                        projectId: {
+                                            operator: 'eq',
+                                            value: projectId,
+                                        },
+                                    },
+                                    limit: 100,
+                                    offset: 0,
+                                },
+                            },
                         })
                     ),
                     prefetch(

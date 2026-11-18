@@ -411,10 +411,17 @@ export class AnalyticsController {
 
     // ─── Reports ────────────────────────────────────────────────────────────
 
+    /**
+     * Report generation and deletion declare `analytics:read`: the catalog has no analytics WRITE permission yet, and
+     * `requirePlatformRole(analyticsRoles())` already admits exactly the roles that hold `analytics:read`. Declaring the
+     * read keeps the boot audit honest without widening the caller set; the missing permission is the remaining gap.
+     */
+
     @Implement(analyticsContract.generateReport)
     generateReport() {
         return procedure(analyticsContract.generateReport)
             .use(requireAuth())
+            .use(accessRequired(Analytics.can('read')))
             .use(requirePlatformRole(analyticsRoles()))
             .effect(function* ({ input }) {
                 const analytics = yield* AnalyticsService
@@ -530,6 +537,7 @@ export class AnalyticsController {
     deleteReport() {
         return procedure(analyticsContract.deleteReport)
             .use(requireAuth())
+            .use(accessRequired(Analytics.can('read')))
             .use(requirePlatformRole(analyticsRoles()))
             .effect(function* ({ input }) {
                 const analytics = yield* AnalyticsService
@@ -595,6 +603,7 @@ export class AnalyticsController {
     createReportConfig() {
         return procedure(analyticsContract.createReportConfig)
             .use(requireAuth())
+            .use(accessRequired(Analytics.can('read')))
             .use(requirePlatformRole(analyticsRoles()))
             .effect(function* ({ input }) {
                 const analytics = yield* AnalyticsService
@@ -644,6 +653,7 @@ export class AnalyticsController {
     updateReportConfig() {
         return procedure(analyticsContract.updateReportConfig)
             .use(requireAuth())
+            .use(accessRequired(Analytics.can('read')))
             .use(requirePlatformRole(analyticsRoles()))
             .effect(function* ({ input }) {
                 const analytics = yield* AnalyticsService
@@ -675,6 +685,7 @@ export class AnalyticsController {
     deleteReportConfig() {
         return procedure(analyticsContract.deleteReportConfig)
             .use(requireAuth())
+            .use(accessRequired(Analytics.can('read')))
             .use(requirePlatformRole(analyticsRoles()))
             .effect(function* ({ input }) {
                 const analytics = yield* AnalyticsService

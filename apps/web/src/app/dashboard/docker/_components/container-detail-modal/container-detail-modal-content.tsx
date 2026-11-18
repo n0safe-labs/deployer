@@ -13,6 +13,7 @@ import {
 import { useContainerActions } from '../../_hooks/use-container-actions'
 import { useContainerFiles } from '../../_hooks/use-container-files'
 import { useContainerInspect } from '../../_hooks/use-container-inspect'
+import { useContainerLinks } from '../../_hooks/use-container-links'
 import { useContainerLogs } from '../../_hooks/use-container-logs'
 import { useContainerMetrics } from '../../_hooks/use-container-metrics'
 import { useContainerProcesses } from '../../_hooks/use-container-processes'
@@ -83,6 +84,11 @@ export function DockerContainerDetailModalContent({
         onContainerStateChange,
     })
     const { inspectQuery, inspectDetail, detail } = inspect
+    const links = useContainerLinks({
+        id,
+        serviceId: detail?.serviceId ?? null,
+        enabled: detail !== null,
+    })
 
     const metrics = useContainerMetrics({
         id,
@@ -155,6 +161,14 @@ export function DockerContainerDetailModalContent({
                             isRetrying={inspectQuery.isFetching}
                         />
                     ) : null}
+                    {container === null && inspectDetail ? (
+                        <p className="text-muted-foreground text-xs">
+                            Opened from a link rather than the list: the id and
+                            name are real, but this container&apos;s project and
+                            service are not in the current list and read
+                            &quot;unknown&quot;.
+                        </p>
+                    ) : null}
                     {detail ? (
                         <ContainerModalTabs
                             activeTab={activeTab}
@@ -164,6 +178,9 @@ export function DockerContainerDetailModalContent({
                             inspectLoading={
                                 inspectQuery.isLoading && !inspectDetail
                             }
+                            links={links.links}
+                            linksLoading={links.isLoading}
+                            linksError={links.error !== null}
                             metrics={metrics}
                             logs={logs}
                             processes={processes}

@@ -34,7 +34,11 @@ import {
 // ─── Resolve version from package.json ─────────────────────────────────────────
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = dirname(__filename)
-const PKG_PATH = join(__dirname, '..', '..', '..', '..', 'package.json')
+// `src/cli/commands` → three levels up is the app root (`…/<app>/package.json`).
+// Four pointed at `apps/api/tier/`, which has no package.json, so every answer was
+// `0.0.0` — which then differed from the configured version after setup and made the
+// contract report a permanent version mismatch (exit 1 instead of 0).
+const PKG_PATH = join(__dirname, '..', '..', '..', 'package.json')
 
 function resolveDeployerVersion(): string {
     try {

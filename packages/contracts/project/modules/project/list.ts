@@ -9,8 +9,9 @@ import {
 // Create standard operations builder for projects
 const projectOps = standard.zod(projectSchema, 'project')
 
-// Build reusable list config with fluent API
-const projectListConfig = createFilterConfig(projectOps)
+// Build the list declaration ONCE: the contract, the input types and the
+// persistence spec are all views of this same builder.
+export const projectListQuery = createFilterConfig(projectOps)
     .withPagination({
         defaultLimit: 20,
         maxLimit: 100,
@@ -35,16 +36,23 @@ const projectListConfig = createFilterConfig(projectOps)
          * user's id is intersected with (and therefore cannot widen) the caller's
          * accessible set.
          */
-        memberId: projectSchema.shape.ownerId,
+        memberId: {
+            schema: projectSchema.shape.ownerId,
+            // The resolver implements equality only; advertising more would
+            // accept filters the database silently ignores.
+            operators: ['eq'] as const,
+        },
     })
-    .buildConfig()
 
-// Export reusable query configuration schemas
-export const projectListConfigSchemas = projectListConfig
+// Reusable query configuration schemas
+export const projectListConfigSchemas = projectListQuery.buildConfig()
+
+// The DB side consumes this SAME spec (see ProjectStoreImpl.findMany).
+export const projectListSpec = projectListQuery.buildSpec()
 
 // Build the list contract
 export const projectListContract = projectOps
-    .list(projectListConfig)
+    .list(projectListConfigSchemas)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 

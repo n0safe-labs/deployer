@@ -89,9 +89,12 @@ export class PostgresEventBus extends Context.Service<
                             )
                                 .then((row) => {
                                     // Our own row was already delivered to our consumers; the notification is for peers.
+                                    // Only a COMMITTED row travels: a dispatcher notifies after `markSent`, so a row
+                                    // that is still `dispatching` (or was dead-lettered) is not a domain event yet.
                                     if (
                                         row === null ||
-                                        row.nodeId === this.nodeId
+                                        row.nodeId === this.nodeId ||
+                                        row.state !== 'sent'
                                     )
                                         return
                                     // The dispatcher validated this row when it accepted it.

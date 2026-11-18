@@ -1,4 +1,4 @@
-import { Context, Effect } from 'effect'
+import { Cause, Context, Effect } from 'effect'
 
 import {
     AppLifecyclePhase,
@@ -18,6 +18,7 @@ import type {
 import type { EventConsumerRegistryShape } from '../consumers/event-consumer-registry'
 
 const POLL_INTERVAL_MS = 3_000
+/** Delivery attempts per row, the first claim included; the row is dead-lettered after the last one fails. */
 const MAX_RETRIES = 8
 
 export type LocalEventOutboxDispatcherServiceShape = ServiceLifecycleShape & {
@@ -116,59 +117,94 @@ export class LocalEventOutboxDispatcherService extends Context.Service<
                     return
                 }
 
-                // Deliver to every named consumer, then close the row. A consumer failure leaves the row unsent so the
-                // retry reaches it again: delivery is at-least-once, and `handle` must be idempotent. The delivery rows
-                // make that retry skip consumers that already ran, so it is exactly-once-EFFECTIVE across restarts.
-                const deliver =
-                    consumers === undefined
-                        ? Effect.void
-                        : Effect.gen(function* () {
-                              const already = yield* outbox.deliveredConsumers(
-                                  row.id
-                              )
-                              return yield* consumers.publish(parsed.data, {
-                                  skip: already,
-                                  delivered: (consumer) =>
-                                      outbox.markConsumerDelivered(
-                                          row.id,
-                                          consumer
-                                      ),
-                              })
-                          }).pipe(
-                              Effect.mapError(
-                                  (cause) => new StorageFailure({ cause })
-                              )
-                          )
-                // Local consumers first, then tell the other replicas. A notify failure keeps the row unsent so the
-                // retry reaches it again; consumers are idempotent (see `EventConsumer`).
-                const fanOut =
-                    bus === undefined
-                        ? deliver
-                        : deliver.pipe(
-                              Effect.andThen(bus.notify(parsed.data.eventId))
-                          )
-                yield* fanOut.pipe(
-                    Effect.andThen(outbox.markSent(row.id)),
-                    Effect.catch((error) =>
-                        Effect.gen(function* () {
-                            const reason = describeError(error)
-                            const outcome = yield* outbox.scheduleRetry(
-                                row.id,
-                                row.retryCount,
-                                MAX_RETRIES
-                            )
-                            if (outcome === 'retry')
-                                yield* Effect.logWarning(
-                                    `Outbox dispatch retry scheduled for '${row.id}': ${reason}`
-                                )
-                            else
-                                yield* Effect.logError(
-                                    `Outbox item '${row.id}' moved to dead-letter: ${reason}`
-                                )
+                // Deliver to every named consumer, then CLOSE the row and only then tell the peers. A consumer failure
+                // leaves the row unsent so the retry reaches it again: delivery is at-least-once, and `handle` must be
+                // idempotent. The delivery rows make that retry skip consumers that already ran, so it is
+                // exactly-once-EFFECTIVE across restarts. Committing before notifying is what keeps a peer from
+                // delivering an event this process later retries: a notification can now only name a `sent` row, and a
+                // notify that fails never un-sends a row whose consumers already saw it.
+                if (consumers !== undefined) {
+                    const already = yield* outbox.deliveredConsumers(row.id)
+                    yield* consumers
+                        .publish(parsed.data, {
+                            skip: already,
+                            delivered: (consumer) =>
+                                outbox.markConsumerDelivered(row.id, consumer),
                         })
+                        .pipe(
+                            Effect.mapError(
+                                (cause) => new StorageFailure({ cause })
+                            )
+                        )
+                }
+
+                const committed = yield* outbox.markSent(row.id)
+                if (!committed) {
+                    // The lease expired mid-dispatch and another claimant owns the row now. It will deliver and commit
+                    // it; this attempt must not notify a second time.
+                    yield* Effect.logWarning(
+                        `Outbox item '${row.id}' was reclaimed by another dispatcher before commit; not notifying`
                     )
+                    return
+                }
+
+                if (bus !== undefined) {
+                    yield* bus.notify(parsed.data.eventId).pipe(
+                        Effect.catchCause((cause) =>
+                            Effect.logWarning(
+                                `Outbox item '${row.id}' committed but peers were not notified: ${describeError(Cause.squash(cause))}`
+                            )
+                        )
+                    )
+                }
+            }).pipe(
+                // `catchCause`, not `catch`: a consumer that THROWS (a defect) must spend an attempt too, or the row
+                // would sit leased until the lease expires and the retry loop would never see it. An interrupt is not a
+                // failed attempt: shutdown leaves the row to the lease instead of burning its budget.
+                Effect.catchCause((cause) =>
+                    Cause.hasInterrupts(cause)
+                        ? Effect.failCause(cause)
+                        : this.recordFailure(row, Cause.squash(cause))
                 )
-            })
+            )
+        }
+
+        /** Spend one attempt with backoff, or dead-letter once the budget is gone. Never fails the batch. */
+        private recordFailure(
+            row: OutboxRow,
+            error: unknown
+        ): Effect.Effect<void> {
+            const { outbox } = this
+            return Effect.gen(function* () {
+                const reason = describeError(error)
+                const outcome = yield* outbox.scheduleRetry(
+                    row.id,
+                    row.retryCount,
+                    MAX_RETRIES
+                )
+                if (outcome === 'dead_letter')
+                    yield* Effect.logError(
+                        `Outbox item '${row.id}' moved to dead-letter after ${row.retryCount} attempt(s): ${reason}`
+                    )
+                else if (outcome === 'lease_lost')
+                    yield* Effect.logWarning(
+                        `Outbox item '${row.id}' failed after its lease expired; the new claimant owns it: ${reason}`
+                    )
+                else
+                    yield* Effect.logWarning(
+                        `Outbox dispatch retry scheduled for '${row.id}': ${reason}`
+                    )
+            }).pipe(
+                // A failing reschedule must not abort the rest of the batch: the lease hands the row back anyway.
+                // An interrupt is shutdown, not a reschedule failure, and is not worth a log line.
+                Effect.catchCause((cause) =>
+                    Cause.hasInterrupts(cause)
+                        ? Effect.void
+                        : Effect.logError(
+                              `Outbox item '${row.id}' could not be rescheduled; the lease will reclaim it: ${describeError(Cause.squash(cause))}`
+                          )
+                )
+            )
         }
 
         enqueue(input: {
@@ -193,9 +229,12 @@ export class LocalEventOutboxDispatcherService extends Context.Service<
         }
 
         /**
-         * Claim and dispatch one batch. The rows come back FROM the claim, so
-         * each is processed without a second read — see
-         * `LocalEventOutboxRepository.claimDue`.
+         * Claim and dispatch one batch, oldest first. The rows come back FROM the claim, so each is processed without a
+         * second read — see `LocalEventOutboxRepository.claimDue`.
+         *
+         * A delivery failure never escapes `dispatchClaimed` (only an interrupt does), so one row cannot abort the batch
+         * and strand the rows behind it: each failure spends an attempt on ITS row only, and the next poll picks up
+         * whatever is still pending.
          */
         dispatchPending(limit = 50): Effect.Effect<void, StorageFailure> {
             const { outbox } = this

@@ -24,6 +24,7 @@ import {
 import { DatabasePortModule } from './core/database/database.module'
 import { ClusterModule } from './modules/cluster/cluster.module'
 import { EnrollmentModule } from './modules/enrollment/enrollment.module'
+import { EventsModule } from './modules/events/events.module'
 import { FleetModule } from './modules/fleet/fleet.module'
 import { MeshViewModule } from './modules/mesh-view/mesh-view.module'
 
@@ -128,6 +129,11 @@ export class FleetServiceModule extends createModuleContext({
 
         ClusterModule,
         FleetModule,
+        // The mesh procedures this node serves itself: the ping, its metrics, the event streams and
+        // controller's duplicate routes, which are the monolith's leftovers.
+        // The event-sync procedures have no handler in `MeshCoreModule`; this
+        // module is the fleet's own surface for them.
+        EventsModule,
         // ── WHY FLEET HOSTS THE MESH, AND RUNTIME MUST NOT ──────────────────────
         // `meshContract` is owned by `@deployer/fleet-contracts`, and the BFF
         // delegates the `mesh` namespace to "fleet"

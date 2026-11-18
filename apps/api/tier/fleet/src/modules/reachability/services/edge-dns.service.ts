@@ -72,17 +72,13 @@ function locateZone(
     registry: DnsProviderRegistryServiceShape,
     hostname: string,
     preferred: string | null
-): Effect.Effect<ZoneLocation | null, never, DnsProviderRegistryServices> {
+): Effect.Effect<ZoneLocation | null, unknown, DnsProviderRegistryServices> {
     return Effect.gen(function* () {
         const accounts: DnsProviderAccountRef[] = []
         for (const type of yield* registry.listProviderTypes()) {
-            accounts.push(
-                ...(yield* registry
-                    .listAccounts(type)
-                    .pipe(
-                        Effect.orElseSucceed((): DnsProviderAccountRef[] => [])
-                    ))
-            )
+            // A provider that cannot answer (auth, outage) is NOT "no provider owns the zone": fail
+            // so the record reports `error` instead of telling the operator to create it by hand.
+            accounts.push(...(yield* registry.listAccounts(type)))
         }
         accounts.sort(
             (a, b) =>
@@ -90,9 +86,7 @@ function locateZone(
                 Number(a.providerId === preferred)
         )
         for (const account of accounts) {
-            const zone = yield* registry
-                .findZoneForHostname(account, hostname)
-                .pipe(Effect.orElseSucceed(() => null))
+            const zone = yield* registry.findZoneForHostname(account, hostname)
             if (zone !== null) return { account, ...zone }
         }
         return null
@@ -132,30 +126,25 @@ function convergeRecord(
                 record.name.toLowerCase() === plan.name.toLowerCase() &&
                 LANE_OWNED_TYPES.has(record.type)
         )
+        const present = new Set<string>()
         for (const record of existing) {
             const keep =
                 record.type === plan.type &&
                 plan.contents.includes(record.content) &&
                 record.proxied === plan.proxied
-            if (!keep)
+            if (!keep) {
                 yield* registry.deleteRecord(
                     zone.account,
                     zone.zoneId,
                     record.id
                 )
+                continue
+            }
+            present.add(record.content)
         }
-        const present = new Set(
-            existing
-                .filter(
-                    (record) =>
-                        record.type === plan.type &&
-                        record.proxied === plan.proxied
-                )
-                .map((record) => record.content)
-        )
         for (const content of plan.contents) {
             if (present.has(content)) continue
-            yield* registry.createRecord(zone.account, {
+            const created = yield* registry.createRecord(zone.account, {
                 zoneId: zone.zoneId,
                 type: plan.type,
                 name: plan.name,
@@ -163,7 +152,37 @@ function convergeRecord(
                 ttl: 1,
                 proxied: plan.proxied,
             })
+            // A write that came back empty did not create anything; reporting `synced` would be a claim.
+            if (!created.id)
+                return {
+                    ...base,
+                    status: 'error' as const,
+                    detail: `Provider accepted ${plan.type} ${plan.name} → ${content} but returned no record`,
+                }
+            present.add(content)
         }
+        // Evidence, not assumption: read the record set back. A provider that took the write and did
+        // not store it (or a list that hides it) is an ERROR; `synced` means the records are there.
+        const settled = new Set(
+            (yield* registry.listRecords(zone.account, zone.zoneId))
+                .filter(
+                    (record) =>
+                        record.name.toLowerCase() ===
+                            plan.name.toLowerCase() &&
+                        record.type === plan.type &&
+                        record.proxied === plan.proxied
+                )
+                .map((record) => record.content)
+        )
+        const missing = plan.contents.filter(
+            (content) => !settled.has(content)
+        )
+        if (missing.length > 0)
+            return {
+                ...base,
+                status: 'error' as const,
+                detail: `Provider does not serve ${plan.type} ${plan.name} → ${missing.join(', ')} after the write`,
+            }
         yield* Effect.logInfo(
             `DNS ${plan.type} ${plan.name} → ${plan.contents.join(', ')} (zone ${zone.zoneName})`
         )

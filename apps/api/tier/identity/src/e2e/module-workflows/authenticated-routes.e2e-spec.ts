@@ -282,7 +282,7 @@ describe('Identity routes e2e: an authenticated admin', () => {
             .parse(response.body)
 
         expect(body.csv.split('\n')[0]).toBe(
-            'id,createdAt,action,actorId,targetId,ip,userAgent,detail'
+            'id,createdAt,action,actorId,targetId,result,ip,userAgent,detail'
         )
         expect(body.rows).toBeGreaterThanOrEqual(1)
     })

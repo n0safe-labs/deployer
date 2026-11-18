@@ -18,10 +18,13 @@ import { quorumInfo } from '../_utils/node-change-guard'
 export function ClusterSummary({
     snapshot,
     nodes,
+    nodesUnavailable = false,
     master,
 }: {
     snapshot: ClusterSnapshot | undefined
     nodes: ClusterNodeInventoryRow[]
+    /** The inventory read failed: node/manager counts are unknown, not zero. */
+    nodesUnavailable?: boolean
     master: ClusterMasterView | undefined
 }) {
     const managers = nodes.filter((n) => n.swarmRole === 'manager').length
@@ -59,30 +62,44 @@ export function ClusterSummary({
                 <StatStripItem
                     icon={Server}
                     label="Nodes"
-                    value={nodes.length}
-                    hint={`${String(nodes.filter((n) => n.state === 'active').length)} up`}
+                    value={nodesUnavailable ? undefined : nodes.length}
+                    hint={
+                        nodesUnavailable
+                            ? 'inventory unavailable'
+                            : `${String(nodes.filter((n) => n.state === 'active').length)} up`
+                    }
                 />
             </Hint>
             <Hint
-                content={`Managers hold the cluster state. A majority (${String(q.majority)} of ${String(managers)}) must be reachable to change the cluster; this tolerates ${String(q.tolerated)} manager failure${q.tolerated === 1 ? '' : 's'}. Use an odd number (3 or 5).`}
+                content={
+                    nodesUnavailable
+                        ? 'The Swarm inventory could not be read, so the manager count is unknown. Quorum cannot be evaluated from a failed read.'
+                        : `Managers hold the cluster state. A majority (${String(q.majority)} of ${String(managers)}) must be reachable to change the cluster; this tolerates ${String(q.tolerated)} manager failure${q.tolerated === 1 ? '' : 's'}. Use an odd number (3 or 5).`
+                }
             >
                 <StatStripItem
                     icon={ShieldCheck}
                     label="Managers reachable"
-                    value={`${String(reachableManagers)} / ${String(managers)}`}
+                    value={
+                        nodesUnavailable
+                            ? undefined
+                            : `${String(reachableManagers)} / ${String(managers)}`
+                    }
                     tone={
-                        managers === 0
+                        nodesUnavailable || managers === 0
                             ? undefined
                             : quorumOk
                               ? 'live'
                               : 'danger'
                     }
                     hint={
-                        managers === 0
-                            ? 'none'
-                            : quorumOk
-                              ? quorumDetail
-                              : `${quorumDetail} · QUORUM LOST`
+                        nodesUnavailable
+                            ? 'inventory unavailable'
+                            : managers === 0
+                              ? 'none'
+                              : quorumOk
+                                ? quorumDetail
+                                : `${quorumDetail} · QUORUM LOST`
                     }
                 />
             </Hint>

@@ -32,7 +32,7 @@ export type {
     ServiceClient,
     ServiceClientBinder,
 } from './client/types'
-export { ServiceUnreachable } from './errors'
+export { ServiceTimeout, ServiceUnreachable } from './errors'
 export {
     ServiceClientRegistry,
     type ServiceClientOptions,
@@ -40,6 +40,12 @@ export {
     type ServiceOriginResolver,
     type ServiceRequestHeaderProvider,
 } from './registry/service-client.registry'
-export { callService, makeServiceFetch } from './transport/service-fetch'
+export {
+    callService,
+    DEFAULT_SERVICE_RETRIES,
+    DEFAULT_SERVICE_TIMEOUT_MS,
+    makeServiceFetch,
+} from './transport/service-fetch'
 export { reviveDates } from './transport/revive-dates'
+export { withServiceDeadline } from './transport/service-deadline'
 export type { ServiceFetchOptions } from './transport/service-fetch'

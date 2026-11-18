@@ -1,9 +1,12 @@
 import { randomUUID } from 'node:crypto'
 
-import { and, desc, eq, ilike, inArray, sql, type SQL } from 'drizzle-orm'
+import { and, desc, eq, inArray, sql, type SQL } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
-import type { TemplateListInput } from '@deployer/bff-contracts'
+import {
+    templateListSpec,
+    type TemplateListInput,
+} from '@deployer/bff-contracts'
 import type {
     DeploymentTemplate,
     TemplateCreateInput,
@@ -17,16 +20,50 @@ import {
     templateCatalogueState,
     templateInstallations,
 } from '@deployer/nest-schema/global/project/template'
-import { listBuilder } from '@deployer/shared/core/utils/drizzle-filter.utils'
+import {
+    createListQuery,
+    type SpecFilterTargets,
+    type SpecSortColumns,
+} from '@deployer/shared/core/utils/drizzle-list-query'
 
 import { ProjectConflict, ResourceNotFound } from '@/modules/project/domain/project.errors'
 import { attempt } from '@/modules/project/project-effects'
 
 import { DatabasePort } from '@project/core/database/database.port'
+import { ProjectDb } from '@project/core/database/project-db'
 
 
 type TemplateRow = typeof deploymentTemplates.$inferSelect
 type InstallationRow = typeof templateInstallations.$inferSelect
+
+/**
+ * The persistence view of the contract's list declaration.
+ *
+ * Both maps are typed as EXHAUSTIVE over `templateListSpec`: add a filter or a
+ * sort field in the contract and this file stops compiling until it maps it.
+ */
+const TEMPLATE_FILTER_TARGETS: SpecFilterTargets<typeof templateListSpec> = {
+    id: deploymentTemplates.id,
+    kind: deploymentTemplates.kind,
+    scope: deploymentTemplates.scope,
+    status: deploymentTemplates.status,
+    isSystem: deploymentTemplates.isSystem,
+    key: deploymentTemplates.key,
+    name: deploymentTemplates.name,
+    version: deploymentTemplates.version,
+    createdAt: deploymentTemplates.createdAt,
+    updatedAt: deploymentTemplates.updatedAt,
+}
+
+const TEMPLATE_SORT_COLUMNS: SpecSortColumns<typeof templateListSpec> = {
+    createdAt: deploymentTemplates.createdAt,
+    updatedAt: deploymentTemplates.updatedAt,
+    name: deploymentTemplates.name,
+    key: deploymentTemplates.key,
+    version: deploymentTemplates.version,
+}
+
+const runTemplateList = createListQuery(templateListSpec)
 
 export type TemplateStoreShape = TemplateStoreImpl
 
@@ -75,61 +112,16 @@ export class TemplateStoreImpl {
         return Effect.gen(function* () {
             const { db } = yield* DatabasePort
             return yield* attempt(async () => {
-                const filter = input.filter ?? {}
-                const result = await listBuilder(filter)
-                    .filter({
-                        id: ({ operator, value }) => {
-                            if (operator === 'eq')
-                                return eq(deploymentTemplates.id, value)
-                        },
-                        kind: ({ operator, value }) => {
-                            if (operator === 'eq')
-                                return eq(deploymentTemplates.kind, value)
-                        },
-                        scope: ({ operator, value }) => {
-                            if (operator === 'eq')
-                                return eq(deploymentTemplates.scope, value)
-                        },
-                        status: ({ operator, value }) => {
-                            if (operator === 'eq')
-                                return eq(deploymentTemplates.status, value)
-                        },
-                        key: ({ operator, value }) => {
-                            if (operator === 'eq')
-                                return eq(deploymentTemplates.key, value)
-                            return ilike(deploymentTemplates.key, `%${value}%`)
-                        },
-                        name: ({ operator, value }) => {
-                            if (operator === 'eq')
-                                return eq(deploymentTemplates.name, value)
-                            return ilike(deploymentTemplates.name, `%${value}%`)
-                        },
-                        version: ({ operator, value }) => {
-                            if (operator === 'eq')
-                                return eq(deploymentTemplates.version, value)
-                            return ilike(
-                                deploymentTemplates.version,
-                                `%${value}%`
-                            )
-                        },
-                    })
-                    .order(
-                        input.sortBy ?? 'updatedAt',
-                        input.sortDirection ?? 'desc',
-                        {
-                            createdAt: deploymentTemplates.createdAt,
-                            updatedAt: deploymentTemplates.updatedAt,
-                            name: deploymentTemplates.name,
-                            key: deploymentTemplates.key,
-                            version: deploymentTemplates.version,
-                        },
-                        deploymentTemplates.updatedAt
-                    )
-                    .pagination({
-                        limit: input.limit,
-                        offset: input.offset,
-                    })
-                    .execute(db, deploymentTemplates)
+                const result = await runTemplateList(
+                    db,
+                    deploymentTemplates,
+                    input,
+                    {
+                        filters: TEMPLATE_FILTER_TARGETS,
+                        sortColumns: TEMPLATE_SORT_COLUMNS,
+                        defaultSortColumn: deploymentTemplates.updatedAt,
+                    }
+                )
 
                 return {
                     data: result.data.map(toDeploymentTemplate),
@@ -341,9 +333,9 @@ export class TemplateStoreImpl {
         createdBy: string
     }) {
         return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
-            return yield* attempt(async () => {
-                const [row] = await db
+            const database = yield* ProjectDb
+            const [row] = yield* database.use(async (db) => {
+                const inserted = await db
                     .insert(templateInstallations)
                     .values({
                         id: randomUUID(),
@@ -364,18 +356,28 @@ export class TemplateStoreImpl {
                         updatedAt: new Date(),
                     })
                     .returning()
-                return row === undefined ? null : toTemplateInstallation(row)
-            }).pipe(
-                Effect.flatMap((installation) =>
-                    installation === null
-                        ? Effect.fail(
-                              new ProjectConflict({
-                                  reason: 'The template installation could not be recorded',
-                              })
-                          )
-                        : Effect.succeed(installation)
+                return inserted
+            })
+            if (row === undefined) {
+                return yield* Effect.fail(
+                    new ProjectConflict({
+                        reason: 'The template installation could not be recorded',
+                    })
                 )
-            )
+            }
+            return toTemplateInstallation(row)
+        })
+    }
+
+    /** Remove the provenance row of an install the runtime refused. */
+    deleteInstallation(installationId: string) {
+        return Effect.gen(function* () {
+            const database = yield* ProjectDb
+            yield* database.use(async (db) => {
+                await db
+                    .delete(templateInstallations)
+                    .where(eq(templateInstallations.id, installationId))
+            })
         })
     }
 
@@ -412,9 +414,9 @@ export class TemplateStoreImpl {
         status: TemplateInstallation['status']
     ) {
         return Effect.gen(function* () {
-            const { db } = yield* DatabasePort
-            return yield* attempt(async () => {
-                const [row] = await db
+            const database = yield* ProjectDb
+            const [row] = yield* database.use(async (db) => {
+                const updated = await db
                     .update(templateInstallations)
                     .set({
                         deploymentId,
@@ -423,19 +425,17 @@ export class TemplateStoreImpl {
                     })
                     .where(eq(templateInstallations.id, installationId))
                     .returning()
-                return row === undefined ? null : toTemplateInstallation(row)
-            }).pipe(
-                Effect.flatMap((installation) =>
-                    installation === null
-                        ? Effect.fail(
-                              new ResourceNotFound({
-                                  entity: 'TemplateInstallation',
-                                  id: installationId,
-                              })
-                          )
-                        : Effect.succeed(installation)
+                return updated
+            })
+            if (row === undefined) {
+                return yield* Effect.fail(
+                    new ResourceNotFound({
+                        entity: 'TemplateInstallation',
+                        id: installationId,
+                    })
                 )
-            )
+            }
+            return toTemplateInstallation(row)
         })
     }
 }

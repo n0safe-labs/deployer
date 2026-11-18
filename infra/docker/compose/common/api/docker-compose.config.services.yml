@@ -171,11 +171,21 @@ x-api-service-common: &api-service-common
     # migrates that database on boot, which is the same self-healing path it
     # already uses for the swarm one.
     MANAGED_GLOBAL_DB_ENABLED: "true"
-    MANAGED_GLOBAL_DB_HOST: ${MANAGED_GLOBAL_DB_HOST:-global-db}
+    # The CONTAINER NAME, never the alias: `global-db` is also carried by the
+    # swarm Postgres on the overlay, so a caller that self-attaches to the
+    # overlay (the BFF does) resolved the OTHER database and the wizard seeded
+    # an admin there. The API then authenticated against this one, which had no
+    # users → "Invalid email or password" right after a successful setup.
+    MANAGED_GLOBAL_DB_HOST: ${MANAGED_GLOBAL_DB_HOST:-compose-global-db}
     MANAGED_GLOBAL_DB_PORT: ${MANAGED_GLOBAL_DB_PORT:-5432}
     MANAGED_GLOBAL_DB_USER: ${MANAGED_GLOBAL_DB_USER:-deployer}
     MANAGED_GLOBAL_DB_PASSWORD: ${MANAGED_GLOBAL_DB_PASSWORD:-deployer}
     MANAGED_GLOBAL_DB_NAME: ${MANAGED_GLOBAL_DB_NAME:-deployer}
+    # Compose owns Traefik in this profile (the `traefik` service below publishes
+    # :80). Without this flag the setup flow counts the deployment as
+    # NOT-everything-managed, takes the swarm path and provisions a second
+    # Postgres for the wizard's seed.
+    MANAGED_TRAEFIK_ENABLED: "true"
     # Redis: the services declare it as a dependency, and compose owns it here.
     MANAGED_REDIS_ENABLED: "true"
     MANAGED_REDIS_HOST: redis
@@ -425,6 +435,11 @@ services:
       AUTH_BASE_DOMAIN: ${AUTH_BASE_DOMAIN:-.deployer.localhost}
       DEFAULT_ADMIN_EMAIL: ${DEFAULT_ADMIN_EMAIL:-}
       DEFAULT_ADMIN_PASSWORD: ${DEFAULT_ADMIN_PASSWORD:-}
+      # The BFF is the app that runs `BootstrapOrchestratorService`, so the seed
+      # switch must be visible HERE, not only on the orchestrator: without it the
+      # process falls back to `auto` (= never) and a fresh install boots with no
+      # account at all.
+      ADMIN_BOOTSTRAP: ${ADMIN_BOOTSTRAP:-auto}
     volumes:
       # The shared internal-package output, written by `dependency-builder`.
       # READ-ONLY: a stray build here must not corrupt the tree for other apps.

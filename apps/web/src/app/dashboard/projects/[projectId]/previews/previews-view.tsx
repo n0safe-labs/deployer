@@ -30,10 +30,16 @@ import {
     useExtendPreview,
     useProjectPreviews,
 } from '@/domains/previews/hooks'
+import {
+    getErrorMessage,
+    isDefinedORPCError,
+    UNKNOWN_ORPC_ERROR_MESSAGE,
+} from '@/lib/orpc/typed-errors'
 import { AuthDashboardProjectsProjectIdPreviews } from '@/routes'
 import { useParams } from '@/routes/hooks'
 
-import { ConfirmDialog } from '../deployments/_components/confirm-dialog'
+import { ConfirmDialog } from '../../_components/ConfirmDialog'
+import { IdChip } from '../../_components/workload/CopyButton'
 import { InlineError } from '../../_components/workload/WorkloadStates'
 
 type ProjectPreview = {
@@ -51,6 +57,9 @@ type ProjectPreview = {
     expiresAt: string | null
     createdAt: string
 }
+
+const errDescription = (err: unknown): string =>
+    isDefinedORPCError(err) ? getErrorMessage(err) : UNKNOWN_ORPC_ERROR_MESSAGE
 
 function daysLeft(expiresAt: string | null, now: number): number | null {
     if (!expiresAt) return null
@@ -101,13 +110,24 @@ export function DashboardProjectPreviewsView() {
 
     const handleExtend = async (preview: ProjectPreview) => {
         try {
-            await extend.mutateAsync({
+            const result = await extend.mutateAsync({
                 params: { previewId: preview.id },
                 body: { hours: 24 },
             })
-            toast.success(`Preview extended: ${preview.fullDomain} (+1 day)`)
-        } catch {
-            toast.error('Failed to extend preview')
+            if (result.alreadyGone) {
+                toast.success('Preview was already gone')
+                return
+            }
+            const until = result.expiresAt
+                ? new Date(result.expiresAt).toLocaleString()
+                : 'unknown'
+            toast.success(
+                `Preview extended: ${preview.fullDomain} until ${until}`
+            )
+        } catch (err) {
+            toast.error('Failed to extend preview', {
+                description: errDescription(err),
+            })
         }
     }
 
@@ -120,12 +140,16 @@ export function DashboardProjectPreviewsView() {
             toast.success(
                 result.alreadyGone
                     ? 'Preview was already gone'
-                    : result.resourceRemoved
-                      ? 'Preview destroyed, resource removed'
-                      : 'Preview destroyed (no running resource)'
+                    : result.destroyed
+                      ? result.resourceRemoved
+                          ? 'Preview destroyed, resource removed'
+                          : 'Preview destroyed (no running resource)'
+                      : 'Preview was not destroyed'
             )
-        } catch {
-            toast.error('Failed to destroy preview')
+        } catch (err) {
+            toast.error('Failed to destroy preview', {
+                description: errDescription(err),
+            })
         } finally {
             setPendingDestroy(null)
         }
@@ -138,7 +162,9 @@ export function DashboardProjectPreviewsView() {
                     <CardTitle>Preview environments</CardTitle>
                     <CardDescription>
                         Every PR/branch preview of this project, with its TTL,
-                        pull request and the container behind it.
+                        pull request, backing deployment and container.
+                        Previews are created by the provider webhook; creating
+                        one on demand is not exposed by the API yet.
                     </CardDescription>
                 </CardHeader>
                 <CardContent>
@@ -154,6 +180,7 @@ export function DashboardProjectPreviewsView() {
                                 <TableRow>
                                     <TableHead>Preview</TableHead>
                                     <TableHead>Service</TableHead>
+                                    <TableHead>Deployment</TableHead>
                                     <TableHead>Status</TableHead>
                                     <TableHead>Resource</TableHead>
                                     <TableHead>TTL</TableHead>
@@ -188,6 +215,12 @@ export function DashboardProjectPreviewsView() {
                                             </TableCell>
                                             <TableCell className="text-sm">
                                                 {preview.serviceName}
+                                            </TableCell>
+                                            <TableCell>
+                                                <IdChip
+                                                    id={preview.deploymentId}
+                                                    label="Copy backing deployment id"
+                                                />
                                             </TableCell>
                                             <TableCell>
                                                 {live ? (
@@ -291,7 +324,8 @@ export function DashboardProjectPreviewsView() {
             {pendingDestroy ? (
                 <ConfirmDialog
                     title="Destroy this preview?"
-                    description={`${pendingDestroy.fullDomain} and its container will be removed. The DNS record and Traefik route go with it.`}
+                    objectName={pendingDestroy.fullDomain}
+                    consequence="Its container will be removed, together with the DNS record and the Traefik route."
                     confirmLabel="Destroy preview"
                     pending={destroy.isPending}
                     onConfirm={() => void handleDestroy(pendingDestroy)}

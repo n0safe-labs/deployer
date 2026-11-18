@@ -40,6 +40,7 @@ import { Label } from '@n0safe-labs/ui/components/shadcn/label'
 import { Skeleton } from '@n0safe-labs/ui/components/shadcn/skeleton'
 
 import { authClient } from '@/lib/auth'
+import { AuthSignin } from '@/routes'
 
 type Outcome =
     | { kind: 'idle' }
@@ -355,8 +356,16 @@ function CurrentIdentity() {
             <Alert variant="destructive">
                 <TriangleAlert className="size-4" />
                 <AlertTitle>Not signed in</AlertTitle>
-                <AlertDescription>
-                    Sign in first, then reopen this page with the device code.
+                <AlertDescription className="space-y-2">
+                    <p>
+                        Sign in first, then come back to this page with the
+                        device code.
+                    </p>
+                    <Button asChild size="sm" variant="outline">
+                        <AuthSignin.Link search={{ redirectTo: '/device' }}>
+                            Sign in
+                        </AuthSignin.Link>
+                    </Button>
                 </AlertDescription>
             </Alert>
         )

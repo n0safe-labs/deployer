@@ -1,3 +1,5 @@
+import { MASKED_ENV_VALUE } from '@deployer/project-contracts/modules/project/environment-variables/shared'
+
 /**
  * Secret semantics for the service environment store (PROJ-021).
  *
@@ -12,10 +14,11 @@
  * idempotent without the API having to track per-key intent. A masked value with
  * no stored counterpart is dropped — there is nothing to keep, and storing the
  * mask itself would destroy a real variable one write later.
+ *
+ * The sentinel itself is owned by the contract (`MASKED_ENV_VALUE`) so the wire
+ * shape and the merge policy cannot drift.
  */
-
-/** What a secret value looks like on the wire. */
-export const MASKED_ENV_VALUE = '***'
+export { MASKED_ENV_VALUE }
 
 /** Mask the values of `secretKeys`, leaving every other key readable. */
 export function maskEnvValues(

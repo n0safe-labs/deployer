@@ -1,6 +1,6 @@
 import { Effect } from 'effect'
 
-import { nodeAgentLink } from '@deployer/mesh-client'
+import { nodeAgentAdminLink, nodeAgentLink } from '@deployer/mesh-client'
 import { createModuleContext } from '@deployer/nest-effect'
 import {
     NodeConfigRepository,
@@ -17,6 +17,15 @@ const sharedAgentLink = (() => {
     return () => (link ??= nodeAgentLink())
 })()
 
+/**
+ * The operator door, mounted only into the processes that perform operator actions: `roster.token` is not on the
+ * service door.
+ */
+const sharedAdminLink = (() => {
+    let link: ReturnType<typeof nodeAgentAdminLink>
+    return () => (link ??= nodeAgentAdminLink())
+})()
+
 export class MeshViewModule extends createModuleContext(
     {
         controllers: [MeshViewController],
@@ -27,6 +36,7 @@ export class MeshViewModule extends createModuleContext(
                     nodeConfig: NodeConfigRepositoryShape
                 ): MeshAgentShape => ({
                     link: sharedAgentLink,
+                    adminLink: sharedAdminLink,
                     standalone: () =>
                         nodeConfig.find().pipe(
                             Effect.map((row) => ({

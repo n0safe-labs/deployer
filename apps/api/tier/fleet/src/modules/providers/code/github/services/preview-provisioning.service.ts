@@ -64,6 +64,10 @@ export type PreviewProvisionInput = {
     trigger?: 'merge' | 'close' | 'ttl_expired'
     reason?: string
     deliveryId: string
+    /** PROJ-164: the preview RUN the PR deployed, recorded so teardown releases the whole graph. */
+    runId?: string
+    /** PROJ-164: the run's ROOT deployment, which is what the preview row attaches to. */
+    deploymentId?: string
 }
 
 export type PreviewProvisionResult = {
@@ -266,12 +270,18 @@ export class PreviewProvisioningService extends Context.Service<
                     return false
                 }
 
-                // Find a deployment for this service whose source config matches the PR.
+                // Find a deployment for this service whose source config matches the PR. A preview
+                // RUN names its ROOT deployment: attach to that one, never to whichever service
+                // (a dependency of the run) deployed most recently.
                 const store = yield* PreviewEnvironmentStore
-                const deployment = yield* store.findLatestDeploymentByService(
-                    input.serviceId
-                )
-                if (!deployment) {
+                const latest =
+                    input.deploymentId === undefined
+                        ? yield* store.findLatestDeploymentByService(
+                              input.serviceId
+                          )
+                        : null
+                const deploymentId = input.deploymentId ?? latest?.id
+                if (deploymentId === undefined) {
                     return false
                 }
 
@@ -294,12 +304,13 @@ export class PreviewProvisioningService extends Context.Service<
                 }
 
                 yield* store.upsertPreview({
-                    deploymentId: deployment.id,
+                    deploymentId,
                     subdomain: input.previewName,
                     fullDomain: host,
                     branchName: input.branchName ?? undefined,
                     pullRequestUrl: input.pullRequestUrl ?? undefined,
                     ttlHours: policy.ttlHours,
+                    ...(input.runId === undefined ? {} : { runId: input.runId }),
                 })
 
                 return true
@@ -325,6 +336,32 @@ export class PreviewProvisioningService extends Context.Service<
                     (error) =>
                         Effect.logWarning(
                             `Preview resource teardown failed for deployment ${deploymentId}: ${describeFailure(error)}`
+                        ).pipe(Effect.as(false))
+                )
+            })
+        }
+
+        /**
+         * PROJ-164: release what a preview RUN created. Like the single-deployment
+         * teardown, best effort — a runtime failure is logged and the rest of the
+         * teardown still runs.
+         */
+        private teardownRun(
+            runId: string
+        ): Effect.Effect<boolean, never, TeardownRequirements> {
+            return Effect.gen(function* () {
+                const gateway = yield* DeploymentTriggerGateway
+                return yield* recover(
+                    gateway
+                        .teardownPreviewRun(runId)
+                        .pipe(
+                            Effect.map(
+                                (result) => result.released.length > 0
+                            )
+                        ),
+                    (error) =>
+                        Effect.logWarning(
+                            `Preview run teardown failed for ${runId}: ${describeFailure(error)}`
                         ).pipe(Effect.as(false))
                 )
             })
@@ -440,9 +477,15 @@ export class PreviewProvisioningService extends Context.Service<
                             ).pipe(Effect.as(null))
                         )
                     )
-                const resourceRemoved = yield* this.teardownDeployment(
-                    active?.deploymentId ?? null
-                )
+                // A preview provisioned as a RUN releases the whole run: its root deployment is
+                // only one member of the graph. Older rows (no runId) keep the single-deployment
+                // teardown, which is also what a fallback single-service deploy produced.
+                const resourceRemoved =
+                    active?.runId != null
+                        ? yield* this.teardownRun(active.runId)
+                        : yield* this.teardownDeployment(
+                              active?.deploymentId ?? null
+                          )
 
                 // Mark any matching preview rows inactive.
                 yield* store.deactivateByFullDomain(host)
@@ -545,9 +588,10 @@ export class PreviewProvisioningService extends Context.Service<
                     } satisfies PreviewMutationResult
                 }
 
-                const resourceRemoved = yield* this.teardownDeployment(
-                    row.deploymentId
-                )
+                const resourceRemoved =
+                    row.runId != null
+                        ? yield* this.teardownRun(row.runId)
+                        : yield* this.teardownDeployment(row.deploymentId)
 
                 const routing = yield* DomainRouting
                 yield* recover(

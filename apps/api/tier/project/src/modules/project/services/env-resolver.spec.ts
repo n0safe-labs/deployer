@@ -485,6 +485,31 @@ describe('env resolution: dependency links (${{dep.<service>.<field>}})', () => 
         })
     })
 
+    it('accepts the dependency-edge reference form (${{<service>.<field>}})', () => {
+        const linked = node({
+            serviceId: 'svc-web',
+            name: 'web',
+            edges: [
+                edge('svc-db', {
+                    mode: 'isolated',
+                    link: { DATABASE_URL: '${{db.DATABASE_URL}}' },
+                }),
+            ],
+        })
+        const resolved = ok(
+            resolveEnvironmentGraph(
+                'svc-web',
+                new Map([
+                    [linked.serviceId, linked],
+                    [db.serviceId, db],
+                ])
+            )
+        )
+        expect(
+            resolved.entries.find((entry) => entry.key === 'DATABASE_URL')
+        ).toMatchObject({ source: 'dependency', value: null, ref: 'env:db-row' })
+    })
+
     it('does not walk external targets, and a reference into one fails', () => {
         const external = node({
             serviceId: 'svc-web',

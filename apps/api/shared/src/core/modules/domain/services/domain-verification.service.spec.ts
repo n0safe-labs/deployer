@@ -175,6 +175,42 @@ describe('DomainVerificationService', () => {
         expect(resolveTxt).toHaveBeenCalledWith('_deployer-verify.b.test')
     })
 
+    it('stops sweeping a domain that already missed the attempt cap', async () => {
+        resolveTxt.mockResolvedValue([['other']])
+        const capped = {
+            ...pending,
+            verificationStatus: 'failed',
+            lastVerificationAttempt: new Date(Date.now() - 10 * 60_000),
+            metadata: { verification: { attempts: 1000 } },
+        }
+        const t = service(verified, [capped])
+        await run(t.service.autoVerifyPendingDomains())
+        expect(resolveTxt).not.toHaveBeenCalled()
+    })
+
+    it('re-arms the cap when the operator retries by hand', async () => {
+        resolveTxt.mockRejectedValueOnce(
+            Object.assign(new Error('not found'), { code: 'ENOTFOUND' })
+        )
+        const capped = {
+            ...pending,
+            verificationStatus: 'failed',
+            metadata: { verification: { attempts: 1000 } },
+        }
+        const t = service(capped)
+        await run(t.service.retryVerification('p1', 'd2'))
+        // A manual retry starts a fresh streak, so the sweep will ask DNS again.
+        expect(t.repository.update).toHaveBeenCalledWith(
+            'd2',
+            expect.objectContaining({
+                verificationStatus: 'pending',
+                metadata: expect.objectContaining({
+                    verification: expect.objectContaining({ attempts: 0 }),
+                }),
+            })
+        )
+    })
+
     it('declares its sweep in the shape, and no onModuleInit', () => {
         const { service: s } = service(verified)
         expect(s.run).toBeTypeOf('function')

@@ -8,6 +8,7 @@ import { DockerEngine } from '@deployer/docker'
 import { ConfigNotFoundError } from '@deployer/shared/core/modules/traefik/errors/index'
 import { TraefikService } from '@deployer/shared/core/modules/traefik/services/traefik.service'
 
+import { RegistryCredentials } from '../registry-credentials.service'
 import { RunnerEnvPort } from '../runners.ports'
 import { provideTo, run } from '../testing'
 
@@ -68,6 +69,10 @@ describe('DockerRuntimeRunner', () => {
                 Effect.provideService(TraefikService, traefikService as never),
                 Effect.provideService(RunnerEnvPort, {
                     get: () => undefined,
+                } as never),
+                Effect.provideService(RegistryCredentials, {
+                    list: () => Effect.succeed([]),
+                    authForImage: () => Effect.succeed(null),
                 } as never)
             )
         )

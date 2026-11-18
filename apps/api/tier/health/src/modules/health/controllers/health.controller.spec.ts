@@ -3,7 +3,9 @@ import '@orpc/effect/extensions/effect'
 import { Context, Effect } from 'effect'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { AccessPolicy } from '@deployer/nest-effect'
 import { effectContext } from '@deployer/nest-effect/testing'
+import { Actor, CurrentActor } from '@n0safe-labs/effect-core'
 import { callProcedure } from '@deployer/orpc-utils/testing'
 
 import {
@@ -43,8 +45,14 @@ const UPTIME_SECONDS = 42
 describe('HealthController', () => {
     let controller: HealthController
     let context: {
+        // `accessRequired` reads the process policy and the caller; both are part
+        // of the context the real chain needs.
         'effect/context': Context.Context<
-            HealthService | HealthRegistryRepository | UptimeSource
+            | HealthService
+            | HealthRegistryRepository
+            | UptimeSource
+            | AccessPolicy
+            | CurrentActor
         >
     }
 
@@ -59,7 +67,18 @@ describe('HealthController', () => {
                     HealthRegistryRepository,
                     healthRegistryFake(runOnce)
                 ),
-                Context.add(UptimeSource, () => UPTIME_SECONDS)
+                Context.add(UptimeSource, () => UPTIME_SECONDS),
+                Context.add(AccessPolicy, {
+                    store: {
+                        capabilities: () =>
+                            Promise.resolve({ permissions: [], sources: [] }),
+                    },
+                    mode: 'off',
+                } as never),
+                Context.add(
+                    CurrentActor,
+                    Actor.user('u-spec', 'superAdmin', 's-spec')
+                )
             )
         )
         controller = new HealthController()

@@ -86,9 +86,19 @@ export function NodeFleetTab({
         )
     }
 
-    const scope = resources?.dockerScope ?? 'remote'
-    const services = resources?.services ?? []
-    const tasks = resources?.tasks ?? []
+    if (resources === undefined) {
+        return (
+            <PageErrorState
+                title="Node resources unavailable"
+                message="The aggregation returned no data, so this node's services, tasks and engine artifacts are unknown — not zero."
+                onRetry={() => void refetch()}
+            />
+        )
+    }
+
+    const scope = resources.dockerScope
+    const services = resources.services
+    const tasks = resources.tasks
     const artifactHint = isLocal ? 'this node' : 'dashboard node'
 
     return (
@@ -125,19 +135,19 @@ export function NodeFleetTab({
                 <StatStripItem
                     icon={Layers}
                     label="Images"
-                    value={resources?.images.length ?? 0}
+                    value={resources.images.length}
                     hint={artifactHint}
                 />
                 <StatStripItem
                     icon={Network}
                     label="Networks"
-                    value={resources?.networks.length ?? 0}
+                    value={resources.networks.length}
                     hint={artifactHint}
                 />
                 <StatStripItem
                     icon={HardDrive}
                     label="Volumes"
-                    value={resources?.volumes.length ?? 0}
+                    value={resources.volumes.length}
                     hint={artifactHint}
                 />
             </StatStrip>

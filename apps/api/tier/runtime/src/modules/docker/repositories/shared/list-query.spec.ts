@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+    encodeKeysetCursor,
+    keysetPageOptions,
+    paginateByKeyset,
+    type KeysetPageOptions,
+} from '@deployer/shared/core/utils/keyset-cursor.utils'
+
+import {
     getFilterEntry,
     matchEq,
     matchNullableStringEq,
@@ -64,5 +71,57 @@ describe('list query', () => {
         expect(paginate([1, 2], { limit: 5, offset: 0 }).meta.hasMore).toBe(
             false
         )
+    })
+
+    it('pages by keyset so equal sort values neither repeat nor skip', () => {
+        const rows = [
+            { id: 'b', updatedAt: '2024-01-01T00:00:02.000Z' },
+            { id: 'a', updatedAt: '2024-01-01T00:00:02.000Z' },
+            { id: 'c', updatedAt: '2024-01-01T00:00:01.000Z' },
+        ]
+        const sorted = sortItems(
+            rows,
+            { sortBy: 'updatedAt', sortDirection: 'desc' },
+            (item) => item.updatedAt,
+            (item) => item.id
+        )
+        const options = (
+            cursor?: string
+        ): KeysetPageOptions<(typeof rows)[number]> =>
+            keysetPageOptions<(typeof rows)[number]>(
+                { sortBy: 'updatedAt', sortDirection: 'desc', cursor },
+                (item) => item.updatedAt,
+                (item) => item.id
+            )
+
+        const seen: string[] = []
+        // The keyset path starts AFTER a row, so the loop is seeded with a cursor that
+        // sorts before every fixture row (descending: a value above all of them).
+        let cursor: string | undefined = encodeKeysetCursor({
+            sortBy: 'updatedAt',
+            value: '9999-12-31T23:59:59.999Z',
+            id: '0',
+        })
+        do {
+            const page = paginateByKeyset(sorted, 1, 0, options(cursor))
+            seen.push(...(page?.data.map((item) => item.id) ?? []))
+            cursor = page?.meta.nextCursor ?? undefined
+        } while (cursor)
+
+        expect(seen).toEqual(['b', 'a', 'c'])
+        expect(
+            paginateByKeyset(
+                sorted,
+                1,
+                0,
+                options(
+                    encodeKeysetCursor({
+                        sortBy: 'createdAt',
+                        value: 'x',
+                        id: 'x',
+                    })
+                )
+            )
+        ).toBeNull()
     })
 })

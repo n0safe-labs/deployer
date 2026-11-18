@@ -10,6 +10,7 @@ import { useSafeQueryParamStatesFromZod } from '@n0safe-labs/use-safe-query-para
 
 import {
     useDockerRuntimeEventSubscriber,
+    useDockerRuntimeSseState,
     useDockerVolumeList,
 } from '@/domains/docker/hooks'
 
@@ -55,6 +56,7 @@ export function DockerVolumesView() {
         VOLUME_LIST_QUERY_SCHEMA
     )
     const volumeQuery = useDockerVolumeList(VOLUME_LIST_INPUT)
+    const sse = useDockerRuntimeSseState()
     // Rides the docker layout's shared runtime stream: a page-level stream was a
     // second connection whose result was thrown away and never refreshed the list.
     const { refetch: refetchVolumes } = volumeQuery
@@ -238,6 +240,9 @@ export function DockerVolumesView() {
                         : `, ${formatBytes(totalBytes)} reported`}
                     . Creating, removing and pruning volumes is not available
                     here yet.
+                    {sse.status === 'error' || sse.status === 'disconnected'
+                        ? ' Live updates are paused; use Refresh.'
+                        : ''}
                 </p>
                 <div className="ml-auto">
                     <DockerExportActions

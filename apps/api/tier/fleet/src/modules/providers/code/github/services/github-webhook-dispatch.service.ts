@@ -11,9 +11,18 @@ import {
     PreviewCleanupPolicy,
     PreviewNaming,
 } from '@/core/ports/preview-policy.port'
+import { buildPreviewRunPlan } from '@/modules/previews/preview-run-plan'
 
 import { PreviewLifecycleEventService } from '../events/preview-lifecycle-event.service'
+import {
+    PreviewEnvironmentStore,
+    type PreviewEnvironmentStoreShape,
+} from '../repositories/preview-environment.repository'
 
+import {
+    DeploymentTriggerGateway,
+    type DeploymentTriggerGatewayShape,
+} from './deployment-trigger.gateway'
 import {
     GithubDeploymentRuleService,
     type GithubDeploymentRuleServiceShape,
@@ -37,6 +46,8 @@ export type GithubPrEvent = {
     previewTemplateId?: string | null
     previewUrlPattern?: string | null
     deliveryId: string
+    /** The verified webhook body: what the single-service trigger reads when no plan can be built. */
+    payload?: unknown
 }
 
 export type GithubPushEvent = {
@@ -51,6 +62,8 @@ export type PreviewDispatchResult = {
     reason: string
     previewName?: string
     resolvedUrl?: string
+    /** PROJ-164: the preview RUN the PR deployed, when it deployed one. */
+    runId?: string
 }
 
 /**
@@ -82,6 +95,18 @@ type ProvisioningRequirements =
     | RequirementsOfShape<PreviewProvisioningServiceShape>
 
 /**
+ * What deploying a PR as a preview RUN reads: the stored dependency graph and the runtime relay.
+ *
+ * Split out because both are new collaborators here; the plan itself is a pure function
+ * (`buildPreviewRunPlan`), so only the DATA and the CALL appear in the channel.
+ */
+type PreviewRunRequirements =
+    | PreviewEnvironmentStore
+    | RequirementsOfShape<PreviewEnvironmentStoreShape>
+    | DeploymentTriggerGateway
+    | RequirementsOfShape<DeploymentTriggerGatewayShape>
+
+/**
  * The PR event dispatch. Rules are consulted first (they can skip the event entirely); a closed
  * PR cleans up, anything else creates or updates the preview and provisions it in the background.
  */
@@ -99,6 +124,7 @@ export type GithubWebhookDispatchServiceShape = {
         | DomainRouting
         | RequirementsOfShape<DomainRoutingShape>
         | ProvisioningRequirements
+        | PreviewRunRequirements
     >
 }
 
@@ -118,6 +144,7 @@ export class GithubWebhookDispatchService extends Context.Service<
             previewTemplateId?: string | null
             previewUrlPattern?: string | null
             deliveryId: string
+            payload?: unknown
             action: string
         }): Effect.Effect<
             PreviewDispatchResult,
@@ -125,10 +152,11 @@ export class GithubWebhookDispatchService extends Context.Service<
             | NamingRequirements
             | LifecycleRequirements
             | ProvisioningRequirements
+            | PreviewRunRequirements
             | DomainRouting
             | RequirementsOf<DomainRoutingShape>
         > {
-            return Effect.gen(function* () {
+            return Effect.gen({ self: this }, function* () {
                 // B2: derive the preview base domain from the service's primary domain
                 // mapping (data-driven — never env vars, never a `.local` fallback).
                 const routing = yield* DomainRouting
@@ -194,6 +222,33 @@ export class GithubWebhookDispatchService extends Context.Service<
                     )
                 }
 
+                // PROJ-164: the PR deploys its whole GRAPH as one run — the linked service alone
+                // is the old, wrong answer. A plan the stored graph cannot express is said out
+                // loud, and the single-service trigger stays the fallback for it.
+                const run = yield* this.deployRunFor({
+                    serviceId: input.serviceId,
+                    deliveryId: input.deliveryId,
+                    previewName: previewNaming.previewName,
+                })
+                if (run.reason !== null) {
+                    yield* Effect.logWarning(
+                        `Preview run not deployed for PR #${String(input.prNumber)} (${run.reason}); falling back to the single-service trigger`
+                    )
+                    const gateway = yield* DeploymentTriggerGateway
+                    yield* recover(
+                        gateway.relay({
+                            provider: 'github',
+                            eventName: 'pull_request',
+                            deliveryId: input.deliveryId,
+                            payload: input.payload ?? {},
+                        }),
+                        (error) =>
+                            Effect.logWarning(
+                                `Single-service fallback failed for PR #${String(input.prNumber)}: ${describeFailure(error)}`
+                            )
+                    )
+                }
+
                 // Provision DNS + route + preview record (non-blocking for the webhook).
                 const provisioning = yield* PreviewProvisioningService
                 yield* Effect.forkDetach(
@@ -205,6 +260,12 @@ export class GithubWebhookDispatchService extends Context.Service<
                             prNumber: input.prNumber,
                             commitSha: input.commitSha,
                             deliveryId: input.deliveryId,
+                            // The row is what teardown reads back: it names the run, so a PR
+                            // close releases the whole graph instead of one deployment.
+                            ...(run.runId === null ? {} : { runId: run.runId }),
+                            ...(run.deploymentId === null
+                                ? {}
+                                : { deploymentId: run.deploymentId }),
                         }),
                         (error) =>
                             Effect.logWarning(
@@ -215,10 +276,92 @@ export class GithubWebhookDispatchService extends Context.Service<
 
                 return {
                     action: isCreate ? 'created' : 'updated',
-                    reason: isCreate ? 'pr_opened' : 'pr_synchronize',
+                    reason:
+                        run.runId === null
+                            ? `${isCreate ? 'pr_opened' : 'pr_synchronize'}:single_service`
+                            : isCreate
+                              ? 'pr_opened'
+                              : 'pr_synchronize',
                     previewName: previewNaming.previewName,
                     resolvedUrl: previewNaming.resolvedUrl,
+                    ...(run.runId === null ? {} : { runId: run.runId }),
                 } satisfies PreviewDispatchResult
+            })
+        }
+
+        /**
+         * Deploy the PR as a preview RUN, or answer why there is no plan.
+         *
+         * A graph with no dependency edges is not a topology: the caller's single-service trigger
+         * handles it. A graph that EXISTS but cannot be expressed in a plan is a reason too —
+         * never a one-service deployment reported as a run.
+         */
+        private deployRunFor(input: {
+            serviceId: string
+            deliveryId: string
+            previewName: string
+        }): Effect.Effect<
+            {
+                readonly runId: string | null
+                readonly deploymentId: string | null
+                /** Why there is no run; null when there is one. */
+                readonly reason: string | null
+            },
+            unknown,
+            PreviewRunRequirements
+        > {
+            const noRun = (reason: string) => ({
+                runId: null,
+                deploymentId: null,
+                reason,
+            })
+            return Effect.gen(function* () {
+                const store = yield* PreviewEnvironmentStore
+                const graph = yield* store.findDependencyGraphForService(
+                    input.serviceId
+                )
+                if (graph === null) {
+                    return noRun(`service '${input.serviceId}' not found`)
+                }
+
+                const outcome = buildPreviewRunPlan({
+                    rootServiceId: input.serviceId,
+                    projectId: graph.projectId,
+                    edges: graph.edges,
+                })
+                if (outcome.plan === null) {
+                    return noRun(outcome.reason)
+                }
+
+                const gateway = yield* DeploymentTriggerGateway
+                // A new commit SUPERSEDES the previous run: release it first, so a PR's pushes do
+                // not pile up owned resources. Only after a plan exists — a plan we cannot build
+                // must not take the working preview down with it.
+                const previous = yield* store.findActiveBySubdomain(
+                    input.previewName
+                )
+                if (previous?.runId != null) {
+                    yield* recover(
+                        gateway.teardownPreviewRun(previous.runId),
+                        (error) =>
+                            Effect.logWarning(
+                                `Previous preview run ${previous.runId} could not be released: ${describeFailure(error)}`
+                            )
+                    )
+                }
+
+                const run = yield* gateway.deployPreviewRun(outcome.plan)
+                const root = run.waves
+                    .flatMap((wave) => wave.deployments)
+                    .find((entry) => entry.key === input.serviceId)
+                yield* Effect.logInfo(
+                    `Preview run ${run.runId} deployed for service=${input.serviceId} (delivery=${input.deliveryId}, waves=${String(run.waves.length)})`
+                )
+                return {
+                    runId: run.runId,
+                    deploymentId: root?.deploymentId ?? null,
+                    reason: null,
+                }
             })
         }
 
@@ -335,6 +478,7 @@ export class GithubWebhookDispatchService extends Context.Service<
                     previewTemplateId,
                     previewUrlPattern,
                     deliveryId,
+                    payload,
                 } = event
 
                 // T0xx: Wire the per-project github_deployment_rules into the decision
@@ -380,6 +524,7 @@ export class GithubWebhookDispatchService extends Context.Service<
                     previewTemplateId,
                     previewUrlPattern,
                     deliveryId,
+                    payload,
                     action,
                 })
             })

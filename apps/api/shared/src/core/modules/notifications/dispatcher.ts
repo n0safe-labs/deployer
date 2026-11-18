@@ -153,7 +153,11 @@ export class NotificationDispatcher extends Context.Service<
                     statusCode: outcome.statusCode,
                     error: outcome.error,
                 })
-                if (!outcome.delivered)
+                // A `gone` outcome is recorded as failed and NOT re-queued: the transport
+                // proved the destination can never accept another message (a retired push
+                // endpoint), so a retry would pay for a call that cannot succeed. The row
+                // carries the reason, so the ledger still explains the silence.
+                if (!outcome.delivered && outcome.gone !== true)
                     return yield* new NotificationDispatchFailed({
                         channelId: channel.id,
                         eventId: message.eventId,

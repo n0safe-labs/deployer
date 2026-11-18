@@ -165,9 +165,11 @@ function GeneralForm({
             await updateService.mutateAsync({
                 id: serviceId,
                 name: name.trim() || undefined,
-                description: description.trim() || undefined,
+                // An emptied optional field must clear the stored value; sending
+                // `undefined` would leave the old description/port in place.
+                description: description.trim() || null,
                 type: (type.trim() || undefined) as never,
-                port: port.trim() ? Number(port) : undefined,
+                port: port.trim() ? Number(port) : null,
                 resourceLimits: {
                     memory: memory.trim() || undefined,
                     cpu: cpu.trim() || undefined,

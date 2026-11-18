@@ -6,6 +6,7 @@ import {
 } from './template-catalogue'
 import {
     mergeConfig,
+    previewVersionMigration,
     resolveTemplateChain,
     validateTemplate,
 } from './template-rules'
@@ -163,5 +164,47 @@ describe('resolveTemplateChain', () => {
         )
         expect(result.resolved).toBe(false)
         expect(result.issues[0]?.code).toBe('template.resolve.missing')
+    })
+
+    it('reports an empty chain instead of resolving to nothing', () => {
+        const result = resolveTemplateChain(
+            { kind: 'app', chain: {}, strict: true },
+            new Map()
+        )
+        expect(result.resolved).toBe(false)
+        expect(result.issues.map((issue) => issue.code)).toContain(
+            'template.resolve.empty'
+        )
+    })
+})
+
+describe('version migrations', () => {
+    it('applies a registered transform to the stored config', () => {
+        const preview = previewVersionMigration({
+            fromVersion: '1.0.0',
+            toVersion: '1.1.0',
+            direction: 'up',
+            config: appEntry.config,
+        })
+        expect(preview.canMigrate).toBe(true)
+        expect(preview.selectedTransform?.id).toBe(
+            'app-healthcheck-1.0.0-to-1.1.0'
+        )
+        expect(
+            (preview.migratedConfig as { healthcheck?: unknown }).healthcheck
+        ).toBeDefined()
+        expect(preview.migratedConfig).not.toEqual(appEntry.config)
+    })
+
+    it('refuses a version gap with the missing transform named', () => {
+        const preview = previewVersionMigration({
+            fromVersion: '1.0.0',
+            toVersion: '9.9.9',
+            direction: 'up',
+            config: appEntry.config,
+        })
+        expect(preview.canMigrate).toBe(false)
+        expect(preview.issues[0]?.code).toBe('template.migration.missing')
+        expect(preview.issues[0]?.message).toContain('TEMPLATE_VERSION_TRANSFORMS')
     })
 })

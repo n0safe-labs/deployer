@@ -45,11 +45,15 @@ function createOutboxRepositoryMock() {
 
     const repository = {
         claimDue: vi.fn((limit: number) => {
-            // Claimable = still pending. Claiming REMOVES it, as the real claim does.
+            // Claimable = still pending. Claiming REMOVES it, as the real claim does, and — like the real
+            // SQL — counts the attempt.
             const claimed = rows
                 .filter((r) => r.state === 'pending')
                 .slice(0, limit)
-            for (const row of claimed) row.state = 'dispatching'
+            for (const row of claimed) {
+                row.state = 'dispatching'
+                row.retryCount += 1
+            }
             return Effect.succeed(claimed)
         }),
         findById: vi.fn((id: string) =>
@@ -70,35 +74,34 @@ function createOutboxRepositoryMock() {
                 dispatched.push(id)
                 const row = rows.find((r) => r.id === id)
                 if (row) row.state = 'sent'
-                return Effect.void
+                return Effect.succeed(true)
             })
         ),
         scheduleRetry: vi.fn(
-            (id: string, retryCount: number, maxRetries: number) => {
-                const nextRetryCount = retryCount + 1
-                if (nextRetryCount >= maxRetries) {
+            (id: string, attempt: number, maxRetries: number) => {
+                if (attempt >= maxRetries) {
                     updates.push({
                         id,
                         state: 'dead_letter',
-                        retryCount: nextRetryCount,
+                        retryCount: attempt,
                     })
                     return Effect.succeed('dead_letter' as const)
                 }
                 updates.push({
                     id,
                     state: 'pending',
-                    retryCount: nextRetryCount,
+                    retryCount: attempt,
                 })
                 const row = rows.find((r) => r.id === id)
                 if (row) row.state = 'pending'
                 return Effect.succeed('retry' as const)
             }
         ),
-        markDeadLetter: vi.fn((id: string, retryCount: number) => {
-            updates.push({ id, state: 'dead_letter', retryCount })
+        markDeadLetter: vi.fn((id: string, attempt: number) => {
+            updates.push({ id, state: 'dead_letter', retryCount: attempt })
             const row = rows.find((r) => r.id === id)
             if (row) row.state = 'dead_letter'
-            return Effect.void
+            return Effect.succeed(true)
         }),
         enqueue: vi.fn(() => Effect.void),
         findByTopic: vi.fn(() => Effect.succeed([])),
@@ -370,7 +373,8 @@ describe('LocalEventOutboxDispatcherService', () => {
         expect(marks).toEqual(['notify'])
     })
 
-    it('keeps the row for a retry when a consumer fails', async () => {        const mock = createOutboxRepositoryMock()
+    it('keeps the row for a retry when a consumer fails', async () => {
+        const mock = createOutboxRepositoryMock()
         const service = new LocalEventOutboxDispatcherService.live(
             mock.repository,
             createLifecycleMock(),
@@ -413,6 +417,61 @@ describe('LocalEventOutboxDispatcherService', () => {
                 (set) => set.state === 'pending' && set.retryCount === 1
             )
         ).toBe(true)
+    })
+
+    it('keeps dispatching the rest of the batch when one consumer throws', async () => {
+        const mock = createOutboxRepositoryMock()
+        let calls = 0
+        const service = new LocalEventOutboxDispatcherService.live(
+            mock.repository,
+            createLifecycleMock(),
+            undefined,
+            {
+                register: () => Effect.void,
+                names: ['notify'],
+                // The FIRST delivery dies (a throw, not a typed failure); the second succeeds. A throw must
+                // spend an attempt on its own row and leave the rest of the claimed batch alone.
+                publish: () => {
+                    calls += 1
+                    return calls === 1
+                        ? Effect.die(new Error('consumer crashed'))
+                        : Effect.void
+                },
+            }
+        )
+
+        for (const [id, eventId] of [
+            ['outbox-first', '88888888-8888-4888-8888-888888888888'],
+            ['outbox-second', '99999999-9999-4999-8999-999999999999'],
+        ] as const) {
+            mock.rows.push({
+                id,
+                state: 'pending',
+                retryCount: 0,
+                payload: {
+                    eventId,
+                    aggregateType: 'deployment',
+                    aggregateId: 'dep-1',
+                    eventType: 'deployment.failed',
+                    version: '1',
+                    occurredAt: new Date().toISOString(),
+                    payload: {},
+                },
+                createdAt: new Date(),
+            })
+        }
+
+        await Effect.runPromise(service.dispatchPending(10))
+
+        expect(
+            mock.updates.some(
+                (set) =>
+                    set.id === 'outbox-first' &&
+                    set.state === 'pending' &&
+                    set.retryCount === 1
+            )
+        ).toBe(true)
+        expect(mock.dispatched).toEqual(['outbox-second'])
     })
 
     it('does not re-dispatch a row that is already claimed by another dispatcher', async () => {

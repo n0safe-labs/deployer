@@ -5,10 +5,8 @@ import {
     type ManifestApplyInput,
     type ManifestApplyResult,
     type ManifestDrift,
-    type ManifestGenerateResult,
     type ManifestPlan,
     type ManifestPlanInput,
-    type ServiceCreateInput,
 } from '@deployer/project-contracts'
 
 import {
@@ -17,6 +15,7 @@ import {
 } from '@/modules/project/domain/project.errors'
 import type { Actor } from '@project/core/utils/actor.utils'
 
+import { ConfigRepoStore } from '@/modules/config-repo/repositories/config-revision.repository'
 import {
     ProjectService,
     type ProjectManifestLock,
@@ -24,16 +23,10 @@ import {
 import { ServiceService } from '@/modules/service/services/service.service'
 
 import {
-    defaultProviderConfig,
-    defaultRunnerConfig,
-} from '@/modules/service/services/service-config-defaults'
-
-import {
     diffManifest,
     generateManifest,
     hashManifest,
     type ManifestState,
-    type ServiceWrite,
 } from './manifest-diff'
 
 /** The state a plan/apply/drift reads, loaded through the existing services. */
@@ -180,9 +173,6 @@ export class ManifestServiceImpl {
 
     apply(projectId: string, actor: Actor, input: ManifestApplyInput) {
         return Effect.gen(function* () {
-            const projects = yield* ProjectService
-            const services = yield* ServiceService
-
             const manifest = deployerManifestSchema.parse(input.manifest)
             const state = yield* loadState(
                 projectId,
@@ -219,186 +209,34 @@ export class ManifestServiceImpl {
                 )
             }
 
-            const applied: ManifestApplyResult['applied'] = []
-            const skipped: ManifestApplyResult['skipped'] = diff.view.changes
-                .filter((change) => change.action === 'remove')
-                .map((change) => ({
-                    name: change.name,
-                    reason:
-                        'Removal never deletes; remove it from the file is a no-op for live state.',
-                }))
-
-            // 1) Project fields.
-            if (diff.projectWrite) {
-                yield* projects.updateProject(
-                    projectId,
-                    actor.userId,
-                    diff.projectWrite,
-                    'manifest'
-                )
-                applied.push({
-                    entity: 'project',
-                    name: manifest.project.name,
-                    action: 'update',
-                })
-            }
-
-            // 2) Environments.
-            const environmentByName = new Map(
-                state.environments.map((entry) => [entry.name, entry])
-            )
-            for (const environment of diff.environmentWrites.create) {
-                yield* projects.createEnvironment(
-                    projectId,
-                    actor.userId,
-                    {
-                        name: environment.name,
-                        kind: environment.kind as
-                            | 'stable'
-                            | 'preview'
-                            | 'ephemeral',
-                        description: environment.description,
-                    },
-                    'manifest'
-                )
-                applied.push({
-                    entity: 'environment',
-                    name: environment.name,
-                    action: 'create',
-                })
-            }
-            for (const environment of diff.environmentWrites.update) {
-                const current = environmentByName.get(environment.name)
-                if (!current) continue
-                yield* projects.updateEnvironment(
-                    projectId,
-                    actor.userId,
-                    current.id,
-                    {
-                        kind: environment.kind,
-                        description: environment.description,
-                    },
-                    'manifest'
-                )
-                applied.push({
-                    entity: 'environment',
-                    name: environment.name,
-                    action: 'update',
-                })
-            }
-
-            // 3) Services: create first (dependencies may point at them), then
-            // update. Nothing is deleted.
-            const idByName = new Map(
-                state.services.map((service) => [service.name, service.id])
-            )
-            for (const write of diff.serviceWrites) {
-                if (write.action === 'create' && write.create) {
-                    const create = write.create
-                    const created = yield* services.createService(
-                        withRunnerDefaults(create, projectId),
-                        actor.userId
-                    )
-                    idByName.set(write.name, created.id)
-                    applied.push({
-                        entity: 'service',
-                        name: write.name,
-                        action: 'create',
-                    })
-                    continue
-                }
-                const id = idByName.get(write.name)
-                if (!id) continue
-                yield* services.updateService(
-                    id,
-                    write.update as never,
-                    actor.userId,
-                    'manifest'
-                )
-                applied.push({
-                    entity: 'service',
-                    name: write.name,
-                    action: 'update',
-                })
-            }
-
-            // 4) Dependency edges + their PROJ-164 policy.
-            const serviceId = (name: string): string | null =>
-                idByName.get(name) ?? null
-            for (const add of diff.dependencyWrites.add) {
-                const from = serviceId(add.service)
-                const to = serviceId(add.dependsOn)
-                if (!from || !to) continue
-                yield* services.addDependency(
-                    from,
-                    to,
-                    true,
-                    add.targetConfig,
-                    actor.userId,
-                    'manifest'
-                )
-                applied.push({
-                    entity: 'dependency',
-                    name: `${add.service} -> ${add.dependsOn}`,
-                    action: 'create',
-                })
-            }
-            for (const update of diff.dependencyWrites.update) {
-                const from = serviceId(update.service)
-                if (!from) continue
-                yield* services.updateDependency(
-                    from,
-                    update.dependencyId,
-                    { targetConfig: update.targetConfig },
-                    actor.userId,
-                    'manifest'
-                )
-                applied.push({
-                    entity: 'dependency',
-                    name: `${update.service} -> ${update.dependsOn}`,
-                    action: 'update',
-                })
-            }
-            for (const remove of diff.dependencyWrites.remove) {
-                const from = serviceId(remove.service)
-                if (!from) continue
-                yield* services.removeDependency(
-                    from,
-                    remove.dependencyId,
-                    actor.userId,
-                    'manifest'
-                )
-                applied.push({
-                    entity: 'dependency',
-                    name: `${remove.service} -> ${remove.dependsOn}`,
-                    action: 'update',
-                })
-            }
-
-            // 5) The lock: written LAST, so a failure mid-apply does not claim
-            // the file was applied.
+            // One transaction: every write below lands together, or none does.
+            // The writer is the SAME one `config-repo` apply uses, so the file
+            // path and the API path cannot disagree about what "applied" means.
             const appliedAt = new Date().toISOString()
-            yield* projects.setManifestLock(projectId, actor.userId, {
-                managed: true,
-                manifestHash: hashManifest(manifest),
-                manifest: manifest as unknown as Record<string, unknown>,
-                resolvedConfig: diff.resolvedConfig as unknown as ProjectManifestLock['resolvedConfig'],
-                appliedAt,
-                appliedBy: actor.userId,
-            })
-            applied.push({
-                entity: 'lock',
-                name: 'project',
-                action: 'create',
-            })
+            const store = yield* ConfigRepoStore
+            const result = yield* store.applyProjects([
+                {
+                    project: manifest.project.name,
+                    ownerId: actor.userId,
+                    projectId,
+                    manifest: manifest as unknown as Record<string, unknown>,
+                    manifestHash: diff.manifestHash,
+                    resolvedConfig: diff.resolvedConfig,
+                    diff,
+                    appliedAt,
+                    appliedBy: actor.userId,
+                },
+            ])
+            const written = result.projects[0]
 
             return {
                 projectId,
                 manifestHash: diff.manifestHash,
                 planHash: diff.view.planHash,
                 appliedAt,
-                applied,
-                skipped,
+                applied: (written?.applied ??
+                    []) as ManifestApplyResult['applied'],
+                skipped: written?.skipped ?? [],
                 issues: diff.view.issues,
             } satisfies ManifestApplyResult
         })
@@ -475,33 +313,6 @@ export class ManifestServiceImpl {
             } satisfies ManifestDrift
         })
     }
-}
-
-/** Merge a partial manifest provider/runner config over the platform defaults. */
-function withRunnerDefaults(
-    create: NonNullable<ServiceWrite['create']>,
-    projectId: string
-): ServiceCreateInput {
-    return {
-        ...create,
-        projectId,
-        providerId: create.providerId as ServiceCreateInput['providerId'],
-        builderId: create.builderId as ServiceCreateInput['builderId'],
-        type: create.type as ServiceCreateInput['type'],
-        providerConfig: {
-            ...defaultProviderConfig(
-                create.providerId as ServiceCreateInput['providerId']
-            ),
-            ...create.providerConfig,
-        },
-        builderConfig: {
-            ...defaultRunnerConfig(
-                create.builderId as ServiceCreateInput['builderId']
-            ),
-            ...create.builderConfig,
-        },
-        preview: create.preview ?? undefined,
-      } as ServiceCreateInput
 }
 
 /** The manifest service's public surface is exactly the implementation. */

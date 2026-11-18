@@ -27,7 +27,9 @@ order: 90
 - **Mesh**: ORPC EventIterator over HTTP/SSE gossip-ring network connecting all API nodes for event distribution.
 - **Load Balancer (LB)**: Optional advanced redirect/token routing component; not required for the default Traefik + Swarm ingress path.
 - **Preview environment**: Auto-created per PR/branch with deterministic subdomains, scale-to-zero, and LRU eviction.
-- **Config-as-code**: `deployer.yaml` file in user repos that bidirectionally syncs with the dashboard via PRs.
+- **Config-as-code**: `deployer.yaml` (or a git-backed repository of org/project/service/environment documents) that is
+  planned and applied into live state. The file is the source for the fields it declares, so the dashboard is read-only
+  for them; nothing writes back to git.
 - **Cascade deploy**: When a dependency service redeploys, dependent services auto-redeploy (configurable per edge).
 - **One-shot task**: A container that runs once to completion (e.g. database migrations before deploy).
 - **Scale-to-zero**: Service containers stop after inactivity; wake-on-first-request with a loading screen.

@@ -44,6 +44,8 @@ export function ShellSession({
             containerName={containerName}
             connectionState={terminal.connectionState}
             openError={terminal.openError}
+            streamError={terminal.streamError}
+            onReconnectStream={terminal.reconnectStream}
             terminalSessions={terminal.sessions}
             activeTerminalSessionId={terminal.activeSessionId}
             isSending={terminal.isSending}

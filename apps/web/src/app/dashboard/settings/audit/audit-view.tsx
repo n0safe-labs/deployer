@@ -278,6 +278,11 @@ function SettingsAuditPage() {
                         variant="outline"
                         onClick={() => void download()}
                         disabled={exportAudit.isPending || !canExport}
+                        title={
+                            canExport
+                                ? undefined
+                                : 'Exporting needs the audit:export capability'
+                        }
                     >
                         <Download className="size-4" />
                         Export all matching

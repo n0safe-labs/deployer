@@ -79,16 +79,22 @@ export function createSortingConfigSchema<
 /**
  * Sorting schema output type helper
  */
+type SortFieldOf<TConfig> = TConfig extends {
+    fields: infer TFields extends readonly string[]
+}
+    ? TFields[number]
+    : string
+
 export type SortingSchemaOutput<TConfig> = TConfig extends {
     allowMultiple: true
 }
     ? {
-          sortBy?: { field: string; direction: 'asc' | 'desc' }[]
+          sortBy?: { field: SortFieldOf<TConfig>; direction: 'asc' | 'desc' }[]
       } & (TConfig extends { allowNullsHandling: true }
           ? { nullsHandling?: 'first' | 'last' }
           : object)
     : {
-          sortBy?: string
+          sortBy?: SortFieldOf<TConfig>
           sortDirection?: 'asc' | 'desc'
       } & (TConfig extends { allowNullsHandling: true }
           ? { nullsHandling?: 'first' | 'last' }

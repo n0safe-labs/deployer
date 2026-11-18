@@ -3,6 +3,8 @@ import { Context, Effect } from 'effect'
 import { DomainAdapter } from '@deployer/shared/core/modules/domain/adapters/domain.adapter'
 import {
     DomainNotVerifiedError,
+    InvalidBasePathFormatError,
+    InvalidSubdomainFormatError,
     ProjectDomainNotFoundError,
     ServiceDomainMappingDeletionError,
     ServiceDomainMappingNotFoundError,
@@ -11,13 +13,25 @@ import {
     ServiceProjectMismatchError,
     SetPrimaryDomainError,
     SubdomainConflictError,
+    SubdomainNotAllowedError,
 } from '@deployer/shared/core/modules/domain/errors/index'
 import { ProjectDomainRepository } from '@deployer/shared/core/modules/domain/repositories/project-domain.repository'
 import { ServiceDomainMappingRepository } from '@deployer/shared/core/modules/domain/repositories/service-domain-mapping.repository'
-import { DomainConflictService } from '@deployer/shared/core/modules/domain/services/domain-conflict.service'
+import {
+    DomainConflictService,
+    validateBasePath,
+    validateSubdomain,
+} from '@deployer/shared/core/modules/domain/services/domain-conflict.service'
 import { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
 
+import { ProjectConflict } from '@/modules/project/domain/project.errors'
 import { toFailure, refuse } from '@/modules/project/project-effects'
+import {
+    orphanedRecordReason,
+    releaseServiceDnsRecords,
+} from '@/modules/service/services/service-network.service'
+
+import { resyncServiceRoutes } from './resync-domain-routes'
 
 export type CheckSubdomainInput = {
     readonly projectDomainId: string
@@ -58,8 +72,71 @@ function assertAccess(projectId: string, requesterId: string) {
     })
 }
 
+/**
+ * The rules a mapping's target must satisfy before availability is even asked: format, then the
+ * project domain's allow-list. `null` when the pair is acceptable.
+ *
+ * Pure, because add and update must apply exactly the same rule. The allow-list is only a
+ * restriction when the owner actually set one: `[]` (the contract default) and `*` both mean
+ * "any subdomain", which is what the domain dialog renders.
+ */
+function checkMappingTarget(
+    allowedSubdomains: readonly string[],
+    subdomain: string | null,
+    basePath: string | null
+):
+    | InvalidSubdomainFormatError
+    | InvalidBasePathFormatError
+    | SubdomainNotAllowedError
+    | null {
+    if (subdomain !== null) {
+        const format = validateSubdomain(subdomain)
+        if (!format.valid)
+            return new InvalidSubdomainFormatError({
+                subdomain,
+                reason: format.error,
+            })
+        if (
+            allowedSubdomains.length > 0 &&
+            !allowedSubdomains.includes('*') &&
+            !allowedSubdomains.includes(subdomain)
+        )
+            return new SubdomainNotAllowedError({
+                subdomain,
+                allowedSubdomains,
+            })
+    }
+    if (basePath !== null) {
+        const format = validateBasePath(basePath)
+        if (!format.valid)
+            return new InvalidBasePathFormatError({
+                basePath,
+                reason: format.error,
+            })
+    }
+    return null
+}
+
 /** The service-domain mapping use cases, composed as Effects. */
 export class DomainServiceServiceImpl {
+    /**
+     * One primary mapping per service; same reason as the project domain's flag — nothing in the
+     * database enforces it, and routing picks the first row that claims it.
+     *
+     * `keepId` is null when the new mapping does not exist yet (add): every other primary is cleared.
+     */
+    private clearOtherPrimaries(serviceId: string, keepId: string | null) {
+        return Effect.gen(function* () {
+            const mappings = yield* ServiceDomainMappingRepository
+            const others = (yield* refuse(
+                mappings.findByServiceId(serviceId)
+            )).filter((row) => row.id !== keepId && row.isPrimary)
+            yield* Effect.forEach(others, (row) =>
+                refuse(mappings.update(row.id, { isPrimary: false }))
+            )
+        })
+    }
+
     checkSubdomainAvailability(input: CheckSubdomainInput) {
         return Effect.gen(function* () {
             const conflicts = yield* DomainConflictService
@@ -113,7 +190,7 @@ export class DomainServiceServiceImpl {
     }
 
     addServiceDomain(input: AddServiceDomainInput, requesterId: string) {
-        return Effect.gen(function* () {
+        return Effect.gen({ self: this }, function* () {
             const mappings = yield* ServiceDomainMappingRepository
             const domains = yield* ProjectDomainRepository
             const conflicts = yield* DomainConflictService
@@ -160,6 +237,16 @@ export class DomainServiceServiceImpl {
                 )
             }
 
+            // The format and the owner's allow-list are checked before availability: an invalid or
+            // disallowed name is refused for what it IS, not reported as "already in use".
+            const targetProblem = checkMappingTarget(
+                projectDomain.allowedSubdomains,
+                input.subdomain,
+                input.basePath
+            )
+            if (targetProblem !== null)
+                return yield* Effect.fail(toFailure(targetProblem))
+
             const availability = yield* refuse(
                 conflicts.checkSubdomainAvailability(
                     input.projectDomainId,
@@ -185,6 +272,11 @@ export class DomainServiceServiceImpl {
                     )
                 )
             }
+
+            // Before the insert: a failure to clear leaves the service with no primary (routing falls
+            // back to its first mapping), never with two.
+            if (input.isPrimary)
+                yield* this.clearOtherPrimaries(input.serviceId, null)
 
             const mapping = yield* refuse(
                 mappings.create({
@@ -227,6 +319,9 @@ export class DomainServiceServiceImpl {
                       }
                     : undefined
 
+            // The mapping is written: make the ingress agree now, not on the next deployment.
+            yield* resyncServiceRoutes(mapping.serviceId, projectDomain.domain)
+
             return {
                 mapping: {
                     ...DomainAdapter.toServiceDomainMappingWithUrl(
@@ -242,7 +337,7 @@ export class DomainServiceServiceImpl {
     }
 
     updateServiceDomain(input: UpdateServiceDomainInput, requesterId: string) {
-        return Effect.gen(function* () {
+        return Effect.gen({ self: this }, function* () {
             const mappings = yield* ServiceDomainMappingRepository
             const domains = yield* ProjectDomainRepository
             const conflicts = yield* DomainConflictService
@@ -273,12 +368,30 @@ export class DomainServiceServiceImpl {
 
             yield* assertAccess(projectDomain.projectId, requesterId)
 
+            const subdomain =
+                input.subdomain !== undefined
+                    ? input.subdomain
+                    : mapping.subdomain
+            const basePath =
+                input.basePath !== undefined ? input.basePath : mapping.basePath
+
             if (input.subdomain !== undefined || input.basePath !== undefined) {
+                const targetProblem = checkMappingTarget(
+                    projectDomain.allowedSubdomains,
+                    subdomain,
+                    basePath
+                )
+                if (targetProblem !== null)
+                    return yield* Effect.fail(toFailure(targetProblem))
+
                 const availability = yield* refuse(
                     conflicts.checkSubdomainAvailability(
                         mapping.projectDomainId,
-                        input.subdomain ?? mapping.subdomain,
-                        input.basePath ?? mapping.basePath
+                        subdomain,
+                        basePath,
+                        // The mapping's own service is not a conflict with itself: without this,
+                        // re-saving a mapping (or only toggling SSL) would refuse its own URL.
+                        mapping.serviceId
                     )
                 )
 
@@ -290,8 +403,8 @@ export class DomainServiceServiceImpl {
                     return yield* Effect.fail(
                         toFailure(
                             new SubdomainConflictError({
-                                subdomain: input.subdomain ?? mapping.subdomain,
-                                basePath: input.basePath ?? mapping.basePath,
+                                subdomain,
+                                basePath,
                                 conflicts: taken,
                                 availableBasePaths:
                                     availability.suggestions.availableBasePaths,
@@ -300,6 +413,12 @@ export class DomainServiceServiceImpl {
                     )
                 }
             }
+
+            if (input.isPrimary === true)
+                yield* this.clearOtherPrimaries(
+                    mapping.serviceId,
+                    mapping.id
+                )
 
             const updated = yield* refuse(
                 mappings.update(input.mappingId, {
@@ -340,6 +459,9 @@ export class DomainServiceServiceImpl {
                     )
                 )
             }
+
+            // The host or path may have changed: re-derive this service's routes now.
+            yield* resyncServiceRoutes(updated.serviceId, projectDomain.domain)
 
             return {
                 ...DomainAdapter.toServiceDomainMappingWithUrl(
@@ -453,6 +575,9 @@ export class DomainServiceServiceImpl {
                 )
             }
 
+            // `isPrimary` decides the route priority: sync so the primary host answers first now.
+            yield* resyncServiceRoutes(updated.serviceId, domain.domain)
+
             return {
                 ...DomainAdapter.toServiceDomainMappingWithUrl(
                     updated,
@@ -508,6 +633,34 @@ export class DomainServiceServiceImpl {
 
             yield* assertAccess(projectDomain.projectId, input.requesterId)
 
+            // The provider record the mapping provisioned is not a row: deleting the mapping
+            // alone would leave the host answering from the zone. Release it first — an
+            // already-missing record is fine, one the provider refuses to delete is reported.
+            // Another mapping may answer on the same host (a different base path): the record
+            // is shared with it, so it stays until the last one goes.
+            const host = mapping.subdomain
+                ? `${mapping.subdomain}.${projectDomain.domain}`
+                : projectDomain.domain
+            const sameHostRemains = (
+                yield* refuse(
+                    mappings.findByProjectDomainId(mapping.projectDomainId)
+                )
+            ).some(
+                (row) =>
+                    row.id !== mapping.id &&
+                    row.subdomain === mapping.subdomain
+            )
+            const orphans = sameHostRemains
+                ? []
+                : yield* releaseServiceDnsRecords(mapping.serviceId, [host])
+            if (orphans.length > 0) {
+                return yield* Effect.fail(
+                    new ProjectConflict({
+                        reason: orphanedRecordReason(orphans),
+                    })
+                )
+            }
+
             const deleted = yield* refuse(mappings.delete(input.mappingId))
             if (!deleted) {
                 return yield* Effect.fail(
@@ -518,6 +671,9 @@ export class DomainServiceServiceImpl {
                     )
                 )
             }
+
+            // The host must stop answering now: the sync deactivates the route it no longer maps.
+            yield* resyncServiceRoutes(mapping.serviceId, projectDomain.domain)
 
             return {
                 success: true,

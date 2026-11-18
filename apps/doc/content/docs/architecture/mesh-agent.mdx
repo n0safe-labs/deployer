@@ -53,14 +53,34 @@ flowchart LR
     AA -. "pooled link" .-> SA2
 ```
 
-Two doors, two kinds of trust:
+One network door and two unix sockets, three trust levels:
 
-- **The node door** is a unix socket (`run/agent.sock` in the agent's data directory). It serves the services of the
-  same node, and it is the only door that serves the `node` router (`node.state`, `node.configure`): a peer agent
-  cannot address them, so no node can configure another. The file permissions are the only credential, so **a service
-  never holds the swarm's secret**.
-- **The network door** is the agent's HTTP port, with a websocket at `/mesh/ws`. It serves the other agents and is
-  guarded by the swarm's credential, checked when the socket is opened.
+- **The peer door** is the agent's HTTP port, with a websocket at `/mesh/ws`. It serves the other agents and is
+  guarded by the swarm's credential, checked when the socket is opened. It never serves the `node` router.
+- **The service door** is a unix socket (`run/agent.sock` in the agent's data directory, overridable with
+  `NODE_AGENT_SOCKET`). It is an **allowlist** (`SERVICE_DOOR_PROCEDURES` in
+  `apps/api/tier/node-agent/src/transport/service-door.ts:14`): registry, relay, credential verification, roster
+  read/write of settings, and this node's own facts (`node.status`, `node.settings`, `node.state`, `node.labels`,
+  `node.fleetSecrets`). Its mode is `0660`, so the file permissions are the only credential and **a service never
+  holds the swarm's secret**.
+- **The admin door** is a second unix socket (`run/agent.admin.sock`, `NODE_AGENT_ADMIN_SOCKET`), mode `0600`,
+  mounted only into the operator-facing processes (setup, the API, fleet). It serves the whole local router, so
+  `node.configure`, `roster.token`/`join`/`rotate`/`block` and the platform-secret operations live there and nowhere
+  else (`mesh-transport.service.ts:106`, `mesh-transport.service.ts:186`).
+
+The consequence that matters: configuring a node is an operator act. A service container can read the node's state
+but cannot call `node.configure`, issue a token, rotate the swarm credential or join a swarm — those calls do not
+exist on its socket at all (`service-door.ts:6`). A peer agent cannot address them either, because the `node` router
+is not mounted on the peer websocket.
+
+**Two ids, one label.** The roster names an agent by its own mesh id (`node-<uuid>`, generated on first boot). The
+platform names a node by the UUID the global database's `cluster_nodes` row is keyed by, and the connection between
+the two is a label: at boot, once the node is configured, the API writes `{ "deployer.node-id": nodeId }` through
+`node.labels` on the node door (`NODE_ID_LABEL`, `packages/mesh/client/src/node-door.ts:243`;
+`node-agent-bootstrap.service.ts:71`). Fleet resolves a node for the dashboard as
+`labels[deployer.node-id] ?? agent.nodeId` (`mesh-view.service.ts:55`), so a node the API has not labelled yet still
+appears under its agent id. The label write is best-effort: a failed write logs and changes nothing else.
+
 
 The routers behind those doors are declarative: a procedure class extends `MeshController` and lists its methods in a
 `static procedures` map (door, group and contract per method), and the agent's transport
@@ -351,14 +371,14 @@ a swarm of one: it lists itself, has no replicas, and cannot issue a token (it h
 
 | What                                                         | Where                                                                                                             |
 | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
-| The agent service                                            | `apps/api/services/node-agent` (directory, broker, relay, roster, join tokens, local store)                       |
-| Agent contracts                                              | `packages/contracts/node-agent` (`directory`, `relay`, `roster`, `access`; errors `MESH_REDIRECT`, `MESH_DIRECT`) |
+| The agent service                                            | `apps/api/tier/node-agent` (directory, broker, relay, roster, join tokens, local store)                           |
+| Agent contracts                                              | `packages/contracts/node-agent` (`mesh/{directory,relay,roster,access}`, `node/` for the node router; errors `MESH_REDIRECT`, `MESH_DIRECT`) |
 | Caller side: pooled links, grants, relay link, `serviceLink` | `packages/mesh/client` (`@deployer/mesh-client`)                                                                  |
 | Websocket server, credential check                           | `packages/mesh/server` (`@deployer/mesh-server`)                                                                  |
 | A service joining the mesh, loopback router                  | `packages/mesh/service` (`@deployer/mesh-service`)                                                                |
-| Runtime node router, node mesh, event relay                  | `apps/api/services/runtime/src/modules/docker/domains/containers/mesh`, `.../common/mesh`, `.../core/mesh`        |
-| Dashboard view, enrollment                                   | `apps/api/services/fleet/src/modules/{mesh-view,enrollment}`                                                      |
-| WireGuard driver, doors, Docker engine                       | `apps/api/services/node-agent/src/network` (`wireguard.service.ts`, `doors/`)                                     |
+| Runtime node router, node mesh, event relay                  | `apps/api/tier/runtime/src/modules/docker/domains/containers/mesh`, `.../docker/common/mesh`, `.../core/mesh`      |
+| Dashboard view, enrollment                                   | `apps/api/tier/fleet/src/modules/{mesh-view,enrollment}`                                                           |
+| WireGuard driver, doors, Docker engine                       | `apps/api/tier/node-agent/src/network` (`wireguard.service.ts`, `doors/`)                                         |
 | Join flow on the new node                                    | `apps/api/shared/src/core/modules/setup/services/remote-initialization.service.ts`                                |
 
 Design decisions and the questions behind them are recorded in `docs/qa/node-agent/`; the long design and build log is

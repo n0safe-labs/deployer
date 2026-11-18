@@ -1,8 +1,11 @@
 'use client'
 
 import {
+    BellRing,
+    CheckCheck,
     KeyRound,
     Plug,
+    ScrollText,
     Server,
     ShieldCheck,
     User,
@@ -16,8 +19,11 @@ import { useCapabilities } from '@/lib/access/permissions'
 import {
     AuthDashboardAdminProviders,
     AuthDashboardSettingsAccount,
+    AuthDashboardSettingsApprovals,
+    AuthDashboardSettingsAudit,
     AuthDashboardSettingsMaintenance,
     AuthDashboardSettingsNode,
+    AuthDashboardSettingsNotifications,
     AuthDashboardSettingsRoles,
     AuthDashboardSettingsSecrets,
     AuthDashboardSettingsUsers,
@@ -31,6 +37,9 @@ export type SettingsAreaKey =
     | 'account'
     | 'users'
     | 'roles'
+    | 'approvals'
+    | 'audit'
+    | 'notifications'
     | 'secrets'
     | 'node'
     | 'integrations'
@@ -82,7 +91,7 @@ const AREAS: readonly SettingsAreaDefinition[] = [
         audience: 'platform',
         route: AuthDashboardSettingsUsers,
         icon: Users,
-        permission: 'settings:manage',
+        permission: 'user:list',
     },
     {
         key: 'roles',
@@ -93,6 +102,36 @@ const AREAS: readonly SettingsAreaDefinition[] = [
         route: AuthDashboardSettingsRoles,
         icon: ShieldCheck,
         permission: 'role:read',
+    },
+    {
+        key: 'approvals',
+        title: 'Approvals',
+        description:
+            'Actions somebody could not do alone, waiting for a second person to decide.',
+        audience: 'platform',
+        route: AuthDashboardSettingsApprovals,
+        icon: CheckCheck,
+        permission: 'approval:read',
+    },
+    {
+        key: 'audit',
+        title: 'Audit log',
+        description:
+            'Every authentication and administration event, with its CSV export.',
+        audience: 'platform',
+        route: AuthDashboardSettingsAudit,
+        icon: ScrollText,
+        permission: 'audit:read',
+    },
+    {
+        key: 'notifications',
+        title: 'Notifications',
+        description:
+            'Where alerts are delivered and which events each channel receives.',
+        audience: 'platform',
+        route: AuthDashboardSettingsNotifications,
+        icon: BellRing,
+        permission: 'push:stats',
     },
     {
         key: 'secrets',
@@ -122,7 +161,7 @@ const AREAS: readonly SettingsAreaDefinition[] = [
         audience: 'platform',
         route: AuthDashboardAdminProviders,
         icon: Plug,
-        permission: null,
+        permission: 'settings:manage',
     },
     {
         key: 'maintenance',

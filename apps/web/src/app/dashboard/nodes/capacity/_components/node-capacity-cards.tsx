@@ -191,11 +191,14 @@ function CapacityLimitsEditor({
 function NodeCapacityCard({
     server,
     allocation,
+    allocationsKnown,
     presence,
     canManage,
 }: {
     server: FleetServer
     allocation: FleetAllocation | undefined
+    /** False when the allocation read failed: "none yet" would be a guess. */
+    allocationsKnown: boolean
     presence: NodePresence
     canManage: boolean
 }) {
@@ -257,7 +260,9 @@ function NodeCapacityCard({
                             ? (ALLOCATION_MODE_LABEL[
                                   allocation.allocationMode
                               ] ?? allocation.allocationMode)
-                            : 'none yet'}
+                            : allocationsKnown
+                              ? 'none yet'
+                              : 'unavailable'}
                         {server.allocationSummary.services > 0
                             ? ` · ${String(server.allocationSummary.services)} in use`
                             : ''}
@@ -304,7 +309,8 @@ export function NodeCapacityCards({
     presenceOf,
 }: {
     servers: readonly FleetServer[]
-    allocations: readonly FleetAllocation[]
+    /** `undefined` when the allocation read failed or has not produced data. */
+    allocations: readonly FleetAllocation[] | undefined
     presenceOf: (
         nodeId: string,
         lastSeenAt: string | null,
@@ -341,9 +347,10 @@ export function NodeCapacityCards({
                     <NodeCapacityCard
                         key={server.nodeId}
                         server={server}
-                        allocation={allocations.find(
+                        allocation={allocations?.find(
                             (a) => a.serverNodeId === server.nodeId
                         )}
+                        allocationsKnown={allocations !== undefined}
                         presence={presenceOf(
                             server.nodeId,
                             server.lastSeenAt,

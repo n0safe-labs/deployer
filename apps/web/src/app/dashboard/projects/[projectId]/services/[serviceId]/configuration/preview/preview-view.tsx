@@ -4,6 +4,13 @@ import { Save, Rocket, Link2, FileCheck, Plus, X } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 
+import {
+    mockEngineSchema,
+    type MockEngine,
+    type PreviewBackendResolution,
+    type PreviewDatabaseStrategy,
+    type PreviewLinkedService,
+} from '@deployer/contracts-entities'
 import { ENV_NAMES, type EnvName } from '@deployer/contracts-common'
 import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
@@ -39,6 +46,11 @@ import { AuthDashboardProjectsProjectIdServicesServiceIdConfigurationPreview } f
 import { useParams } from '@/routes/hooks'
 
 import { ServiceConfigSubNav } from '../../_components/service-config-subnav'
+import {
+    DatabaseStrategyFields,
+    type DatabaseMode,
+    type SeedKind,
+} from './_components/database-strategy-fields'
 
 /**
  * Service Configuration → Preview
@@ -47,45 +59,106 @@ import { ServiceConfigSubNav } from '../../_components/service-config-subnav'
  *  1. CONTRACT — the contract this service implements (DI semantics). A mock
  *     must match the replaced service's contractRef.
  *  2. BACKEND RESOLUTION — how a preview of THIS service resolves its backend
- *     dependency: linked-preview (recurse) | fixed (reuse staging) |
- *     mock (replace with a mock) | derive (from input).
+ *     dependency: shared | staging | isolated | ephemeral | external | mock |
+ *     derive | linked-preview | fixed (the last three are legacy forms the
+ *     resolver still accepts).
  *  3. LINKED SERVICES — services to spin up alongside this preview, each with
- *     its own resolution override.
+ *     its own resolution override and database strategy.
  *  4. SUBDOMAIN TEMPLATE — preview URL pattern.
  *
  * This is CONFIGURATION ONLY — the deployment lifecycle that consumes it comes
  * in a later phase.
+ *
+ * GAP(preview-run): there is no contract procedure to run a preview from this
+ * configuration (a sibling agent is adding the preview RUN contract), and no
+ * dry-run call is made here. The save path is the only write.
  */
 type ServiceData = NonNullable<ReturnType<typeof useService>['data']>
-type ResolutionMode =
-    | 'linked-preview'
-    | 'fixed'
-    | 'mock'
-    | 'derive'
-    | 'shared'
-    | 'staging'
-    | 'isolated'
-    | 'ephemeral'
-    | 'external'
+type ResolutionMode = PreviewBackendResolution['mode']
 type Compatibility = 'http' | 'grpc' | 'events'
-interface LinkedServiceDraft {
-    serviceId: string
-    mode:
-        | 'inherit'
-        | 'mock'
-        | 'fixed'
-        | 'shared'
-        | 'staging'
-        | 'isolated'
-        | 'ephemeral'
-        | 'external'
-    mockRef?: string
-    fixedEnvironment?: EnvName
+
+const MOCK_ENGINES = mockEngineSchema.options
+const CREATES_DATABASE: readonly ResolutionMode[] = [
+    'staging',
+    'isolated',
+    'ephemeral',
+]
+
+const RESOLUTION_MODES: { value: ResolutionMode; label: string }[] = [
+    { value: 'shared', label: 'Shared — reuse a long-lived instance' },
+    {
+        value: 'staging',
+        label: "Staging — reuse the dependency's staging instance",
+    },
+    {
+        value: 'isolated',
+        label: 'Isolated — one per preview, torn down with it',
+    },
+    {
+        value: 'ephemeral',
+        label: 'Ephemeral — one per run, destroyed with the run',
+    },
+    { value: 'external', label: 'External — link a URL outside the platform' },
+    { value: 'mock', label: 'Mock — replace with a mock of the same contract' },
+    {
+        value: 'derive',
+        label: 'Derive (legacy) — environment from an input key',
+    },
+    {
+        value: 'fixed',
+        label: 'Fixed (legacy) — reuse a named environment',
+    },
+    {
+        value: 'linked-preview',
+        label: "Linked preview (legacy) — recurse into the dependency's policy",
+    },
+]
+
+const LINKED_MODES: {
+    value: PreviewLinkedService['mode']
+    label: string
+}[] = [
+    { value: 'inherit', label: 'inherit' },
+    { value: 'shared', label: 'shared' },
+    { value: 'staging', label: 'staging' },
+    { value: 'isolated', label: 'isolated' },
+    { value: 'ephemeral', label: 'ephemeral' },
+    { value: 'external', label: 'external' },
+    { value: 'mock', label: 'mock' },
+    { value: 'fixed', label: 'fixed (legacy)' },
+]
+
+const isUrl = (value: string | undefined): boolean => {
+    if (!value?.trim()) return false
+    try {
+        new URL(value.trim())
+        return true
+    } catch {
+        return false
+    }
 }
 
-const FIXED_ENV_OPTIONS: string[] = [
-    ...new Set<string>([...ENV_NAMES, 'staging']),
-]
+const databaseOf = (
+    mode: DatabaseMode,
+    seedKind: SeedKind
+): PreviewDatabaseStrategy =>
+    mode === 'seeded' ? { mode: 'seeded', seed: { kind: seedKind } } : { mode }
+
+const storedDatabaseOf = (
+    resolution: PreviewBackendResolution | undefined
+): PreviewDatabaseStrategy | undefined =>
+    resolution !== undefined && 'database' in resolution
+        ? resolution.database
+        : undefined
+
+const databaseModeOf = (
+    database: PreviewDatabaseStrategy | undefined
+): DatabaseMode => database?.mode ?? 'empty'
+
+const seedKindOf = (
+    database: PreviewDatabaseStrategy | undefined
+): SeedKind =>
+    database?.mode === 'seeded' ? database.seed.kind : 'schema'
 
 export function DashboardServiceConfigurationPreviewView() {
     const { projectId, serviceId } = useParams(
@@ -142,6 +215,7 @@ function PreviewForm({
     const updateService = useUpdateService()
     const canUpdate = useProjectCan(projectId, 'service:update')
     const resolution = service.preview?.backendResolution
+    const storedDatabase = storedDatabaseOf(resolution)
 
     const [contractRef, setContractRef] = useState(
         service.implementsContract?.contractRef ?? ''
@@ -152,18 +226,45 @@ function PreviewForm({
     const [resolutionMode, setResolutionMode] = useState<ResolutionMode>(
         resolution?.mode ?? 'linked-preview'
     )
-    const [fixedTarget, setFixedTarget] = useState<EnvName>(
+    // Environments are free-form; the legacy EnvName union no longer applies.
+    const [fixedTarget, setFixedTarget] = useState<string>(
         resolution?.mode === 'fixed' ? resolution.targetEnvironment : 'staging'
+    )
+    const [sharedTargetServiceId, setSharedTargetServiceId] = useState(
+        resolution?.mode === 'shared' ? (resolution.targetServiceId ?? '') : ''
+    )
+    // Free-form environment name (the contract no longer limits it to the four legacy names).
+    const [sharedTargetEnvironment, setSharedTargetEnvironment] = useState<
+        string
+    >(
+        resolution?.mode === 'shared'
+            ? (resolution.targetEnvironment ?? '')
+            : ''
+    )
+    const [databaseMode, setDatabaseMode] = useState<DatabaseMode>(
+        databaseModeOf(storedDatabase)
+    )
+    const [seedKind, setSeedKind] = useState<SeedKind>(
+        seedKindOf(storedDatabase)
+    )
+    const [externalUrl, setExternalUrl] = useState(
+        resolution?.mode === 'external' ? resolution.url : ''
+    )
+    const [credentialRef, setCredentialRef] = useState(
+        resolution?.mode === 'external' ? (resolution.credentialRef ?? '') : ''
     )
     const [mockRef, setMockRef] = useState(
         resolution?.mode === 'mock' ? resolution.mockRef : ''
+    )
+    const [mockEngine, setMockEngine] = useState<MockEngine | ''>(
+        resolution?.mode === 'mock' ? (resolution.engine ?? '') : ''
     )
     const [deriveKey, setDeriveKey] = useState(
         resolution?.mode === 'derive'
             ? resolution.fromInputKey
             : 'pullRequestNumber'
     )
-    const [deriveFallback, setDeriveFallback] = useState<EnvName>(
+    const [deriveFallback, setDeriveFallback] = useState<string>(
         resolution?.mode === 'derive'
             ? resolution.fallbackEnvironment
             : 'staging'
@@ -171,18 +272,91 @@ function PreviewForm({
     const [subdomainTemplate, setSubdomainTemplate] = useState(
         service.preview?.subdomainTemplate ?? '{branch}-{service}'
     )
-    const [linkedServices, setLinkedServices] = useState<LinkedServiceDraft[]>(
+    const [linkedServices, setLinkedServices] = useState<PreviewLinkedService[]>(
         () =>
-            (service.preview?.linkedServices ?? []).map((l) => ({
-                serviceId: l.serviceId,
-                mode: l.mode,
-                mockRef: l.mockRef,
-                fixedEnvironment: l.fixedEnvironment,
-            }))
+            (service.preview?.linkedServices ?? []).map((l) => ({ ...l }))
     )
     const [saving, setSaving] = useState(false)
 
+    const buildResolution = (): PreviewBackendResolution => {
+        switch (resolutionMode) {
+            case 'shared':
+                return {
+                    mode: 'shared',
+                    ...(sharedTargetServiceId.trim()
+                        ? { targetServiceId: sharedTargetServiceId.trim() }
+                        : {}),
+                    ...(sharedTargetEnvironment
+                        ? { targetEnvironment: sharedTargetEnvironment }
+                        : {}),
+                }
+            case 'staging':
+            case 'isolated':
+            case 'ephemeral':
+                return {
+                    mode: resolutionMode,
+                    database: databaseOf(databaseMode, seedKind),
+                }
+            case 'external':
+                return {
+                    mode: 'external',
+                    url: externalUrl.trim(),
+                    ...(credentialRef.trim()
+                        ? { credentialRef: credentialRef.trim() }
+                        : {}),
+                }
+            case 'mock':
+                return {
+                    mode: 'mock',
+                    mockRef: mockRef.trim(),
+                    ...(mockEngine ? { engine: mockEngine } : {}),
+                }
+            case 'derive':
+                return {
+                    mode: 'derive',
+                    fromInputKey: deriveKey.trim(),
+                    fallbackEnvironment: deriveFallback,
+                }
+            case 'fixed':
+                return { mode: 'fixed', targetEnvironment: fixedTarget }
+            case 'linked-preview':
+                return { mode: 'linked-preview' }
+        }
+    }
+
+    const validate = (): boolean => {
+        if (resolutionMode === 'external' && !isUrl(externalUrl)) {
+            toast.error('An external URL is required for mode=external')
+            return false
+        }
+        if (resolutionMode === 'mock' && !mockRef.trim()) {
+            toast.error('A mock service ref is required for mode=mock')
+            return false
+        }
+        if (resolutionMode === 'derive' && !deriveKey.trim()) {
+            toast.error('An input key is required for mode=derive')
+            return false
+        }
+        for (const [index, linked] of linkedServices.entries()) {
+            const label = linked.serviceId.trim() || `#${String(index + 1)}`
+            if (!linked.serviceId.trim()) {
+                toast.error(`Linked service ${label} has no service id`)
+                return false
+            }
+            if (linked.mode === 'mock' && !linked.mockRef?.trim()) {
+                toast.error(`Linked service ${label} needs a mock ref`)
+                return false
+            }
+            if (linked.mode === 'external' && !isUrl(linked.externalUrl)) {
+                toast.error(`Linked service ${label} needs a valid external URL`)
+                return false
+            }
+        }
+        return true
+    }
+
     const handleSave = async () => {
+        if (!validate()) return
         setSaving(true)
         try {
             await updateService.mutateAsync({
@@ -192,29 +366,26 @@ function PreviewForm({
                     ? { contractRef: contractRef.trim(), compatibility }
                     : null,
                 preview: {
-                    backendResolution:
-                        resolutionMode === 'linked-preview'
-                            ? { mode: 'linked-preview' as const }
-                            : resolutionMode === 'fixed'
-                              ? {
-                                    mode: 'fixed' as const,
-                                    targetEnvironment: fixedTarget,
-                                }
-                              : resolutionMode === 'mock'
-                                ? { mode: 'mock' as const, mockRef }
-                                : {
-                                      mode: 'derive' as const,
-                                      fromInputKey: deriveKey,
-                                      fallbackEnvironment: deriveFallback,
-                                  },
+                    backendResolution: buildResolution(),
                     linkedServices: linkedServices.map((l) => ({
-                        serviceId: l.serviceId,
+                        serviceId: l.serviceId.trim(),
                         mode: l.mode,
                         ...(l.mode === 'mock' && l.mockRef
                             ? { mockRef: l.mockRef }
                             : {}),
                         ...(l.mode === 'fixed' && l.fixedEnvironment
                             ? { fixedEnvironment: l.fixedEnvironment }
+                            : {}),
+                        ...(l.envVar ? { envVar: l.envVar } : {}),
+                        ...(l.database &&
+                        CREATES_DATABASE.includes(l.mode as ResolutionMode)
+                            ? { database: l.database }
+                            : {}),
+                        ...(l.mode === 'external' && l.externalUrl
+                            ? { externalUrl: l.externalUrl }
+                            : {}),
+                        ...(l.mode === 'external' && l.credentialRef
+                            ? { credentialRef: l.credentialRef }
                             : {}),
                     })),
                     subdomainTemplate,
@@ -230,6 +401,46 @@ function PreviewForm({
         } finally {
             setSaving(false)
         }
+    }
+
+    const patchLinked = (
+        index: number,
+        patch: Partial<PreviewLinkedService>
+    ) => {
+        setLinkedServices((prev) =>
+            prev.map((item, i) => (i === index ? { ...item, ...patch } : item))
+        )
+    }
+
+    const replaceLinked = (index: number, next: PreviewLinkedService) => {
+        setLinkedServices((prev) =>
+            prev.map((item, i) => (i === index ? next : item))
+        )
+    }
+
+    const changeLinkedMode = (
+        index: number,
+        mode: PreviewLinkedService['mode']
+    ) => {
+        const current = linkedServices[index]
+        if (!current) return
+        // Keep only the fields the new mode consumes, so a hidden value cannot
+        // ride along into the saved template.
+        const next: PreviewLinkedService = {
+            serviceId: current.serviceId,
+            mode,
+            ...(current.envVar ? { envVar: current.envVar } : {}),
+        }
+        if (mode === 'mock' && current.mockRef) next.mockRef = current.mockRef
+        if (mode === 'fixed' && current.fixedEnvironment)
+            next.fixedEnvironment = current.fixedEnvironment
+        if (mode === 'external' && current.externalUrl)
+            next.externalUrl = current.externalUrl
+        if (mode === 'external' && current.credentialRef)
+            next.credentialRef = current.credentialRef
+        if (CREATES_DATABASE.includes(mode as ResolutionMode) && current.database)
+            next.database = current.database
+        replaceLinked(index, next)
     }
 
     return (
@@ -326,25 +537,109 @@ function PreviewForm({
                                 <SelectValue />
                             </SelectTrigger>
                             <SelectContent>
-                                <SelectItem value="linked-preview">
-                                    Linked preview — spin up the dependency's
-                                    own preview (recurse)
-                                </SelectItem>
-                                <SelectItem value="fixed">
-                                    Fixed — reuse a shared environment (e.g.
-                                    staging)
-                                </SelectItem>
-                                <SelectItem value="mock">
-                                    Mock — replace with a mock implementing the
-                                    same contract
-                                </SelectItem>
-                                <SelectItem value="derive">
-                                    Derive — resolve environment from an input
-                                    key, fallback
-                                </SelectItem>
+                                {RESOLUTION_MODES.map((mode) => (
+                                    <SelectItem
+                                        key={mode.value}
+                                        value={mode.value}
+                                    >
+                                        {mode.label}
+                                    </SelectItem>
+                                ))}
                             </SelectContent>
                         </Select>
                     </div>
+
+                    {resolutionMode === 'shared' && (
+                        <div className="grid gap-3 sm:grid-cols-2">
+                            <div className="space-y-1.5">
+                                <Label htmlFor="sharedTarget">
+                                    Reused service (optional)
+                                </Label>
+                                <Input
+                                    id="sharedTarget"
+                                    value={sharedTargetServiceId}
+                                    onChange={(e) => {
+                                        setSharedTargetServiceId(e.target.value)
+                                    }}
+                                    placeholder="defaults to the dependency"
+                                    className="font-mono"
+                                />
+                            </div>
+                            <div className="space-y-1.5">
+                                <Label>Reused environment (optional)</Label>
+                                <Select
+                                    value={sharedTargetEnvironment || 'default'}
+                                    onValueChange={(v) => {
+                                        setSharedTargetEnvironment(
+                                            v === 'default'
+                                                ? ''
+                                                : (v as EnvName)
+                                        )
+                                    }}
+                                >
+                                    <SelectTrigger className="w-full">
+                                        <SelectValue />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="default">
+                                            this preview&apos;s environment
+                                        </SelectItem>
+                                        {ENV_NAMES.map((env) => (
+                                            <SelectItem key={env} value={env}>
+                                                {env}
+                                            </SelectItem>
+                                        ))}
+                                    </SelectContent>
+                                </Select>
+                            </div>
+                        </div>
+                    )}
+
+                    {CREATES_DATABASE.includes(
+                        resolutionMode as ResolutionMode
+                    ) && (
+                        <div className="space-y-1.5">
+                            <Label>Database strategy</Label>
+                            <DatabaseStrategyFields
+                                idPrefix="backend"
+                                mode={databaseMode}
+                                seedKind={seedKind}
+                                onModeChange={setDatabaseMode}
+                                onSeedKindChange={setSeedKind}
+                            />
+                        </div>
+                    )}
+
+                    {resolutionMode === 'external' && (
+                        <div className="grid gap-3 sm:grid-cols-2">
+                            <div className="space-y-1.5">
+                                <Label htmlFor="externalUrl">External URL</Label>
+                                <Input
+                                    id="externalUrl"
+                                    value={externalUrl}
+                                    onChange={(e) => {
+                                        setExternalUrl(e.target.value)
+                                    }}
+                                    placeholder="https://api.example.com"
+                                    className="font-mono"
+                                />
+                            </div>
+                            <div className="space-y-1.5">
+                                <Label htmlFor="credentialRef">
+                                    Credential ref (optional)
+                                </Label>
+                                <Input
+                                    id="credentialRef"
+                                    value={credentialRef}
+                                    onChange={(e) => {
+                                        setCredentialRef(e.target.value)
+                                    }}
+                                    placeholder="never a plaintext secret"
+                                    className="font-mono"
+                                />
+                            </div>
+                        </div>
+                    )}
 
                     {resolutionMode === 'fixed' && (
                         <div className="space-y-1.5">
@@ -359,7 +654,7 @@ function PreviewForm({
                                     <SelectValue />
                                 </SelectTrigger>
                                 <SelectContent>
-                                    {FIXED_ENV_OPTIONS.map((env) => (
+                                    {ENV_NAMES.map((env) => (
                                         <SelectItem
                                             key={env}
                                             value={env}
@@ -374,22 +669,54 @@ function PreviewForm({
                     )}
 
                     {resolutionMode === 'mock' && (
-                        <div className="space-y-1.5">
-                            <Label htmlFor="mockRef">Mock service ref</Label>
-                            <Input
-                                id="mockRef"
-                                value={mockRef}
-                                onChange={(e) => {
-                                    setMockRef(e.target.value)
-                                }}
-                                placeholder="api-stub"
-                                className="font-mono"
-                            />
-                            <p className="text-muted-foreground text-xs">
-                                Service id or name of the mock (spec-driven or
-                                DI-style code mock) implementing the same
-                                contract.
-                            </p>
+                        <div className="grid gap-3 sm:grid-cols-2">
+                            <div className="space-y-1.5">
+                                <Label htmlFor="mockRef">Mock service ref</Label>
+                                <Input
+                                    id="mockRef"
+                                    value={mockRef}
+                                    onChange={(e) => {
+                                        setMockRef(e.target.value)
+                                    }}
+                                    placeholder="api-stub"
+                                    className="font-mono"
+                                />
+                                <p className="text-muted-foreground text-xs">
+                                    Service id or name of the mock (spec-driven
+                                    or DI-style code mock) implementing the same
+                                    contract.
+                                </p>
+                            </div>
+                            <div className="space-y-1.5">
+                                <Label>Mock engine (optional)</Label>
+                                <Select
+                                    value={mockEngine || 'none'}
+                                    onValueChange={(v) => {
+                                        setMockEngine(
+                                            v === 'none'
+                                                ? ''
+                                                : (v as MockEngine)
+                                        )
+                                    }}
+                                >
+                                    <SelectTrigger className="w-full">
+                                        <SelectValue />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="none">
+                                            not specified
+                                        </SelectItem>
+                                        {MOCK_ENGINES.map((engine) => (
+                                            <SelectItem
+                                                key={engine}
+                                                value={engine}
+                                            >
+                                                {engine}
+                                            </SelectItem>
+                                        ))}
+                                    </SelectContent>
+                                </Select>
+                            </div>
                         </div>
                     )}
 
@@ -419,7 +746,7 @@ function PreviewForm({
                                         <SelectValue />
                                     </SelectTrigger>
                                     <SelectContent>
-                                        {FIXED_ENV_OPTIONS.map((env) => (
+                                        {ENV_NAMES.map((env) => (
                                             <SelectItem
                                                 key={env}
                                                 value={env}
@@ -478,17 +805,9 @@ function PreviewForm({
                                 <Input
                                     value={ls.serviceId}
                                     onChange={(e) => {
-                                        setLinkedServices((prev) =>
-                                            prev.map((item, i) =>
-                                                i === idx
-                                                    ? {
-                                                          ...item,
-                                                          serviceId:
-                                                              e.target.value,
-                                                      }
-                                                    : item
-                                            )
-                                        )
+                                        patchLinked(idx, {
+                                            serviceId: e.target.value,
+                                        })
                                     }}
                                     placeholder="service id or name"
                                     className="h-8 w-52 font-mono"
@@ -496,18 +815,9 @@ function PreviewForm({
                                 <Select
                                     value={ls.mode}
                                     onValueChange={(v) => {
-                                        setLinkedServices((prev) =>
-                                            prev.map((item, i) =>
-                                                i === idx
-                                                    ? {
-                                                          ...item,
-                                                          mode: v as
-                                                              | 'inherit'
-                                                              | 'mock'
-                                                              | 'fixed',
-                                                      }
-                                                    : item
-                                            )
+                                        changeLinkedMode(
+                                            idx,
+                                            v as PreviewLinkedService['mode']
                                         )
                                     }}
                                 >
@@ -515,33 +825,23 @@ function PreviewForm({
                                         <SelectValue />
                                     </SelectTrigger>
                                     <SelectContent>
-                                        <SelectItem value="inherit">
-                                            inherit
-                                        </SelectItem>
-                                        <SelectItem value="mock">
-                                            mock
-                                        </SelectItem>
-                                        <SelectItem value="fixed">
-                                            fixed
-                                        </SelectItem>
+                                        {LINKED_MODES.map((mode) => (
+                                            <SelectItem
+                                                key={mode.value}
+                                                value={mode.value}
+                                            >
+                                                {mode.label}
+                                            </SelectItem>
+                                        ))}
                                     </SelectContent>
                                 </Select>
                                 {ls.mode === 'mock' && (
                                     <Input
                                         value={ls.mockRef ?? ''}
                                         onChange={(e) => {
-                                            setLinkedServices((prev) =>
-                                                prev.map((item, i) =>
-                                                    i === idx
-                                                        ? {
-                                                              ...item,
-                                                              mockRef:
-                                                                  e.target
-                                                                      .value,
-                                                          }
-                                                        : item
-                                                )
-                                            )
+                                            patchLinked(idx, {
+                                                mockRef: e.target.value,
+                                            })
                                         }}
                                         placeholder="mock ref"
                                         className="h-8 w-44 font-mono"
@@ -551,24 +851,16 @@ function PreviewForm({
                                     <Select
                                         value={ls.fixedEnvironment ?? 'staging'}
                                         onValueChange={(v) => {
-                                            setLinkedServices((prev) =>
-                                                prev.map((item, i) =>
-                                                    i === idx
-                                                        ? {
-                                                              ...item,
-                                                              fixedEnvironment:
-                                                                  v as EnvName,
-                                                          }
-                                                        : item
-                                                )
-                                            )
+                                            patchLinked(idx, {
+                                                fixedEnvironment: v as EnvName,
+                                            })
                                         }}
                                     >
                                         <SelectTrigger className="h-8 w-32">
                                             <SelectValue />
                                         </SelectTrigger>
                                         <SelectContent>
-                                            {FIXED_ENV_OPTIONS.map((env) => (
+                                            {ENV_NAMES.map((env) => (
                                                 <SelectItem
                                                     key={env}
                                                     value={env}
@@ -580,6 +872,67 @@ function PreviewForm({
                                         </SelectContent>
                                     </Select>
                                 )}
+                                {ls.mode === 'external' && (
+                                    <>
+                                        <Input
+                                            value={ls.externalUrl ?? ''}
+                                            onChange={(e) => {
+                                                patchLinked(idx, {
+                                                    externalUrl:
+                                                        e.target.value,
+                                                })
+                                            }}
+                                            placeholder="https://api.example.com"
+                                            className="h-8 w-56 font-mono"
+                                        />
+                                        <Input
+                                            value={ls.credentialRef ?? ''}
+                                            onChange={(e) => {
+                                                patchLinked(idx, {
+                                                    credentialRef:
+                                                        e.target.value,
+                                                })
+                                            }}
+                                            placeholder="credential ref"
+                                            className="h-8 w-40 font-mono"
+                                        />
+                                    </>
+                                )}
+                                {CREATES_DATABASE.includes(
+                                    ls.mode as ResolutionMode
+                                ) && (
+                                    <DatabaseStrategyFields
+                                        idPrefix={`linked-${String(idx)}`}
+                                        mode={databaseModeOf(ls.database)}
+                                        seedKind={seedKindOf(ls.database)}
+                                        onModeChange={(mode) => {
+                                            patchLinked(idx, {
+                                                database: databaseOf(
+                                                    mode,
+                                                    seedKindOf(ls.database)
+                                                ),
+                                            })
+                                        }}
+                                        onSeedKindChange={(kind) => {
+                                            patchLinked(idx, {
+                                                database: databaseOf(
+                                                    databaseModeOf(ls.database),
+                                                    kind
+                                                ),
+                                            })
+                                        }}
+                                    />
+                                )}
+                                <Input
+                                    value={ls.envVar ?? ''}
+                                    onChange={(e) => {
+                                        patchLinked(idx, {
+                                            envVar: e.target.value || undefined,
+                                        })
+                                    }}
+                                    placeholder="ENV_VAR (optional)"
+                                    className="h-8 w-44 font-mono"
+                                />
                                 <Button
                                     size="icon"
                                     variant="ghost"

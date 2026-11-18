@@ -345,9 +345,15 @@ export function useContainerTerminal({
         isSending: sendMutation.isPending,
         isOpening: openMutation.isPending,
         openError: openMutation.isError ? openMutation.error : null,
+        /** The output stream dropped; the session is still open on the server. */
+        streamError: streamQuery.isError ? streamQuery.error : null,
+        reconnectStream: () => {
+            void streamQuery.refetch()
+        },
         connectionState: resolveTerminalConnectionState(
             activeSession,
-            openMutation.isPending
+            openMutation.isPending,
+            streamQuery.isError
         ),
         createSession: () => {
             createSession()

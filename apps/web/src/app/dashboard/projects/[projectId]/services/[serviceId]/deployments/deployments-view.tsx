@@ -88,9 +88,22 @@ import { useServiceEnv } from '../_hooks/use-service-env'
 
 import { DeploymentDetail } from './_components/deployment-detail'
 
-export const CONTAINER_INPUT = {
-    query: { limit: 500, offset: 0, filter: {} },
-} as const
+/**
+ * This service's containers on this host. Filtering server-side means a busy
+ * host cannot push its replicas out of a global window.
+ */
+export function containersInput(projectId: string, serviceId: string) {
+    return {
+        query: {
+            limit: 500,
+            offset: 0,
+            filter: {
+                projectId: { operator: 'eq' as const, value: projectId },
+                serviceId: { operator: 'eq' as const, value: serviceId },
+            },
+        },
+    }
+}
 
 /**
  * Service deployments: the runs of ONE service, and for the selected run its real
@@ -122,7 +135,9 @@ export function DashboardServiceDeploymentsView() {
             offset: 0,
         },
     })
-    const containersQuery = useDockerContainerList(CONTAINER_INPUT)
+    const containersQuery = useDockerContainerList(
+        containersInput(projectId, serviceId)
+    )
     const { data: projectEnvsData } = useProjectEnvironments(projectId)
     const { data: serviceData } = useService(serviceId)
     const { data: projectData } = useProject(projectId)

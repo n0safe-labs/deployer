@@ -205,6 +205,9 @@ export class ReachabilityController {
     refreshCertificates() {
         return procedure(reachabilityContract.refreshCertificates)
             .use(requireAuth())
+            // A probe, not a change to how the stack is reached: it re-reads every verified domain's certificate and
+            // refreshes the inventory rows, which any operator who may SEE the inventory may ask for. The mutate-tier
+            // capability would gate a read of state this process already exposes through `listCertificates`.
             .use(accessRequired(Edge.can('read')))
             .use(requirePlatformRole(PROBE_OPERATOR_ROLES))
             .effect(function* () {

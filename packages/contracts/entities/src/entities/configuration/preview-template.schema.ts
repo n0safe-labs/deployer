@@ -1,5 +1,4 @@
 import z from 'zod/v4'
-import { envNameSchema } from '@deployer/contracts-common'
 import { mockEngineSchema } from '../service/mock-config.schema'
 
 /**
@@ -55,8 +54,12 @@ export const previewBackendResolutionSchema = z.discriminatedUnion('mode', [
         mode: z.literal('shared'),
         /** Service (id or name) whose long-lived instance is reused. Defaults to the dependency itself. */
         targetServiceId: z.string().min(1).optional(),
-        /** Environment of the reused instance. Defaults to the consumer's own environment. */
-        targetEnvironment: envNameSchema.optional(),
+        /**
+         * Environment of the reused instance. Defaults to the consumer's own
+         * environment. A free-form name (environments are not limited to the
+         * four legacy names), not `envNameSchema`.
+         */
+        targetEnvironment: z.string().min(1).optional(),
     }),
     z.object({
         mode: z.literal('staging'),
@@ -77,7 +80,10 @@ export const previewBackendResolutionSchema = z.discriminatedUnion('mode', [
         credentialRef: z.string().min(1).optional(),
     }),
     z.object({ mode: z.literal('linked-preview') }),
-    z.object({ mode: z.literal('fixed'), targetEnvironment: envNameSchema }),
+    z.object({
+        mode: z.literal('fixed'),
+        targetEnvironment: z.string().min(1),
+    }),
     z.object({
         mode: z.literal('mock'),
         /** Reference to a mock service (by service id or name) implementing the contract. */
@@ -88,7 +94,7 @@ export const previewBackendResolutionSchema = z.discriminatedUnion('mode', [
     z.object({
         mode: z.literal('derive'),
         fromInputKey: z.string().min(1),
-        fallbackEnvironment: envNameSchema,
+        fallbackEnvironment: z.string().min(1),
     }),
 ])
 export type PreviewBackendResolution = z.infer<
@@ -128,7 +134,8 @@ export const previewLinkedServiceSchema = z
             ])
             .default('inherit'),
         mockRef: z.string().min(1).optional(),
-        fixedEnvironment: envNameSchema.optional(),
+        /** Free-form environment name (environments are not a fixed enum). */
+        fixedEnvironment: z.string().min(1).optional(),
         /**
          * Env var in the CONSUMER that receives the link, e.g. `DATABASE_URL`.
          * The value is a ref (`${{dep.<name>.url}}`), never a plaintext URL or

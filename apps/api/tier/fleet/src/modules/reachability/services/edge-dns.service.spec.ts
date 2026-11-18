@@ -44,6 +44,23 @@ describe('planLaneDnsRecords', () => {
         ).toEqual([{ ...tunnelRecord, lane: 'public' }])
     })
 
+    it('plans ONE record set when both lanes name the same wildcard', () => {
+        const lanes: IngressLanes = {
+            ...defaultIngressLanes(),
+            private: {
+                enabled: true,
+                domain: 'apps.example.com',
+                exposeOnLan: false,
+            },
+        }
+        expect(
+            planLaneDnsRecords(lanes, {
+                publicEdgeRecords: [tunnelRecord],
+                meshAddresses,
+            })
+        ).toEqual([{ ...tunnelRecord, lane: 'public' }])
+    })
+
     it('points a publicly resolvable private wildcard at every mesh address', () => {
         const lanes: IngressLanes = {
             ...defaultIngressLanes(),
@@ -103,10 +120,30 @@ function registry(
         listRecords: vi.fn(() => Effect.succeed(records)),
         createRecord: vi.fn((_account: unknown, input: unknown) => {
             created.push(input)
-            return Effect.succeed({} as DnsProviderRecord)
+            const expected = input as {
+                type: string
+                name: string
+                content: string
+                proxied?: boolean
+            }
+            const record = {
+                id: `created-${String(created.length)}`,
+                zoneId: 'z1',
+                name: expected.name,
+                type: expected.type,
+                content: expected.content,
+                ttl: 1,
+                proxied: expected.proxied ?? false,
+            } satisfies DnsProviderRecord
+            // A real provider makes the record readable right after the create; the fake does too, so
+            // the reconcile's read-back check means something.
+            records.push(record)
+            return Effect.succeed(record)
         }),
         deleteRecord: vi.fn((_account: unknown, _zone: string, id: string) => {
             deleted.push(id)
+            const at = records.findIndex((record) => record.id === id)
+            if (at >= 0) records.splice(at, 1)
             return Effect.void
         }),
     } as unknown as DnsProviderRegistryServiceShape
@@ -197,5 +234,54 @@ describe('EdgeDnsService', () => {
             detail: 'rate limited',
         })
         expect(await Effect.runPromise(dns.results())).toEqual([result])
+    })
+
+    it('reports `error`, not `manual`, when the provider cannot answer at all', async () => {
+        const { service } = registry([])
+        ;(
+            service.listAccounts as unknown as {
+                mockReturnValueOnce(e: Effect.Effect<never, Error>): void
+            }
+        ).mockReturnValueOnce(Effect.fail(new Error('invalid token')))
+        const [result] = await Effect.runPromise(
+            makeEdgeDnsService(service).reconcile([plan])
+        )
+        expect(result).toMatchObject({
+            status: 'error',
+            detail: 'invalid token',
+        })
+    })
+
+    it('does not claim `synced` when the provider does not serve the record afterwards', async () => {
+        const { service } = registry([record('keep', 'A', '1.1.1.1')])
+        const before = [record('keep', 'A', '1.1.1.1')]
+        ;(
+            service.listRecords as unknown as {
+                mockImplementation(fn: () => Effect.Effect<DnsProviderRecord[]>): void
+            }
+        ).mockImplementation(() => Effect.succeed(before))
+        const [result] = await Effect.runPromise(
+            makeEdgeDnsService(service).reconcile([plan])
+        )
+        expect(result?.status).toBe('error')
+        expect(result?.detail).toContain('does not serve')
+    })
+
+    it('reports an error when a write is accepted without a record coming back', async () => {
+        const { service } = registry([])
+        ;(
+            service.createRecord as unknown as {
+                mockReturnValueOnce(
+                    e: Effect.Effect<DnsProviderRecord>
+                ): void
+            }
+        ).mockReturnValueOnce(
+            Effect.succeed({ id: '' } as DnsProviderRecord)
+        )
+        const [result] = await Effect.runPromise(
+            makeEdgeDnsService(service).reconcile([plan])
+        )
+        expect(result?.status).toBe('error')
+        expect(result?.detail).toContain('returned no record')
     })
 })

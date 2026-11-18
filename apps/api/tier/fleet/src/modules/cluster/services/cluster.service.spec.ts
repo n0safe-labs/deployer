@@ -136,6 +136,7 @@ describe('ClusterService', () => {
         scaleSwarmService: ReturnType<typeof vi.fn>
         removeSwarmService: ReturnType<typeof vi.fn>
         rollbackSwarmService: ReturnType<typeof vi.fn>
+        inspectSwarmService: ReturnType<typeof vi.fn>
     }
     let fleet: {
         listServices: ReturnType<typeof vi.fn>
@@ -163,11 +164,18 @@ describe('ClusterService', () => {
     let engineLabels: Record<string, string>
     let engineUpdateApplies: boolean
     let engineAvailability: 'active' | 'pause' | 'drain'
+    /** The service the engine reports, mutated by scale/rollback exactly like the daemon. */
+    let engineService: {
+        version: number
+        replicas: number
+        global: boolean
+    }
 
     beforeEach(() => {
         engineLabels = {}
         engineUpdateApplies = true
         engineAvailability = 'active'
+        engineService = { version: 1, replicas: 1, global: false }
         swarm = {
             getLocalClusterSnapshot: vi
                 .fn()
@@ -222,9 +230,30 @@ describe('ClusterService', () => {
             updateSwarmNodeRole: vi.fn().mockReturnValue(Effect.void),
             removeSwarmNode: vi.fn().mockReturnValue(Effect.void),
             leaveSwarm: vi.fn().mockReturnValue(Effect.void),
-            scaleSwarmService: vi.fn().mockReturnValue(Effect.void),
+            scaleSwarmService: vi
+                .fn()
+                .mockImplementation((_id: string, replicas: number) => {
+                    engineService.replicas = replicas
+                    return Effect.void
+                }),
             removeSwarmService: vi.fn().mockReturnValue(Effect.void),
-            rollbackSwarmService: vi.fn().mockReturnValue(Effect.void),
+            rollbackSwarmService: vi.fn().mockImplementation(() => {
+                engineService.version += 1
+                return Effect.void
+            }),
+            inspectSwarmService: vi.fn().mockImplementation(() =>
+                Effect.succeed({
+                    ID: 'svc',
+                    Version: { Index: engineService.version },
+                    Spec: {
+                        Name: 'svc',
+                        Labels: {},
+                        Mode: engineService.global
+                            ? { Global: {} }
+                            : { Replicated: { Replicas: engineService.replicas } },
+                    },
+                })
+            ),
         }
         fleet = {
             listServices: vi.fn().mockReturnValue(Effect.succeed([])),
@@ -324,6 +353,20 @@ describe('ClusterService', () => {
 
         expect(inventoryRepo.upsertAllFromEngine).toHaveBeenCalledTimes(1)
         expect(nodes).toHaveLength(1)
+    })
+
+    it('does not attempt the manager-only sweep from a worker', async () => {
+        // `docker node ls` is refused on a worker: sweeping there logged a warning on every
+        // read and could never fill the inventory. A worker's honest answer is "no engine view".
+        inventoryRepo.list.mockReturnValue(Effect.succeed([]))
+        swarm.getLocalClusterSnapshot.mockReturnValue(
+            Effect.succeed({ ...snapshot, controlAvailable: false })
+        )
+
+        await expect(run(service.listNodes(false))).resolves.toEqual([])
+
+        expect(swarm.listSwarmNodes).not.toHaveBeenCalled()
+        expect(inventoryRepo.upsertAllFromEngine).not.toHaveBeenCalled()
     })
 
     it('getMaster reports the Raft leader the engine names', async () => {
@@ -604,6 +647,15 @@ describe('ClusterService', () => {
         expect(swarm.scaleSwarmService).toHaveBeenCalledWith('svc', 3)
         expect(swarm.removeSwarmService).toHaveBeenCalledWith('svc')
         expect(swarm.rollbackSwarmService).toHaveBeenCalledWith('svc')
+    })
+
+    it('refuses to scale a GLOBAL service instead of rewriting it as replicated', async () => {
+        engineService.global = true
+
+        await expect(
+            run(service.scaleService('svc', 3))
+        ).rejects.toMatchObject({ _tag: 'SwarmInvalid' })
+        expect(swarm.scaleSwarmService).not.toHaveBeenCalled()
     })
 
     it('pruneImages reports what the engine freed', async () => {

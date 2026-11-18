@@ -1,14 +1,20 @@
-import { and, desc, eq, lt } from 'drizzle-orm'
+import { and, desc, eq, inArray, lt } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import { previewEnvironments } from '@deployer/nest-schema/global/fleet/deployment'
 import {
     projects,
+    serviceDependencies,
     services,
 } from '@deployer/nest-schema/global/project/deployment'
 import { deployments } from '@deployer/nest-schema/global/runtime/deployment'
+import {
+    previewDependencyModeSchema,
+    previewDependencySeedSchema,
+} from '@deployer/runtime-contracts'
 
 import { FleetDb } from '@/core/database/fleet-db'
+import type { PreviewDependencyEdge } from '@/modules/previews/preview-run-plan'
 
 /** Fallback only: the project's `autoCleanupDays` wins when it is set (PROJ-071). */
 const DEFAULT_PREVIEW_TTL_HOURS = 7 * 24
@@ -40,6 +46,62 @@ export type PreviewPolicy = {
     maxPreviews: number | null
 }
 
+/** The `preview_environments.metadata` column as this repository writes it. */
+type PreviewMetadata = NonNullable<
+    typeof previewEnvironments.$inferInsert.metadata
+>
+
+/**
+ * PROJ-164: the preview RUN a row was provisioned as, when it was one.
+ *
+ * `runId` rides in the row's metadata: the column's declared type predates run
+ * previews, and widening it belongs to the schema package, not to this read.
+ */
+function runIdOf(metadata: unknown): string | null {
+    if (metadata === null || typeof metadata !== 'object') return null
+    const value = Reflect.get(metadata, 'runId')
+    return typeof value === 'string' ? value : null
+}
+
+/** One stored edge, narrowed from JSONB so a legacy/partial `target_config` cannot reach the planner. */
+function edgeOf(row: {
+    serviceId: string
+    dependsOnServiceId: string
+    isRequired: boolean
+    dependsOnProjectId: string
+    targetConfig: unknown
+}): PreviewDependencyEdge {
+    const config =
+        row.targetConfig !== null && typeof row.targetConfig === 'object'
+            ? (row.targetConfig as Record<string, unknown>)
+            : {}
+    const rawLink =
+        config['link'] !== null && typeof config['link'] === 'object'
+            ? (config['link'] as Record<string, unknown>)
+            : {}
+    return {
+        serviceId: row.serviceId,
+        dependsOnServiceId: row.dependsOnServiceId,
+        isRequired: row.isRequired,
+        dependsOnProjectId: row.dependsOnProjectId,
+        targetConfig: {
+            // Pre-164 edges stored `{}`: they mean "shared, no link injected".
+            mode: previewDependencyModeSchema
+                .catch('shared')
+                .parse(config['mode']),
+            seed: previewDependencySeedSchema
+                .catch('none')
+                .parse(config['seed']),
+            link: Object.fromEntries(
+                Object.entries(rawLink).filter(
+                    (entry): entry is [string, string] =>
+                        typeof entry[1] === 'string'
+                )
+            ),
+        },
+    }
+}
+
 /**
  * Data access for the preview environment lifecycle (`preview_environments` + `deployments`).
  * Drizzle only: no constructor DI, every method yields `FleetDb` when it runs.
@@ -56,6 +118,7 @@ export class PreviewEnvironmentStoreImpl {
                         deploymentId: previewEnvironments.deploymentId,
                         serviceId: deployments.serviceId,
                         fullDomain: previewEnvironments.fullDomain,
+                        metadata: previewEnvironments.metadata,
                     })
                     .from(previewEnvironments)
                     .innerJoin(
@@ -69,7 +132,9 @@ export class PreviewEnvironmentStoreImpl {
                         )
                     )
                     .limit(1)
-                return row ?? null
+                return row === undefined
+                    ? null
+                    : { ...row, runId: runIdOf(row.metadata) }
             })
         })
     }
@@ -88,6 +153,7 @@ export class PreviewEnvironmentStoreImpl {
                         fullDomain: previewEnvironments.fullDomain,
                         expiresAt: previewEnvironments.expiresAt,
                         isActive: previewEnvironments.isActive,
+                        metadata: previewEnvironments.metadata,
                     })
                     .from(previewEnvironments)
                     .innerJoin(
@@ -96,7 +162,9 @@ export class PreviewEnvironmentStoreImpl {
                     )
                     .where(eq(previewEnvironments.id, previewId))
                     .limit(1)
-                return row ?? null
+                return row === undefined
+                    ? null
+                    : { ...row, runId: runIdOf(row.metadata) }
             })
         })
     }
@@ -185,8 +253,62 @@ export class PreviewEnvironmentStoreImpl {
         })
     }
 
-    /** Insert (or upsert on subdomain conflict) a preview environment row. */
-    upsertPreview(input: {
+    /**
+     * PROJ-164: the stored dependency graph a preview of `serviceId` would run.
+     *
+     * One query for the project's edges: the graph is small, and a walk that fetched hop by hop
+     * would be one round trip per dependency. The target's project comes with each row, so a
+     * cross-project edge is refused by the planner instead of being silently dropped here.
+     */
+    findDependencyGraphForService(serviceId: string) {
+        return Effect.gen(function* () {
+            const database = yield* FleetDb
+            return yield* database.use(async (db) => {
+                const [root] = await db
+                    .select({ projectId: services.projectId })
+                    .from(services)
+                    .where(eq(services.id, serviceId))
+                    .limit(1)
+                if (!root) return null
+
+                const siblings = await db
+                    .select({ id: services.id })
+                    .from(services)
+                    .where(eq(services.projectId, root.projectId))
+                if (siblings.length === 0) {
+                    return { projectId: root.projectId, edges: [] }
+                }
+
+                const rows = await db
+                    .select({
+                        serviceId: serviceDependencies.serviceId,
+                        dependsOnServiceId:
+                            serviceDependencies.dependsOnServiceId,
+                        isRequired: serviceDependencies.isRequired,
+                        dependsOnProjectId: services.projectId,
+                        targetConfig: serviceDependencies.targetConfig,
+                    })
+                    .from(serviceDependencies)
+                    .innerJoin(
+                        services,
+                        eq(services.id, serviceDependencies.dependsOnServiceId)
+                    )
+                    .where(
+                        inArray(
+                            serviceDependencies.serviceId,
+                            siblings.map((sibling) => sibling.id)
+                        )
+                    )
+
+                return {
+                    projectId: root.projectId,
+                    edges: rows.map((row) => edgeOf(row)),
+                }
+            })
+        })
+    }
+
+    /** Insert (or upsert on subdomain conflict) a preview environment row. */    upsertPreview(input: {
         deploymentId: string
         subdomain: string
         fullDomain: string
@@ -194,6 +316,8 @@ export class PreviewEnvironmentStoreImpl {
         pullRequestUrl?: string
         /** TTL from the project settings; the platform default when absent. */
         ttlHours?: number
+        /** PROJ-164: the preview RUN this row belongs to, so teardown releases the whole run. */
+        runId?: string
     }) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
@@ -204,7 +328,8 @@ export class PreviewEnvironmentStoreImpl {
                 const metadata = {
                     branchName: input.branchName ?? undefined,
                     pullRequestUrl: input.pullRequestUrl ?? undefined,
-                }
+                    ...(input.runId === undefined ? {} : { runId: input.runId }),
+                } as PreviewMetadata
 
                 await db
                     .insert(previewEnvironments)

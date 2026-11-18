@@ -43,8 +43,11 @@ export { splitImageReference } from './engine/images/images'
 export {
     findRegistryCredential,
     imageRegistryHost,
+    normalizeRegistryHost,
     resolveRegistryAuth,
+    sameRegistryHost,
     toRegistryAuthConfig,
+    toRegistryConfig,
 } from './engine/images/registry-auth'
 export type { RegistryCredential } from './engine/images/registry-auth'
 export type {

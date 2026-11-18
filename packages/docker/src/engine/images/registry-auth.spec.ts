@@ -3,8 +3,10 @@ import { describe, expect, it } from 'vitest'
 import {
     findRegistryCredential,
     imageRegistryHost,
+    normalizeRegistryHost,
     resolveRegistryAuth,
     toRegistryAuthConfig,
+    toRegistryConfig,
 } from './registry-auth'
 
 const credential = (host: string, username = 'bot') => ({
@@ -25,6 +27,16 @@ describe('imageRegistryHost', () => {
         )
         expect(imageRegistryHost('ghcr.io/org/app')).toBe('ghcr.io')
         expect(imageRegistryHost('localhost/app')).toBe('localhost')
+    })
+})
+
+describe('normalizeRegistryHost', () => {
+    it('lower-cases, drops scheme, trailing slash and the Hub v1 path', () => {
+        expect(normalizeRegistryHost(' https://GHCR.io/ ')).toBe('ghcr.io')
+        expect(normalizeRegistryHost('https://index.docker.io/v1/')).toBe(
+            'docker.io'
+        )
+        expect(normalizeRegistryHost('registry-1.docker.io')).toBe('docker.io')
     })
 })
 
@@ -73,5 +85,22 @@ describe('resolveRegistryAuth', () => {
         expect(
             resolveRegistryAuth('ghcr.io/org/app', [credential('ghcr.io')])
         ).toMatchObject({ username: 'bot' })
+    })
+})
+
+describe('toRegistryConfig', () => {
+    it('keys every credential by the address the engine sends it to', () => {
+        expect(
+            toRegistryConfig([
+                credential('docker.io', 'hub'),
+                credential('ghcr.io', 'gh'),
+            ])
+        ).toEqual({
+            'https://index.docker.io/v1/': {
+                username: 'hub',
+                password: 'secret',
+            },
+            'ghcr.io': { username: 'gh', password: 'secret' },
+        })
     })
 })

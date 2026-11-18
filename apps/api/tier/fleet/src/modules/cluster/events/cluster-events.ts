@@ -143,6 +143,16 @@ export class ClusterEvents extends Context.Service<
                             platformRole: row.platformRole,
                             isMaster: row.isLeader,
                             isIngress: row.isIngress,
+                            // The REST list carries these; omitting them made a drained node look
+                            // active and its capacity unknown on the stream (CLUSTER-015).
+                            availability: row.availability,
+                            capacity: {
+                                nanoCpus: row.nanoCpus,
+                                memoryBytes: row.memoryBytes,
+                            },
+                            labels: row.labels,
+                            lastHeartbeatAt: row.lastSeenAt,
+                            isLeader: row.isLeader,
                             state: row.state,
                             lastSeenAt: row.lastSeenAt,
                         })
@@ -172,6 +182,13 @@ export class ClusterEvents extends Context.Service<
             const readNodes = this.readNodes()
             return Effect.gen(function* () {
                 if (!(yield* docker.swarmCluster.isActive())) {
+                    // The node just left (or lost) the swarm: clearing is the honest state. Leaving
+                    // the previous snapshot/services/tasks published made the page describe a
+                    // cluster this engine is no longer in.
+                    subjects.snapshot.set(null)
+                    subjects.services.set([])
+                    subjects.tasks.set([])
+                    subjects.master.set(null)
                     subjects.nodes.set(yield* readNodes)
                     return
                 }
@@ -193,16 +210,22 @@ export class ClusterEvents extends Context.Service<
 
                 subjects.nodes.set(yield* readNodes)
 
-                // The master is derived from the snapshot.
-                if (Exit.isSuccess(snapshot) && snapshot.value.master) {
-                    subjects.master.set({
-                        nodeId: snapshot.value.master.nodeId,
-                        term: snapshot.value.master.term,
-                        electedAt: snapshot.value.master.electedAt,
-                        heartbeatAt: snapshot.value.master.heartbeatAt,
-                        reason: snapshot.value.master.reason,
-                        state: 'healthy',
-                    })
+                // The master is derived from the snapshot. `null` is published too: a leader the
+                // engine no longer names is a change, not a missing event.
+                if (Exit.isSuccess(snapshot)) {
+                    const master = snapshot.value.master
+                    subjects.master.set(
+                        master
+                            ? {
+                                  nodeId: master.nodeId,
+                                  term: master.term,
+                                  electedAt: master.electedAt,
+                                  heartbeatAt: master.heartbeatAt,
+                                  reason: master.reason,
+                                  state: 'healthy',
+                              }
+                            : null
+                    )
                 }
             }).pipe(
                 Effect.catchCause((cause) =>
@@ -297,13 +320,9 @@ export class ClusterEvents extends Context.Service<
         }
 
         observeMaster(): Stream.Stream<ClusterMasterView> {
-            return this.pooled('master', () =>
-                this.masterSubject.stream.pipe(
-                    Stream.filter(
-                        (m): m is NonNullable<ClusterMasterView> => m !== null
-                    )
-                )
-            )
+            // `null` is a legitimate value (no active cluster): filtering it left a subscriber
+            // displaying the previous leader after the node left the swarm.
+            return this.pooled('master', () => this.masterSubject.stream)
         }
 
         observeServices(): Stream.Stream<SwarmServiceRuntime[]> {

@@ -16,6 +16,7 @@ import {
     type AuthenticatedActor,
     type CredentialKind,
 } from '../authz/actor'
+import { capabilitiesOfRole, isPermission } from '../authz/definition'
 
 import { apiKeyFromHeaders } from './plugins'
 
@@ -142,11 +143,40 @@ export interface ApiTokenRecord {
         readonly kind?: 'human' | 'service_account'
         readonly banned?: boolean | null
         readonly disabledAt?: Date | null
+        /**
+         * The owner's permissions, when they come from a role the in-memory catalogue does not carry (a custom role read
+         * from the roles table). Absent means "derive them from `role`", which under-approximates an unknown role — the
+         * safe direction for a cap.
+         */
+        readonly permissions?: readonly Permission[]
     }
     readonly constraints: TokenConstraints
 }
 
 export type ApiTokenResolver = (token: string) => Promise<ApiTokenRecord | null>
+
+/**
+ * A token's permission cap, narrowed to what its owner actually holds.
+ *
+ * `token_constraints` is data, so a row (or a stale grant) can name a permission beyond the owner's role. The ceiling is
+ * an intersection with the owner's grants, never a replacement for them: a scoped token cannot widen what its subject
+ * could do without it. Unknown strings are dropped for the same reason.
+ */
+function tokenPermissions(
+    owner: ApiTokenRecord['owner'],
+    permissions: readonly string[] | undefined
+): readonly Permission[] | undefined {
+    if (permissions === undefined) return undefined
+    const held = new Set<string>(
+        owner.permissions ?? capabilitiesOfRole(owner.role)
+    )
+    return permissions.filter(
+        // The predicate is what narrows `string[]` to `Permission[]`; a plain
+        // boolean callback (even one calling `isPermission`) does not.
+        (permission): permission is Permission =>
+            isPermission(permission) && held.has(permission)
+    )
+}
 
 /** Why a token cannot authenticate. Deliberately coarse: the caller learns "no", not which check failed. */
 export function tokenRefusal(input: {
@@ -237,6 +267,11 @@ export function apiTokenVerifier(options: {
                 return null
             }
 
+            const permissions = tokenPermissions(
+                record.owner,
+                record.constraints.permissions
+            )
+
             return {
                 id: record.owner.id,
                 role: record.owner.role,
@@ -249,9 +284,7 @@ export function apiTokenVerifier(options: {
                 assurance: { aal: 0 },
                 ceiling: {
                     kind: 'scoped',
-                    ...(record.constraints.permissions === undefined
-                        ? {}
-                        : { permissions: record.constraints.permissions }),
+                    ...(permissions === undefined ? {} : { permissions }),
                     ...(record.constraints.scopes === undefined
                         ? {}
                         : { scopes: record.constraints.scopes }),

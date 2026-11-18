@@ -445,6 +445,8 @@ export class DeploymentDomainModule extends createModuleContext({
         serviceLifecycle(DeploymentTriggerRegistry),
         { provide: TriggerServiceLinkPort, useExisting: DeploymentRepository },
         { provide: RuntimeDb, useValue: RuntimeDb.live },
+        // One read of the `registries` rows serves the build (base images), the push, and every runner
+        // (pull/apply). Fleet owns the table and the CRUD surface; the runtime consumes the same rows.
         { provide: SystemDeploymentsPort, useExisting: DeploymentService },
         {
             provide: DeploymentEventTriggerService,

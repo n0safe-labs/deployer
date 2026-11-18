@@ -13,7 +13,8 @@ export const projectInviteCollaboratorContract = projectCollaboratorInviteOps
     )
     .output(z.object({ inviteId: z.string(), message: z.string() }))
     .errors((e) => [
-        // 404 for unknown project; 409 already-invited; 403 insufficient role.
+        // 404 for unknown project/user; 409 already-invited or ceiling reached;
+        // 403 insufficient role.
         ...standardDomainErrorContracts(e),
     ])
     .build()

@@ -12,6 +12,9 @@ export type DenialEvent = {
         readonly kind: string
         readonly correlationId: string
         readonly message: string
+        /** The refused route, so the row names the resource and not only the error. */
+        readonly method?: string
+        readonly path?: string
     }
 }
 
@@ -54,6 +57,17 @@ const header = (
     return typeof value === 'string' ? value : value?.[0]
 }
 
+const pathOf = (context: RequestContextInput): string | undefined => {
+    const url = context.request?.url
+    if (url === undefined || url === '') return undefined
+    try {
+        return new URL(url).pathname
+    } catch {
+        // A relative or malformed URL still names the refused route better than nothing.
+        return url
+    }
+}
+
 export const reportDenial = (
     context: RequestContextInput,
     error: DomainError,
@@ -62,6 +76,8 @@ export const reportDenial = (
     if (denialSink === undefined || !AUDITED_KINDS.has(error.kind)) return
 
     const actorId = context.auth?.user?.id
+    const method = context.request?.method
+    const path = pathOf(context)
     denialSink({
         action: 'access-denied',
         ...(actorId === undefined ? {} : { actorId }),
@@ -76,6 +92,8 @@ export const reportDenial = (
             kind: error.kind,
             correlationId,
             message: error.publicMessage(),
+            ...(method === undefined ? {} : { method }),
+            ...(path === undefined ? {} : { path }),
         },
     })
 }

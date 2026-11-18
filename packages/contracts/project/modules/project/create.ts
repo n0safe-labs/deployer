@@ -3,13 +3,23 @@ import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 
 const projectOps = standard.zod(projectSchema, 'project')
 
-const projectCreateInputSchema = projectSchema
+/**
+ * The create body. A dashboard create sends only what the operator typed, so
+ * every stored-optional column is OPTIONAL here, and the nullable ones keep
+ * accepting `null` (the service stores `null`, not "absent").
+ *
+ * `unwrap()` was wrong: it turned `string | null` into `string`, so an explicit
+ * `baseDomain: null` (what the web form sends to clear it) failed validation even
+ * though the service accepts it.
+ */
+export const projectCreateInputSchema = projectSchema
     .omit({ id: true, ownerId: true, createdAt: true, updatedAt: true })
     .extend({
-        baseDomain: projectSchema.shape.baseDomain.unwrap().optional(),
-        settings: projectSchema.shape.settings.unwrap().optional(),
+        description: projectSchema.shape.description.optional(),
+        baseDomain: projectSchema.shape.baseDomain.optional(),
+        settings: projectSchema.shape.settings.optional(),
         // network is optional at create — defaults to null (inherit platform defaults)
-        network: projectSchema.shape.network.unwrap().optional(),
+        network: projectSchema.shape.network.optional(),
     })
 
 export const projectCreateContract = projectOps

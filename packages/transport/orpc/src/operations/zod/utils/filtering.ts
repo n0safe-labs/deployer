@@ -54,6 +54,12 @@ type ZodFieldFilterConfig = {
     operators?: FilterOperator[]
     enumValues?: readonly string[]
     nullable?: boolean
+    /**
+     * The field's own schema, kept so the generated filter VALIDATES values —
+     * without it `{ schema, operators }` was normalized away and every value
+     * reached the database as `unknown`.
+     */
+    schema?: z.ZodType
     /** Phantom field for carrying the resolved value type through the type system */
     _valueType?: unknown
     /** Phantom field for carrying exact operator literal types through the type system */
@@ -62,7 +68,11 @@ type ZodFieldFilterConfig = {
 
 export type FieldFilterConfig =
     | ZodFieldFilterConfig
-    | (BaseFieldFilterConfig & { _valueType?: unknown; _operators?: unknown })
+    | (BaseFieldFilterConfig & {
+          _valueType?: unknown
+          _operators?: unknown
+          schema?: z.ZodType
+      })
 
 /**
  * Filtering configuration type - EXTENDS base type
@@ -411,7 +421,30 @@ function getOperators(config: FieldFilterConfig): FilterOperator[] {
     return [...config.operators]
 }
 
+/**
+ * Coerce the filter VALUE schema for the wire.
+ *
+ * A GET query carries strings; `z.date()` / `z.number()` on the entity would
+ * reject them. The entity schema is still the source of truth (shape, uuid,
+ * enum members), only the primitive parsing is relaxed.
+ */
+function coerceFilterValueSchema(schema: z.ZodType): z.ZodType {
+    if (schema instanceof z.ZodDate) return z.coerce.date()
+    if (schema instanceof z.ZodNumber) return z.coerce.number()
+    if (schema instanceof z.ZodBoolean) {
+        return z.preprocess((value) => {
+            if (value === 'true') return true
+            if (value === 'false') return false
+            return value
+        }, z.boolean())
+    }
+    return schema
+}
+
 function getBaseSchema(config: FieldFilterConfig): z.ZodType {
+    const declared = (config as { schema?: z.ZodType }).schema
+    if (declared) return coerceFilterValueSchema(declared)
+
     if (isZodFieldFilterConfig(config)) {
         switch (config.type) {
             case 'string':

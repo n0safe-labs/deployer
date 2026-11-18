@@ -20,6 +20,7 @@ import { Input } from '@n0safe-labs/ui/components/shadcn/input'
 import { Label } from '@n0safe-labs/ui/components/shadcn/label'
 
 import { authClient } from '@/lib/auth'
+import { getErrorMessage } from '@/lib/orpc/typed-errors'
 import { AuthForgotPassword, AuthResetPassword, AuthSignin } from '@/routes'
 
 /**
@@ -47,6 +48,10 @@ function ForgotPasswordPage() {
                 return
             }
             setSent(true)
+        } catch (error) {
+            toast.error(
+                getErrorMessage(error, 'The request could not be sent')
+            )
         } finally {
             setBusy(false)
         }

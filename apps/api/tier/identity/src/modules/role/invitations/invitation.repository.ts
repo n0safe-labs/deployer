@@ -36,6 +36,14 @@ export type AcceptedInvitation = {
     readonly role: string
 }
 
+/** A still-usable invitation, read before the claim so accept can refuse the inviter. */
+export type PendingInvitation = {
+    readonly id: string
+    readonly email: string
+    readonly role: string
+    readonly createdBy: string | null
+}
+
 export type InvitationRepositoryShape = {
     readonly insert: (input: {
         readonly tokenHash: string
@@ -58,6 +66,19 @@ export type InvitationRepositoryShape = {
     readonly emailTaken: (
         email: string
     ) => Effect.Effect<boolean, InvitationRepositoryFailure, DatabasePort>
+    /** The usable row a token names, or null. A read only: `accept` still spends it atomically. */
+    readonly pendingByToken: (
+        tokenHash: string,
+        now: Date
+    ) => Effect.Effect<
+        PendingInvitation | null,
+        InvitationRepositoryFailure,
+        DatabasePort
+    >
+    /** The current role of the account that issued an invitation, or null when it no longer exists. */
+    readonly inviterRole: (
+        id: string
+    ) => Effect.Effect<string | null, InvitationRepositoryFailure, DatabasePort>
     /** Retire an unused invitation. `missing` and `inactive` are different answers, so the caller can 404. */
     readonly revoke: (
         id: string,
@@ -208,6 +229,51 @@ export class InvitationRepository extends Context.Service<
             })
         }
 
+        pendingByToken(
+            tokenHash: string,
+            now: Date
+        ): ReturnType<InvitationRepositoryShape['pendingByToken']> {
+            return Effect.gen(function* () {
+                const { db } = yield* DatabasePort
+                return yield* attempt(async () => {
+                    const rows = await db
+                        .select({
+                            id: invitations.id,
+                            email: invitations.email,
+                            role: invitations.role,
+                            createdBy: invitations.createdBy,
+                        })
+                        .from(invitations)
+                        .where(
+                            and(
+                                eq(invitations.tokenHash, tokenHash),
+                                isNull(invitations.usedAt),
+                                isNull(invitations.revokedAt),
+                                gt(invitations.expiresAt, now)
+                            )
+                        )
+                        .limit(1)
+                    return rows[0] ?? null
+                })
+            })
+        }
+
+        inviterRole(
+            id: string
+        ): ReturnType<InvitationRepositoryShape['inviterRole']> {
+            return Effect.gen(function* () {
+                const { db } = yield* DatabasePort
+                return yield* attempt(async () => {
+                    const rows = await db
+                        .select({ role: user.role })
+                        .from(user)
+                        .where(eq(user.id, id))
+                        .limit(1)
+                    return rows[0]?.role ?? null
+                })
+            })
+        }
+
         revoke(
             id: string,
             now: Date
@@ -222,7 +288,9 @@ export class InvitationRepository extends Context.Service<
                             and(
                                 eq(invitations.id, id),
                                 isNull(invitations.usedAt),
-                                isNull(invitations.revokedAt)
+                                isNull(invitations.revokedAt),
+                                // An expired invitation is already inactive: "revoked" would be a lie.
+                                gt(invitations.expiresAt, now)
                             )
                         )
                         .returning({ id: invitations.id })

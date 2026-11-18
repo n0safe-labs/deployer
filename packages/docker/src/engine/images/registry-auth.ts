@@ -31,9 +31,26 @@ const DOCKER_HUB_ALIASES = new Set([
     'registry-1.docker.io',
 ])
 
-function normalizeHost(host: string): string {
-    const value = host.trim().toLowerCase().replace(/\/+$/, '')
+/** The `serveraddress` Docker Hub answers to: its index URL, not the image host. */
+const DOCKER_HUB_SERVER_ADDRESS = 'https://index.docker.io/v1/'
+
+/**
+ * A registry host as it is compared: lower-case, no scheme, no trailing slash, no Hub `v1` path, and
+ * every Docker Hub alias spelled `docker.io` (the host an image reference names).
+ */
+export function normalizeRegistryHost(host: string): string {
+    const value = host
+        .trim()
+        .toLowerCase()
+        .replace(/^https?:\/\//, '')
+        .replace(/\/v1\/?$/, '')
+        .replace(/\/+$/, '')
     return DOCKER_HUB_ALIASES.has(value) ? 'docker.io' : value
+}
+
+/** True when both spellings name the same registry. */
+export function sameRegistryHost(a: string, b: string): boolean {
+    return normalizeRegistryHost(a) === normalizeRegistryHost(b)
 }
 
 /** The credential whose host serves `image`, or null when the image is public. */
@@ -41,10 +58,10 @@ export function findRegistryCredential(
     image: string,
     credentials: readonly RegistryCredential[]
 ): RegistryCredential | null {
-    const host = normalizeHost(imageRegistryHost(image))
+    const host = normalizeRegistryHost(imageRegistryHost(image))
     return (
         credentials.find(
-            (credential) => normalizeHost(credential.host) === host
+            (credential) => normalizeRegistryHost(credential.host) === host
         ) ?? null
     )
 }
@@ -57,13 +74,39 @@ export function findRegistryCredential(
 export function toRegistryAuthConfig(
     credential: RegistryCredential
 ): Docker.AuthConfig {
-    const host = normalizeHost(credential.host)
+    const host = normalizeRegistryHost(credential.host)
     return {
         username: credential.username,
         password: credential.password,
         serveraddress:
-            host === 'docker.io' ? 'https://index.docker.io/v1/' : host,
+            host === 'docker.io' ? DOCKER_HUB_SERVER_ADDRESS : host,
     }
+}
+
+/**
+ * The build's `registryconfig`: every credential keyed by the address the engine sends it to.
+ *
+ * A build has no single image reference to resolve — its base images are named inside the
+ * Dockerfile — so the engine gets them all and picks the matching one per `FROM`.
+ */
+export function toRegistryConfig(
+    credentials: readonly RegistryCredential[]
+): Docker.RegistryConfig {
+    // Built from the credential, not from `toRegistryAuthConfig`'s return: that
+    // type is a UNION (`{key}` | `{base64}` | `{username,…}`), so reading
+    // `serveraddress` off it does not type-check.
+    return Object.fromEntries(
+        credentials.map((credential) => {
+            const host = normalizeRegistryHost(credential.host)
+            return [
+                host === 'docker.io' ? DOCKER_HUB_SERVER_ADDRESS : host,
+                {
+                    username: credential.username,
+                    password: credential.password,
+                },
+            ]
+        })
+    )
 }
 
 /** Resolve the auth payload for an image in one step; null means an anonymous pull. */

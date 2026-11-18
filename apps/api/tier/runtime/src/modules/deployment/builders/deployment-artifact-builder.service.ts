@@ -5,10 +5,12 @@ import path from 'node:path'
 import { Context, Effect } from 'effect'
 
 import type { DeploymentSourceCheckoutContext } from '@deployer/contracts-entities'
+import { toRegistryConfig } from '@deployer/docker'
 import { beginHeavyWork } from '@deployer/shared/core/utils/heavy-work.registry'
 
 import { attempt } from '../../../core/effects'
 import { RuntimeInvalid } from '../../../core/runtime.errors'
+import { RegistryCredentials } from '../../runners/registry-credentials.service'
 
 import { BuilderRegistry } from './builder-registry.service'
 import { BuilderGitPort, BuilderStateMachinePort } from './builders.ports'
@@ -48,9 +50,12 @@ export type BuildArtifactInput = {
     signal?: AbortSignal | undefined
 }
 
-/** What a build reads from the Effect context: the checkout, the state machine and the strategy registry. */
+/** What a build reads from the Effect context: the checkout, the state machine, the strategy registry and the registry credentials. */
 export type DeploymentArtifactBuilderRequirements =
-    BuilderGitPort | BuilderStateMachinePort | BuilderRegistry
+    | BuilderGitPort
+    | BuilderStateMachinePort
+    | BuilderRegistry
+    | RegistryCredentials
 
 export type DeploymentArtifactBuilderShape = {
     /**
@@ -143,8 +148,13 @@ export class DeploymentArtifactBuilder extends Context.Service<
                 // Resolve build context from source provider
                 let buildContextPath: string
 
-                if (sourceCheckout?.provider === 'github') {
-                    // Clone the GitHub repository as the build context
+                if (
+                    sourceCheckout?.provider === 'github' ||
+                    sourceCheckout?.provider === 'gitlab'
+                ) {
+                    // Both providers resolve to a cloneable URL + ref (the git port is provider-agnostic);
+                    // GitLab used to fall into the "unsupported provider" branch, so every GitLab deploy
+                    // failed at the build stage after a successful checkout.
                     const gitService = yield* BuilderGitPort
                     buildContextPath = yield* gitService.cloneRepository({
                         url: sourceCheckout.repositoryUrl,
@@ -175,7 +185,7 @@ export class DeploymentArtifactBuilder extends Context.Service<
                     return yield* new RuntimeInvalid({
                         reason:
                             `Provider '${sourceCheckout?.provider ?? 'none'}' is not supported for builder '${effectiveBuilder ?? 'none'}'. ` +
-                            'Supported providers: github, upload',
+                            'Supported providers: github, gitlab, upload',
                     })
                 }
 
@@ -228,9 +238,14 @@ export class DeploymentArtifactBuilder extends Context.Service<
                     }
                 )
 
+                const builder = effectiveBuilder
+                // Read once: the build's base images resolve against every credential, and the push
+                // picks the one serving the configured registry from the same rows.
+                const credentialSource = yield* RegistryCredentials
+                const credentials = yield* credentialSource.list()
+
                 // An image build is CPU/IO heavy and long-lived; report it so an image scan
                 // started meanwhile plans itself serial (see `docker/services/scan-concurrency.ts`).
-                const builder = effectiveBuilder
                 const result = yield* Effect.acquireUseRelease(
                     Effect.sync(() => beginHeavyWork('build')),
                     () =>
@@ -244,6 +259,11 @@ export class DeploymentArtifactBuilder extends Context.Service<
                                 deploymentId: input.deploymentId,
                                 builder,
                             }),
+                            // The publisher re-points this tag at every successful build; without it here
+                            // the cache was seeded and never read, so every redeploy rebuilt from scratch.
+                            cacheFrom: [createImageCacheTag(input.serviceId)],
+                            registryConfig: toRegistryConfig(credentials),
+                            registryCredentials: credentials,
                             onProgressLine: input.onProgressLine,
                             signal: input.signal,
                         }),
@@ -439,9 +459,13 @@ export function createImageTag(input: {
  * Keyed by service (not deployment) on purpose — a redeploy is the whole point.
  */
 export function createImageCacheTag(serviceId: string): string {
-    const servicePart = serviceId
-        .toLowerCase()
-        .replace(/[^a-z0-9_.-]/g, '-')
-        .slice(0, 24)
+    const servicePart =
+        serviceId
+            .toLowerCase()
+            .replace(/[^a-z0-9_.-]/g, '-')
+            .slice(0, 24)
+            // Same reason as `createImageTag`: a sliced id can end on a separator, and Docker
+            // rejects `name-:cache` as an invalid reference format.
+            .replace(/[-_.]+$/, '') || 'x'
     return `deployer/${servicePart}:cache`
 }

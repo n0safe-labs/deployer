@@ -286,6 +286,14 @@ export function DashboardProjectServicesView() {
                 />
             ) : null}
 
+            {deploymentsQuery.isError ? (
+                <InlineError
+                    title="Could not load the latest deployments"
+                    error={deploymentsQuery.error}
+                    onRetry={() => void deploymentsQuery.refetch()}
+                />
+            ) : null}
+
             {servicesQuery.isLoading ? (
                 <ListLoading
                     label="Loading services"

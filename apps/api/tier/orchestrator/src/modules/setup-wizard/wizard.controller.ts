@@ -29,6 +29,61 @@ import { WizardUpstreamService } from './wizard-upstream.service'
 type ProbeDbBody = SetupProbeDbResult
 
 /**
+ * Why a trigger payload cannot produce a working install, or `null` when it can.
+ *
+ * The oRPC input schema already requires these fields (`setupInitializeInputSchema`),
+ * so this is the SECOND line of defence, and the one that survives a caller that
+ * bypasses the schema: `gate.open()` is what writes `node_config` and (in `prod`)
+ * starts the swarm, and it is also reachable from the restart path. A trigger that
+ * arrives without an admin email/password would provision a platform nobody can
+ * sign in to; without `serverUrl` a remote join advertises no address at all.
+ *
+ * Refusing BEFORE `open()` is what keeps those from becoming a half-built node:
+ * the gate has no undo.
+ */
+export function setupTriggerRefusal(input: unknown): string | null {
+    if (typeof input !== 'object' || input === null) {
+        return 'The setup trigger carries no details — send the strategy and its options'
+    }
+    const payload = input as Record<string, unknown>
+
+    if (
+        typeof payload.serverUrl !== 'string' ||
+        payload.serverUrl.trim().length === 0
+    ) {
+        return 'The setup trigger is missing serverUrl — this node would have no address to advertise or return to'
+    }
+
+    if (payload.strategy === 'local') {
+        if (
+            typeof payload.email !== 'string' ||
+            payload.email.trim().length === 0
+        ) {
+            return 'The setup trigger is missing the admin email — nothing would be created to sign in with'
+        }
+        if (
+            typeof payload.password !== 'string' ||
+            payload.password.length < 8
+        ) {
+            return 'The setup trigger is missing a usable admin password (at least 8 characters) — the admin could not sign in'
+        }
+        return null
+    }
+
+    if (payload.strategy === 'remote') {
+        if (
+            typeof payload.token !== 'string' ||
+            payload.token.trim().length === 0
+        ) {
+            return 'The setup trigger is missing the fleet join token — this node cannot join a cluster'
+        }
+        return null
+    }
+
+    return `The setup trigger names an unknown strategy (${String(payload.strategy)})`
+}
+
+/**
  * The setup app's wizard surface, as an oRPC contract router.
  *
  * ── WHY oRPC AND NOT A WILDCARD PROXY ───────────────────────────────────────
@@ -195,6 +250,14 @@ export class WizardController {
                     throw new ORPCError('CONFLICT', {
                         message: 'Setup is already complete on this node',
                     })
+                }
+                // The payload decides what gets built. A trigger that cannot produce
+                // a working install is refused HERE, before the gate writes
+                // `node_config` or starts a swarm — there is no undo for either, and
+                // "setup completed, nobody can sign in" is the failure that leaves.
+                const refusal = setupTriggerRefusal(input)
+                if (refusal !== null) {
+                    throw new ORPCError('BAD_REQUEST', { message: refusal })
                 }
                 await this.gate.open(input)
                 const delivered = await this.tryForwardTrigger(input)

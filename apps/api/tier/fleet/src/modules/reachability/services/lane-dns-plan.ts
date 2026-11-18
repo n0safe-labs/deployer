@@ -40,6 +40,10 @@ export function isPubliclyResolvable(domain: string): boolean {
 /**
  * Every record the lanes need: the public edge's own records plus the private
  * lane's, each tagged with its lane.
+ *
+ * One name gets ONE plan: when both lanes ask for the same wildcard, the public
+ * edge owns it. Two plans for one name converge against each other — the first
+ * deletes what the second created — so every sweep would rewrite the record set.
  */
 export function planLaneDnsRecords(
     lanes: IngressLanes,
@@ -51,14 +55,19 @@ export function planLaneDnsRecords(
     const plans: LaneDnsRecordPlan[] = inputs.publicEdgeRecords.map(
         (record) => ({ ...record, lane: 'public' })
     )
+    const publicNames = new Set(
+        plans.map((plan) => plan.name.toLowerCase())
+    )
+    const privateName = `*.${lanes.private.domain}`
     if (
         lanes.private.enabled &&
         isPubliclyResolvable(lanes.private.domain) &&
-        inputs.meshAddresses.length > 0
+        inputs.meshAddresses.length > 0 &&
+        !publicNames.has(privateName.toLowerCase())
     ) {
         plans.push({
             lane: 'private',
-            name: `*.${lanes.private.domain}`,
+            name: privateName,
             type: 'A',
             contents: [...new Set(inputs.meshAddresses)].sort(),
             proxied: false,

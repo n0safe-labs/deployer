@@ -15,7 +15,7 @@ import { Context, Effect } from 'effect'
 import type { RequirementsOf } from '@n0safe-labs/effect-core'
 
 import { attempt } from '@/core/effects'
-import { FleetInvalid } from '@/core/fleet.errors'
+import { FleetInvalid, FleetUpstreamFailed } from '@/core/fleet.errors'
 
 import {
     CloudflareAppService,
@@ -35,6 +35,12 @@ import type {
 } from '../../shared/dns-provider.interface'
 
 const PROVIDER_TYPE = 'cloudflare'
+
+/**
+ * Safety cap for a full-zone read: a reconcile that walks every record of a huge zone must stop
+ * somewhere, and the lane names it looks for are far inside this.
+ */
+const MAX_RECORDS = 5000
 
 /** What a method here reads from the context: the app service, and what it reads in turn. */
 export type CloudflareDnsProviderRequirements =
@@ -256,13 +262,25 @@ export class CloudflareDnsProviderService extends Context.Service<
             return Effect.gen(function* () {
                 const apps = yield* CloudflareAppService
                 const client = yield* apps.buildClient(account.providerId)
-                const page = yield* attempt(() =>
-                    client.dns.records.list({ zone_id: zoneId })
-                )
-                return page.result.map((r): DnsProviderRecord => ({
-                    ...toDnsRecordShape(r),
-                    zoneId,
-                }))
+                // EVERY page. Cloudflare answers 20 records by default, so a one-page read made the
+                // lane's own wildcard invisible in a busy zone: the DNS reconcile then created it
+                // again on every sweep and could never delete a stale record.
+                return yield* attempt(async () => {
+                    const records: DnsProviderRecord[] = []
+                    const stream = client.dns.records.list({
+                        zone_id: zoneId,
+                        per_page: 500,
+                    })
+                    for await (const record of stream) {
+                        const shape = toDnsRecordShape(record)
+                        // A payload that does not parse has no id: it cannot be deleted, and a fake
+                        // empty record would be created over. Report only what the API actually sent.
+                        if (shape.id === '') continue
+                        records.push({ ...shape, zoneId })
+                        if (records.length >= MAX_RECORDS) break
+                    }
+                    return records
+                })
             })
         }
 
@@ -283,7 +301,6 @@ export class CloudflareDnsProviderService extends Context.Service<
                 const client = yield* apps.buildClient(account.providerId)
                 const page = filter.page ?? 1
                 const pageSize = filter.pageSize ?? 50
-                const maxRecords = 5000
 
                 const collected = yield* attempt(async () => {
                     const records: DnsProviderRecord[] = []
@@ -297,7 +314,7 @@ export class CloudflareDnsProviderService extends Context.Service<
                     })
                     for await (const rec of stream) {
                         records.push({ ...toDnsRecordShape(rec), zoneId })
-                        if (records.length >= maxRecords) break
+                        if (records.length >= MAX_RECORDS) break
                     }
                     return records
                 })
@@ -346,10 +363,15 @@ export class CloudflareDnsProviderService extends Context.Service<
                 const record = yield* attempt(() =>
                     client.dns.records.create(params)
                 )
-                return {
-                    ...toDnsRecordShape(record),
-                    zoneId: input.zoneId,
-                } satisfies DnsProviderRecord
+                const shape = toDnsRecordShape(record)
+                // An unparsable/empty response means Cloudflare did not create what was asked for.
+                if (shape.id === '')
+                    return yield* Effect.fail(
+                        new FleetUpstreamFailed({
+                            reason: `Cloudflare did not return the created ${input.type} record for ${input.name}`,
+                        })
+                    )
+                return { ...shape, zoneId: input.zoneId } satisfies DnsProviderRecord
             })
         }
 

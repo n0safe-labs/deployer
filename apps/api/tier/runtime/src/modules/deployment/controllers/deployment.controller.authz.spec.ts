@@ -203,16 +203,14 @@ describe('DeploymentController authorization', () => {
 
     it('declares access on every user procedure it mounts', () => {
         const audit = auditController(new DeploymentController(), 'deployment')
-        const { violations, stale } = assertAccessDeclared(audit, [
-            // A peer's provider relay: `requireSystemActor` is its gate, and there is no user session to declare.
-            'deployment.triggerFromEvent',
-            // DEPLOY-104: fleet tears a preview down with no user session; `requireSystemActor('runtime')` is the gate.
-            'deployment.teardownPreview',
-        ])
+        // Peer-only procedures declare `requireSystemActor`, which is an access
+        // declaration — they are NOT ledger entries (a ledger names procedures that
+        // declare nothing).
+        const { violations, stale } = assertAccessDeclared(audit)
 
         expect(violations).toEqual([])
         expect(stale).toEqual([])
-        expect(audit.declared).toHaveLength(51)
+        expect(audit.declared).toHaveLength(55)
         expect(audit.publicSurface).toEqual([])
     })
 })

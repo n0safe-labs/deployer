@@ -76,6 +76,17 @@ const ACCESS_GRANTS: Readonly<Record<ProjectAccess, ReadonlySet<ProjectRole>>> =
 const RESERVED_ROLE: ProjectRole = 'owner'
 
 /**
+ * How many collaborator records a project may hold.
+ *
+ * ponytail: one platform-wide number because there is no plan/billing layer to
+ * vary it; move it to `ProjectSettings` when per-plan seats exist. This constant
+ * is the refusal's wording, not the enforcement: `ProjectStore.createCollaborator`
+ * counts and inserts inside one transaction holding the project row, so two
+ * concurrent invites cannot both take the last seat.
+ */
+const COLLABORATOR_LIMIT = 50
+
+/**
  * Authority, ascending. Used only to stop a member from granting a role at or
  * above their own — the same list `PROJECT_ROLES` publishes, read as an order.
  */
@@ -115,6 +126,9 @@ function assertKnownRole(role: string): asserts role is ProjectRole {
  * domain never has to know it is being reached over HTTP.
  */
 export const projectRules = {
+    /** The maximum number of collaborator records a project may hold. */
+    collaboratorLimit: COLLABORATOR_LIMIT,
+
     /** The complete role vocabulary, for callers that need to validate input. */
     roles: Object.freeze([
         'owner',
@@ -216,6 +230,25 @@ export const projectRules = {
     },
 
     /**
+     * The target IS the project's owner, checked before any row is loaded.
+     *
+     * {@link projectRules.assertNotOwnerMembership} needs a stored row, so an
+     * owner with no collaborator record (the normal case) would otherwise answer
+     * "not found" instead of "the owner cannot be removed". This is also the
+     * last-owner rule: the project row always names exactly one owner, and no
+     * membership operation may demote or delete that identity.
+     */
+    assertNotOwner(ownerId: string, targetUserId: string, action: string): void {
+        if (targetUserId === ownerId) {
+            throw new ForbiddenError(
+                `Cannot ${action} the project owner's membership; transfer ownership instead`,
+                action,
+                'collaborator'
+            )
+        }
+    },
+
+    /**
      * The project's owner membership is immutable through the collaborator API.
      *
      * ── WHY ─────────────────────────────────────────────────────────────────
@@ -226,10 +259,14 @@ export const projectRules = {
      * must move both facts together; until it exists, the honest answer is refusal.
      */
     assertNotOwnerMembership(
-        target: Pick<Collaborator, 'role'>,
+        target: Pick<Collaborator, 'role' | 'userId'>,
+        ownerId: string,
         action: string
     ): void {
-        if (target.role === RESERVED_ROLE) {
+        // The owner is identified by the PROJECT row. A stored membership whose
+        // `role` says `owner`, or whose user IS the project's owner, is the same
+        // contradiction even when a legacy invite wrote a lower role.
+        if (target.role === RESERVED_ROLE || target.userId === ownerId) {
             throw new ForbiddenError(
                 `Cannot ${action} the project owner's membership; transfer ownership instead`,
                 action,

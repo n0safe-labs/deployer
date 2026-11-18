@@ -11,25 +11,27 @@ import {
     dockerTerminalProfileSchema,
 } from '@deployer/contracts-entities'
 
+import { dockerContainerListInputSchema } from '../../modules/docker/containers/shared'
+
 /**
  * What one node answers about its own docker engine. Every procedure of the node router takes its query or body as its
  * input and answers its snapshot or acknowledgement as its output: there is no envelope, no correlation id and no
  * responder, because the call is pinned to a node by the mesh and the answer needs no signature to say whose it is.
  */
 
-export const dockerContainerListQuerySchema = z.object({
-    limit: z.number().int().min(1).max(500),
-    offset: z.number().int().min(0),
-    sortBy: z.string().optional(),
-    sortDirection: z.enum(['asc', 'desc']).optional(),
-    filter: z.record(z.string(), z.unknown()).optional(),
-})
+/**
+ * The node wire contract and the runtime contract must accept the SAME list
+ * query: reusing the canonical input schema keeps a sortable field added to one
+ * from being rejected (or silently widened) on the other.
+ */
+export const dockerContainerListQuerySchema = dockerContainerListInputSchema
 
 export const dockerContainerListMetaSchema = z.object({
     total: z.number().int().min(0),
     limit: z.number().int().min(1),
     offset: z.number().int().min(0),
     hasMore: z.boolean(),
+    nextCursor: z.string().nullish(),
 })
 
 /** A page of this node's containers, with the id of the docker daemon that answered. */

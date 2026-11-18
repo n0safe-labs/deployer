@@ -299,5 +299,17 @@ describe('CloudflareAppService', () => {
                 error: 'Token status is "expired"',
             })
         })
+
+        it('never sends another provider row to Cloudflare', async () => {
+            const { service } = setup({
+                'p-r53': row({ id: 'p-r53', providerType: 'route53' }),
+            })
+
+            await expect(
+                run(service.buildClient('p-r53'))
+            ).rejects.toBeInstanceOf(FleetInvalid)
+            expect(sdk.verify).not.toHaveBeenCalled()
+            expect(sdk.listAccounts).not.toHaveBeenCalled()
+        })
     })
 })

@@ -148,6 +148,9 @@ export class StaticSiteBuilderStrategy implements BuilderStrategy {
                     ...(context.onProgressLine
                         ? { onProgressLine: context.onProgressLine }
                         : {}),
+                    ...(context.registryConfig && Object.keys(context.registryConfig).length > 0
+                        ? { registryConfig: context.registryConfig }
+                        : {}),
                 }
             )
 

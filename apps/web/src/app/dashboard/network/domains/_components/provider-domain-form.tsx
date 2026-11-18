@@ -55,13 +55,34 @@ export function ProviderDomainForm({
 }) {
     const addDomain = useAddProjectDomain()
     const createRecord = useCloudflareCreateRecord()
-    const { data: providersData } = useDNSProviders()
-    const providers = providersData?.providers ?? []
+    const providersQuery = useDNSProviders()
     const [account, setAccount] = useState('')
     const [providerType, setProviderType] = useState('')
-    const { data: zonesData } = useCloudflareZones(account)
-    const zones = zonesData?.zones ?? []
-    const zonesError = zonesData?.error ?? null
+    // A provider account only belongs to the type chosen above: a Cloudflare
+    // token must never be offered for a Route 53 domain.
+    const providers = (providersQuery.data?.providers ?? []).filter(
+        (provider) =>
+            providerType !== '' &&
+            provider.providerType === providerType &&
+            provider.isActive
+    )
+    const providersError = providersQuery.isError
+        ? getErrorMessage(
+              providersQuery.error,
+              'The connected DNS accounts could not be read.'
+          )
+        : null
+    // Zone listing is a Cloudflare capability; Route 53 and Cloud DNS have no
+    // adapter, so no zone query is attempted for them.
+    const zonesQuery = useCloudflareZones(
+        providerType === 'cloudflare' ? account : undefined
+    )
+    const zones = zonesQuery.data?.zones ?? []
+    const zonesError =
+        zonesQuery.data?.error ??
+        (zonesQuery.isError
+            ? getErrorMessage(zonesQuery.error, 'The zones could not be read.')
+            : null)
 
     const form = useForm({
         defaultValues: {
@@ -172,6 +193,10 @@ export function ProviderDomainForm({
                             onValueChange={(v) => {
                                 field.handleChange(v)
                                 setProviderType(v)
+                                setAccount('')
+                                form.setFieldValue('providerId', '')
+                                form.setFieldValue('zoneId', '')
+                                form.setFieldValue('domain', '')
                             }}
                         >
                             <SelectTrigger id="provider-type">
@@ -189,7 +214,16 @@ export function ProviderDomainForm({
                 )}
             </form.Field>
 
-            {providers.length > 0 ? (
+            {providersError !== null ? (
+                <p
+                    role="alert"
+                    className="border-destructive/40 bg-destructive/10 text-destructive rounded-md border px-3 py-2 text-sm"
+                >
+                    {providersError}
+                </p>
+            ) : null}
+
+            {providerType !== '' && providers.length > 0 ? (
                 <form.Field name="providerId">
                     {(field) => (
                         <Field>
@@ -221,11 +255,22 @@ export function ProviderDomainForm({
                         </Field>
                     )}
                 </form.Field>
-            ) : providerType !== '' ? (
+            ) : providerType !== '' &&
+              !providersQuery.isLoading &&
+              providersError === null ? (
                 <p className="text-muted-foreground text-sm">
-                    No DNS account is connected yet, so the record cannot be
-                    created automatically. You can still add the domain and
-                    create the record yourself.
+                    {providerType === 'cloudflare'
+                        ? 'No active Cloudflare account is connected, so the record cannot be created automatically. You can still add the domain and create the record yourself.'
+                        : `${PROVIDER_TYPES.find((p) => p.value === providerType)?.label ?? 'This provider'} cannot be connected yet. Zone listing and automatic record creation are Cloudflare-only — add the domain and create the verification record yourself.`}
+                </p>
+            ) : null}
+
+            {providerType !== '' && providerType !== 'cloudflare' ? (
+                <p className="text-muted-foreground text-sm">
+                    Zone listing is a Cloudflare capability. For{' '}
+                    {PROVIDER_TYPES.find((p) => p.value === providerType)
+                        ?.label ?? 'this provider'}
+                    , type the domain below; the API cannot list its zones.
                 </p>
             ) : null}
 

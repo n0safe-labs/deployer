@@ -38,7 +38,7 @@ import {
     SectionHeading,
 } from '../../../../_components/workload/WorkloadStates'
 
-const LIST_INPUT = { query: { limit: 300, offset: 0 } } as const
+const LIST_INPUT = { query: { limit: 300, offset: 0, filter: {} } } as const
 
 function percent(value: number | null | undefined): string {
     return value === null || value === undefined || Number.isNaN(value)

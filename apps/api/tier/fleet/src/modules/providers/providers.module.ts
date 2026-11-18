@@ -105,10 +105,7 @@ import { RegistriesStore } from './registry/repositories/registries.repository'
 import { RegistriesService } from './registry/services/registries.service'
 import { DnsProviderRegistryService } from './dns/shared/dns-provider-registry.service'
 import { DnsProvidersStore } from './dns/shared/repositories/dns-providers.repository'
-import {
-    CloudflaredSettings,
-    type CloudflaredSettingsShape,
-} from './edge/cloudflare-tunnel/cloudflare-tunnel.edge-ports'
+import { CloudflaredSettings } from './edge/cloudflare-tunnel/cloudflare-tunnel.edge-ports'
 import {
     CloudflareTunnelEdge,
     edgeProviderOver,
@@ -212,12 +209,8 @@ export class ProvidersModule extends createModuleContext(
             },
             {
                 provide: CloudflaredSettings,
-                useFactory: (env: EnvService): CloudflaredSettingsShape => ({
-                    image: () => env.get('DEPLOYER_CLOUDFLARED_IMAGE'),
-                    // One connector per node: Cloudflare load-balances across
-                    // replicas, but a single connector already keeps the tunnel up.
-                    replicas: () => 1,
-                }),
+                useFactory: (env: EnvService) =>
+                    new CloudflaredSettings.live(env),
                 inject: [EnvService],
             },
             {

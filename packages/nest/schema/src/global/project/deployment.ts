@@ -198,6 +198,13 @@ export const services = pgTable('services', {
         autoProvision?: boolean
         visibility?: 'private' | 'public'
         tls?: { enabled?: boolean; httpRedirect?: boolean }
+        /** Provider records this service created (provider id, zone id, record id, name). */
+        dnsRecords?: {
+            id: string
+            providerId: string
+            zoneId: string
+            name: string
+        }[]
     } | null>(),
 
     // ==========================================

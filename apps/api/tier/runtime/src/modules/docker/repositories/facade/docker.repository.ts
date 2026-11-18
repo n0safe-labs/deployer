@@ -26,6 +26,7 @@ import type { DockerRegistryListInput } from '@deployer/runtime-contracts/module
 import type { DockerStackListInput } from '@deployer/runtime-contracts/modules/docker/stacks/list'
 import type { DockerVolumeListInput } from '@deployer/runtime-contracts/modules/docker/volumes/list'
 import type { GlobalDatabaseServiceShape } from '@deployer/shared/core/modules/database/services/global-database.service'
+import { keysetPageOptions } from '@deployer/shared/core/utils/keyset-cursor.utils'
 
 import {
     RuntimeDatabasePort,
@@ -277,7 +278,7 @@ export class DockerRepository {
             )
         })
 
-        const sorted = sortItems(filtered, input, (item, sortBy) => {
+        const sortValue = (item: DockerContainer, sortBy: string) => {
             switch (sortBy) {
                 case 'name':
                     return item.name
@@ -290,9 +291,19 @@ export class DockerRepository {
                 default:
                     return item.updatedAt
             }
-        })
+        }
 
-        return paginate(sorted, input)
+        const sorted = sortItems(filtered, input, sortValue, (item) => item.id)
+
+        return paginate(
+            sorted,
+            input,
+            keysetPageOptions<DockerContainer>(
+                input,
+                sortValue,
+                (item) => item.id
+            )
+        )
     }
 
     async inspectContainer(containerId: string) {
