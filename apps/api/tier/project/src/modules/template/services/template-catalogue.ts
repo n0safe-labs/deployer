@@ -143,7 +143,10 @@ export const TEMPLATE_CATALOGUE: readonly CatalogueEntry[] = [
         'mysql:8.4',
         3306,
         '/var/lib/mysql',
-        ['CMD-SHELL', 'mysqladmin ping -h 127.0.0.1 -u root -p$$MYSQL_ROOT_PASSWORD'],
+        [
+            'CMD-SHELL',
+            'mysqladmin ping -h 127.0.0.1 -u root -p$$MYSQL_ROOT_PASSWORD',
+        ],
         'MySQL 8 with a persistent data volume'
     ),
     database(
@@ -206,14 +209,10 @@ export const TEMPLATE_CATALOGUE: readonly CatalogueEntry[] = [
         3000,
         { tags: ['analytics', 'bi'] }
     ),
-    app(
-        'matomo',
-        'Matomo',
-        'Open-source web analytics',
-        'matomo:5',
-        80,
-        { data: '/var/www/html', tags: ['analytics'] }
-    ),
+    app('matomo', 'Matomo', 'Open-source web analytics', 'matomo:5', 80, {
+        data: '/var/www/html',
+        tags: ['analytics'],
+    }),
 
     // ── Automation / workflow ────────────────────────────────────────────────
     app(
@@ -319,7 +318,11 @@ export const TEMPLATE_CATALOGUE: readonly CatalogueEntry[] = [
         'Headless CMS over any SQL database',
         'directus/directus:11.1.1',
         8055,
-        { data: '/directus/uploads', secrets: { SECRET: 'hex32' }, tags: ['cms', 'headless'] }
+        {
+            data: '/directus/uploads',
+            secrets: { SECRET: 'hex32' },
+            tags: ['cms', 'headless'],
+        }
     ),
     app(
         'strapi',

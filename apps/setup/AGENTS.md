@@ -49,15 +49,15 @@ gate that waited for the API would be a cycle.
 These are the boundaries the move made physical. A compose profile that gave any
 of them back would let this app drift into doing the work again.
 
-| Must not | Why |
-| --- | --- |
-| hold the Docker socket | cluster and tier are the orchestrator's |
-| mount `node_config` / any SQLite volume | setup has no state and no schema |
-| write ingress files or mount the Traefik config volume | the orchestrator owns both ingress files and the swap |
-| mount node-agent volumes or start the agent | the agent is the orchestrator's to own |
-| read phases, persist choices, decide `setup_done` | decisions live in the orchestrator |
-| read image tags (`DEPLOYER_*_IMAGE`, `NODE_AGENT_IMAGE`) | it schedules nothing |
-| run migrations, provision a database, or serve authed API routes | those belong to `apps/api` |
+| Must not                                                         | Why                                                   |
+| ---------------------------------------------------------------- | ----------------------------------------------------- |
+| hold the Docker socket                                           | cluster and tier are the orchestrator's               |
+| mount `node_config` / any SQLite volume                          | setup has no state and no schema                      |
+| write ingress files or mount the Traefik config volume           | the orchestrator owns both ingress files and the swap |
+| mount node-agent volumes or start the agent                      | the agent is the orchestrator's to own                |
+| read phases, persist choices, decide `setup_done`                | decisions live in the orchestrator                    |
+| read image tags (`DEPLOYER_*_IMAGE`, `NODE_AGENT_IMAGE`)         | it schedules nothing                                  |
+| run migrations, provision a database, or serve authed API routes | those belong to `apps/api`                            |
 
 If a feature seems to need one of these, it belongs in the orchestrator, not
 here. Say so instead of widening this app's permissions.
@@ -69,12 +69,12 @@ routing keys are REQUIRED — a missing value fails at boot instead of serving a
 that cannot reach its backend. `SETUP_CLAIM_TOKEN` is optional BY DESIGN (empty
 means "mint one and log the claim URL"), so a dev boot still works:
 
-| Key | Used for |
-| --- | --- |
-| `NODE_ENV` | Nest's `snapshot` option, logger level |
-| `APP_PORT` | the port this process binds |
-| `ORCHESTRATOR_URL` | where `/setup/*` is forwarded |
-| `SETUP_API_URL` | where `/api/auth/*` is forwarded |
+| Key                 | Used for                                                            |
+| ------------------- | ------------------------------------------------------------------- |
+| `NODE_ENV`          | Nest's `snapshot` option, logger level                              |
+| `APP_PORT`          | the port this process binds                                         |
+| `ORCHESTRATOR_URL`  | where `/setup/*` is forwarded                                       |
+| `SETUP_API_URL`     | where `/api/auth/*` is forwarded                                    |
 | `SETUP_CLAIM_TOKEN` | the one-time operator claim (SETUP-003); minted + logged when empty |
 
 `SETUP_CLAIM_TOKEN` is an EDGE guard, not app auth: no user, no session, no
@@ -90,10 +90,10 @@ shapes the startup log line.
 
 ## The two proxies are pipes, not routers
 
-| Proxy | Path | Why it looks like this |
-| --- | --- | --- |
-| `SessionProxyModule` (`@Controller('setup')`) | `/setup/*` | wildcard proxy so the contract can grow without a second, drifting list here; the response is PIPED because `/setup/stream` is SSE and must not be buffered |
-| `createSetupAuthProxy` | `/api/auth/*` | mounted on the Express instance BEFORE Nest's router; streams headers verbatim so every `Set-Cookie` survives |
+| Proxy                                         | Path          | Why it looks like this                                                                                                                                      |
+| --------------------------------------------- | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SessionProxyModule` (`@Controller('setup')`) | `/setup/*`    | wildcard proxy so the contract can grow without a second, drifting list here; the response is PIPED because `/setup/stream` is SSE and must not be buffered |
+| `createSetupAuthProxy`                        | `/api/auth/*` | mounted on the Express instance BEFORE Nest's router; streams headers verbatim so every `Set-Cookie` survives                                               |
 
 Both re-send `req.body` from the parsed object (Express has already consumed the
 stream) and delete the stale `content-length`. Both answer 503 when the upstream

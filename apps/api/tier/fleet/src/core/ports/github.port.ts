@@ -14,6 +14,8 @@ export type GitHubShape = Pick<
     | 'listRepositoryRoot'
     | 'listRepositoryFiles'
     | 'getRepositoryFileContent'
+    | 'createCommitStatus'
+    | 'upsertPullRequestComment'
 >
 
 export class GitHub extends Context.Service<GitHub, GitHubShape>()(

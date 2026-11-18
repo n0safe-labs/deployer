@@ -50,7 +50,7 @@ describe('bff authz declarations', () => {
 
     it('declares access on every procedure it mounts', () => {
         expect(undeclared).toEqual([])
-        expect(declared).toHaveLength(23)
+        expect(declared).toHaveLength(22)
     })
 
     it('keeps the public surface to the setup wizard and the stopped-web fallback', () => {
@@ -68,7 +68,7 @@ describe('bff authz declarations', () => {
     })
 
     it('defers every composed screen to the service that owns the data', () => {
-        expect(delegated).toHaveLength(12)
+        expect(delegated).toHaveLength(11)
         expect(
             delegated.every(
                 (entry) =>
@@ -116,11 +116,11 @@ describe('bff generated delegation declares access', () => {
 
     it('leaves no generated procedure undeclared', () => {
         expect(audits.flatMap((audit) => audit.undeclared)).toEqual([])
-        expect(audits.flatMap((audit) => audit.declared)).toHaveLength(402)
+        expect(audits.flatMap((audit) => audit.declared)).toHaveLength(411)
     })
 
     it('marks every generated procedure delegated, never public', () => {
         expect(audits.flatMap((audit) => audit.publicSurface)).toEqual([])
-        expect(audits.flatMap((audit) => audit.delegated)).toHaveLength(402)
+        expect(audits.flatMap((audit) => audit.delegated)).toHaveLength(411)
     })
 })

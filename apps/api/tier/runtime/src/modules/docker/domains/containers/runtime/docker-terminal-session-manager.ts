@@ -87,7 +87,7 @@ export class TerminalSessionManager {
         this.terminalSessions.clear()
     }
 
-    async openContainerTerminalSession(
+    openContainerTerminalSession(
         input: DockerContainerTerminalOpenBodyInput,
         engine: DockerEngineShape
     ) {
@@ -202,7 +202,7 @@ export class TerminalSessionManager {
 
                 await this.writeTerminalInput(session, input.input)
             })
-            .catch((error) => {
+            .catch((error: unknown) => {
                 emitTerminalEvent(session, 'error', formatError(error))
             })
 
@@ -215,7 +215,7 @@ export class TerminalSessionManager {
         }
     }
 
-    async closeContainerTerminalSession(
+    closeContainerTerminalSession(
         input: DockerContainerTerminalCloseBodyInput
     ) {
         const session = this.getTerminalSessionOrThrow(input.sessionId)
@@ -482,7 +482,7 @@ export class TerminalSessionManager {
         ])
     }
 
-/**
+    /**
      * (Re)arms the idle timer for `session`. Restarting on activity is what keeps a
      * watched stream alive: only a session with no input AND no output is idle.
      */
@@ -500,7 +500,7 @@ export class TerminalSessionManager {
             })
         }, TERMINAL_SESSION_IDLE_TIMEOUT_MS)
         // A pending shell must not hold the process open.
-        timer.unref?.()
+        timer.unref()
         this.terminalIdleTimers.set(session.sessionId, timer)
     }
 

@@ -124,10 +124,7 @@ export function liveGrantsFor(
 export function evaluate(input: GrantEvaluation): GrantDecision {
     const { permission, scope, lineage, grants, roles, facts } = input
 
-    if (
-        input.ceiling !== undefined &&
-        !input.ceiling.includes(permission)
-    ) {
+    if (input.ceiling !== undefined && !input.ceiling.includes(permission)) {
         return {
             allowed: false,
             code: 'ceiling',
@@ -147,9 +144,7 @@ export function evaluate(input: GrantEvaluation): GrantDecision {
         .map((grant) => ({ grant, permissions: expandGrant(grant, roles) }))
         .filter(({ permissions }) => permissions.includes(permission))
 
-    const matching = candidates.filter(({ grant }) =>
-        isLive(grant, facts.now)
-    )
+    const matching = candidates.filter(({ grant }) => isLive(grant, facts.now))
 
     // 1. A matching deny wins over every allow. Its condition applies like any other: a deny whose condition does not
     //    hold is not a matching deny, which keeps P-DENY true (it can only ever remove an allow).

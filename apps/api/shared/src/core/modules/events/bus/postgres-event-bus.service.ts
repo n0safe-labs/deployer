@@ -57,9 +57,7 @@ export class PostgresEventBus extends Context.Service<
             private readonly outbox: EventRowLookup
         ) {}
 
-        notify(
-            eventId: string
-        ): ReturnType<PostgresEventBusShape['notify']> {
+        notify(eventId: string): ReturnType<PostgresEventBusShape['notify']> {
             // `pg_notify` runs on any pooled statement: the function itself has no session state.
             return Effect.tryPromise({
                 try: () =>
@@ -82,8 +80,7 @@ export class PostgresEventBus extends Context.Service<
 
                         const handle = (message: { payload?: string }) => {
                             const eventId = message.payload
-                            if (eventId === undefined || eventId === '')
-                                return
+                            if (eventId === undefined || eventId === '') return
                             void Effect.runPromise(
                                 this.outbox.findByEventId(eventId)
                             )
@@ -110,8 +107,7 @@ export class PostgresEventBus extends Context.Service<
                         yield* Effect.tryPromise({
                             try: () =>
                                 client.query(`LISTEN ${DOMAIN_EVENT_CHANNEL}`),
-                            catch: (cause) =>
-                                new StorageFailure({ cause }),
+                            catch: (cause) => new StorageFailure({ cause }),
                         }).pipe(
                             Effect.tapError(() =>
                                 Effect.sync(() => {

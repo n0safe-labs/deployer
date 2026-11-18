@@ -55,7 +55,8 @@ export function SecretReferencePicker({
         () =>
             groups
                 .filter(
-                    (group) => selected === 'all' || group.reference === selected
+                    (group) =>
+                        selected === 'all' || group.reference === selected
                 )
                 .flatMap((group) => group.services),
         [groups, selected]
@@ -78,15 +79,19 @@ export function SecretReferencePicker({
                 <Alert>
                     <AlertTitle>References are not resolved</AlertTitle>
                     <AlertDescription>
-                        The API stores the reference as a plain string and reads no
-                        secret from it, so a service shows “built-in only”. A
-                        project/environment secret store, rotation and a write path
-                        for the reference are PROJ-023, absent rather than faked.
+                        The API stores the reference as a plain string and reads
+                        no secret from it, so a service shows “built-in only”. A
+                        project/environment secret store, rotation and a write
+                        path for the reference are PROJ-023, absent rather than
+                        faked.
                     </AlertDescription>
                 </Alert>
 
                 <Select value={selected} onValueChange={setSelected}>
-                    <SelectTrigger className="w-72" aria-label="Secret reference">
+                    <SelectTrigger
+                        className="w-72"
+                        aria-label="Secret reference"
+                    >
                         <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -107,8 +112,8 @@ export function SecretReferencePicker({
                 {rows.length === 0 ? (
                     <p className="text-muted-foreground py-4 text-sm">
                         No service names this reference yet. A reference is
-                        configuration: it appears here as soon as a service stores
-                        it.
+                        configuration: it appears here as soon as a service
+                        stores it.
                     </p>
                 ) : (
                     <Table>

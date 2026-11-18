@@ -278,7 +278,9 @@ export function SettingsRolesView() {
                                                             }
                                                             aria-label={`Delete ${role.label}`}
                                                             onClick={() => {
-                                                                setDeleting(role)
+                                                                setDeleting(
+                                                                    role
+                                                                )
                                                             }}
                                                         >
                                                             <Trash2 className="size-4" />

@@ -38,73 +38,75 @@ export interface InertSetting {
 }
 
 /** Kept as a record so a lookup cannot miss an id. */
-export const INERT_SETTINGS: Record<InertSettingId, Omit<InertSetting, 'id'>> =
-    {
-        'deployment.deploymentTimeout': {
-            label: 'Deployment timeout',
-            reason: 'Stored only: the deploy runner uses its own timeout, not this field.',
-        },
-        'deployment.enableRollback': {
-            label: 'Enable rollback',
-            reason: 'Stored only: rollback availability comes from the deployment history, not this flag.',
-        },
-        'deployment.requireApprovalForProduction': {
-            label: 'Require approval for production',
-            reason: 'Resolved into the effective config, but no deploy path checks it; production deploys still start immediately.',
-        },
-        'security.enableBasicAuth': {
-            label: 'Basic auth',
-            reason: 'Stored only: no route middleware is generated from this flag.',
-        },
-        'security.ipWhitelist': {
-            label: 'IP allow-list',
-            reason: 'Stored only: no route middleware is generated from this list.',
-        },
-        'security.allowedDomains': {
-            label: 'Allowed domains',
-            reason: 'Stored only: domain and route creation does not consult this list.',
-        },
-        'resources.defaultCpuLimit': {
-            label: 'Default CPU limit',
-            reason: 'Stored only: a new service does not copy or apply this limit.',
-        },
-        'resources.defaultMemoryLimit': {
-            label: 'Default memory limit',
-            reason: 'Stored only: a new service does not copy or apply this limit.',
-        },
-        'resources.defaultStorageLimit': {
-            label: 'Default storage limit',
-            reason: 'Stored only: no quota is applied to a service or volume.',
-        },
-        'resources.maxServicesPerProject': {
-            label: 'Max services per project',
-            reason: 'Stored only: service creation does not enforce this quota.',
-        },
-        'notifications.email': {
-            label: 'Email notifications',
-            reason: 'Stored only: no mail transport sends project notifications.',
-        },
-        'notifications.slack': {
-            label: 'Slack notifications',
-            reason: 'Stored only: no Slack transport sends project notifications.',
-        },
-        'notifications.deploymentSuccess': {
-            label: 'Notify on deploy success',
-            reason: 'Stored only: there is no notification sender yet.',
-        },
-        'notifications.deploymentFailure': {
-            label: 'Notify on deploy failure',
-            reason: 'Stored only: there is no notification sender yet.',
-        },
-        'provider.autoSyncEnabled': {
-            label: 'Auto sync',
-            reason: 'Stored with the provider config; no sync job reads it.',
-        },
-        'provider.webhookEnabled': {
-            label: 'Webhook',
-            reason: 'Stored with the provider config; no webhook is registered from it.',
-        },
-    }
+export const INERT_SETTINGS: Record<
+    InertSettingId,
+    Omit<InertSetting, 'id'>
+> = {
+    'deployment.deploymentTimeout': {
+        label: 'Deployment timeout',
+        reason: 'Stored only: the deploy runner uses its own timeout, not this field.',
+    },
+    'deployment.enableRollback': {
+        label: 'Enable rollback',
+        reason: 'Stored only: rollback availability comes from the deployment history, not this flag.',
+    },
+    'deployment.requireApprovalForProduction': {
+        label: 'Require approval for production',
+        reason: 'Resolved into the effective config, but no deploy path checks it; production deploys still start immediately.',
+    },
+    'security.enableBasicAuth': {
+        label: 'Basic auth',
+        reason: 'Stored only: no route middleware is generated from this flag.',
+    },
+    'security.ipWhitelist': {
+        label: 'IP allow-list',
+        reason: 'Stored only: no route middleware is generated from this list.',
+    },
+    'security.allowedDomains': {
+        label: 'Allowed domains',
+        reason: 'Stored only: domain and route creation does not consult this list.',
+    },
+    'resources.defaultCpuLimit': {
+        label: 'Default CPU limit',
+        reason: 'Stored only: a new service does not copy or apply this limit.',
+    },
+    'resources.defaultMemoryLimit': {
+        label: 'Default memory limit',
+        reason: 'Stored only: a new service does not copy or apply this limit.',
+    },
+    'resources.defaultStorageLimit': {
+        label: 'Default storage limit',
+        reason: 'Stored only: no quota is applied to a service or volume.',
+    },
+    'resources.maxServicesPerProject': {
+        label: 'Max services per project',
+        reason: 'Stored only: service creation does not enforce this quota.',
+    },
+    'notifications.email': {
+        label: 'Email notifications',
+        reason: 'Stored only: no mail transport sends project notifications.',
+    },
+    'notifications.slack': {
+        label: 'Slack notifications',
+        reason: 'Stored only: no Slack transport sends project notifications.',
+    },
+    'notifications.deploymentSuccess': {
+        label: 'Notify on deploy success',
+        reason: 'Stored only: there is no notification sender yet.',
+    },
+    'notifications.deploymentFailure': {
+        label: 'Notify on deploy failure',
+        reason: 'Stored only: there is no notification sender yet.',
+    },
+    'provider.autoSyncEnabled': {
+        label: 'Auto sync',
+        reason: 'Stored with the provider config; no sync job reads it.',
+    },
+    'provider.webhookEnabled': {
+        label: 'Webhook',
+        reason: 'Stored with the provider config; no webhook is registered from it.',
+    },
+}
 
 export function inertSetting(id: InertSettingId): InertSetting {
     const entry = INERT_SETTINGS[id]

@@ -36,7 +36,10 @@ import {
 } from '@deployer/shared/core/modules/deployment/preview/preview-database'
 
 import { RuntimeInvalid } from '../../../core/runtime.errors'
-import { RuntimeDb, RuntimeDatabasePort } from '../../../core/database/runtime-db'
+import {
+    RuntimeDb,
+    RuntimeDatabasePort,
+} from '../../../core/database/runtime-db'
 import { openBackup } from '../../database/backup.rules'
 import {
     databaseConnectionString,
@@ -132,8 +135,11 @@ export class PreviewDatabaseService extends Context.Service<
                 const secretService = yield* PlatformSecret
 
                 const project = yield* store.list({
-                    filter: { projectId: input.projectId },
+                    filter: {
+                        projectId: { operator: 'eq', value: input.projectId },
+                    },
                     limit: 200,
+                    offset: 0,
                 })
                 const source = project.data.find(
                     (row) => row.serviceId === dependency.serviceId
@@ -165,8 +171,9 @@ export class PreviewDatabaseService extends Context.Service<
                 }
                 const strategy = previewDatabaseSeedStrategy(dependency.seed)
 
-                const { containerId } =
-                    yield* databases.findRunningContainer(source.id)
+                const { containerId } = yield* databases.findRunningContainer(
+                    source.id
+                )
 
                 const runCommand = (
                     label: string,
@@ -203,8 +210,9 @@ export class PreviewDatabaseService extends Context.Service<
                             previewDatabaseSchemaCopyCommand(databaseName)
                         )
                     } else if (strategy === 'latest-backup') {
-                        const artifacts =
-                            yield* store.succeededArtifacts(source.id)
+                        const artifacts = yield* store.succeededArtifacts(
+                            source.id
+                        )
                         const artifact = artifacts.find(
                             (entry) => entry.storageKey !== null
                         )

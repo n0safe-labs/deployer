@@ -1,7 +1,10 @@
 import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
-import type { NodeConfigRepositoryShape, NodeConfigRow } from '@deployer/node-state'
+import type {
+    NodeConfigRepositoryShape,
+    NodeConfigRow,
+} from '@deployer/node-state'
 
 import {
     SetupCompletionService,

@@ -49,7 +49,9 @@ export function DatabaseStrategyFields({
                     <SelectItem value="staging">
                         database: reuse staging
                     </SelectItem>
-                    <SelectItem value="empty">database: create empty</SelectItem>
+                    <SelectItem value="empty">
+                        database: create empty
+                    </SelectItem>
                     <SelectItem value="seeded">
                         database: create seeded
                     </SelectItem>

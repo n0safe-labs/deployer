@@ -31,7 +31,8 @@ export function ConfirmNodeChangeDialog({
     const [typed, setTyped] = useState('')
     const requiredName = confirmation?.requiredName ?? ''
     const typedMatches =
-        confirmation?.requiresTypedName !== true || typed.trim() === requiredName
+        confirmation?.requiresTypedName !== true ||
+        typed.trim() === requiredName
 
     return (
         <Dialog
@@ -54,8 +55,9 @@ export function ConfirmNodeChangeDialog({
                 confirmation.blocked !== true ? (
                     <div className="space-y-2">
                         <Label htmlFor="cluster-node-confirm-name">
-                            Type <span className="font-mono">{requiredName}</span>{' '}
-                            to confirm
+                            Type{' '}
+                            <span className="font-mono">{requiredName}</span> to
+                            confirm
                         </Label>
                         <Input
                             id="cluster-node-confirm-name"

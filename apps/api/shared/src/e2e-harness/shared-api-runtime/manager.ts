@@ -446,9 +446,7 @@ async function configureTraefikPathsForE2E(
 
     const basePath = process.env.TRAEFIK_CONFIG_BASE_PATH
     if (!basePath) {
-        throw new Error(
-            'TRAEFIK_CONFIG_BASE_PATH is required for e2e runtime'
-        )
+        throw new Error('TRAEFIK_CONFIG_BASE_PATH is required for e2e runtime')
     }
     const backupPath = join(basePath, 'backups')
 

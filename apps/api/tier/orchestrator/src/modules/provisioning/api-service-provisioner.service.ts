@@ -69,7 +69,9 @@ class ApiServiceProvisionerImpl {
      * Returns a description rather than just a URL so a caller debugging a 502 knows the
      * backend is a swarm service and which apps were converged.
      */
-    async ensureTier(managedWeb: boolean | null = null): Promise<ProvisionedTier> {
+    async ensureTier(
+        managedWeb: boolean | null = null
+    ): Promise<ProvisionedTier> {
         return await this.scheduleTier(managedWeb)
     }
 
@@ -83,7 +85,9 @@ class ApiServiceProvisionerImpl {
      * A swarm service's name resolves only on a swarm-scoped network, so the
      * network must exist before any service is scheduled onto it.
      */
-    private async scheduleTier(managedWeb: boolean | null): Promise<ProvisionedTier> {
+    private async scheduleTier(
+        managedWeb: boolean | null
+    ): Promise<ProvisionedTier> {
         const bffImage = this.env.get('DEPLOYER_BFF_IMAGE')
         if (bffImage === undefined || bffImage.length === 0) {
             throw new Error(
@@ -165,7 +169,6 @@ class ApiServiceProvisionerImpl {
     private platformNetworkName(): string {
         return platformOverlayForPrefix(this.env.get('DEPLOYER_PREFIX'))
     }
-
 }
 
 /** The tag: what a module provides and a consumer asks for (`ApiServiceProvisioner["Service"]` is its type). */
@@ -175,4 +178,3 @@ export class ApiServiceProvisioner extends Context.Service<
 >()('orchestrator/ApiServiceProvisioner') {
     static readonly live = ApiServiceProvisionerImpl
 }
-

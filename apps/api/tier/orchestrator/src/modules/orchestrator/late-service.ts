@@ -31,17 +31,14 @@ export function lateService<A>(
     service: string,
     reason: string
 ): Effect.Effect<LateService<A>> {
-    return Effect.map(
-        Ref.make<{ readonly value: A } | null>(null),
-        (slot) => ({
-            get: () =>
-                Effect.flatMap(Ref.get(slot), (current) =>
-                    current === null
-                        ? Effect.fail(new ServiceNotReady({ service, reason }))
-                        : Effect.succeed(current.value)
-                ),
-            install: (value) => Ref.set(slot, { value }),
-            isInstalled: () => Effect.map(Ref.get(slot), (s) => s !== null),
-        })
-    )
+    return Effect.map(Ref.make<{ readonly value: A } | null>(null), (slot) => ({
+        get: () =>
+            Effect.flatMap(Ref.get(slot), (current) =>
+                current === null
+                    ? Effect.fail(new ServiceNotReady({ service, reason }))
+                    : Effect.succeed(current.value)
+            ),
+        install: (value) => Ref.set(slot, { value }),
+        isInstalled: () => Effect.map(Ref.get(slot), (s) => s !== null),
+    }))
 }

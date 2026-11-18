@@ -32,7 +32,9 @@ const issue = (
     path: (string | number)[] = []
 ): TemplateValidationIssue => ({ code, message, severity, path })
 
-function semanticIssues(template: TemplateCreateInput): TemplateValidationIssue[] {
+function semanticIssues(
+    template: TemplateCreateInput
+): TemplateValidationIssue[] {
     const issues: TemplateValidationIssue[] = []
 
     if (template.kind === 'app') {
@@ -135,7 +137,9 @@ export function validateTemplate(input: unknown): TemplateValidationResult {
 }
 
 /** Structural-only validation: the schema, nothing else. */
-export function validateTemplateStructural(input: unknown): TemplateValidationResult {
+export function validateTemplateStructural(
+    input: unknown
+): TemplateValidationResult {
     const parsed = templateCreateInputSchema.safeParse(input)
     if (parsed.success) {
         return {
@@ -165,9 +169,14 @@ export function validateTemplateStructural(input: unknown): TemplateValidationRe
 }
 
 /** Semantic-only validation: schema first (a schema failure is reported, not thrown). */
-export function validateTemplateSemantic(input: unknown): TemplateValidationResult {
+export function validateTemplateSemantic(
+    input: unknown
+): TemplateValidationResult {
     const structural = validateTemplateStructural(input)
-    if (!structural.structuralValid || structural.normalizedTemplate === undefined)
+    if (
+        !structural.structuralValid ||
+        structural.normalizedTemplate === undefined
+    )
         return structural
     const issues = semanticIssues(structural.normalizedTemplate)
     return {
@@ -208,7 +217,12 @@ export function validateTemplateSet(
         const result = validateTemplate(candidate)
         results[kind] = result
         issues.push(...result.issues)
-        if (strict && candidate && typeof candidate === 'object' && 'kind' in candidate) {
+        if (
+            strict &&
+            candidate &&
+            typeof candidate === 'object' &&
+            'kind' in candidate
+        ) {
             const declared = (candidate as { kind?: unknown }).kind
             if (declared !== kind) {
                 issues.push(
@@ -294,11 +308,12 @@ export function resolveTemplateChain(
     for (const layer of layers) {
         const template =
             layer.id === undefined ? undefined : pickLayer(templates, layer.id)
-        const inline = input.chain.inlineOverrides?.[
-            layer.layer as keyof NonNullable<
-                TemplateResolveInput['chain']['inlineOverrides']
-            >
-        ]
+        const inline =
+            input.chain.inlineOverrides?.[
+                layer.layer as keyof NonNullable<
+                    TemplateResolveInput['chain']['inlineOverrides']
+                >
+            ]
 
         if (layer.id !== undefined && template === undefined) {
             issues.push(
@@ -322,10 +337,7 @@ export function resolveTemplateChain(
         }
 
         if (template !== undefined) {
-            merged = mergeConfig(
-                merged ?? {},
-                template.config
-            )
+            merged = mergeConfig(merged ?? {}, template.config)
         }
         if (inline !== undefined) {
             merged = mergeConfig(merged ?? {}, inline)
@@ -360,7 +372,9 @@ export function resolveTemplateChain(
         )
     }
 
-    const resolved = merged !== undefined && issues.every((entry) => entry.severity !== 'error')
+    const resolved =
+        merged !== undefined &&
+        issues.every((entry) => entry.severity !== 'error')
     return {
         resolved,
         kind: input.kind,
@@ -395,9 +409,13 @@ export function buildCompatibilityMatrix(): TemplateCompatibilityMatrix {
             for (const deployStrategy of ALL_STRATEGIES) {
                 const reasons: string[] = []
                 if (provider === 'static' && buildStrategy !== 'static')
-                    reasons.push('A static provider only runs the static builder')
+                    reasons.push(
+                        'A static provider only runs the static builder'
+                    )
                 if (provider !== 'static' && buildStrategy === 'static')
-                    reasons.push('The static builder requires the static provider')
+                    reasons.push(
+                        'The static builder requires the static provider'
+                    )
                 if (
                     !(SUPPORTED_STRATEGIES[buildStrategy] ?? []).includes(
                         deployStrategy
@@ -451,42 +469,43 @@ export function validateCompatibility(
 // ─── Version migrations (FEAT-004) ──────────────────────────────────────────
 
 /** The registered transforms. A catalogue version bump adds a pair here. */
-export const TEMPLATE_VERSION_TRANSFORMS: readonly TemplateVersionTransform[] = [
-    {
-        id: 'app-healthcheck-1.0.0-to-1.1.0',
-        kind: 'app',
-        fromVersion: '1.0.0',
-        toVersion: '1.1.0',
-        direction: 'up',
-        title: 'Add the default container healthcheck',
-        operations: [
-            {
-                op: 'set',
-                toPath: 'healthcheck',
-                value: {
-                    test: ['CMD-SHELL', 'true'],
-                    intervalMs: 10_000,
-                    timeoutMs: 5_000,
-                    retries: 3,
-                    startPeriodMs: 0,
+export const TEMPLATE_VERSION_TRANSFORMS: readonly TemplateVersionTransform[] =
+    [
+        {
+            id: 'app-healthcheck-1.0.0-to-1.1.0',
+            kind: 'app',
+            fromVersion: '1.0.0',
+            toVersion: '1.1.0',
+            direction: 'up',
+            title: 'Add the default container healthcheck',
+            operations: [
+                {
+                    op: 'set',
+                    toPath: 'healthcheck',
+                    value: {
+                        test: ['CMD-SHELL', 'true'],
+                        intervalMs: 10_000,
+                        timeoutMs: 5_000,
+                        retries: 3,
+                        startPeriodMs: 0,
+                    },
+                    description:
+                        '1.1.0 makes the healthcheck explicit so a template without one is visible instead of implicit.',
                 },
-                description:
-                    '1.1.0 makes the healthcheck explicit so a template without one is visible instead of implicit.',
-            },
-        ],
-        introducesBreakingChange: false,
-    },
-    {
-        id: 'app-healthcheck-1.1.0-to-1.0.0',
-        kind: 'app',
-        fromVersion: '1.1.0',
-        toVersion: '1.0.0',
-        direction: 'down',
-        title: 'Remove the 1.1.0 container healthcheck',
-        operations: [{ op: 'unset', fromPath: 'healthcheck' }],
-        introducesBreakingChange: false,
-    },
-]
+            ],
+            introducesBreakingChange: false,
+        },
+        {
+            id: 'app-healthcheck-1.1.0-to-1.0.0',
+            kind: 'app',
+            fromVersion: '1.1.0',
+            toVersion: '1.0.0',
+            direction: 'down',
+            title: 'Remove the 1.1.0 container healthcheck',
+            operations: [{ op: 'unset', fromPath: 'healthcheck' }],
+            introducesBreakingChange: false,
+        },
+    ]
 
 export function listVersionTransforms(filter: {
     kind?: TemplateKind

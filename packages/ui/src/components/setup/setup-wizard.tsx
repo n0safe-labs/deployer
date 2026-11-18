@@ -28,7 +28,10 @@ import {
     type SwarmParticipationDraft,
 } from '@deployer/ui/components/setup/swarm-participation-form'
 import type { SetupWizardApi } from '@deployer/ui/components/setup/types'
-import { Alert, AlertDescription } from '@n0safe-labs/ui/components/shadcn/alert'
+import {
+    Alert,
+    AlertDescription,
+} from '@n0safe-labs/ui/components/shadcn/alert'
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import ModeToggle from '@n0safe-labs/ui/components/shadcn/mode-toggle'
 import { cn } from '@n0safe-labs/ui/lib/utils'

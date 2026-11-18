@@ -14,6 +14,10 @@ export const githubAppEndpoints = {
     manifestInit: orpc.providers.code.github.manifestInit,
     manifestCallback: orpc.providers.code.github.manifestCallback,
     createFromPat: orpc.providers.code.github.createFromPat,
+    listDeploymentRules: orpc.providers.code.github.listDeploymentRules,
+    createDeploymentRule: orpc.providers.code.github.createDeploymentRule,
+    updateDeploymentRule: orpc.providers.code.github.updateDeploymentRule,
+    deleteDeploymentRule: orpc.providers.code.github.deleteDeploymentRule,
 } as const
 
 export type GitHubAppEndpoints = typeof githubAppEndpoints

@@ -55,9 +55,7 @@ export function planLaneDnsRecords(
     const plans: LaneDnsRecordPlan[] = inputs.publicEdgeRecords.map(
         (record) => ({ ...record, lane: 'public' })
     )
-    const publicNames = new Set(
-        plans.map((plan) => plan.name.toLowerCase())
-    )
+    const publicNames = new Set(plans.map((plan) => plan.name.toLowerCase()))
     const privateName = `*.${lanes.private.domain}`
     if (
         lanes.private.enabled &&

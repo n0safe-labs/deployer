@@ -21,7 +21,7 @@ export type VariableContext = Record<string, unknown>
  * Registry for managing variables
  */
 export class VariableRegistry {
-    private variables = new Map<string, Variable<any>>()
+    private variables = new Map<string, Variable>()
     private groups = new Map<string, Set<string>>()
 
     /**
@@ -39,7 +39,7 @@ export class VariableRegistry {
     /**
      * Register multiple variables
      */
-    registerMany(variables: Variable<any>[]): void {
+    registerMany(variables: Variable[]): void {
         for (const variable of variables) {
             this.register(variable)
         }
@@ -48,7 +48,7 @@ export class VariableRegistry {
     /**
      * Get a variable by name
      */
-    get<T>(name: string): Variable<T> | undefined {
+    get(name: string): Variable | undefined {
         return this.variables.get(name)
     }
 
@@ -77,7 +77,7 @@ export class VariableRegistry {
     /**
      * Get all registered variables
      */
-    getAll(): Variable<any>[] {
+    getAll(): Variable[] {
         return Array.from(this.variables.values())
     }
 
@@ -91,14 +91,14 @@ export class VariableRegistry {
     /**
      * Get all required variables
      */
-    getRequired(): Variable<any>[] {
+    getRequired(): Variable[] {
         return this.getAll().filter((v) => v.isRequired())
     }
 
     /**
      * Get all optional variables
      */
-    getOptional(): Variable<any>[] {
+    getOptional(): Variable[] {
         return this.getAll().filter((v) => !v.isRequired())
     }
 
@@ -127,7 +127,7 @@ export class VariableRegistry {
     /**
      * Get variables in a group
      */
-    getGroup(groupName: string): Variable<any>[] {
+    getGroup(groupName: string): Variable[] {
         const group = this.groups.get(groupName)
         if (!group) {
             return []
@@ -135,7 +135,7 @@ export class VariableRegistry {
 
         return Array.from(group)
             .map((name) => this.get(name))
-            .filter((v): v is Variable<any> => v !== undefined)
+            .filter((v): v is Variable => v !== undefined)
     }
 
     /**
@@ -154,8 +154,8 @@ export class VariableRegistry {
     /**
      * Create a Zod schema from all registered variables
      */
-    createSchema(): z.ZodObject<any> {
-        const shape: Record<string, z.ZodType<any>> = {}
+    createSchema(): z.ZodObject<Record<string, z.ZodType>> {
+        const shape: Record<string, z.ZodType> = {}
 
         for (const [name, variable] of this.variables) {
             shape[name] = variable.getSchema()

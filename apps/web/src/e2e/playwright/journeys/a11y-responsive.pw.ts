@@ -24,13 +24,6 @@ interface E2ePage {
     screenshot(options?: { fullPage?: boolean }): Promise<unknown>
 }
 
-interface E2eTestInfo {
-    attach(
-        name: string,
-        body: { body: unknown; contentType: string }
-    ): Promise<void>
-}
-
 interface AxeViolation {
     id: string
     impact?: string | null
@@ -111,7 +104,9 @@ test.describe('responsive @web @pr', () => {
     )
 
     for (const route of AUDITED_ROUTES) {
-        test(`${route} does not overflow 375 px`, async ({ page }, testInfo) => {
+        test(`${route} does not overflow 375 px`, async ({
+            page,
+        }, testInfo) => {
             const e2ePage = page as unknown as E2ePage
             await e2ePage.setViewportSize(MOBILE_VIEWPORT)
             await e2ePage.goto(route)

@@ -48,7 +48,7 @@ export interface Deployment {
 export interface ProjectDomain {
     id: string
     domain: string
-    verificationStatus: 'pending' | 'verified' | 'failed' | string
+    verificationStatus: string
     verificationMethod: string
     verificationToken: string
     dnsRecordChecked: boolean
@@ -69,8 +69,7 @@ export const adminSession = (): Promise<Session> =>
 /* eslint-disable turbo/no-undeclared-env-vars -- harness inputs */
 export const adminEmail = (): string =>
     process.env.E2E_ADMIN_EMAIL ?? 'admin@deployer.localhost'
-export const adminPassword = (): string =>
-    process.env.E2E_ADMIN_PASSWORD ?? ''
+export const adminPassword = (): string => process.env.E2E_ADMIN_PASSWORD ?? ''
 /* eslint-enable turbo/no-undeclared-env-vars */
 
 /* ── projects ──────────────────────────────────────────────────────────── */
@@ -202,7 +201,9 @@ export async function triggerDeployment(
             body: {
                 serviceId: options.serviceId,
                 environment: options.environment ?? 'production',
-                ...(options.source === undefined ? {} : { source: options.source }),
+                ...(options.source === undefined
+                    ? {}
+                    : { source: options.source }),
             },
         }
     )
@@ -289,15 +290,13 @@ export async function deploymentLogs(
     session: Session,
     deploymentId: string
 ): Promise<string> {
-    const body = await expectCall<{ logs?: Array<{ message?: string }> }>(
+    const body = await expectCall<{ logs?: { message?: string }[] }>(
         'GET',
         /\/deployments\/\{[^}]+\}\/logs$/,
         [200],
         { session, params: { id: deploymentId } }
     )
-    return (body.logs ?? [])
-        .map((line) => line.message ?? '')
-        .join('\n')
+    return (body.logs ?? []).map((line) => line.message ?? '').join('\n')
 }
 
 /* ── project domains ───────────────────────────────────────────────────── */
@@ -314,7 +313,12 @@ export async function addProjectDomain(
     return expectCall('POST', /\/projects\/\{[^}]+\}\/domains$/, [200, 201], {
         session,
         params: { projectId },
-        body: { domain, verificationMethod: 'txt_record', isPrimary: false, allowedSubdomains: [] },
+        body: {
+            domain,
+            verificationMethod: 'txt_record',
+            isPrimary: false,
+            allowedSubdomains: [],
+        },
     })
 }
 
@@ -437,11 +441,16 @@ export async function inviteCollaborator(
 export async function listCollaborators(
     session: Session,
     projectId: string
-): Promise<Array<{ userId: string; role: string; acceptedAt: string | null }>> {
+): Promise<{ userId: string; role: string; acceptedAt: string | null }[]> {
     const body = await expectCall<
-        Array<{ userId: string; role: string; acceptedAt: string | null }> | {
-            data: Array<{ userId: string; role: string; acceptedAt: string | null }>
-        }
+        | { userId: string; role: string; acceptedAt: string | null }[]
+        | {
+              data: {
+                  userId: string
+                  role: string
+                  acceptedAt: string | null
+              }[]
+          }
     >('GET', /\/projects\/\{[^}]+\}\/collaborators$/, [200], {
         session,
         params: { id: projectId },
@@ -545,9 +554,9 @@ export async function auditCsv(session: Session): Promise<string> {
 export async function approvals(
     session: Session,
     status = 'pending'
-): Promise<Array<{ id: string; permission: string; status: string }>> {
+): Promise<{ id: string; permission: string; status: string }[]> {
     const body = await expectCall<{
-        data: Array<{ id: string; permission: string; status: string }>
+        data: { id: string; permission: string; status: string }[]
     }>('GET', /\/approvals$/, [200], { session, query: { status } })
     return body.data
 }

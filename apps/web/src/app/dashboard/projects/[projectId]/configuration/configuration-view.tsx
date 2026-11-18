@@ -20,6 +20,7 @@ import {
 import { useParams } from '@/routes/hooks'
 
 import { GeneralConfigCard } from '../../_components/configuration/GeneralConfigCard'
+import { DeploymentRulesCard } from '../../_components/configuration/DeploymentRulesCard'
 import {
     DeploymentConfigCard,
     ResourceConfigCard,
@@ -97,6 +98,7 @@ export function DashboardProjectConfigurationView() {
                 </CardContent>
             </Card>
             <DeploymentConfigCard projectId={projectId} />
+            <DeploymentRulesCard projectId={projectId} />
             <SecurityConfigCard projectId={projectId} />
             <ResourceConfigCard projectId={projectId} />
             <ProjectContractsCard projectId={projectId} />

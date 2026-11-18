@@ -78,7 +78,7 @@ describe('actor claim', () => {
 
     it('refuses a tampered payload or signature', async () => {
         const token = signActorClaim(ada, 'project', key)
-        const [header, payload, signature] = token.split('.')
+        const [header = '', payload = '', signature = ''] = token.split('.')
 
         expect(await verify(`${header}.${payload}.${signature}x`)).toBeNull()
         expect(
@@ -91,7 +91,7 @@ describe('actor claim', () => {
     it('refuses a claim signed by another key', async () => {
         const { privateKey } = generateKeyPairSync('ed25519')
         const otherKey = claimKeyPairFromPem(
-            privateKey.export({ type: 'pkcs8', format: 'pem' }).toString()
+            privateKey.export({ type: 'pkcs8', format: 'pem' })
         )
 
         expect(
@@ -110,9 +110,9 @@ describe('actor claim', () => {
     it('refuses a claim minted with a longer life than the cap', async () => {
         // A leaked key that signs a 10-year token must not be honoured.
         const token = signActorClaim(ada, 'project', key)
-        const [header, payload] = token.split('.')
+        const [header = '', payload = ''] = token.split('.')
         const claim = JSON.parse(
-            Buffer.from(payload!, 'base64url').toString('utf8')
+            Buffer.from(payload, 'base64url').toString('utf8')
         ) as { exp: number }
         claim.exp += 60 * 60 * 24 * 365
         const body = `${header}.${Buffer.from(JSON.stringify(claim)).toString('base64url')}`

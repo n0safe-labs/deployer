@@ -17,7 +17,10 @@ import { Context, Effect } from 'effect'
 import z from 'zod/v4'
 
 import { domainError } from '@n0safe-labs/effect-core'
-import { GLOBAL_MIGRATIONS_DIR, listGlobalMigrations } from '@deployer/nest-schema'
+import {
+    GLOBAL_MIGRATIONS_DIR,
+    listGlobalMigrations,
+} from '@deployer/nest-schema'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -98,9 +101,7 @@ export class MigrationJournalService extends Context.Service<
     MigrationJournalService,
     MigrationJournalServiceShape
 >()('shared/MigrationJournalService') {
-    static readonly live = class MigrationJournalServiceImpl
-        implements MigrationJournalServiceShape
-    {
+    static readonly live = class MigrationJournalServiceImpl implements MigrationJournalServiceShape {
         private cached: MigrationJournal | null = null
 
         constructor(private readonly folder = GLOBAL_MIGRATIONS_DIR) {}

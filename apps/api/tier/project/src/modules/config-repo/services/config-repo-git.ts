@@ -57,7 +57,10 @@ export type ConfigRepoGitShape = {
     ) => Effect.Effect<boolean, ConfigRepoUnavailable>
     readonly commitInfo: (
         sha: string
-    ) => Effect.Effect<ConfigRepoCommitInfo, ConfigRepoInvalid | ConfigRepoUnavailable>
+    ) => Effect.Effect<
+        ConfigRepoCommitInfo,
+        ConfigRepoInvalid | ConfigRepoUnavailable
+    >
     /** Every file in the commit, repository-relative. */
     readonly listFiles: (
         sha: string
@@ -89,9 +92,7 @@ export class ConfigRepoGit extends Context.Service<
     ConfigRepoGit,
     ConfigRepoGitShape
 >()('project/ConfigRepoGit') {
-    static readonly live = class ConfigRepoGitImpl
-        implements ConfigRepoGitShape
-    {
+    static readonly live = class ConfigRepoGitImpl implements ConfigRepoGitShape {
         constructor(
             readonly root: string,
             readonly remoteUrl: string | null,
@@ -111,7 +112,9 @@ export class ConfigRepoGit extends Context.Service<
                 catch: (error) =>
                     new ConfigRepoUnavailable({
                         reason: `git ${args.join(' ')} failed: ${
-                            error instanceof Error ? error.message : String(error)
+                            error instanceof Error
+                                ? error.message
+                                : String(error)
                         }`,
                     }),
             })
@@ -312,7 +315,12 @@ export class ConfigRepoGit extends Context.Service<
                     try {
                         await run(
                             'git',
-                            ['merge-base', '--is-ancestor', ancestor, descendant],
+                            [
+                                'merge-base',
+                                '--is-ancestor',
+                                ancestor,
+                                descendant,
+                            ],
                             { cwd: this.root, env: GIT_ENV }
                         )
                         return true
@@ -330,7 +338,9 @@ export class ConfigRepoGit extends Context.Service<
             })
         }
 
-        fetch(branch: string): Effect.Effect<
+        fetch(
+            branch: string
+        ): Effect.Effect<
             { from: string | null; incoming: string | null },
             ConfigRepoUnavailable
         > {
@@ -345,7 +355,8 @@ export class ConfigRepoGit extends Context.Service<
                 ])
                 return {
                     from,
-                    incoming: incoming === null || incoming === '' ? null : incoming,
+                    incoming:
+                        incoming === null || incoming === '' ? null : incoming,
                 }
             })
         }
@@ -377,8 +388,7 @@ export class ConfigRepoGit extends Context.Service<
                 if (!fastForward) {
                     return yield* Effect.fail(
                         new ConfigRepoConflict({
-                            reason:
-                                'the remote head is not a fast-forward of HEAD; refusing to merge. Resolve it in git, then sync again.',
+                            reason: 'the remote head is not a fast-forward of HEAD; refusing to merge. Resolve it in git, then sync again.',
                         })
                     )
                 }

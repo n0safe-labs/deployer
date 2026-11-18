@@ -15,17 +15,18 @@ const environmentVariableListOps = standard.zod(
  * The environment layer only — the values the env editor owns. Secret values
  * are returned masked with a `ref`, never in clear.
  */
-export const projectListEnvironmentVariablesContract = environmentVariableListOps
-    .list()
-    .input((b) =>
-        b.params(
-            (p) =>
-                p`/${p('id', z.uuid())}/environments/${p(
-                    'environmentId',
-                    z.uuid()
-                )}/variables`
+export const projectListEnvironmentVariablesContract =
+    environmentVariableListOps
+        .list()
+        .input((b) =>
+            b.params(
+                (p) =>
+                    p`/${p('id', z.uuid())}/environments/${p(
+                        'environmentId',
+                        z.uuid()
+                    )}/variables`
+            )
         )
-    )
-    .output(environmentVariableListSchema)
-    .errors((e) => [...standardDomainErrorContracts(e)])
-    .build()
+        .output(environmentVariableListSchema)
+        .errors((e) => [...standardDomainErrorContracts(e)])
+        .build()

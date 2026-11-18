@@ -19,11 +19,7 @@ export interface ResourceRef {
 export interface ResourceAttributes {
     readonly ownerId?: string | null
     readonly environmentKind?:
-        | 'production'
-        | 'staging'
-        | 'preview'
-        | 'dev'
-        | null
+        'production' | 'staging' | 'preview' | 'dev' | null
     readonly labels?: Readonly<Record<string, string>>
     readonly nodeId?: string | null
 }
@@ -45,7 +41,9 @@ export type ResourceLookup = (
 export class ResourceNotFoundError extends Error {
     readonly _tag = 'ResourceNotFound'
     constructor(readonly ref: ResourceRef) {
-        super(`${ref.kind}${ref.id === undefined ? '' : `:${ref.id}`} not found`)
+        super(
+            `${ref.kind}${ref.id === undefined ? '' : `:${ref.id}`} not found`
+        )
         this.name = 'ResourceNotFoundError'
     }
 }

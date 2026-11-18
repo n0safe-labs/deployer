@@ -27,8 +27,7 @@ describe('resolveSetupDatabaseUrl', () => {
     })
 
     it('uses an externally-provided node_config URL when nothing is managed', () => {
-        const url =
-            'postgresql://deployer:deployer@elsewhere:5432/deployer'
+        const url = 'postgresql://deployer:deployer@elsewhere:5432/deployer'
         expect(
             resolveSetupDatabaseUrl({
                 managedUrl: '',

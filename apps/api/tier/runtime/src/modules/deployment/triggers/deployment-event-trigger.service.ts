@@ -21,7 +21,7 @@ export type DeploymentEventTriggerResult =
 /**
  * Turns a provider event into a deployment, acting as the SYSTEM.
  *
- * Asks the registry which source owns the event and what input it produces, then queues it
+ * Asks the registry which source owns the event and what inputs it produces, then queues each
  * through `DeploymentService.triggerDeploymentAsSystem` — the same path the API uses, minus
  * the user-membership check a webhook cannot satisfy. The acting system component is read from
  * `CurrentActor`, which the request boundary fills from the verified system-actor claim.
@@ -74,7 +74,7 @@ export class DeploymentEventTriggerService extends Context.Service<
                         reason: `no_trigger_source:${event.provider}/${event.eventName}`,
                     }
                 }
-                if (resolution.input === null) {
+                if (resolution.inputs.length === 0) {
                     return {
                         dispatched: false as const,
                         sourceId: resolution.sourceId,
@@ -83,20 +83,34 @@ export class DeploymentEventTriggerService extends Context.Service<
                     }
                 }
 
-                const input = resolution.input
-                const deployment =
-                    yield* deploymentService.triggerDeploymentAsSystem(
-                        input,
-                        actor.id
+                // One event can name several services (a monorepo linked to one repository):
+                // queue each through the SAME system path. The answer carries the first
+                // deployment id — the webhook ack needs one — while every id is logged.
+                let firstDeploymentId: string | null = null
+                for (const input of resolution.inputs) {
+                    const deployment =
+                        yield* deploymentService.triggerDeploymentAsSystem(
+                            input,
+                            actor.id
+                        )
+                    firstDeploymentId ??= deployment.id
+                    yield* Effect.logInfo(
+                        `Deployment ${deployment.id} queued by system actor '${actor.id}' ` +
+                            `(delivery=${deliveryId ?? 'none'}, trigger=${resolution.sourceId}, service=${input.serviceId})`
                     )
-                yield* Effect.logInfo(
-                    `Deployment ${deployment.id} queued by system actor '${actor.id}' ` +
-                        `(delivery=${deliveryId ?? 'none'}, trigger=${resolution.sourceId}, service=${input.serviceId})`
-                )
+                }
+                if (firstDeploymentId === null) {
+                    return {
+                        dispatched: false as const,
+                        sourceId: resolution.sourceId,
+                        deploymentId: null,
+                        reason: `no_deployment_queued:${resolution.sourceId}`,
+                    }
+                }
                 return {
                     dispatched: true as const,
                     sourceId: resolution.sourceId,
-                    deploymentId: deployment.id,
+                    deploymentId: firstDeploymentId,
                     reason: null,
                 }
             })

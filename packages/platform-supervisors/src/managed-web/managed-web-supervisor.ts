@@ -188,7 +188,7 @@ export function makeManagedWebSupervisor({
         // SEC-020: no fallback secret. A console signed with a literal everyone can read would accept
         // forged sessions, so an absent platform secret is a refused start with a named cause.
         const authSecret = config.authSecret()
-        if (authSecret === null || authSecret === '') {
+        if (authSecret === undefined || authSecret === '') {
             return yield* Effect.fail(
                 new Error(
                     'managed web cannot start: the node has no platform secret yet (it is generated on first boot and shared by the join)'

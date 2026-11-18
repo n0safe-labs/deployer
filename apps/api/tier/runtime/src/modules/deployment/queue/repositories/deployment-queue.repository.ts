@@ -7,6 +7,7 @@ import {
     eq,
     gte,
     inArray,
+    lt,
     lte,
     sql,
     type SQL,
@@ -142,6 +143,15 @@ export type DeploymentQueueRepositoryShape = {
     readonly reapExpiredLeases: (
         now?: Date
     ) => Effect.Effect<DeploymentQueueJob[], DbError>
+    /**
+     * DEPLOY-022: delete finished (`succeeded`/`failed`/`cancelled`) jobs created before `cutoff`, at most
+     * `limit` per call. Retention is by creation time so the `(status, created_at)` index serves the scan;
+     * returns how many rows it removed.
+     */
+    readonly pruneTerminal: (
+        cutoff: Date,
+        limit: number
+    ) => Effect.Effect<number, DbError>
     readonly findById: (
         jobId: string
     ) => Effect.Effect<DeploymentQueueJob | null, DbError>
@@ -515,6 +525,40 @@ export class DeploymentQueueRepositoryImpl implements DeploymentQueueRepositoryS
                 )
                 .returning()
             return rows.map(toQueueJob)
+        })
+    }
+
+    pruneTerminal(
+        cutoff: Date,
+        limit: number
+    ): ReturnType<DeploymentQueueRepositoryShape['pruneTerminal']> {
+        const { use } = this.database
+        return use(async (db) => {
+            const stale = await db
+                .select({ id: deploymentQueueJobs.id })
+                .from(deploymentQueueJobs)
+                .where(
+                    and(
+                        inArray(deploymentQueueJobs.status, [
+                            'succeeded',
+                            'failed',
+                            'cancelled',
+                        ]),
+                        lt(deploymentQueueJobs.createdAt, cutoff)
+                    )
+                )
+                .limit(limit)
+            if (stale.length === 0) return 0
+            const deleted = await db
+                .delete(deploymentQueueJobs)
+                .where(
+                    inArray(
+                        deploymentQueueJobs.id,
+                        stale.map((row) => row.id)
+                    )
+                )
+                .returning({ id: deploymentQueueJobs.id })
+            return deleted.length
         })
     }
 

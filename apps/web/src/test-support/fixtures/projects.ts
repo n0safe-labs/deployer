@@ -221,6 +221,18 @@ export const projectsFixtures: FixtureMap = {
             }),
         ]),
     },
+    useServiceDirectory: {
+        empty: listOf([]),
+        populated: listOf([
+            service(),
+            service({
+                id: SERVICE_ID_2,
+                name: 'worker',
+                type: 'worker',
+                isActive: false,
+            }),
+        ]),
+    },
     useService: { empty: service(), populated: service() },
     useDeploymentList: {
         empty: listOf([]),

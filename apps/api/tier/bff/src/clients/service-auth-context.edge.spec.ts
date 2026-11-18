@@ -100,16 +100,18 @@ describe('serviceAuthContextEdge', () => {
         )
 
         // `next()` runs after the async lookup, so wait for it.
-        await vi.waitFor(() => expect(seen).toHaveLength(1))
+        await vi.waitFor(() => {
+            expect(seen).toHaveLength(1)
+        })
         expect(resolveSession).toHaveBeenCalledOnce()
 
         const claim = seen[0]?.claimFor?.('project')
-        expect(claim).toBeDefined()
+        if (claim === undefined) throw new Error('the edge minted no claim')
         const replay: ClaimReplayGuard = {
             claim: () => Promise.resolve(true),
         }
         expect(
-            await verifyClaim(claim!, {
+            await verifyClaim(claim, {
                 audience: 'project',
                 publicKey: key.publicKey,
                 replay,
@@ -124,14 +126,19 @@ describe('serviceAuthContextEdge', () => {
 
     it('proceeds anonymously when the session lookup fails, rather than failing the request', async () => {
         const key = claimKeyPairFromSecret('edge-spec-secret')
-        const next = vi.fn(() => currentServiceAuth())
+        const seen: ReturnType<typeof currentServiceAuth>[] = []
+        const next = vi.fn(() => {
+            seen.push(currentServiceAuth())
+        })
 
         handler({
             resolveSession: () => Promise.reject(new Error('db down')),
             claimKey: key,
         })(requestWith({ cookie: 'session=abc' }), {} as Response, next)
 
-        await vi.waitFor(() => expect(next).toHaveBeenCalledOnce())
-        expect(next.mock.results[0]?.value?.claimFor).toBeUndefined()
+        await vi.waitFor(() => {
+            expect(next).toHaveBeenCalledOnce()
+        })
+        expect(seen[0]?.claimFor).toBeUndefined()
     })
 })

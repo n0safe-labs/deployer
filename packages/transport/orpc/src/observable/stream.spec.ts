@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest'
-import { Effect, Fiber, Stream } from 'effect'
 import { eventIterator, oc } from '@orpc/contract'
+import { Effect, Fiber, Stream } from 'effect'
+import { describe, expect, it } from 'vitest'
 import * as z from 'zod'
 
 import {
@@ -33,6 +33,7 @@ describe('streamed()', () => {
     it('accepts an AsyncIterable, so a caller may pass the wire form directly', () => {
         const schema = streamed(chunk)
         const iterable = (async function* () {
+            await Promise.resolve()
             yield { id: 'a' }
         })()
 
@@ -55,6 +56,7 @@ describe('streamed()', () => {
 describe('streamFromAsyncIterable', () => {
     it('turns an async iterable into a Stream that emits in order', async () => {
         const iterable = (async function* () {
+            await Promise.resolve()
             yield 1
             yield 2
             yield 3
@@ -70,6 +72,7 @@ describe('streamFromAsyncIterable', () => {
 
     it('converts a thrown transport error into the caller-chosen error type', async () => {
         const iterable = (async function* () {
+            await Promise.resolve()
             yield 1
             throw new Error('socket closed')
         })()

@@ -39,7 +39,11 @@ export type {
     PushedImage,
     ImagePruneResult,
 } from './engine/images/images'
-export { splitImageReference } from './engine/images/images'
+export {
+    splitImageReference,
+    imageDigestOf,
+    imageDigestFromReference,
+} from './engine/images/images'
 export {
     findRegistryCredential,
     imageRegistryHost,

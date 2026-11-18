@@ -5,6 +5,7 @@ import { Save } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 
+import { SERVICE_PROVIDER_TYPES } from '@deployer/contracts-common'
 import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import {
@@ -261,6 +262,15 @@ export function DashboardServiceConfigurationProviderView() {
 
     const currentProvider = providers.find((p) => p.id === service.providerId)
     const currentBuilder = builders.find((b) => b.id === service.builderId)
+    /**
+     * The served catalog describes deploy SOURCE kinds (`github`, `gitlab`, `upload`, `custom`); a
+     * saved service stores a SERVICE provider id (`SERVICE_PROVIDER_TYPES`). Only the intersection can
+     * be persisted here — an uploaded bundle is per-deployment work product and a prebuilt image is a
+     * service kind, so neither is a provider this form may write.
+     */
+    const selectableProviders = providers.filter((p) =>
+        (SERVICE_PROVIDER_TYPES as readonly string[]).includes(p.id)
+    )
 
     return (
         <div className="space-y-6">
@@ -353,7 +363,7 @@ export function DashboardServiceConfigurationProviderView() {
                                         <SelectValue placeholder="Select a provider" />
                                     </SelectTrigger>
                                     <SelectContent>
-                                        {providers.map((p) => (
+                                        {selectableProviders.map((p) => (
                                             <SelectItem key={p.id} value={p.id}>
                                                 <span>
                                                     {p.name}{' '}
@@ -584,4 +594,3 @@ export function DashboardServiceConfigurationProviderView() {
         </div>
     )
 }
-

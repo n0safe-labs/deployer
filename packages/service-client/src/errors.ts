@@ -21,7 +21,10 @@ export class ServiceUnreachable extends domainError(
  * time. That maps to the `BAD_GATEWAY` code every contract declares (502), so a slow service cannot surface as a 500 the
  * way an untyped timeout would.
  */
-export class ServiceTimeout extends domainError('ServiceTimeout', 'bad_gateway')<{
+export class ServiceTimeout extends domainError(
+    'ServiceTimeout',
+    'bad_gateway'
+)<{
     readonly service: string
     readonly origin: string
     readonly timeoutMs: number

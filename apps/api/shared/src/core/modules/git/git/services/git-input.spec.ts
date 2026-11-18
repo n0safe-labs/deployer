@@ -13,9 +13,21 @@ import { assertGitRef, assertRepositoryUrl } from './git-input'
 
 import type { GitServiceShape } from './git.service'
 
-const { raw, simpleGit } = vi.hoisted(() => {
-    const raw = vi.fn(() => Promise.resolve(''))
-    return { raw, simpleGit: vi.fn(() => ({ raw })) }
+const { raw, env, simpleGit } = vi.hoisted(() => {
+    const raw = vi.fn((_args: string[]) => Promise.resolve(''))
+    const env = vi.fn()
+    const simpleGit = vi.fn(() => {
+        const session: {
+            raw: typeof raw
+            env: (value: unknown) => unknown
+        } = { raw, env: () => session }
+        session.env = (value: unknown) => {
+            env(value)
+            return session
+        }
+        return session
+    })
+    return { raw, env, simpleGit }
 })
 
 vi.mock('simple-git', () => ({ simpleGit }))
@@ -23,9 +35,10 @@ vi.mock('simple-git', () => ({ simpleGit }))
 const { GitService } = await import('./git.service')
 
 /**
- * DEPLOY-030: branch/commit and repository URL reach a `git` argv. A value starting with `-`
+ * DEPLOY-028/030: branch/commit and repository URL reach a `git` argv. A value starting with `-`
  * becomes an OPTION (`--upload-pack=<program>` runs it), so both are rejected at the module
- * boundary, and the surviving argv carries `--` before the positional arguments.
+ * boundary; the credential travels in the child environment (never an argument) and a commit or
+ * `refs/pull/N/head` is FETCHED rather than handed to `clone --branch` (DEPLOY-029).
  */
 describe('git input validation', () => {
     let root: string
@@ -100,7 +113,7 @@ describe('git input validation', () => {
         expect(assertRepositoryUrl(url)).toBe(url)
     })
 
-    it('rejects before spawning git and passes `--` before the positionals', async () => {
+    it('rejects before spawning git and fetches the named commit instead of a branch tip', async () => {
         await Effect.runPromise(
             service.cloneRepository({
                 url: 'https://github.com/org/repo.git',
@@ -109,21 +122,18 @@ describe('git input validation', () => {
                 deploymentId: 'd1',
             })
         )
-        expect(raw.mock.calls[0]).toEqual([
-            [
-                'clone',
-                '--depth',
-                '1',
-                '--branch',
-                'feature/x',
-                '--',
-                'https://github.com/org/repo.git',
-                expect.stringContaining('deployment-d1'),
-            ],
+        const argv = raw.mock.calls.map((call) => call[0])
+        expect(argv[0]).toEqual(['init'])
+        expect(argv[1]).toEqual([
+            'remote',
+            'add',
+            'origin',
+            'https://github.com/org/repo.git',
         ])
-        expect(raw.mock.calls[1]).toEqual([
-            ['checkout', '--detach', 'v1.2.3', '--'],
-        ])
+        // DEPLOY-029: `clone --branch` cannot reach a commit; the sha is the ref that is fetched.
+        expect(argv[2]).toEqual(['fetch', '--depth', '1', 'origin', 'v1.2.3'])
+        expect(argv[3]).toEqual(['checkout', '--detach', 'v1.2.3'])
+        expect(argv.join(' ')).not.toContain('--branch')
 
         raw.mockClear()
         await expect(
@@ -138,6 +148,71 @@ describe('git input validation', () => {
             )
         ).resolves.toBeInstanceOf(GitInputInvalid)
         expect(raw).not.toHaveBeenCalled()
+    })
+
+    it('fetches a PR head as a ref, and detects the default branch when no ref is named', async () => {
+        await Effect.runPromise(
+            service.cloneRepository({
+                url: 'https://github.com/org/repo.git',
+                branch: 'refs/pull/42/head',
+                deploymentId: 'd3',
+            })
+        )
+        // A PR ref is a fetchable ref, not a `--branch` name.
+        expect(raw.mock.calls.map((call) => call[0])).toEqual([
+            ['init'],
+            ['remote', 'add', 'origin', 'https://github.com/org/repo.git'],
+            ['fetch', '--depth', '1', 'origin', 'refs/pull/42/head'],
+            ['checkout', '--detach', 'FETCH_HEAD'],
+        ])
+
+        raw.mockClear()
+        raw.mockResolvedValue('ref: refs/heads/trunk\tHEAD\nabc123\tHEAD\n')
+        await Effect.runPromise(
+            service.cloneRepository({
+                url: 'https://github.com/org/repo.git',
+                deploymentId: 'd4',
+            })
+        )
+        expect(raw.mock.calls[0]?.[0]).toEqual([
+            'ls-remote',
+            '--symref',
+            '--',
+            'https://github.com/org/repo.git',
+        ])
+        expect(raw.mock.calls[3]?.[0]).toEqual([
+            'fetch',
+            '--depth',
+            '1',
+            'origin',
+            'trunk',
+        ])
+    })
+
+    it('passes the credential in the environment, never in the argv or the URL', async () => {
+        const token = 'ghs_supersecretinstallationtoken'
+        await Effect.runPromise(
+            service.cloneRepository({
+                url: 'https://github.com/org/repo.git',
+                branch: 'main',
+                deploymentId: 'd5',
+                credential: { kind: 'token', token },
+            })
+        )
+        const argv = raw.mock.calls.map((call) => call[0].join(' ')).join(' ')
+        expect(argv).not.toContain(token)
+        expect(argv).not.toContain('http.extraHeader')
+
+        expect(env).toHaveBeenCalledWith(
+            expect.objectContaining({
+                GIT_CONFIG_COUNT: '1',
+                GIT_CONFIG_KEY_0: 'http.extraHeader',
+                GIT_CONFIG_VALUE_0: expect.stringContaining(
+                    'AUTHORIZATION: basic '
+                ),
+            })
+        )
+        expect(JSON.stringify(env.mock.calls)).not.toContain(token)
     })
 
     it('reports an unsupported URL as "not reachable" from validateRepository', async () => {

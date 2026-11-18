@@ -120,6 +120,9 @@ export function mergeServiceConfig(
             maxSuccessfulDeployments:
                 own.deploymentRetention?.maxSuccessfulDeployments ??
                 base.deploymentRetention?.maxSuccessfulDeployments,
+            maxImages:
+                own.deploymentRetention?.maxImages ??
+                base.deploymentRetention?.maxImages,
             keepArtifacts:
                 own.deploymentRetention?.keepArtifacts ??
                 base.deploymentRetention?.keepArtifacts,
@@ -154,7 +157,7 @@ function pickHealth<T extends number | string | null>(
     // the inherited value, but KEEP the default when there is nothing to
     // inherit — a root service (no parent) must still show its actual defaults.
     if (isDefaultHealthCheckValue(field, ownValue)) {
-        return inherited !== null ? inherited : ownValue
+        return inherited ?? ownValue
     }
     return ownValue
 }

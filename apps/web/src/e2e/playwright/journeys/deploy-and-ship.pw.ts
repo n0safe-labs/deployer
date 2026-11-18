@@ -50,7 +50,10 @@ test.describe('J2 deploy and ship @J2 @pr', () => {
         request,
     }) => {
         const session = await adminSession()
-        const repo = await ensureGiteaRepo('hello-http', defaultFixtureFiles('v1'))
+        const repo = await ensureGiteaRepo(
+            'hello-http',
+            defaultFixtureFiles('v1')
+        )
         const project = await createProject(session, 'shop')
         const service = await createServiceFromRepo(session, {
             projectId: project.id,
@@ -58,7 +61,9 @@ test.describe('J2 deploy and ship @J2 @pr', () => {
             cloneUrl: repo.cloneUrl,
         })
 
-        const first = await triggerDeployment(session, { serviceId: service.id })
+        const first = await triggerDeployment(session, {
+            serviceId: service.id,
+        })
         const firstDone = await waitForDeployment(session, first.id)
 
         // Acceptance 4: the run is real, not a fallback image.
@@ -72,7 +77,11 @@ test.describe('J2 deploy and ship @J2 @pr', () => {
             firstDone.domainUrl,
             'a successful deployment must expose a routed URL (JRN-028/DEPLOY-068)'
         ).toBeTruthy()
-        const page = await request.get(httpURL(firstDone.domainUrl as string))
+        const firstUrl = firstDone.domainUrl
+        if (firstUrl === null || firstUrl === undefined) {
+            throw new Error('no routed URL after deploy')
+        }
+        const page = await request.get(httpURL(firstUrl))
         expect(page.status()).toBe(200)
         expect(await page.text()).toContain('hello v1')
 
@@ -84,18 +93,24 @@ test.describe('J2 deploy and ship @J2 @pr', () => {
             'an env value must never be returned in plaintext (PROJ-021)'
         ).not.toContain('"hi"')
 
-        const second = await triggerDeployment(session, { serviceId: service.id })
+        const second = await triggerDeployment(session, {
+            serviceId: service.id,
+        })
         const secondDone = await waitForDeployment(session, second.id)
         expect(secondDone.status).toBe('success')
 
         // ── rollback restores the earlier run ──────────────────────────────
-        const rows = (await listDeployments(session, {
-            serviceId: service.id,
-            limit: 50,
-        })).filter((row) => row.status === 'success')
+        const rows = (
+            await listDeployments(session, {
+                serviceId: service.id,
+                limit: 50,
+            })
+        ).filter((row) => row.status === 'success')
         expect(rows.length).toBeGreaterThanOrEqual(2)
-        const newest = rows[0]!
-        const previous = rows[1]!
+        const [newest, previous] = rows
+        if (newest === undefined || previous === undefined) {
+            throw new Error('expected two successful deployments')
+        }
         await rollbackDeployment(session, newest.id, previous.id)
         const restored = await waitForDeployment(session, newest.id)
         expect(restored.status).toBe('success')
@@ -103,9 +118,11 @@ test.describe('J2 deploy and ship @J2 @pr', () => {
             restored.containerName,
             'a rollback must run a container, not just flip a row (DEPLOY-074)'
         ).toBeTruthy()
-        const restoredPage = await request.get(
-            httpURL(previous.domainUrl as string)
-        )
+        const previousUrl = previous.domainUrl
+        if (previousUrl === null || previousUrl === undefined) {
+            throw new Error('the earlier deployment has no routed URL')
+        }
+        const restoredPage = await request.get(httpURL(previousUrl))
         expect(await restoredPage.text()).toContain('hello v1')
     })
 
@@ -132,21 +149,21 @@ test.describe('J2 deploy and ship @J2 @pr', () => {
         expect(JSON.stringify(done)).toMatch(/Dockerfile/i)
     })
 
-    test('a push deploys the new commit without a click', async () => {
+    test('a push deploys the new commit without a click', () => {
         test.skip(
             true,
             'Blocked by JRN-042/DEPLOY-093/095: push deploys arrive through the provider webhook, and the only supported hook is a GitHub App whose manifest flow needs a reachable public URL. Gitea is not a provider, so the fixture repository cannot trigger a deploy on its own. The Gitea fixture (repo + commit over HTTP) is exercised by the deploy test above.'
         )
     })
 
-    test('a bad webhook signature and a replayed delivery are refused', async () => {
+    test('a bad webhook signature and a replayed delivery are refused', () => {
         test.skip(
             true,
             'Blocked by JRN-042/DEPLOY-095: POST /webhooks/github verifies x-hub-signature-256 against a registered GitHub App’s secret; with no app there is no secret to sign (or mis-sign) with.'
         )
     })
 
-    test('a PR gets its own preview URL and closing it removes the route', async () => {
+    test('a PR gets its own preview URL and closing it removes the route', () => {
         test.skip(
             true,
             'Blocked by JRN-042/DEPLOY-103: previews are driven by GitHub pull_request deliveries, so they need the same registered GitHub App.'

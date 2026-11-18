@@ -114,9 +114,8 @@ export async function writeNodeRecord(
     patch: Partial<NodeRecordConfig>,
     options: NodeRecordOptions = {}
 ): Promise<NodeRecord | null> {
-    return callAgent(
-        { door: 'admin', ...options },
-        (client) => client.node.configure(patch)
+    return callAgent({ door: 'admin', ...options }, (client) =>
+        client.node.configure(patch)
     )
 }
 

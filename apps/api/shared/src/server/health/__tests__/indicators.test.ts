@@ -172,7 +172,7 @@ describe('RedisHealthIndicator', () => {
             'MANAGED_REDIS_PORT',
             'MANAGED_REDIS_PASSWORD',
         ]) {
-            delete process.env[key]
+            Reflect.deleteProperty(process.env, key)
         }
     }
 

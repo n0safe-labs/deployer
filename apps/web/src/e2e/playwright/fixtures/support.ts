@@ -11,7 +11,7 @@
  */
 import { execFileSync, spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { dirname, join } from "node:path"
+import { dirname, join } from 'node:path'
 
 import { HOST_ADDRESS, SUPPORT_SERVICES, waitForHealth } from './stack'
 
@@ -28,14 +28,14 @@ const { E2E_SKIP_SUPPORT, E2E_SUPPORT_COMPOSE } = process.env
 /* eslint-enable turbo/no-undeclared-env-vars */
 
 export const SUPPORT_COMPOSE =
-    E2E_SUPPORT_COMPOSE ?? join(REPO_ROOT, 'playwright/support/docker-compose.e2e.yml')
+    E2E_SUPPORT_COMPOSE ??
+    join(REPO_ROOT, 'playwright/support/docker-compose.e2e.yml')
 
 function compose(args: string[]): void {
-    execFileSync(
-        'docker',
-        ['compose', '-f', SUPPORT_COMPOSE, ...args],
-        { stdio: 'inherit', cwd: REPO_ROOT }
-    )
+    execFileSync('docker', ['compose', '-f', SUPPORT_COMPOSE, ...args], {
+        stdio: 'inherit',
+        cwd: REPO_ROOT,
+    })
 }
 
 let supportReady = false
@@ -83,13 +83,15 @@ async function checkSupport(): Promise<void> {
 
 /** Start a host-side bun process once; reuse one that is already answering. */
 async function ensureProcess(
-    name: string,
+    _name: string,
     script: string,
     healthURLs: string[],
     args: string[]
 ): Promise<void> {
     try {
-        await Promise.all(healthURLs.map((url) => waitForHealth(url, { timeoutMs: 500 })))
+        await Promise.all(
+            healthURLs.map((url) => waitForHealth(url, { timeoutMs: 500 }))
+        )
         return
     } catch {
         // Not up yet — fall through and start it.
@@ -100,8 +102,9 @@ async function ensureProcess(
         stdio: 'ignore',
     })
     child.unref()
-    await Promise.all(healthURLs.map((url) => waitForHealth(url, { timeoutMs: 15_000 })))
-    void name
+    await Promise.all(
+        healthURLs.map((url) => waitForHealth(url, { timeoutMs: 15_000 }))
+    )
 }
 
 /* ── Gitea ─────────────────────────────────────────────────────────────── */
@@ -123,13 +126,14 @@ function basicAuth(): string {
 }
 
 async function gitea<T>(path: string, init: RequestInit = {}): Promise<T> {
+    const headers = new Headers(init.headers)
+    if (!headers.has('authorization')) headers.set('authorization', basicAuth())
+    if (init.body !== undefined && !headers.has('content-type')) {
+        headers.set('content-type', 'application/json')
+    }
     const response = await fetch(`${SUPPORT_SERVICES.gitea}/api/v1${path}`, {
         ...init,
-        headers: {
-            authorization: basicAuth(),
-            ...(init.body === undefined ? {} : { 'content-type': 'application/json' }),
-            ...init.headers,
-        },
+        headers,
     })
     if (!response.ok) {
         throw new Error(
@@ -212,10 +216,9 @@ export async function putFile(
     message = `e2e: write ${path}`
 ): Promise<void> {
     const repoPath = `/repos/${GITEA_USER}/${repo}/contents/${path}`
-    const current = await fetch(
-        `${SUPPORT_SERVICES.gitea}/api/v1${repoPath}`,
-        { headers: { authorization: basicAuth() } }
-    )
+    const current = await fetch(`${SUPPORT_SERVICES.gitea}/api/v1${repoPath}`, {
+        headers: { authorization: basicAuth() },
+    })
     const sha =
         current.status === 200
             ? ((await current.json()) as { sha: string }).sha
@@ -269,7 +272,7 @@ export async function createGiteaHook(
 
 export interface MailpitMessage {
     ID: string
-    To: Array<{ Address: string }>
+    To: { Address: string }[]
     Subject: string
     Snippet: string
 }

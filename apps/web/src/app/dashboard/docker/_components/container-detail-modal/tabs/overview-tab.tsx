@@ -180,7 +180,7 @@ export function DockerContainerOverviewTab({
                             <p>RX total</p>
                             <p className="font-semibold">
                                 {hasSamples
-                                    ? `${Math.round(metricSummary.rxTotal)} KB`
+                                    ? `${String(Math.round(metricSummary.rxTotal))} KB`
                                     : '—'}
                             </p>
                         </div>
@@ -188,7 +188,7 @@ export function DockerContainerOverviewTab({
                             <p>TX total</p>
                             <p className="font-semibold">
                                 {hasSamples
-                                    ? `${Math.round(metricSummary.txTotal)} KB`
+                                    ? `${String(Math.round(metricSummary.txTotal))} KB`
                                     : '—'}
                             </p>
                         </div>
@@ -256,65 +256,67 @@ export function DockerContainerOverviewTab({
                 {!hasSamples ? (
                     <p className="text-muted-foreground border border-dashed p-4 text-xs">
                         No metrics sample has arrived for this container yet.
-                        The chart fills in from the engine&apos;s live
-                        `metrics` events; nothing is estimated.
+                        The chart fills in from the engine&apos;s live `metrics`
+                        events; nothing is estimated.
                     </p>
                 ) : null}
 
                 {hasSamples ? (
-                <ChartContainer
-                    config={overviewChartConfig}
-                    className="aspect-auto h-56 w-full"
-                >
-                    <LineChart
-                        data={metricChartData}
-                        margin={{ left: 8, right: 8, top: 8, bottom: 8 }}
+                    <ChartContainer
+                        config={overviewChartConfig}
+                        className="aspect-auto h-56 w-full"
                     >
-                        <CartesianGrid vertical={false} />
-                        <XAxis
-                            dataKey="tick"
-                            tickLine={false}
-                            axisLine={false}
-                            minTickGap={24}
-                            tickFormatter={(
-                                value: string | number,
-                                index: number
-                            ) => (index % 4 === 0 ? String(value) : '')}
-                        />
-                        <YAxis
-                            domain={[0, 100]}
-                            tickLine={false}
-                            axisLine={false}
-                            tickFormatter={(value: string | number) =>
-                                `${String(value)}%`
-                            }
-                            width={36}
-                        />
-                        <ChartTooltip
-                            cursor={false}
-                            content={<ChartTooltipContent indicator="line" />}
-                        />
-                        <ChartLegend content={<ChartLegendContent />} />
-                        <Line
-                            type="monotone"
-                            dataKey="cpu"
-                            stroke="var(--color-cpu)"
-                            strokeWidth={2}
-                            dot={false}
-                            activeDot={{ r: 4 }}
-                            isAnimationActive={false}
-                        />
-                        <Line
-                            type="monotone"
-                            dataKey="memory"
-                            stroke="var(--color-memory)"
-                            strokeWidth={2}
-                            dot={false}
-                            activeDot={{ r: 4 }}
-                            isAnimationActive={false}
-                        />
-                    </LineChart>
-                </ChartContainer>
+                        <LineChart
+                            data={metricChartData}
+                            margin={{ left: 8, right: 8, top: 8, bottom: 8 }}
+                        >
+                            <CartesianGrid vertical={false} />
+                            <XAxis
+                                dataKey="tick"
+                                tickLine={false}
+                                axisLine={false}
+                                minTickGap={24}
+                                tickFormatter={(
+                                    value: string | number,
+                                    index: number
+                                ) => (index % 4 === 0 ? String(value) : '')}
+                            />
+                            <YAxis
+                                domain={[0, 100]}
+                                tickLine={false}
+                                axisLine={false}
+                                tickFormatter={(value: string | number) =>
+                                    `${String(value)}%`
+                                }
+                                width={36}
+                            />
+                            <ChartTooltip
+                                cursor={false}
+                                content={
+                                    <ChartTooltipContent indicator="line" />
+                                }
+                            />
+                            <ChartLegend content={<ChartLegendContent />} />
+                            <Line
+                                type="monotone"
+                                dataKey="cpu"
+                                stroke="var(--color-cpu)"
+                                strokeWidth={2}
+                                dot={false}
+                                activeDot={{ r: 4 }}
+                                isAnimationActive={false}
+                            />
+                            <Line
+                                type="monotone"
+                                dataKey="memory"
+                                stroke="var(--color-memory)"
+                                strokeWidth={2}
+                                dot={false}
+                                activeDot={{ r: 4 }}
+                                isAnimationActive={false}
+                            />
+                        </LineChart>
+                    </ChartContainer>
                 ) : null}
             </div>
 

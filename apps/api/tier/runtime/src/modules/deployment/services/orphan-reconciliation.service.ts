@@ -35,9 +35,9 @@ export type OrphanReconciliationResult = {
 }
 
 export type OrphanReconciliationShape = {
-    readonly reconcile: (
-        options?: { dryRun?: boolean }
-    ) => Effect.Effect<
+    readonly reconcile: (options?: {
+        dryRun?: boolean
+    }) => Effect.Effect<
         OrphanReconciliationResult,
         unknown,
         DeploymentRepositoryPort | DockerEngine
@@ -111,7 +111,9 @@ export class OrphanReconciliationService extends Context.Service<
                     )
                 )
                 const orphans = selectOrphans(candidates, known)
-                const orphanNames = new Set(orphans.map((orphan) => orphan.name))
+                const orphanNames = new Set(
+                    orphans.map((orphan) => orphan.name)
+                )
                 const orphanedContainers = containers
                     .filter((container) => orphanNames.has(container.name))
                     .map((container) => container.name)

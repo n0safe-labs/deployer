@@ -70,8 +70,7 @@ export class DoorImage extends Context.Service<
 >()('node-agent/DoorImage') {
     static readonly live = class DoorImageImpl {
         image = resolveDoorImage({
-            NODE_AGENT_DOOR_IMAGE:
-                process.env.NODE_AGENT_DOOR_IMAGE || undefined,
+            NODE_AGENT_DOOR_IMAGE: process.env.NODE_AGENT_DOOR_IMAGE,
         })
     }
 }

@@ -140,7 +140,9 @@ describe('UserService', () => {
                                     ? {
                                           name,
                                           rank: platformRoleRank(name),
-                                          permissions: [...capabilitiesOfRole(name)],
+                                          permissions: [
+                                              ...capabilitiesOfRole(name),
+                                          ],
                                       }
                                     : null
                             ),
@@ -276,7 +278,9 @@ describe('UserService', () => {
                                 ? {
                                       name,
                                       rank: platformRoleRank(name),
-                                      permissions: [...capabilitiesOfRole(name)],
+                                      permissions: [
+                                          ...capabilitiesOfRole(name),
+                                      ],
                                   }
                                 : null
                         ),
@@ -384,7 +388,9 @@ describe('UserService', () => {
                                 ? {
                                       name,
                                       rank: platformRoleRank(name),
-                                      permissions: [...capabilitiesOfRole(name)],
+                                      permissions: [
+                                          ...capabilitiesOfRole(name),
+                                      ],
                                   }
                                 : null
                         ),
@@ -431,7 +437,9 @@ describe('UserService', () => {
                                     ? {
                                           name,
                                           rank: platformRoleRank(name),
-                                          permissions: [...capabilitiesOfRole(name)],
+                                          permissions: [
+                                              ...capabilitiesOfRole(name),
+                                          ],
                                       }
                                     : null
                             ),
@@ -476,7 +484,9 @@ describe('UserService', () => {
                                     ? {
                                           name,
                                           rank: platformRoleRank(name),
-                                          permissions: [...capabilitiesOfRole(name)],
+                                          permissions: [
+                                              ...capabilitiesOfRole(name),
+                                          ],
                                       }
                                     : null
                             ),
@@ -524,7 +534,9 @@ describe('UserService', () => {
                                     ? {
                                           name,
                                           rank: platformRoleRank(name),
-                                          permissions: [...capabilitiesOfRole(name)],
+                                          permissions: [
+                                              ...capabilitiesOfRole(name),
+                                          ],
                                       }
                                     : null
                             ),
@@ -566,7 +578,9 @@ describe('UserService', () => {
                                 ? {
                                       name,
                                       rank: platformRoleRank(name),
-                                      permissions: [...capabilitiesOfRole(name)],
+                                      permissions: [
+                                          ...capabilitiesOfRole(name),
+                                      ],
                                   }
                                 : null
                         ),
@@ -618,7 +632,9 @@ describe('UserService', () => {
                                     ? {
                                           name,
                                           rank: platformRoleRank(name),
-                                          permissions: [...capabilitiesOfRole(name)],
+                                          permissions: [
+                                              ...capabilitiesOfRole(name),
+                                          ],
                                       }
                                     : null
                             ),
@@ -641,7 +657,7 @@ describe('UserService', () => {
             const query = {
                 limit: 10,
                 offset: 0,
-                sortField: 'createdAt',
+                sortBy: 'createdAt',
                 sortDirection: 'desc',
                 filter: {},
             } as const
@@ -664,7 +680,7 @@ describe('UserService', () => {
                 service.list(admin, {
                     limit: 10,
                     offset: 20,
-                    sortField: 'name',
+                    sortBy: 'name',
                     sortDirection: 'asc',
                     filter: { name: { operator: 'like', value: 'Ad' } },
                 })
@@ -672,11 +688,11 @@ describe('UserService', () => {
 
             expect(page.total).toBe(1)
             expect(repo.list).toHaveBeenCalledWith({
-                name: { operator: 'like', value: 'Ad' },
                 limit: 10,
                 offset: 20,
-                sortField: 'name',
+                sortBy: 'name',
                 sortDirection: 'asc',
+                filter: { name: { operator: 'like', value: 'Ad' } },
             })
         })
     })

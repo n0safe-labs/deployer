@@ -43,21 +43,23 @@ const rootModule = assertRequirementsMet(ProjectServiceModule)
 
 const gateUrl = process.env.ORCHESTRATOR_URL
 
-void (gateUrl === undefined
-    ? bootstrapApiServer({
-          rootModule,
-          port: PORT,
-          name: NAME,
-          dependencies: DEPENDENCIES.database,
-      })
-    : waitForGate({ baseUrl: gateUrl, service: 'project' }).then(() =>
-          bootstrapApiServer({
+void (
+    gateUrl === undefined
+        ? bootstrapApiServer({
               rootModule,
               port: PORT,
               name: NAME,
               dependencies: DEPENDENCIES.database,
           })
-      ))
+        : waitForGate({ baseUrl: gateUrl, service: 'project' }).then(() =>
+              bootstrapApiServer({
+                  rootModule,
+                  port: PORT,
+                  name: NAME,
+                  dependencies: DEPENDENCIES.database,
+              })
+          )
+)
     .then((app) => {
         // The port is bound and the dependencies are proven: take the service onto the mesh of its node, if it has an agent.
         const membership = joinServiceMeshOnNode({

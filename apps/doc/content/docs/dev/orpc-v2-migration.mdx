@@ -35,7 +35,7 @@ Three v2 renames still compile but change behaviour, so the compiler cannot catc
 - Link `clientInterceptors` → `transportInterceptors` (the handler-side `clientInterceptors` still exists).
 - `sendResponseInterceptors` was **removed** from the handler config. It is not on `ORPCModuleConfig`, and excess-property checking does not fire on that literal — so nothing flagged it. The equivalent is `interceptors`. Left unmigrated, every Nest `HttpException` and mesh domain error degraded to a generic 500.
 - `rootInterceptors` → `routingInterceptors`.
-</DocCallout>
+      </DocCallout>
 
 ## Transport plugins
 

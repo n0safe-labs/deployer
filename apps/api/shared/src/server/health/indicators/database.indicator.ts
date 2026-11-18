@@ -38,9 +38,7 @@ export class DatabaseHealthIndicator extends Context.Service<
     static readonly NAME = 'database'
 
     static readonly live = class DatabaseHealthIndicatorImpl implements HealthIndicatorShape {
-        constructor(
-            private readonly pool: Pool | null | undefined = undefined
-        ) {}
+        constructor(private readonly pool?: Pool | null | undefined) {}
 
         check(): Effect.Effect<IndicatorResult> {
             const name = DatabaseHealthIndicator.NAME

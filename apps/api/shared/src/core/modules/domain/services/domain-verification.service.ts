@@ -233,7 +233,9 @@ export class DomainVerificationService extends Context.Service<
                 const now = new Date()
                 // Only a definitive answer counts: an unanswered lookup proves nothing, and a
                 // success is not a miss.
-                const priorAttempts = verificationAttempts(projectDomain.metadata)
+                const priorAttempts = verificationAttempts(
+                    projectDomain.metadata
+                )
                 const attempts =
                     !verified && lookup.status !== 'unknown'
                         ? priorAttempts + 1

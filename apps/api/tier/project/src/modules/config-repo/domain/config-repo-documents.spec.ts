@@ -80,9 +80,9 @@ describe('config repository documents', () => {
         expect(composed.errors).toEqual([])
         expect(composed.organization?.name).toBe('acme')
         const storefront = composed.projects[0]
-        expect(storefront?.manifest.services.map((entry) => entry.name)).toEqual(
-            ['api']
-        )
+        expect(
+            storefront?.manifest.services.map((entry) => entry.name)
+        ).toEqual(['api'])
         // The org file is the LOWEST level and the project's own map overrides
         // it; `mergeConfigLevels` (the manifest's rule) does the actual merge.
         expect(storefront?.manifest.config.organization).toEqual({

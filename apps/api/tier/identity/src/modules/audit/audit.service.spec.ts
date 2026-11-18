@@ -121,7 +121,10 @@ describe('AuditService', () => {
             'id,createdAt,action,actorId,targetId,result,ip,userAgent,detail'
         )
         expect(result.csv).toContain(',success,')
-        expect(listAll).toHaveBeenCalledWith({ limit: 2, action: 'role-change' })
+        expect(listAll).toHaveBeenCalledWith({
+            limit: 2,
+            action: 'role-change',
+        })
     })
 
     it('never lets a failed append escape into the mutation it describes', async () => {

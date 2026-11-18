@@ -8,8 +8,8 @@ import {
 
 const templateOps = standard.zod(deploymentTemplateSchema, 'deploymentTemplate')
 
-// Build the list builder ONCE: the contract and the persistence spec below are
-// two views of this same declaration.
+// Build the list builder ONCE: the contract and the persistence map derive from
+// this same declaration.
 export const templateListQuery = createFilterConfig(templateOps)
     .withPagination({
         defaultLimit: 20,
@@ -24,11 +24,26 @@ export const templateListQuery = createFilterConfig(templateOps)
         }
     )
     .withFiltering({
-        id: deploymentTemplateSchema.shape.id,
-        kind: deploymentTemplateSchema.shape.kind,
-        scope: deploymentTemplateSchema.shape.scope,
-        status: deploymentTemplateSchema.shape.status,
-        isSystem: deploymentTemplateSchema.shape.isSystem,
+        id: {
+            schema: deploymentTemplateSchema.shape.id,
+            operators: ['eq', 'ne', 'in', 'notIn'] as const,
+        },
+        kind: {
+            schema: deploymentTemplateSchema.shape.kind,
+            operators: ['eq', 'ne', 'in', 'notIn'] as const,
+        },
+        scope: {
+            schema: deploymentTemplateSchema.shape.scope,
+            operators: ['eq', 'ne', 'in', 'notIn'] as const,
+        },
+        status: {
+            schema: deploymentTemplateSchema.shape.status,
+            operators: ['eq', 'ne', 'in', 'notIn'] as const,
+        },
+        isSystem: {
+            schema: deploymentTemplateSchema.shape.isSystem,
+            operators: ['eq', 'ne'] as const,
+        },
         key: {
             schema: deploymentTemplateSchema.shape.key,
             operators: ['eq', 'like', 'ilike'] as const,
@@ -53,9 +68,6 @@ export const templateListQuery = createFilterConfig(templateOps)
 
 // Reusable query configuration schemas
 export const templateListConfigSchemas = templateListQuery.buildConfig()
-
-// The DB side consumes this SAME spec (see TemplateStoreImpl.list).
-export const templateListSpec = templateListQuery.buildSpec()
 
 // Build the list contract
 export const templateListContract = templateOps

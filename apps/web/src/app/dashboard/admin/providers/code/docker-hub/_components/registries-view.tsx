@@ -215,7 +215,8 @@ export function RegistriesView() {
                                                     size="sm"
                                                     variant="outline"
                                                     disabled={
-                                                        testingId === registry.id
+                                                        testingId ===
+                                                        registry.id
                                                     }
                                                     onClick={() =>
                                                         void test(registry)
@@ -411,7 +412,11 @@ function RegistryDialog({
                     />
                     <TextField
                         id="reg-token"
-                        label={registry === null ? 'Token or password' : 'New token or password'}
+                        label={
+                            registry === null
+                                ? 'Token or password'
+                                : 'New token or password'
+                        }
                         secret
                         optional={registry !== null}
                         help={

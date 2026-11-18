@@ -80,7 +80,10 @@ describe('Service logs — Output tab', () => {
             useDockerDeploymentList: emptyPage(),
             // The view reads the service's deployments through the domain hook;
             // the global docker list is not what decides "never deployed".
-            useDeploymentList: { data: [], meta: { total: 0, limit: 100, offset: 0 } },
+            useDeploymentList: {
+                data: [],
+                meta: { total: 0, limit: 100, offset: 0 },
+            },
         }
 
         renderLogs()

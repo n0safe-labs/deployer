@@ -73,8 +73,7 @@ export function ChangeEmailCard() {
             </CardHeader>
             <CardContent className="space-y-3">
                 <p className="text-sm">
-                    Current:{' '}
-                    <span className="font-medium">{currentEmail}</span>
+                    Current: <span className="font-medium">{currentEmail}</span>
                 </p>
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
                     <div className="flex-1 space-y-2">

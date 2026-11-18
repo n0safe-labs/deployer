@@ -81,11 +81,7 @@ describe('node-scoped sealed secrets on real agents (NET-077)', () => {
     const sealedOf = async (agent: BootedAgent, id: string) =>
         run(adminClient(agent).node.sealedSecret({ id }))
 
-    const publish = async (
-        agent: BootedAgent,
-        id: string,
-        value: unknown
-    ) => {
+    const publish = async (agent: BootedAgent, id: string, value: unknown) => {
         await run(
             adminClient(agent).roster.setting({
                 key: sealedSecretSettingKey(id),

@@ -206,8 +206,8 @@ function ImportDialog({
                         <Alert variant="destructive">
                             <AlertTitle>
                                 {parsed.errors.length} line
-                                {parsed.errors.length === 1 ? '' : 's'} could not
-                                be read
+                                {parsed.errors.length === 1 ? '' : 's'} could
+                                not be read
                             </AlertTitle>
                             <AlertDescription>
                                 <p className="mb-1">
@@ -230,9 +230,11 @@ function ImportDialog({
                         <div className="text-muted-foreground text-xs">
                             <p>
                                 {parsed.entries.length} key
-                                {parsed.entries.length === 1 ? '' : 's'} parsed:{' '}
-                                {merged.added} new, {merged.changed} changed,{' '}
-                                {merged.unchanged} unchanged.
+                                {parsed.entries.length === 1
+                                    ? ''
+                                    : 's'} parsed: {merged.added} new,{' '}
+                                {merged.changed} changed, {merged.unchanged}{' '}
+                                unchanged.
                             </p>
                             <ul className="mt-1 max-h-32 space-y-0.5 overflow-auto font-mono">
                                 {parsed.entries.map((entry) => (

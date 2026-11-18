@@ -1,9 +1,6 @@
 import { Effect } from 'effect'
 import { afterAll, describe, expect, it, vi } from 'vitest'
 
-import { agentLink, createMeshClient } from '@deployer/mesh-client'
-import { type nodeAgentContract } from '@deployer/node-agent-contracts'
-
 import { openAgentStore } from '@/local/agent-store'
 
 import {
@@ -13,10 +10,6 @@ import {
     peerClient,
     removeDataDir,
 } from './boot-agent'
-
-import type { ContractRouterClient } from '@orpc/contract'
-
-type NodeAgentClient = ContractRouterClient<typeof nodeAgentContract>
 
 /**
  * Nodes that are configured by nothing: no node id, no secret, no seed in any environment variable. Each agent makes up
@@ -51,12 +44,6 @@ describe('plug and play over real sockets', () => {
         )
         return secret
     }
-
-    /** The door this node's own services use: joining a swarm is only possible here, never over the network. */
-    const local = (agent: BootedAgent) =>
-        createMeshClient<NodeAgentClient>(
-            agentLink(agent.transport.localSocketPath)
-        )
 
     const stopAndForget = async (agent: BootedAgent) => {
         await agent.stop()

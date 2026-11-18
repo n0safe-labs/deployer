@@ -96,6 +96,9 @@ export function toDockerServiceSpec(
         ...(input.stopGracePeriodSeconds > 0
             ? { StopGracePeriod: input.stopGracePeriodSeconds * 1_000_000_000 }
             : {}),
+        ...(input.restartPolicy
+            ? { RestartPolicy: toRestartPolicy(input.restartPolicy) }
+            : {}),
         ...(resources.Limits !== undefined ||
         resources.Reservations !== undefined
             ? { Resources: resources }
@@ -201,6 +204,24 @@ function toConfigReference(ref: SwarmConfigRef): Docker.ConfigReference {
             Name: ref.target ?? ref.source,
             Mode: ref.mode,
         },
+    }
+}
+
+/** Swarm task restart policy — the ms-based fields become the engine's nanoseconds. */
+function toRestartPolicy(
+    policy: NonNullable<SwarmServiceSpecInput['restartPolicy']>
+): Docker.TaskRestartPolicy {
+    return {
+        Condition: policy.condition,
+        ...(policy.delayMs !== undefined
+            ? { Delay: policy.delayMs * NANOS_PER_MS }
+            : {}),
+        ...(policy.maxAttempts !== undefined
+            ? { MaxAttempts: policy.maxAttempts }
+            : {}),
+        ...(policy.windowMs !== undefined
+            ? { Window: policy.windowMs * NANOS_PER_MS }
+            : {}),
     }
 }
 

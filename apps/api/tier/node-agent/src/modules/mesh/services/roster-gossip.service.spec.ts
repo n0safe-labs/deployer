@@ -131,7 +131,9 @@ describe('RosterGossip', () => {
 
             await a.run(new RosterGossip.live().seed('ws://b'))
 
-            expect(await readSetting(b, 'edge.cloudflare-tunnel')).toBeUndefined()
+            expect(
+                await readSetting(b, 'edge.cloudflare-tunnel')
+            ).toBeUndefined()
             expect(await readSetting(b, 'node.doors')).toBe('{"v":1}')
         } finally {
             if (previous === undefined) delete process.env.MESH_ROSTER_SECRETS
@@ -328,7 +330,6 @@ describe('RosterGossip', () => {
                 overlay: own,
                 labels,
             }))
-
 
         it('advertises the overlay it stored, in its own entry and in the agents it lists', async () => {
             const b = meshFixture({ nodeId: 'B', advertise: 'ws://B' })

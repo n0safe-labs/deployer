@@ -49,7 +49,9 @@ export class DatabaseBackupServiceImpl {
         })
     }
 
-    createSchedule(input: DatabaseBackupScheduleCreateInput & { createdBy: string }) {
+    createSchedule(
+        input: DatabaseBackupScheduleCreateInput & { createdBy: string }
+    ) {
         return Effect.gen(function* () {
             const store = yield* ManagedDatabaseStore
             const database = yield* store.findById(input.databaseId)
@@ -134,18 +136,16 @@ export class DatabaseBackupServiceImpl {
 
             const { database, containerId } =
                 yield* dbService.findRunningContainer(databaseId)
-            const secret = yield* secretService
-                .get()
-                .pipe(
-                    Effect.filterOrFail(
-                        (value): value is string =>
-                            value !== null && value.length > 0,
-                        () =>
-                            new RuntimeInvalid({
-                                reason: 'The platform secret is unavailable; refusing to write an unencrypted backup',
-                            })
-                    )
+            const secret = yield* secretService.get().pipe(
+                Effect.filterOrFail(
+                    (value): value is string =>
+                        value !== null && value.length > 0,
+                    () =>
+                        new RuntimeInvalid({
+                            reason: 'The platform secret is unavailable; refusing to write an unencrypted backup',
+                        })
                 )
+            )
 
             const dump = yield* docker.exec
                 .run(containerId, databaseDumpCommand(database.engine))
@@ -178,7 +178,10 @@ export class DatabaseBackupServiceImpl {
             const target = join(backupRoot(), storageKey)
             yield* Effect.tryPromise({
                 try: async () => {
-                    await mkdir(dirname(target), { recursive: true, mode: 0o700 })
+                    await mkdir(dirname(target), {
+                        recursive: true,
+                        mode: 0o700,
+                    })
                     const handle = await open(target, 'w', 0o600)
                     try {
                         await handle.writeFile(sealed)

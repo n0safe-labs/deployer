@@ -33,9 +33,7 @@ const runningTask = {
     Status: { State: 'running', Timestamp: '2026-01-01T00:00:00.000Z' },
 }
 
-function makeFleet(overrides: {
-    listAllTasks?: ReturnType<typeof vi.fn>
-}) {
+function makeFleet(overrides: { listAllTasks?: ReturnType<typeof vi.fn> }) {
     const docker = {
         swarmServices: {
             list: vi.fn(() => Effect.succeed([service])),
@@ -46,7 +44,11 @@ function makeFleet(overrides: {
         docker,
         fleet: new SwarmFleet.live(),
         run: <A, E>(effect: Effect.Effect<A, E, DockerEngine>) =>
-            run(effect.pipe(Effect.provideService(DockerEngine, docker as never))),
+            run(
+                effect.pipe(
+                    Effect.provideService(DockerEngine, docker as never)
+                )
+            ),
     }
 }
 

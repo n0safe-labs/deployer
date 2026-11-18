@@ -20,20 +20,20 @@ import { DockerEngine, type DockerEngineShape } from '@deployer/docker'
 describe('OrchestratorServiceModule', () => {
     const previous = {
         db: process.env.NODE_LOCAL_DB_PATH,
-        state: process.env.ORCHESTRATOR_STATE_FILE,
+        state: process.env.ORCHESTRATOR_STATE_PATH,
     }
     let dir = ''
 
     beforeAll(() => {
         dir = mkdtempSync(join(tmpdir(), 'orchestrator-boot-'))
         process.env.NODE_LOCAL_DB_PATH = join(dir, 'local.db')
-        process.env.ORCHESTRATOR_STATE_FILE = join(dir, 'state.json')
+        process.env.ORCHESTRATOR_STATE_PATH = join(dir, 'state.json')
     })
 
     afterAll(() => {
         for (const [key, value] of [
             ['NODE_LOCAL_DB_PATH', previous.db],
-            ['ORCHESTRATOR_STATE_FILE', previous.state],
+            ['ORCHESTRATOR_STATE_PATH', previous.state],
         ] as const) {
             // eslint-disable-next-line @typescript-eslint/no-dynamic-delete -- restoring arbitrary saved keys
             if (value === undefined) delete process.env[key]
@@ -59,8 +59,7 @@ describe('OrchestratorServiceModule', () => {
                     property === 'beforeApplicationShutdown' ||
                     // Nest probes every provider value for lifecycle hooks; a
                     // fake that answers them would be called by the framework.
-                    (typeof property === 'string' &&
-                        /^on[A-Z]/.test(property))
+                    (typeof property === 'string' && /^on[A-Z]/.test(property))
                 ) {
                     return undefined
                 }

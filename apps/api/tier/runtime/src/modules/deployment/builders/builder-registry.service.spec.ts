@@ -7,6 +7,7 @@ import { BuilderRegistry } from './builder-registry.service'
 import { BuildpackFamilyBuilderStrategy } from './strategies/buildpack-family-builder.strategy'
 import { DockerComposeBuilderStrategy } from './strategies/docker-compose-builder.strategy'
 import { DockerfileBuilderStrategy } from './strategies/dockerfile-builder.strategy'
+import { StaticSiteBuilderStrategy } from './strategies/static-site-builder.strategy'
 import { RAILPACK, type Toolchain } from './strategies/toolchain'
 
 import type { BuilderStrategy } from './base/builder-strategy.interface'
@@ -80,9 +81,7 @@ describe('BuilderRegistry', () => {
                 )
             ).builderType
         ).toBe('nixpacks')
-        expect(
-            await Effect.runPromise(registry.supportedBuilders())
-        ).toEqual([
+        expect(await Effect.runPromise(registry.supportedBuilders())).toEqual([
             {
                 builderType: 'nixpacks',
                 available: false,
@@ -251,5 +250,28 @@ describe('builder strategies', () => {
             reason: expect.stringMatching(/requires a compose file/),
         })
         expect(d.buildCompose).not.toHaveBeenCalled()
+    })
+
+    /**
+     * DEPLOY-046: the catalog is derived from this list, so a builder that cannot execute must
+     * say so here. `static` is implemented as a strategy but no deploy path supplies the build
+     * command/publish dir it needs (and DEPLOY-039 is the runner) — advertising it as available is
+     * what made the UI offer a choice that could only fail.
+     */
+    it('reports the static builder unavailable with the reason it cannot run', async () => {
+        const registry = new BuilderRegistry.live([
+            new StaticSiteBuilderStrategy(docker() as never),
+        ])
+
+        expect(await Effect.runPromise(registry.supportedBuilders())).toEqual([
+            {
+                builderType: 'static',
+                available: false,
+                reason: expect.stringMatching(/DEPLOY-039/),
+            },
+        ])
+        expect(await Effect.runPromise(registry.isSupported('static'))).toBe(
+            false
+        )
     })
 })

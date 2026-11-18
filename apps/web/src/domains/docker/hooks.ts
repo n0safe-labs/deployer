@@ -752,7 +752,7 @@ export function DockerRuntimeEventsProvider({
                 // Subscriber handlers should not break other listeners.
             }
         }
-    }, [cooldownMs, enabled, event])
+    }, [cooldownMs, enabled, event, subscriptionStore.entries])
 
     const sseState = useMemo<DockerRuntimeSseState>(() => {
         const status: DockerRuntimeStreamStatus = runtimeEventsHub.isError

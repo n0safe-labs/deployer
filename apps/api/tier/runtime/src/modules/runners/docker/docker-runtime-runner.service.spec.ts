@@ -8,13 +8,15 @@ import { DockerEngine } from '@deployer/docker'
 import { ConfigNotFoundError } from '@deployer/shared/core/modules/traefik/errors/index'
 import { TraefikService } from '@deployer/shared/core/modules/traefik/services/traefik.service'
 
+import {
+    RuntimeDatabasePort,
+    RuntimeDb,
+} from '../../../core/database/runtime-db'
 import { RegistryCredentials } from '../registry-credentials.service'
 import { RunnerEnvPort } from '../runners.ports'
 import { provideTo, run } from '../testing'
 
 import { DockerRuntimeRunner } from './docker-runtime-runner.service'
-
-import type { DeploymentRuntimeRunner } from '../runtime-runner.interface'
 
 describe('DockerRuntimeRunner', () => {
     let containers: {
@@ -31,11 +33,29 @@ describe('DockerRuntimeRunner', () => {
         getHealthStatus: ReturnType<typeof vi.fn>
         createServiceConfiguration: ReturnType<typeof vi.fn>
     }
+    let images: { inspect: ReturnType<typeof vi.fn> }
+    /** What the fake `RegistryCredentials` answers, and which images it was asked about. */
+    let registryAuth: {
+        username: string
+        password: string
+        serveraddress: string
+    } | null
+    let registryAuthLookups: string[]
     let service: ReturnType<
         typeof provideTo<InstanceType<typeof DockerRuntimeRunner.live>>
     >
 
     beforeEach(() => {
+        images = {
+            inspect: vi.fn(() =>
+                Effect.succeed({
+                    Id: `sha256:${'a'.repeat(64)}`,
+                    RepoDigests: [],
+                })
+            ),
+        }
+        registryAuth = null
+        registryAuthLookups = []
         containers = {
             stopByDeployment: vi.fn(() => Effect.void),
             listByDeployment: vi.fn(() => Effect.succeed([])),
@@ -65,15 +85,24 @@ describe('DockerRuntimeRunner', () => {
 
         service = provideTo(new DockerRuntimeRunner.live(), (effect) =>
             effect.pipe(
-                Effect.provideService(DockerEngine, { containers } as never),
+                Effect.provideService(DockerEngine, {
+                    containers,
+                    images,
+                } as never),
                 Effect.provideService(TraefikService, traefikService as never),
                 Effect.provideService(RunnerEnvPort, {
                     get: () => undefined,
                 } as never),
                 Effect.provideService(RegistryCredentials, {
                     list: () => Effect.succeed([]),
-                    authForImage: () => Effect.succeed(null),
-                } as never)
+                    authForImage: (image: string) => {
+                        registryAuthLookups.push(image)
+                        return Effect.succeed(registryAuth)
+                    },
+                } as never),
+                // The credential service yields these when it runs; this fake does not read them.
+                Effect.provideService(RuntimeDb, {} as never),
+                Effect.provideService(RuntimeDatabasePort, {} as never)
             )
         )
     })
@@ -230,6 +259,46 @@ describe('DockerRuntimeRunner', () => {
             })
         )
         fs.rmSync(expectedRootPath, { recursive: true, force: true })
+    })
+
+    it('applies the resolved limits and a restart policy to the container (DEPLOY-061)', async () => {
+        await run(
+            service.executeRuntime({
+                deployment: {
+                    deploymentId: 'deployment-limits',
+                    serviceId: 'service-limits',
+                    deploymentContainerName: null,
+                    deploymentContainerImage: null,
+                    healthCheckUrl: null,
+                    cpuShares: 1.5,
+                    memoryLimitBytes: 1024 * 1024 * 1024,
+                },
+                artifact: {
+                    containerImage: 'nginx:alpine',
+                    containerName: 'runtime-container-limits',
+                    artifactDigest: null,
+                    artifactSizeBytes: null,
+                    buildLogsUrl: null,
+                },
+                healthGateConfig: {
+                    maxRetries: 3,
+                    retryIntervalMs: 200,
+                },
+            })
+        )
+
+        expect(containers.create).toHaveBeenCalledWith(
+            expect.objectContaining({
+                HostConfig: expect.objectContaining({
+                    NanoCpus: 1_500_000_000,
+                    Memory: 1024 * 1024 * 1024,
+                    RestartPolicy: {
+                        Name: 'unless-stopped',
+                        MaximumRetryCount: 0,
+                    },
+                }),
+            })
+        )
     })
 
     it('returns managed runtime ownership metadata for DB persistence', async () => {
@@ -695,5 +764,102 @@ describe('DockerRuntimeRunner', () => {
         })
         expect(containers.remove).toHaveBeenCalledWith('previous-container')
         expect(containers.remove).not.toHaveBeenCalledWith('container-123')
+    })
+
+    it('reuses a running container with the same name and image instead of recreating it (DEPLOY-071 restore)', async () => {
+        containers.list.mockImplementation(
+            (options: { filters?: { name?: string[] } } | undefined) =>
+                options?.filters?.name
+                    ? Effect.succeed([
+                          {
+                              Id: 'running-v1',
+                              Names: ['/runtime-container'],
+                              Image: 'ghcr.io/acme/app:v1',
+                          },
+                      ])
+                    : Effect.succeed([])
+        )
+
+        const result = await run(
+            service.executeRuntime({
+                deployment: {
+                    deploymentId: 'deployment-restore',
+                    serviceId: 'service-1',
+                    environment: 'production',
+                    deploymentContainerName: 'runtime-container',
+                    deploymentContainerImage: 'ghcr.io/acme/app:v1',
+                    healthCheckUrl: null,
+                },
+                artifact: {
+                    containerImage: 'ghcr.io/acme/app:v1',
+                    containerName: 'runtime-container',
+                    artifactDigest: null,
+                    artifactSizeBytes: null,
+                    buildLogsUrl: null,
+                },
+                healthGateConfig: { maxRetries: 1, retryIntervalMs: 1 },
+                storageBinding: null,
+            })
+        )
+
+        // The live container is verified, never stopped or recreated: the rollback exists to keep it serving.
+        expect(containers.create).not.toHaveBeenCalled()
+        expect(containers.stopByDeployment).not.toHaveBeenCalled()
+        expect(containers.waitForHealth).toHaveBeenCalledWith(
+            'running-v1',
+            expect.anything()
+        )
+        expect(result.containerId).toBe('running-v1')
+    })
+
+    it('authenticates the pull of a prebuilt private image and records its pulled digest (DEPLOY-037, DEPLOY-005)', async () => {
+        const digest = `sha256:${'b'.repeat(64)}`
+        registryAuth = {
+            username: 'robot',
+            password: 'secret',
+            serveraddress: 'ghcr.io',
+        }
+        images.inspect.mockReturnValue(
+            Effect.succeed({
+                Id: `sha256:${'a'.repeat(64)}`,
+                RepoDigests: [`ghcr.io/acme/app@${digest}`],
+            })
+        )
+
+        const result = await run(
+            service.executeRuntime({
+                deployment: {
+                    deploymentId: 'deployment-prebuilt',
+                    serviceId: 'service-prebuilt',
+                    deploymentContainerName: 'prebuilt',
+                    deploymentContainerImage: null,
+                    healthCheckUrl: null,
+                },
+                artifact: {
+                    containerImage: 'ghcr.io/acme/app:1.2.3',
+                    containerName: 'prebuilt',
+                    artifactDigest: null,
+                    artifactSizeBytes: null,
+                    buildLogsUrl: null,
+                },
+                healthGateConfig: { maxRetries: 1, retryIntervalMs: 1 },
+                storageBinding: null,
+            })
+        )
+
+        // The credential the encrypted store resolved for THIS image's host is the one the engine pulls with.
+        expect(registryAuthLookups).toContain('ghcr.io/acme/app:1.2.3')
+        expect(containers.create).toHaveBeenCalledWith(
+            expect.objectContaining({
+                Image: 'ghcr.io/acme/app:1.2.3',
+                registryAuth: {
+                    username: 'robot',
+                    password: 'secret',
+                    serveraddress: 'ghcr.io',
+                },
+            })
+        )
+        // A tag has no digest until the pull: the engine's repo digest is what the row records.
+        expect(result.imageDigest).toBe(digest)
     })
 })

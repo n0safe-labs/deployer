@@ -78,7 +78,7 @@ is ignored rather than rewinding the node. `failed` is reachable from any phase.
 
 The durable record is `node_config.setupState`, read through
 `NodeConfigRepository` on every decision (`boot`, `status`, `gate`, `reconcile`).
-The JSON file (`ORCHESTRATOR_STATE_FILE`, default `.orchestrator-state.json`,
+The JSON file (`ORCHESTRATOR_STATE_PATH`, default `.orchestrator-state.json`,
 mode `0600`) only caches the **phase** and the last observed setup state.
 
 A read that returns `null` — no row yet, or the local database failed — means "no

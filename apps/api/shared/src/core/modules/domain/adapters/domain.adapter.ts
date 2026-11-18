@@ -5,9 +5,7 @@ import type {
 import type {
     projectDomainSchema,
     serviceDomainMappingSchema,
-    addDomainResponseSchema,
     verifyDomainResponseSchema,
-    verificationInstructionsSchema,
 } from '@deployer/project-contracts'
 
 import type { z } from 'zod'
@@ -17,9 +15,7 @@ type ServiceDomainMapping = typeof serviceDomainMappings.$inferSelect
 
 type ProjectDomainContract = z.infer<typeof projectDomainSchema>
 type ServiceDomainMappingContract = z.infer<typeof serviceDomainMappingSchema>
-type AddDomainResponse = z.infer<typeof addDomainResponseSchema>
 type VerifyDomainResponse = z.infer<typeof verifyDomainResponseSchema>
-type VerificationInstructions = z.infer<typeof verificationInstructionsSchema>
 
 export class DomainAdapter {
     /**

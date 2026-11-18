@@ -32,7 +32,8 @@ export async function importX25519PrivateKey(
     privateKey: string
 ): Promise<CryptoKey> {
     const raw = decodeX25519Key(privateKey)
-    if (raw === null) throw new RangeError('X25519 private key must be 32 base64 bytes')
+    if (raw === null)
+        throw new RangeError('X25519 private key must be 32 base64 bytes')
     return crypto.subtle.importKey(
         'pkcs8',
         Uint8Array.from(Buffer.concat([PKCS8_X25519_PREFIX, raw])),
@@ -47,7 +48,8 @@ export async function importX25519PublicKey(
     publicKey: string
 ): Promise<CryptoKey> {
     const raw = decodeX25519Key(publicKey)
-    if (raw === null) throw new RangeError('X25519 public key must be 32 base64 bytes')
+    if (raw === null)
+        throw new RangeError('X25519 public key must be 32 base64 bytes')
     return crypto.subtle.importKey(
         'raw',
         Uint8Array.from(raw),

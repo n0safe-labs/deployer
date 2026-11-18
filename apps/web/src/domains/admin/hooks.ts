@@ -40,7 +40,7 @@ const enhancedAdmin = wrapWithInvalidations(adminEndpoints, adminInvalidations)
 export function useAdminListUsers(options?: {
     limit?: number
     offset?: number
-    sortBy?: string
+    sortBy?: 'createdAt' | 'name' | 'email' | 'updatedAt'
     sortDirection?: 'asc' | 'desc'
     enabled?: boolean
 }) {

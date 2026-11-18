@@ -52,28 +52,43 @@ async function execute(
     return { meta: result.meta, captured }
 }
 
+describe('listBuilder filter targets', () => {
+    it('refuses a resolver that does not implement the contract operator', () => {
+        // Returning `undefined` for an advertised operator used to drop the
+        // condition and widen the result silently.
+        expect(() =>
+            listBuilder({ name: { operator: 'like', value: 'api' } }).filter({
+                name: () => undefined,
+            })
+        ).toThrow(/does not implement operator "like"/)
+    })
+})
+
 describe('listBuilder pagination validation', () => {
     it('rejects a negative offset with a typed 400 instead of a Postgres 2201X', async () => {
-        await expect(
-            execute({ limit: 10, offset: -1 })
-        ).rejects.toMatchObject({ code: 'BAD_REQUEST', httpStatus: 400 })
+        await expect(execute({ limit: 10, offset: -1 })).rejects.toMatchObject({
+            code: 'BAD_REQUEST',
+            httpStatus: 400,
+        })
     })
 
     it.each([0, -5, Number.NaN, Number.POSITIVE_INFINITY, 1.5])(
         'rejects an invalid limit (%s) with a typed 400',
         async (limit) => {
-            await expect(
-                execute({ limit, offset: 0 })
-            ).rejects.toMatchObject({ code: 'BAD_REQUEST', httpStatus: 400 })
+            await expect(execute({ limit, offset: 0 })).rejects.toMatchObject({
+                code: 'BAD_REQUEST',
+                httpStatus: 400,
+            })
         }
     )
 
     it.each([0, -1, Number.NaN, 2.5])(
         'rejects an invalid page (%s) with a typed 400',
         async (page) => {
-            await expect(
-                execute({ limit: 10, page })
-            ).rejects.toMatchObject({ code: 'BAD_REQUEST', httpStatus: 400 })
+            await expect(execute({ limit: 10, page })).rejects.toMatchObject({
+                code: 'BAD_REQUEST',
+                httpStatus: 400,
+            })
         }
     )
 

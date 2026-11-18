@@ -97,7 +97,9 @@ export async function runtimeDeploymentHarness(
             DeploymentRepository
         ) as InstanceType<typeof DeploymentRepository>,
         deployment: awaitable(
-            context.serviceMapper.get(DeploymentService) as unknown as DeploymentServiceShape
+            context.serviceMapper.get(
+                DeploymentService
+            ) as unknown as DeploymentServiceShape
         ),
         workflow: awaitable(
             context.serviceMapper.get(
@@ -113,8 +115,12 @@ export async function runtimeDeploymentHarness(
         reconciliation: context.serviceMapper.get(
             DeploymentQueueReconciliation
         ) as unknown as DeploymentQueueReconciliationShape,
-        docker: context.serviceMapper.get(DockerEngine) as unknown as DockerEngineShape,
-        effectRuntime: context.serviceMapper.get(EffectRuntime) as unknown as EffectRuntime,
+        docker: context.serviceMapper.get(
+            DockerEngine
+        ) as unknown as DockerEngineShape,
+        effectRuntime: context.serviceMapper.get(
+            EffectRuntime
+        ) as unknown as EffectRuntime,
     }
 }
 
@@ -133,6 +139,9 @@ export function sealedManifest(input: {
         builder: 'external',
         runner: 'docker',
         runtimeRunnerOptions: { runner: 'docker' },
+        // DEPLOY-054: this fixture seals a replayable manifest for a rollback, which never runs a
+        // release phase — the harness stays generic by declaring the absent form.
+        lifecycleCommands: null,
         effectiveConfig: {},
     }
     return buildReleaseManifest({
@@ -176,7 +185,7 @@ export async function removeServiceContainers(
         docker.containers.list({ all: true })
     ).catch(() => [])
     for (const container of containers) {
-        if (container.Labels?.['deployer.service_id'] !== serviceId) continue
+        if (container.Labels['deployer.service_id'] !== serviceId) continue
         await Effect.runPromise(
             docker.containers.remove(container.Id).pipe(Effect.ignore)
         )

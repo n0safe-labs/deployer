@@ -184,9 +184,7 @@ describe('HandoverOrchestratorService', () => {
         // Never touch the network: the trigger transport is the one outbound call
         // this service makes directly. Recording the POST is what lets the ordering
         // assertion below prove the choices are delivered BEFORE the poll.
-        orchestrator.triggerTransport = ((
-            url: string | URL | Request
-        ) => {
+        orchestrator.triggerTransport = ((url: string | URL | Request) => {
             const target =
                 typeof url === 'string'
                     ? url
@@ -352,9 +350,7 @@ describe('HandoverOrchestratorService', () => {
             const result = await run(makeOrchestrator({ serving: false }))
 
             expect(result.ok).toBe(false)
-            expect(!result.ok && result.reason).toContain(
-                'routing the API'
-            )
+            expect(!result.ok && result.reason).toContain('routing the API')
             // The setup hostname is NOT repointed: the platform is mid-switch, so
             // leaving the route where it is keeps the retry meaningful.
             expect(effects).not.toContain(
@@ -486,9 +482,7 @@ describe('HandoverOrchestratorService', () => {
             // Data, not an exception: the wizard renders the reason, whereas a thrown
             // error would kill the pipeline and leave the phase stuck on "provisioning".
             expect(result.ok).toBe(false)
-            expect(!result.ok && result.reason).toContain(
-                'DEPLOYER_BFF_IMAGE'
-            )
+            expect(!result.ok && result.reason).toContain('DEPLOYER_BFF_IMAGE')
             // The orchestrator did not advance the phase, so setup must not either.
             expect(phases.current().phase).not.toBe('ready')
         })

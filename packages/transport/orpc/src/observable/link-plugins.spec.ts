@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 
 import { withLinkPlugins, type LinkPluginShape } from './link-plugins'
 
@@ -59,7 +59,7 @@ describe('withLinkPlugins', () => {
 
         await withLinkPlugins(link, [first, second]).call(
             ['a'] as never,
-            undefined as never,
+            undefined,
             undefined as never
         )
 
@@ -77,7 +77,7 @@ describe('withLinkPlugins', () => {
 
         await withLinkPlugins(link, [doubled]).call(
             ['a'] as never,
-            21 as never,
+            21,
             undefined as never
         )
 
@@ -96,7 +96,7 @@ describe('withLinkPlugins', () => {
 
         const result = await withLinkPlugins(link, [upper]).call(
             ['a'] as never,
-            undefined as never,
+            undefined,
             undefined as never
         )
 
@@ -108,7 +108,7 @@ describe('withLinkPlugins', () => {
 
         await withLinkPlugins(link, [plugin('noop')]).call(
             ['contract-id', 'nodes', 'stream'] as never,
-            undefined as never,
+            undefined,
             undefined as never
         )
 

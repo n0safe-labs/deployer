@@ -90,7 +90,9 @@ export function nodeEvidence(
 ): 'live' | 'stale' | 'down' {
     if (row.state === 'down') return 'down'
     const seen =
-        row.lastSeenAt === null ? Number.NaN : new Date(row.lastSeenAt).getTime()
+        row.lastSeenAt === null
+            ? Number.NaN
+            : new Date(row.lastSeenAt).getTime()
     // No timestamp = no staleness evidence; the swarm state is all we have.
     return !Number.isNaN(seen) && now - seen > NODE_STALE_MS ? 'stale' : 'live'
 }
@@ -220,8 +222,7 @@ export function derivePlatformVerdict(input: VerdictInput): PlatformVerdict {
         items.push({
             key: 'snapshot-unread',
             label: 'Cluster control plane not checked',
-            detail:
-                'The cluster snapshot has not loaded, so its state is not part of this verdict.',
+            detail: 'The cluster snapshot has not loaded, so its state is not part of this verdict.',
             tone: 'pending',
             target: 'cluster',
             targetLabel: 'Open Cluster',
@@ -231,8 +232,7 @@ export function derivePlatformVerdict(input: VerdictInput): PlatformVerdict {
         items.push({
             key: 'admissions-unread',
             label: 'Join requests not checked',
-            detail:
-                'The admission queue has not loaded, so pending requests are not part of this verdict.',
+            detail: 'The admission queue has not loaded, so pending requests are not part of this verdict.',
             tone: 'pending',
             target: 'nodes-capacity',
             targetLabel: 'Open Capacity & admissions',
@@ -242,8 +242,7 @@ export function derivePlatformVerdict(input: VerdictInput): PlatformVerdict {
         items.push({
             key: 'deployments-unread',
             label: 'Deployment state not checked',
-            detail:
-                'Recent deployments have not loaded, so a failed rollout may not be listed.',
+            detail: 'Recent deployments have not loaded, so a failed rollout may not be listed.',
             tone: 'pending',
             target: 'deployment',
             targetLabel: 'Open Deployments',
@@ -255,8 +254,7 @@ export function derivePlatformVerdict(input: VerdictInput): PlatformVerdict {
         items.push({
             key: 'ingress-unread',
             label: 'Reachability not checked',
-            detail:
-                'Ingress and exposure have not loaded, so a broken public lane may not be listed.',
+            detail: 'Ingress and exposure have not loaded, so a broken public lane may not be listed.',
             tone: 'pending',
             target: 'network-ingress',
             targetLabel: 'Open Network',

@@ -2,10 +2,7 @@ import z from 'zod/v4'
 
 import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 
-import {
-    deployerManifestSchema,
-    manifestApplyResultSchema,
-} from './schemas'
+import { deployerManifestSchema, manifestApplyResultSchema } from './schemas'
 
 export const manifestApplyInputSchema = z.object({
     manifest: deployerManifestSchema,

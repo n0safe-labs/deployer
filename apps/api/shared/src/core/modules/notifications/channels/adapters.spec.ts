@@ -29,9 +29,7 @@ const message: NotificationMessage = {
     link: 'https://deployer.example.com/dashboard/services/api',
 }
 
-const target = (
-    overrides: Partial<ChannelTarget> = {}
-): ChannelTarget => ({
+const target = (overrides: Partial<ChannelTarget> = {}): ChannelTarget => ({
     kind: 'slack',
     url: 'https://hooks.slack.com/services/T/B/SECRET',
     signingSecret: null,
@@ -50,9 +48,7 @@ describe('chat adapters', () => {
         const [url, payload] = vi.mocked(postJson).mock.calls[0] ?? []
         expect(url).toBe(target().url)
         expect(payload).toMatchObject({
-            text: expect.stringContaining(
-                '*Service down — api*'
-            ) as unknown,
+            text: expect.stringContaining('*Service down — api*') as unknown,
         })
         expect(JSON.stringify(payload)).toContain(
             'https://deployer.example.com/dashboard/services/api'
@@ -62,14 +58,19 @@ describe('chat adapters', () => {
     it('discord sends content plus a severity-coloured embed', async () => {
         await Effect.runPromise(
             discordAdapter.send(
-                target({ kind: 'discord', url: 'https://discord.com/api/webhooks/1/x' }),
+                target({
+                    kind: 'discord',
+                    url: 'https://discord.com/api/webhooks/1/x',
+                }),
                 message
             )
         )
 
         const [, payload] = vi.mocked(postJson).mock.calls[0] ?? []
         expect(payload).toMatchObject({
-            content: expect.stringContaining('**Service down — api**') as unknown,
+            content: expect.stringContaining(
+                '**Service down — api**'
+            ) as unknown,
             embeds: [
                 expect.objectContaining({
                     title: 'service.down',

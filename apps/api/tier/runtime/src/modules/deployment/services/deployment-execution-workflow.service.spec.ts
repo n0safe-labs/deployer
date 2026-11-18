@@ -6,6 +6,7 @@ import { makeDeploymentExecutionWorkflow } from './deployment-execution-workflow
 describe('DeploymentExecutionWorkflow', () => {
     let deploymentRepository: {
         findById: ReturnType<typeof vi.fn>
+        findLatestSuccessfulDeployment: ReturnType<typeof vi.fn>
         getServiceProjectId: ReturnType<typeof vi.fn>
         persistBuildArtifacts: ReturnType<typeof vi.fn>
         insertLog: ReturnType<typeof vi.fn>
@@ -13,6 +14,7 @@ describe('DeploymentExecutionWorkflow', () => {
         updatePhase: ReturnType<typeof vi.fn>
         updateRollbackStatus: ReturnType<typeof vi.fn>
         updateMetadata: ReturnType<typeof vi.fn>
+        recordSchemaMigration: ReturnType<typeof vi.fn>
     }
     let runtimeRunnerRegistryService: {
         execute: ReturnType<typeof vi.fn>
@@ -28,6 +30,13 @@ describe('DeploymentExecutionWorkflow', () => {
     }
 
     let service: {
+        markBuildExecutionStarted: (
+            ...args: Parameters<
+                ReturnType<
+                    typeof makeDeploymentExecutionWorkflow
+                >['markBuildExecutionStarted']
+            >
+        ) => Promise<void>
         persistBuildExecutionResult: (
             ...args: Parameters<
                 ReturnType<
@@ -40,6 +49,13 @@ describe('DeploymentExecutionWorkflow', () => {
                 ReturnType<
                     typeof makeDeploymentExecutionWorkflow
                 >['persistDeploymentExecutionFailure']
+            >
+        ) => Promise<boolean>
+        persistDeploymentRetry: (
+            ...args: Parameters<
+                ReturnType<
+                    typeof makeDeploymentExecutionWorkflow
+                >['persistDeploymentRetry']
             >
         ) => Promise<void>
         probeDeployedDomain: (
@@ -65,9 +81,18 @@ describe('DeploymentExecutionWorkflow', () => {
         ) => Promise<{ replayed: boolean; containerImage: string | null }>
     }
     let egress: { external: ReturnType<typeof vi.fn> }
+    let deploymentCommand: { run: ReturnType<typeof vi.fn> }
 
     beforeEach(() => {
         egress = { external: vi.fn() }
+        deploymentCommand = {
+            run: vi.fn().mockResolvedValue({
+                exitCode: 0,
+                timedOut: false,
+                logs: 'migration applied',
+                durationMs: 12,
+            }),
+        }
         deploymentRepository = {
             findById: vi.fn().mockResolvedValue({
                 id: 'deployment-1',
@@ -79,6 +104,7 @@ describe('DeploymentExecutionWorkflow', () => {
                 containerImage: null,
                 healthCheckUrl: null,
             }),
+            findLatestSuccessfulDeployment: vi.fn().mockResolvedValue(null),
             getServiceProjectId: vi.fn().mockResolvedValue('project-1'),
             persistBuildArtifacts: vi.fn().mockResolvedValue(undefined),
             insertLog: vi.fn().mockResolvedValue(undefined),
@@ -86,6 +112,7 @@ describe('DeploymentExecutionWorkflow', () => {
             updatePhase: vi.fn().mockResolvedValue(undefined),
             updateRollbackStatus: vi.fn().mockResolvedValue(undefined),
             updateMetadata: vi.fn().mockResolvedValue(undefined),
+            recordSchemaMigration: vi.fn().mockResolvedValue(undefined),
         }
 
         runtimeRunnerRegistryService = {
@@ -108,8 +135,10 @@ describe('DeploymentExecutionWorkflow', () => {
                 },
                 healthGate: {
                     passed: true,
+                    mode: 'container_running',
                     containerId: 'container-1',
                     healthCheckUrl: null,
+                    healthCheckPath: null,
                     maxRetries: 10,
                     retryIntervalMs: 2000,
                     verifiedAt: new Date().toISOString(),
@@ -173,8 +202,22 @@ describe('DeploymentExecutionWorkflow', () => {
             deploymentEventService: deploymentEventService as never,
             domainRoutingService: domainRoutingService as never,
             egress: egress as never,
+            deploymentCommand: {
+                run: (input) =>
+                    Effect.tryPromise({
+                        try: () =>
+                            (
+                                deploymentCommand.run as (
+                                    ...a: unknown[]
+                                ) => Promise<never>
+                            )(input),
+                        catch: (cause) => cause,
+                    }),
+            },
         })
         service = {
+            markBuildExecutionStarted: (...args) =>
+                Effect.runPromise(workflow.markBuildExecutionStarted(...args)),
             persistBuildExecutionResult: (...args) =>
                 Effect.runPromise(
                     workflow.persistBuildExecutionResult(...args)
@@ -183,6 +226,8 @@ describe('DeploymentExecutionWorkflow', () => {
                 Effect.runPromise(
                     workflow.persistDeploymentExecutionFailure(...args)
                 ),
+            persistDeploymentRetry: (...args) =>
+                Effect.runPromise(workflow.persistDeploymentRetry(...args)),
             probeDeployedDomain: (...args) =>
                 Effect.runPromise(workflow.probeDeployedDomain(...args)),
             executeRollbackDeployment: (...args) =>
@@ -278,6 +323,184 @@ describe('DeploymentExecutionWorkflow', () => {
                     }),
                 }),
             })
+        )
+    })
+
+    it('resolves the saved service health check into the runner and the route (DEPLOY-069)', async () => {
+        deploymentRepository.findById.mockResolvedValue({
+            id: 'deployment-1',
+            serviceId: 'service-1',
+            metadata: {},
+            buildStartedAt: null,
+            deployStartedAt: null,
+            containerName: null,
+            containerImage: null,
+            healthCheckUrl: null,
+            releaseManifest: {
+                effectiveConfig: {
+                    port: 8080,
+                    healthCheck: {
+                        path: '/ready',
+                        intervalSeconds: 5,
+                        timeoutSeconds: 4,
+                        retries: 6,
+                    },
+                },
+            },
+        })
+
+        await service.persistBuildExecutionResult('deployment-1', {
+            runtimeRunner: 'swarm',
+            containerImage: 'nginx:alpine',
+        })
+
+        expect(runtimeRunnerRegistryService.execute).toHaveBeenCalledWith(
+            'swarm',
+            expect.objectContaining({
+                healthCheck: {
+                    path: '/ready',
+                    port: 8080,
+                    intervalSeconds: 5,
+                    timeoutSeconds: 4,
+                    retries: 6,
+                },
+            })
+        )
+        expect(domainRoutingService.syncServiceRoutes).toHaveBeenCalledWith(
+            'service-1',
+            { healthCheckPath: '/ready', port: 8080 }
+        )
+        expect(deploymentRepository.insertLog).toHaveBeenCalledWith(
+            'deployment-1',
+            expect.objectContaining({
+                step: 'health_check_resolved',
+                metadata: expect.objectContaining({
+                    path: '/ready',
+                    port: 8080,
+                }),
+            })
+        )
+    })
+
+    it('does not claim an endpoint health pass when no probe ran (DEPLOY-070)', async () => {
+        await service.persistBuildExecutionResult('deployment-1', {
+            runtimeRunner: 'docker',
+            containerImage: 'nginx:alpine',
+        })
+
+        const gateLog = deploymentRepository.insertLog.mock.calls
+            .map(
+                (call: unknown[]) =>
+                    call[1] as
+                        | { step?: string; level?: string; message?: string }
+                        | undefined
+            )
+            .find((entry) => entry?.step === 'readiness_gate')
+        expect(gateLog?.level).toBe('warn')
+        expect(gateLog?.message).toContain(
+            'no health check endpoint was probed'
+        )
+    })
+
+    const runnerResult = (
+        healthGate: Record<string, unknown> = {}
+    ): Record<string, unknown> => ({
+        containerId: 'container-1',
+        containerName: 'runtime-container',
+        containerImage: 'nginx:alpine',
+        routeVerification: {
+            applied: true,
+            syncResult: {
+                configId: 'cfg-1',
+                configName: 'svc-route',
+                action: 'updated',
+                message: 'ok',
+                syncedAt: new Date().toISOString(),
+            },
+            healthSummary: {},
+            attempts: 1,
+            verifiedAt: new Date().toISOString(),
+        },
+        healthGate: {
+            passed: true,
+            mode: 'container_running',
+            containerId: 'container-1',
+            healthCheckUrl: null,
+            healthCheckPath: null,
+            maxRetries: 10,
+            retryIntervalMs: 2000,
+            verifiedAt: new Date().toISOString(),
+            ...healthGate,
+        },
+        managedRuntime: {
+            managedBy: 'deployment_service',
+            managedReason: 'deployment_execution',
+            deploymentId: 'deployment-1',
+            serviceId: 'service-1',
+            projectId: 'project-1',
+            imageRef: 'nginx:alpine',
+            networkMode: 'bridge',
+            labels: {
+                'deployer.managed': 'true',
+                'deployer.deployment_id': 'deployment-1',
+                'deployer.service_id': 'service-1',
+                'deployer.project_id': 'project-1',
+            },
+        },
+    })
+
+    it('reports the HTTP probe that actually passed (DEPLOY-070)', async () => {
+        runtimeRunnerRegistryService.execute.mockResolvedValue(
+            runnerResult({
+                mode: 'http',
+                healthCheckUrl: 'http://service-1.internal/health',
+                healthCheckPath: '/health',
+            })
+        )
+
+        await service.persistBuildExecutionResult('deployment-1', {
+            runtimeRunner: 'docker',
+            containerImage: 'nginx:alpine',
+        })
+
+        const gateLog = deploymentRepository.insertLog.mock.calls
+            .map(
+                (call: unknown[]) =>
+                    call[1] as
+                        | { step?: string; level?: string; message?: string }
+                        | undefined
+            )
+            .find((entry) => entry?.step === 'readiness_gate')
+        expect(gateLog?.level).toBe('info')
+        expect(gateLog?.message).toBe(
+            'Readiness health gate passed (HTTP probe on /health)'
+        )
+    })
+
+    it('fails the deployment when the health gate did not pass (DEPLOY-070)', async () => {
+        runtimeRunnerRegistryService.execute.mockResolvedValue(
+            runnerResult({ passed: false })
+        )
+
+        await expect(
+            service.persistBuildExecutionResult('deployment-1', {
+                runtimeRunner: 'docker',
+                containerImage: 'nginx:alpine',
+            })
+        ).rejects.toThrow(/Readiness health gate did not pass/)
+
+        expect(deploymentRepository.insertLog).toHaveBeenCalledWith(
+            'deployment-1',
+            expect.objectContaining({
+                step: 'readiness_gate',
+                level: 'error',
+            })
+        )
+        expect(
+            deploymentRepository.persistBuildArtifacts
+        ).not.toHaveBeenCalledWith(
+            'deployment-1',
+            expect.objectContaining({ status: 'success' })
         )
     })
 
@@ -451,6 +674,37 @@ describe('DeploymentExecutionWorkflow', () => {
         )
     })
 
+    it('mounts referenced swarm secrets instead of embedding values (DEPLOY-063)', async () => {
+        deploymentRepository.findById.mockResolvedValue({
+            id: 'deployment-1',
+            serviceId: 'service-1',
+            metadata: {},
+            buildStartedAt: null,
+            deployStartedAt: null,
+            containerName: null,
+            containerImage: null,
+            healthCheckUrl: null,
+            releaseManifest: {
+                effectiveConfig: {
+                    secretRefs: ['db-password', '  '],
+                },
+            },
+        })
+
+        await service.persistBuildExecutionResult('deployment-1', {
+            runtimeRunner: 'swarm',
+            containerImage: 'nginx:alpine',
+        })
+
+        // The name is mounted at /run/secrets/<name>; the platform never holds the value.
+        expect(runtimeRunnerRegistryService.execute).toHaveBeenCalledWith(
+            'swarm',
+            expect.objectContaining({
+                executorOptions: { secretRefs: ['db-password'] },
+            })
+        )
+    })
+
     it('retries deploy phase runtime execution based on deploy health policy', async () => {
         runtimeRunnerRegistryService.execute
             .mockRejectedValueOnce(new Error('deploy attempt 1 failed'))
@@ -474,8 +728,10 @@ describe('DeploymentExecutionWorkflow', () => {
                 },
                 healthGate: {
                     passed: true,
+                    mode: 'container_running',
                     containerId: 'container-retried',
                     healthCheckUrl: null,
+                    healthCheckPath: null,
                     maxRetries: 10,
                     retryIntervalMs: 2000,
                     verifiedAt: new Date().toISOString(),
@@ -546,7 +802,9 @@ describe('DeploymentExecutionWorkflow', () => {
                     error: 'build exhausted retries',
                 }),
                 stage: 'failed',
-            })
+            }),
+            // DEPLOY-019: no claim given (a pre-queue caller), so no ownership guard.
+            undefined
         )
         expect(deploymentRepository.updatePhase).toHaveBeenCalledWith(
             'deployment-1',
@@ -562,6 +820,88 @@ describe('DeploymentExecutionWorkflow', () => {
                 metadata: expect.objectContaining({
                     errorMessage: 'build exhausted retries',
                 }),
+            })
+        )
+    })
+
+    it('never overwrites the retry that already claimed the row (DEPLOY-019)', async () => {
+        // The retry claimed the row first: its `building` write stamped `queueClaim.lockToken = lock-attempt-2`,
+        // so the guarded write of the failed attempt matches nothing.
+        deploymentRepository.findById.mockResolvedValueOnce({
+            id: 'deployment-1',
+            serviceId: 'service-1',
+            status: 'building',
+            metadata: {
+                queueClaim: {
+                    jobId: 'job-2',
+                    lockToken: 'lock-attempt-2',
+                    claimedAt: new Date().toISOString(),
+                },
+            },
+            buildStartedAt: null,
+            deployStartedAt: null,
+            containerName: null,
+            containerImage: null,
+            healthCheckUrl: null,
+        })
+        deploymentRepository.updateStatus.mockResolvedValueOnce(null)
+
+        const recorded = await service.persistDeploymentExecutionFailure(
+            'deployment-1',
+            'attempt 1 blew up',
+            { jobId: 'job-1', lockToken: 'lock-attempt-1' }
+        )
+
+        expect(recorded).toBe(false)
+        // The guard is the CAS on this attempt's own claim, not a bare id.
+        expect(deploymentRepository.updateStatus).toHaveBeenCalledWith(
+            'deployment-1',
+            'failed',
+            expect.anything(),
+            expect.anything()
+        )
+        // A refused write leaves the retry's `building` alone: no phase move, no "failed" log.
+        expect(deploymentRepository.updatePhase).not.toHaveBeenCalled()
+        expect(deploymentRepository.insertLog).toHaveBeenCalledWith(
+            'deployment-1',
+            expect.objectContaining({
+                step: 'execution_fail_superseded',
+                level: 'warn',
+            })
+        )
+    })
+
+    it('records a retryable failure as retrying instead of failed (DEPLOY-019)', async () => {
+        await service.persistDeploymentRetry(
+            'deployment-1',
+            {
+                error: 'network blip',
+                attempt: 1,
+                maxAttempts: 5,
+                retryAt: '2026-11-18T10:00:05.000Z',
+            },
+            { jobId: 'job-1', lockToken: 'lock-attempt-1' }
+        )
+
+        // The status stays live; only the attempt's metadata and a log line say it is retrying.
+        expect(deploymentRepository.updateStatus).not.toHaveBeenCalled()
+        expect(deploymentRepository.updateMetadata).toHaveBeenCalledWith(
+            'deployment-1',
+            expect.objectContaining({
+                buildExecution: expect.objectContaining({
+                    status: 'retrying',
+                    error: 'network blip',
+                    attempt: 1,
+                    maxAttempts: 5,
+                }),
+            }),
+            expect.anything()
+        )
+        expect(deploymentRepository.insertLog).toHaveBeenCalledWith(
+            'deployment-1',
+            expect.objectContaining({
+                step: 'execution_retry',
+                level: 'warn',
             })
         )
     })
@@ -599,20 +939,18 @@ describe('DeploymentExecutionWorkflow', () => {
         }
 
         beforeEach(() => {
-            deploymentRepository.findById.mockImplementation(
-                (id: string) =>
-                    Promise.resolve(id === 'deploy-target' ? target : rollback)
+            deploymentRepository.findById.mockImplementation((id: string) =>
+                Promise.resolve(id === 'deploy-target' ? target : rollback)
             )
         })
 
         it('fails loudly when the target image is gone; it never reports a success', async () => {
-            deploymentRepository.findById.mockImplementation(
-                (id: string) =>
-                    Promise.resolve(
-                        id === 'deploy-target'
-                            ? { ...target, containerImage: null }
-                            : rollback
-                    )
+            deploymentRepository.findById.mockImplementation((id: string) =>
+                Promise.resolve(
+                    id === 'deploy-target'
+                        ? { ...target, containerImage: null }
+                        : rollback
+                )
             )
 
             await expect(
@@ -692,7 +1030,9 @@ describe('DeploymentExecutionWorkflow', () => {
                 },
             })
 
-            expect(deploymentRepository.persistBuildArtifacts).toHaveBeenCalledWith(
+            expect(
+                deploymentRepository.persistBuildArtifacts
+            ).toHaveBeenCalledWith(
                 'deployment-1',
                 expect.objectContaining({ status: 'deploying' })
             )
@@ -777,6 +1117,176 @@ describe('DeploymentExecutionWorkflow', () => {
         })
     })
 
+    describe('digest persistence and replay (DEPLOY-005)', () => {
+        const digest = `sha256:${'1'.repeat(64)}`
+        const digestRef = `ghcr.io/acme/app@${digest}`
+        const plan = {
+            builder: 'dockerfile',
+            runner: 'docker',
+            runtimeRunnerOptions: null,
+        }
+        const targetRow = (overrides: Record<string, unknown> = {}) => ({
+            id: 'deploy-target',
+            serviceId: 'service-1',
+            metadata: {},
+            buildStartedAt: null,
+            deployStartedAt: null,
+            containerName: 'ctr-target',
+            containerImage: digestRef,
+            imageDigest: digest,
+            healthCheckUrl: null,
+            releaseManifest: {
+                schema: 1,
+                serviceId: 'service-1',
+                plan,
+                planHash: 'sealed-plan-hash',
+                artifact: { image: digestRef, digest, recordedAt: 'now' },
+            },
+            ...overrides,
+        })
+        const rollbackRow = {
+            id: 'deploy-rollback',
+            serviceId: 'service-1',
+            metadata: {},
+            buildStartedAt: null,
+            deployStartedAt: null,
+            containerName: null,
+            containerImage: null,
+            imageDigest: null,
+            healthCheckUrl: null,
+        }
+        const runnerResult = (overrides: Record<string, unknown> = {}) => ({
+            containerId: 'container-1',
+            containerName: 'runtime-container',
+            containerImage: 'ghcr.io/acme/app:latest',
+            routeVerification: {
+                applied: true,
+                syncResult: {
+                    configId: 'cfg-1',
+                    configName: 'svc-route',
+                    action: 'updated',
+                    message: 'ok',
+                    syncedAt: new Date().toISOString(),
+                },
+                healthSummary: {},
+                attempts: 1,
+                verifiedAt: new Date().toISOString(),
+            },
+            healthGate: {
+                passed: true,
+                mode: 'container_running',
+                containerId: 'container-1',
+                healthCheckUrl: null,
+                healthCheckPath: null,
+                maxRetries: 10,
+                retryIntervalMs: 2000,
+                verifiedAt: new Date().toISOString(),
+            },
+            ...overrides,
+        })
+
+        it('a rollback replays the recorded digest reference, never the mutable tag', async () => {
+            deploymentRepository.findById.mockImplementation((id: string) =>
+                Promise.resolve(
+                    id === 'deploy-target' ? targetRow() : rollbackRow
+                )
+            )
+
+            const outcome = await service.executeRollbackDeployment({
+                rollbackDeploymentId: 'deploy-rollback',
+                targetDeploymentId: 'deploy-target',
+            })
+
+            expect(outcome.containerImage).toBe(digestRef)
+            expect(runtimeRunnerRegistryService.execute).toHaveBeenCalledWith(
+                'docker',
+                expect.objectContaining({
+                    artifact: expect.objectContaining({
+                        containerImage: digestRef,
+                        artifactDigest: digest,
+                    }),
+                })
+            )
+            // the rollback row carries the digest before it runs…
+            expect(
+                deploymentRepository.persistBuildArtifacts
+            ).toHaveBeenCalledWith(
+                'deploy-rollback',
+                expect.objectContaining({
+                    containerImage: digestRef,
+                    imageDigest: digest,
+                    status: 'deploying',
+                })
+            )
+            // …and the success write keeps it.
+            expect(
+                deploymentRepository.persistBuildArtifacts
+            ).toHaveBeenCalledWith(
+                'deploy-rollback',
+                expect.objectContaining({
+                    status: 'success',
+                    imageDigest: digest,
+                })
+            )
+        })
+
+        it('a row that only kept a tag replays the digest reference recorded on its manifest', async () => {
+            deploymentRepository.findById.mockImplementation((id: string) =>
+                Promise.resolve(
+                    id === 'deploy-target'
+                        ? targetRow({
+                              containerImage: 'ghcr.io/acme/app:v1',
+                              imageDigest: null,
+                          })
+                        : rollbackRow
+                )
+            )
+
+            const outcome = await service.executeRollbackDeployment({
+                rollbackDeploymentId: 'deploy-rollback',
+                targetDeploymentId: 'deploy-target',
+            })
+
+            expect(outcome.containerImage).toBe(digestRef)
+            expect(runtimeRunnerRegistryService.execute).toHaveBeenCalledWith(
+                'docker',
+                expect.objectContaining({
+                    artifact: expect.objectContaining({
+                        artifactDigest: digest,
+                    }),
+                })
+            )
+        })
+
+        it('a successful deploy records the digest the runner started', async () => {
+            runtimeRunnerRegistryService.execute.mockResolvedValue(
+                runnerResult({
+                    containerImage: 'ghcr.io/acme/app:latest',
+                    imageDigest: digest,
+                })
+            )
+
+            await service.deployFromManifest({
+                deploymentId: 'deployment-1',
+                mode: 'build',
+                result: {
+                    containerImage: 'ghcr.io/acme/app:latest',
+                    containerName: 'runtime-container',
+                },
+            })
+
+            expect(
+                deploymentRepository.persistBuildArtifacts
+            ).toHaveBeenCalledWith(
+                'deployment-1',
+                expect.objectContaining({
+                    status: 'success',
+                    imageDigest: digest,
+                })
+            )
+        })
+    })
+
     describe('post-deploy external probe', () => {
         const probe = (url: string) =>
             service.probeDeployedDomain('deployment-1', url, 'corr-1')
@@ -850,6 +1360,467 @@ describe('DeploymentExecutionWorkflow', () => {
                 'deployment-1',
                 expect.objectContaining({ level: 'warn' })
             )
+        })
+    })
+
+    describe('live progress events (DEPLOY-085)', () => {
+        it('emits status, phase and log events in workflow order for one deployment', async () => {
+            const row: Record<string, unknown> = {
+                id: 'deployment-1',
+                serviceId: 'service-1',
+                status: 'queued',
+                phase: 'queued',
+                phaseProgress: 0,
+                environment: 'production',
+                metadata: {},
+                buildStartedAt: null,
+                deployStartedAt: null,
+                containerName: null,
+                containerImage: null,
+                healthCheckUrl: null,
+                updatedAt: '2026-11-18T00:00:00.000Z',
+            }
+            deploymentRepository.findById.mockImplementation(() => ({
+                ...row,
+            }))
+            // Mirror the repository's write so the next read sees the transition it just made.
+            deploymentRepository.persistBuildArtifacts.mockImplementation(
+                (_id: string, data: Record<string, unknown>) => {
+                    if (data.status !== undefined) row.status = data.status
+                    if (data.phase !== undefined) row.phase = data.phase
+                    if (data.phaseProgress !== undefined) {
+                        row.phaseProgress = data.phaseProgress
+                    }
+                    return { ...row }
+                }
+            )
+
+            await service.markBuildExecutionStarted(
+                'deployment-1',
+                new Date('2026-11-18T00:00:00.000Z')
+            )
+            await service.persistBuildExecutionResult('deployment-1', {
+                containerImage: 'nginx:alpine',
+                containerName: 'runtime-container',
+                buildStartedAt: '2026-11-18T00:00:00.000Z',
+                buildCompletedAt: '2026-11-18T00:01:00.000Z',
+            })
+
+            const calls = deploymentEventService.emit.mock.calls as [
+                string,
+                Record<string, unknown>,
+                Record<string, unknown>,
+            ][]
+
+            expect(
+                calls
+                    .filter(([name]) => name === 'statusChanged')
+                    .map(([, , payload]) => [
+                        payload.status,
+                        payload.previousStatus,
+                        payload.phase,
+                    ])
+            ).toEqual([
+                ['building', 'queued', 'building'],
+                ['deploying', 'building', 'copying_files'],
+                ['success', 'deploying', 'active'],
+            ])
+
+            expect(
+                calls
+                    .filter(([name]) => name === 'phaseUpdated')
+                    .map(([, , payload]) => [payload.phase, payload.progress])
+            ).toEqual([
+                ['building', 25],
+                ['copying_files', 50],
+                ['active', 100],
+            ])
+
+            // Every line the attempt writes is published on the deployment's own key.
+            const logs = calls.filter(([name]) => name === 'logAppended')
+            expect(logs.length).toBeGreaterThan(0)
+            for (const [, key] of logs) {
+                expect(key).toEqual({ deploymentId: 'deployment-1' })
+            }
+        })
+
+        it('does not publish a transition the terminal guard refused', async () => {
+            deploymentRepository.findById.mockResolvedValue({
+                id: 'deployment-1',
+                serviceId: 'service-1',
+                status: 'cancelled',
+                phase: 'failed',
+                phaseProgress: 100,
+                environment: 'production',
+                metadata: {},
+                buildStartedAt: null,
+                deployStartedAt: null,
+                containerName: null,
+                containerImage: null,
+                healthCheckUrl: null,
+                updatedAt: '2026-11-18T00:00:00.000Z',
+            })
+            deploymentRepository.persistBuildArtifacts.mockResolvedValue(null)
+
+            await service.markBuildExecutionStarted(
+                'deployment-1',
+                new Date('2026-11-18T00:00:00.000Z')
+            )
+
+            expect(deploymentEventService.emit).not.toHaveBeenCalledWith(
+                'statusChanged',
+                expect.anything(),
+                expect.anything()
+            )
+        })
+    })
+
+    describe('automatic rollback on a failed attempt (DEPLOY-071)', () => {
+        const previous = {
+            id: 'deploy-previous',
+            serviceId: 'service-1',
+            status: 'success',
+            environment: 'production',
+            metadata: {},
+            buildStartedAt: null,
+            deployStartedAt: null,
+            containerName: 'ctr-v1',
+            containerImage: 'ghcr.io/acme/app:v1',
+            healthCheckUrl: null,
+            releaseManifest: {
+                schema: 1,
+                deploymentId: 'deploy-previous',
+                serviceId: 'service-1',
+                plan: {
+                    builder: 'dockerfile',
+                    runner: 'docker',
+                    runtimeRunnerOptions: null,
+                },
+                planHash: 'plan-hash-v1',
+            },
+        }
+
+        const failed = {
+            id: 'deployment-1',
+            serviceId: 'service-1',
+            status: 'deploying',
+            environment: 'production',
+            metadata: {},
+            buildStartedAt: null,
+            deployStartedAt: null,
+            containerName: null,
+            containerImage: null,
+            healthCheckUrl: null,
+        }
+
+        const gateFailure = new Error(
+            "Readiness health gate failed for container 'ctr-v2' after 10 retries"
+        )
+
+        beforeEach(() => {
+            deploymentRepository.findById.mockImplementation((id: string) =>
+                Promise.resolve(id === 'deploy-previous' ? previous : failed)
+            )
+            deploymentRepository.findLatestSuccessfulDeployment.mockResolvedValue(
+                previous
+            )
+            runtimeRunnerRegistryService.execute
+                .mockRejectedValueOnce(gateFailure)
+                .mockResolvedValueOnce({
+                    containerId: 'container-v1',
+                    containerName: 'ctr-v1',
+                    containerImage: 'ghcr.io/acme/app:v1',
+                    routeVerification: {
+                        applied: true,
+                        syncResult: {
+                            configId: 'cfg-1',
+                            configName: 'svc-route',
+                            action: 'updated',
+                            message: 'ok',
+                            syncedAt: new Date().toISOString(),
+                        },
+                        healthSummary: {},
+                        attempts: 1,
+                        verifiedAt: new Date().toISOString(),
+                    },
+                    healthGate: {
+                        passed: true,
+                        mode: 'container_running',
+                        containerId: 'container-v1',
+                        healthCheckUrl: null,
+                        healthCheckPath: null,
+                        maxRetries: 10,
+                        retryIntervalMs: 2000,
+                        verifiedAt: new Date().toISOString(),
+                    },
+                })
+        })
+
+        it('restores the previous sealed image under its own container name, once, without rebuilding', async () => {
+            await expect(
+                service.persistBuildExecutionResult('deployment-1', {
+                    runtimeRunner: 'docker',
+                    containerImage: 'ghcr.io/acme/app:v2',
+                    containerName: 'ctr-v2',
+                })
+            ).rejects.toThrow('Container lifecycle failed')
+
+            // The gate failure, then exactly ONE restore attempt.
+            expect(runtimeRunnerRegistryService.execute).toHaveBeenCalledTimes(
+                2
+            )
+            expect(
+                runtimeRunnerRegistryService.execute
+            ).toHaveBeenNthCalledWith(
+                2,
+                'docker',
+                expect.objectContaining({
+                    deployment: expect.objectContaining({
+                        deploymentContainerName: 'ctr-v1',
+                    }),
+                    artifact: expect.objectContaining({
+                        containerImage: 'ghcr.io/acme/app:v1',
+                        containerName: 'ctr-v1',
+                    }),
+                })
+            )
+        })
+
+        it('keeps the failed deployment failed and records what is serving instead', async () => {
+            await expect(
+                service.persistBuildExecutionResult('deployment-1', {
+                    runtimeRunner: 'docker',
+                    containerImage: 'ghcr.io/acme/app:v2',
+                    containerName: 'ctr-v2',
+                })
+            ).rejects.toThrow()
+
+            expect(deploymentRepository.updateStatus).toHaveBeenCalledWith(
+                'deployment-1',
+                'failed',
+                expect.anything()
+            )
+            expect(
+                deploymentRepository.persistBuildArtifacts
+            ).not.toHaveBeenCalledWith(
+                'deployment-1',
+                expect.objectContaining({ status: 'success' })
+            )
+            expect(deploymentRepository.updateMetadata).toHaveBeenCalledWith(
+                'deployment-1',
+                expect.objectContaining({
+                    autoRollback: expect.objectContaining({
+                        status: 'completed',
+                        targetDeploymentId: 'deploy-previous',
+                        containerImage: 'ghcr.io/acme/app:v1',
+                        attempts: 1,
+                    }),
+                })
+            )
+            expect(deploymentRepository.insertLog).toHaveBeenCalledWith(
+                'deployment-1',
+                expect.objectContaining({
+                    step: 'auto_rollback_complete',
+                    message: expect.stringContaining('Still serving') as string,
+                })
+            )
+        })
+
+        it('restores a swarm deployment with the sealed plan runner', async () => {
+            deploymentRepository.findLatestSuccessfulDeployment.mockResolvedValue(
+                {
+                    ...previous,
+                    releaseManifest: {
+                        ...previous.releaseManifest,
+                        plan: {
+                            builder: 'dockerfile',
+                            runner: 'swarm',
+                            runtimeRunnerOptions: null,
+                        },
+                    },
+                }
+            )
+
+            await expect(
+                service.persistBuildExecutionResult('deployment-1', {
+                    runtimeRunner: 'swarm',
+                    containerImage: 'ghcr.io/acme/app:v2',
+                    containerName: 'ctr-v2',
+                })
+            ).rejects.toThrow()
+
+            expect(
+                runtimeRunnerRegistryService.execute
+            ).toHaveBeenNthCalledWith(
+                2,
+                'swarm',
+                expect.objectContaining({
+                    artifact: expect.objectContaining({
+                        containerImage: 'ghcr.io/acme/app:v1',
+                    }),
+                })
+            )
+        })
+
+        it('does not retry a restore when the failed attempt is itself a rollback', async () => {
+            deploymentRepository.findById.mockResolvedValue({
+                ...failed,
+                metadata: { rollbackFrom: 'deploy-original' },
+            })
+
+            await expect(
+                service.persistBuildExecutionResult('deployment-1', {
+                    runtimeRunner: 'docker',
+                    containerImage: 'ghcr.io/acme/app:v1',
+                    containerName: 'ctr-v1',
+                })
+            ).rejects.toThrow()
+
+            expect(runtimeRunnerRegistryService.execute).toHaveBeenCalledTimes(
+                1
+            )
+            expect(deploymentRepository.insertLog).toHaveBeenCalledWith(
+                'deployment-1',
+                expect.objectContaining({ step: 'auto_rollback_skipped' })
+            )
+        })
+    })
+
+    describe('release phase (DEPLOY-054)', () => {
+        const deployment = {
+            runtimeRunner: 'docker',
+            containerImage: 'ghcr.io/acme/app:v2',
+            containerName: 'ctr-v2',
+        }
+
+        it('runs the pre-deploy command before anything is rolled out and refuses the attempt when it fails', async () => {
+            deploymentCommand.run.mockResolvedValue({
+                exitCode: 1,
+                timedOut: false,
+                logs: 'migration 004 failed',
+                durationMs: 40,
+            })
+
+            await expect(
+                service.persistBuildExecutionResult('deployment-1', {
+                    ...deployment,
+                    lifecycleCommands: { preDeployCommand: 'bun run migrate' },
+                })
+            ).rejects.toThrow(/pre-deploy command exited with code 1/)
+
+            expect(deploymentCommand.run).toHaveBeenCalledTimes(1)
+            expect(deploymentCommand.run).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    deploymentId: 'deployment-1',
+                    phase: 'pre_deploy',
+                    command: 'bun run migrate',
+                    image: 'ghcr.io/acme/app:v2',
+                })
+            )
+            // Nothing was started, so the previous version keeps serving.
+            expect(runtimeRunnerRegistryService.execute).not.toHaveBeenCalled()
+            expect(deploymentRepository.updateStatus).toHaveBeenCalledWith(
+                'deployment-1',
+                'failed',
+                expect.anything()
+            )
+            expect(deploymentRepository.insertLog).toHaveBeenCalledWith(
+                'deployment-1',
+                expect.objectContaining({ message: 'migration 004 failed' })
+            )
+            expect(
+                deploymentRepository.recordSchemaMigration
+            ).not.toHaveBeenCalled()
+        })
+
+        it('fails the deployment when the post-deploy command fails, after the new version came up', async () => {
+            deploymentCommand.run
+                .mockResolvedValueOnce({
+                    exitCode: 0,
+                    timedOut: false,
+                    logs: 'migrated',
+                    durationMs: 30,
+                })
+                .mockResolvedValueOnce({
+                    exitCode: 3,
+                    timedOut: false,
+                    logs: 'seed failed',
+                    durationMs: 10,
+                })
+
+            await expect(
+                service.persistBuildExecutionResult('deployment-1', {
+                    ...deployment,
+                    lifecycleCommands: {
+                        preDeployCommand: 'bun run migrate',
+                        postDeployCommand: 'bun run seed',
+                        timeoutSeconds: 120,
+                    },
+                })
+            ).rejects.toThrow(/post-deploy command exited with code 3/)
+
+            expect(deploymentCommand.run).toHaveBeenNthCalledWith(
+                2,
+                expect.objectContaining({
+                    phase: 'post_deploy',
+                    command: 'bun run seed',
+                    timeoutMs: 120_000,
+                })
+            )
+            expect(runtimeRunnerRegistryService.execute).toHaveBeenCalledTimes(
+                1
+            )
+            // A successful release phase is recorded on the sealed manifest.
+            expect(
+                deploymentRepository.recordSchemaMigration
+            ).toHaveBeenCalledWith(
+                'deployment-1',
+                expect.objectContaining({
+                    command: 'bun run migrate',
+                    exitCode: 0,
+                })
+            )
+            expect(deploymentRepository.updateStatus).toHaveBeenCalledWith(
+                'deployment-1',
+                'failed',
+                expect.anything()
+            )
+        })
+
+        it('runs the release phase in order: pre-deploy, rollout, post-deploy', async () => {
+            await service.persistBuildExecutionResult('deployment-1', {
+                ...deployment,
+                lifecycleCommands: {
+                    preDeployCommand: 'bun run migrate',
+                    postDeployCommand: 'bun run seed',
+                },
+            })
+
+            expect(deploymentCommand.run).toHaveBeenCalledTimes(2)
+            const preDeploy =
+                deploymentCommand.run.mock.invocationCallOrder[0] ?? 0
+            const rollout =
+                runtimeRunnerRegistryService.execute.mock
+                    .invocationCallOrder[0] ?? 0
+            const postDeploy =
+                deploymentCommand.run.mock.invocationCallOrder[1] ?? 0
+
+            expect(preDeploy).toBeLessThan(rollout)
+            expect(rollout).toBeLessThan(postDeploy)
+            expect(
+                deploymentRepository.recordSchemaMigration
+            ).toHaveBeenCalledTimes(1)
+        })
+
+        it('runs nothing when the service configures no release phase', async () => {
+            await service.persistBuildExecutionResult('deployment-1', {
+                ...deployment,
+            })
+
+            expect(deploymentCommand.run).not.toHaveBeenCalled()
+            expect(
+                deploymentRepository.recordSchemaMigration
+            ).not.toHaveBeenCalled()
         })
     })
 })

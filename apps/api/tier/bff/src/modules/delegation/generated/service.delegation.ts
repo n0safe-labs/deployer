@@ -333,4 +333,52 @@ export class ServiceDelegationController {
                     .network.provisionRecord(input)
             })
     }
+
+    @Implement(serviceContract.deployHook.status)
+    deployHook_status() {
+        return procedure(serviceContract.deployHook.status)
+            .use(
+                accessDelegated(
+                    'project decides this procedure; the BFF forwards the caller credentials'
+                )
+            )
+            .effect(function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('project', serviceContract)
+                    .deployHook.status(input)
+            })
+    }
+
+    @Implement(serviceContract.deployHook.create)
+    deployHook_create() {
+        return procedure(serviceContract.deployHook.create)
+            .use(
+                accessDelegated(
+                    'project decides this procedure; the BFF forwards the caller credentials'
+                )
+            )
+            .effect(function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('project', serviceContract)
+                    .deployHook.create(input)
+            })
+    }
+
+    @Implement(serviceContract.deployHook.revoke)
+    deployHook_revoke() {
+        return procedure(serviceContract.deployHook.revoke)
+            .use(
+                accessDelegated(
+                    'project decides this procedure; the BFF forwards the caller credentials'
+                )
+            )
+            .effect(function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('project', serviceContract)
+                    .deployHook.revoke(input)
+            })
+    }
 }

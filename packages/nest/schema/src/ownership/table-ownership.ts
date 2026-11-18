@@ -76,6 +76,10 @@ export const INFRASTRUCTURE_TABLES: readonly {
         table: 'local_event_outbox',
         reason: "a transactional outbox is written by the service making the business change, in the same transaction, and drained by whichever process runs the dispatcher. Restricting the writer to one service would force every other service's events through a network hop and lose atomicity with the row that caused them.",
     },
+    {
+        table: 'event_consumer_deliveries',
+        reason: 'per-consumer delivery bookkeeping for the same transactional outbox: the dispatcher records which consumer has seen an event, whoever emitted it.',
+    },
 ]
 
 /**
@@ -138,6 +142,10 @@ export const TABLE_OWNERSHIP: Readonly<Record<string, TableOwner>> = {
     service_config_references: 'project',
     api_keys: 'project',
     webhooks: 'project',
+    config_revisions: 'project',
+    deployment_templates: 'project',
+    template_catalogue_state: 'project',
+    template_installations: 'project',
 
     // ── runtime: what is running, and where it came from ────────────────────
     deployments: 'runtime',
@@ -155,6 +163,9 @@ export const TABLE_OWNERSHIP: Readonly<Record<string, TableOwner>> = {
     deployment_runs: 'runtime',
     deployment_run_resources: 'runtime',
     image_project_membership: 'runtime',
+    managed_databases: 'runtime',
+    database_backup_schedules: 'runtime',
+    database_backup_executions: 'runtime',
 
     // ── fleet: the machines this node knows about ───────────────────────────
     cluster_nodes: 'fleet',
@@ -240,6 +251,18 @@ export const SHARED_TABLES: readonly SharedTable[] = [
         reason: 'runtime must resolve which project a deployment belongs to and fleet must know what it is scheduling, but the service record itself is part of the project aggregate. identity reads them only to group analytics reports by service.',
     },
     {
+        table: 'projects',
+        writer: 'project',
+        readers: ['fleet'],
+        reason: 'preview provisioning resolves a service project and its settings to decide the preview topology; fleet only reads those rows and never changes a project.',
+    },
+    {
+        table: 'service_dependencies',
+        writer: 'project',
+        readers: ['fleet', 'runtime'],
+        reason: 'a preview run needs the declared dependency graph (which services to start and in which order); fleet and runtime read it, while project edits remain the single writer.',
+    },
+    {
         table: 'service_dependencies',
         writer: 'project',
         readers: ['runtime'],
@@ -305,6 +328,8 @@ export function isAuthzTable(table: string): boolean {
 export function ownerOf(table: string): TableOwner | undefined {
     const owned = TABLE_OWNERSHIP[table]
     if (owned !== undefined) return owned
+    // Infrastructure has no domain owner; platform is its bookkeeping owner.
+    if (isInfrastructure(table)) return 'platform'
     // A shared table may be declared ONLY in SHARED_TABLES (preview_environments is).
     // Its writer is its owner: the writer is the only service allowed to mutate it.
     return SHARED_TABLES.find((entry) => entry.table === table)?.writer

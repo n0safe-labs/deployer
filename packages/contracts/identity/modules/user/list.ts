@@ -21,7 +21,10 @@ const userListConfig = createFilterConfig(userOps)
         defaultDirection: 'desc',
     })
     .withFiltering({
-        id: userSchema.shape.id,
+        id: {
+            schema: userSchema.shape.id,
+            operators: ['eq', 'ne', 'in', 'notIn'] as const,
+        },
         email: {
             schema: userSchema.shape.email,
             operators: ['eq', 'like', 'ilike'] as const,
@@ -30,7 +33,18 @@ const userListConfig = createFilterConfig(userOps)
             schema: userSchema.shape.name,
             operators: ['eq', 'like', 'ilike'] as const,
         },
-        emailVerified: userSchema.shape.emailVerified,
+        emailVerified: {
+            schema: userSchema.shape.emailVerified,
+            operators: ['eq', 'ne'] as const,
+        },
+        role: {
+            schema: userSchema.shape.role.unwrap(),
+            operators: ['eq', 'ne', 'in', 'notIn'] as const,
+        },
+        banned: {
+            schema: userSchema.shape.banned.unwrap(),
+            operators: ['eq', 'ne', 'isNull', 'isNotNull'] as const,
+        },
         createdAt: {
             schema: userSchema.shape.createdAt,
             operators: ['gt', 'gte', 'lt', 'lte', 'between'] as const,

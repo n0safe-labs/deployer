@@ -105,23 +105,24 @@ describe('DockerRuntimeStreamOrchestratorService', () => {
         )
 
         const events = [
-            ...(await Effect.runPromise(Stream.runCollect(
-            service
-                            .stream({
-                                since: new Date('2026-01-01T10:00:30.000Z'),
-                                until: new Date('2026-01-01T10:01:30.000Z'),
-                                filter: {
-                                    source: {
-                                        operator: 'eq',
-                                        value: 'container',
-                                    },
-                                    action: {
-                                        operator: 'in',
-                                        value: ['start'],
-                                    },
-                                },
-                            })
-            ))),
+            ...(await Effect.runPromise(
+                Stream.runCollect(
+                    service.stream({
+                        since: new Date('2026-01-01T10:00:30.000Z'),
+                        until: new Date('2026-01-01T10:01:30.000Z'),
+                        filter: {
+                            source: {
+                                operator: 'eq',
+                                value: 'container',
+                            },
+                            action: {
+                                operator: 'in',
+                                value: ['start'],
+                            },
+                        },
+                    })
+                )
+            )),
         ]
 
         expect(events).toHaveLength(1)
@@ -244,12 +245,13 @@ describe('DockerRuntimeStreamOrchestratorService', () => {
         }
 
         const events = [
-            ...(await Effect.runPromise(Stream.runCollect(
-            service
-                            .stream({
-                                filter: scopedOrFilter,
-                            })
-            ))),
+            ...(await Effect.runPromise(
+                Stream.runCollect(
+                    service.stream({
+                        filter: scopedOrFilter,
+                    })
+                )
+            )),
         ]
 
         expect(events).toHaveLength(2)
@@ -274,9 +276,7 @@ describe('DockerRuntimeStreamOrchestratorService', () => {
             )
 
             const dockerRuntimeMeshRelayService = {
-                observeEvents: vi.fn(() =>
-                    Stream.fromPubSub(runtimeEvents$)
-                ),
+                observeEvents: vi.fn(() => Stream.fromPubSub(runtimeEvents$)),
             }
 
             const dockerContainerResolutionService = {
@@ -419,21 +419,22 @@ describe('DockerRuntimeStreamOrchestratorService', () => {
         )
 
         const events = [
-            ...(await Effect.runPromise(Stream.runCollect(
-            service
-                            .stream({
-                                filter: {
-                                    action: {
-                                        operator: 'eq',
-                                        value: 'metrics',
-                                    },
-                                    source: {
-                                        operator: 'eq',
-                                        value: 'container',
-                                    },
-                                },
-                            })
-            ))),
+            ...(await Effect.runPromise(
+                Stream.runCollect(
+                    service.stream({
+                        filter: {
+                            action: {
+                                operator: 'eq',
+                                value: 'metrics',
+                            },
+                            source: {
+                                operator: 'eq',
+                                value: 'container',
+                            },
+                        },
+                    })
+                )
+            )),
         ]
 
         expect(
@@ -502,33 +503,34 @@ describe('DockerRuntimeStreamOrchestratorService', () => {
         )
 
         const events = [
-            ...(await Effect.runPromise(Stream.runCollect(
-            service
-                            .stream({
-                                filter: {
-                                    _and: [
-                                        {
-                                            source: {
-                                                operator: 'eq',
-                                                value: 'container',
-                                            },
-                                        },
-                                        {
-                                            containerId: {
-                                                operator: 'eq',
-                                                value: 'ctr-1',
-                                            },
-                                        },
-                                        {
-                                            action: {
-                                                operator: 'in',
-                                                value: ['metrics', 'start'],
-                                            },
-                                        },
-                                    ],
+            ...(await Effect.runPromise(
+                Stream.runCollect(
+                    service.stream({
+                        filter: {
+                            _and: [
+                                {
+                                    source: {
+                                        operator: 'eq',
+                                        value: 'container',
+                                    },
                                 },
-                            })
-            ))),
+                                {
+                                    containerId: {
+                                        operator: 'eq',
+                                        value: 'ctr-1',
+                                    },
+                                },
+                                {
+                                    action: {
+                                        operator: 'in',
+                                        value: ['metrics', 'start'],
+                                    },
+                                },
+                            ],
+                        },
+                    })
+                )
+            )),
         ]
 
         expect(
@@ -597,32 +599,33 @@ describe('DockerRuntimeStreamOrchestratorService', () => {
         )
 
         const events = [
-            ...(await Effect.runPromise(Stream.runCollect(
-            service
-                            .stream({
-                                filter: {
-                                    _and: [
-                                        {
-                                            source: {
-                                                operator: 'eq',
-                                                value: 'container',
-                                            },
-                                        },
-                                        {
-                                            action: {
-                                                operator: 'in',
-                                                // Legacy JSON-safe wire encoding: indexed-object
-                                                // in-values (runtime normalizes via toUnknownArray).
-                                                value: {
-                                                    '0': 'metrics',
-                                                    '1': 'start',
-                                                } as unknown as string[],
-                                            },
-                                        },
-                                    ],
+            ...(await Effect.runPromise(
+                Stream.runCollect(
+                    service.stream({
+                        filter: {
+                            _and: [
+                                {
+                                    source: {
+                                        operator: 'eq',
+                                        value: 'container',
+                                    },
                                 },
-                            })
-            ))),
+                                {
+                                    action: {
+                                        operator: 'in',
+                                        // Legacy JSON-safe wire encoding: indexed-object
+                                        // in-values (runtime normalizes via toUnknownArray).
+                                        value: {
+                                            '0': 'metrics',
+                                            '1': 'start',
+                                        } as unknown as string[],
+                                    },
+                                },
+                            ],
+                        },
+                    })
+                )
+            )),
         ]
 
         expect(
@@ -691,32 +694,33 @@ describe('DockerRuntimeStreamOrchestratorService', () => {
         )
 
         const events = [
-            ...(await Effect.runPromise(Stream.runCollect(
-            service
-                            .stream({
-                                filter: {
-                                    _and: [
-                                        {
-                                            source: {
-                                                operator: 'eq',
-                                                value: 'container',
-                                            },
-                                        },
-                                        {
-                                            action: {
-                                                operator: 'in',
-                                                // Legacy JSON-safe wire encoding: indexed-object
-                                                // in-values (runtime normalizes via toUnknownArray).
-                                                value: {
-                                                    '0': 'metrics',
-                                                    '1': 'start',
-                                                } as unknown as string[],
-                                            },
-                                        },
-                                    ],
+            ...(await Effect.runPromise(
+                Stream.runCollect(
+                    service.stream({
+                        filter: {
+                            _and: [
+                                {
+                                    source: {
+                                        operator: 'eq',
+                                        value: 'container',
+                                    },
                                 },
-                            })
-            ))),
+                                {
+                                    action: {
+                                        operator: 'in',
+                                        // Legacy JSON-safe wire encoding: indexed-object
+                                        // in-values (runtime normalizes via toUnknownArray).
+                                        value: {
+                                            '0': 'metrics',
+                                            '1': 'start',
+                                        } as unknown as string[],
+                                    },
+                                },
+                            ],
+                        },
+                    })
+                )
+            )),
         ]
 
         expect(
@@ -796,17 +800,18 @@ describe('DockerRuntimeStreamOrchestratorService', () => {
         )
 
         const events = [
-            ...(await Effect.runPromise(Stream.runCollect(
-            service
-                            .stream({
-                                filter: {
-                                    containerId: {
-                                        operator: 'eq',
-                                        value: 'ctr-2',
-                                    },
-                                },
-                            })
-            ))),
+            ...(await Effect.runPromise(
+                Stream.runCollect(
+                    service.stream({
+                        filter: {
+                            containerId: {
+                                operator: 'eq',
+                                value: 'ctr-2',
+                            },
+                        },
+                    })
+                )
+            )),
         ]
 
         expect(events).toHaveLength(1)
@@ -862,17 +867,18 @@ describe('DockerRuntimeStreamOrchestratorService', () => {
         )
 
         const events = [
-            ...(await Effect.runPromise(Stream.runCollect(
-            service
-                            .stream({
-                                filter: {
-                                    containerId: {
-                                        operator: 'eq',
-                                        value: '0123456789ab',
-                                    },
-                                },
-                            })
-            ))),
+            ...(await Effect.runPromise(
+                Stream.runCollect(
+                    service.stream({
+                        filter: {
+                            containerId: {
+                                operator: 'eq',
+                                value: '0123456789ab',
+                            },
+                        },
+                    })
+                )
+            )),
         ]
 
         expect(events).toHaveLength(1)
@@ -967,14 +973,12 @@ describe('DockerRuntimeStreamOrchestratorService', () => {
         )
 
         const detail = await Effect.runPromise(
-            service
-                .streamImageInspect({ imageId: 'sha256:image-1' })
-                .pipe(
-                    // `runHead` is the first element or `None`: the image stream never
-                    // completes on its own, so reading one element is what ends it.
-                    Stream.runHead,
-                    Effect.map((option) => Option.getOrThrow(option))
-                )
+            service.streamImageInspect({ imageId: 'sha256:image-1' }).pipe(
+                // `runHead` is the first element or `None`: the image stream never
+                // completes on its own, so reading one element is what ends it.
+                Stream.runHead,
+                Effect.map((option) => Option.getOrThrow(option))
+            )
         )
 
         expect(detail.imageId).toBe('sha256:image-1')

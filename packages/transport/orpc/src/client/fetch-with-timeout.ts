@@ -45,7 +45,7 @@ function isStreamingRequest(init: RequestInit | undefined): boolean {
     // deadline on top would fight it.
     if (init?.signal !== undefined && init.signal !== null) return true
     const accept = new Headers(init?.headers).get('accept')
-    return accept !== null && accept.includes('text/event-stream')
+    return accept?.includes('text/event-stream') ?? false
 }
 
 /**

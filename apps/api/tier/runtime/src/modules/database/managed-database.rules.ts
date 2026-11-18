@@ -96,16 +96,28 @@ function databaseArgs(
 function databaseHealthcheck(
     engine: ManagedDatabaseEngine,
     input: { readonly databaseName: string; readonly username: string }
-): { test: string[]; intervalMs: number; timeoutMs: number; retries: number; startPeriodMs: number } {
+): {
+    test: string[]
+    intervalMs: number
+    timeoutMs: number
+    retries: number
+    startPeriodMs: number
+} {
     const test =
         engine === 'postgres'
-            ? ['CMD-SHELL', `pg_isready -U ${input.username} -d ${input.databaseName}`]
+            ? [
+                  'CMD-SHELL',
+                  `pg_isready -U ${input.username} -d ${input.databaseName}`,
+              ]
             : engine === 'mysql'
               ? ['CMD-SHELL', 'mysqladmin ping -h 127.0.0.1 --silent']
               : engine === 'mariadb'
                 ? ['CMD-SHELL', 'healthcheck.sh --connect --innodb_initialized']
                 : engine === 'mongodb'
-                  ? ['CMD-SHELL', "mongosh --quiet --eval 'db.adminCommand(\"ping\")'"]
+                  ? [
+                        'CMD-SHELL',
+                        'mongosh --quiet --eval \'db.adminCommand("ping")\'',
+                    ]
                   : ['CMD-SHELL', 'redis-cli ping']
     return {
         test,
@@ -226,9 +238,7 @@ export function databaseConnectionString(input: {
  * (truncated) backup. `set -e` plus writing the dump first makes the exec exit
  * non-zero, and keeps pg_dump's warnings off the base64 stream.
  */
-export function databaseDumpCommand(
-    engine: ManagedDatabaseEngine
-): string[] {
+export function databaseDumpCommand(engine: ManagedDatabaseEngine): string[] {
     const shell = (script: string) => ['sh', '-c', script]
     const file = '/tmp/deployer-backup.dump'
     const errors = '/tmp/deployer-backup.err'

@@ -38,9 +38,18 @@ export const databaseListConfigSchemas = createFilterConfig(databaseOps)
         defaultDirection: 'desc',
     })
     .withFiltering({
-        projectId: managedDatabaseSchema.shape.projectId,
-        engine: managedDatabaseSchema.shape.engine,
-        status: managedDatabaseSchema.shape.status,
+        projectId: {
+            schema: managedDatabaseSchema.shape.projectId,
+            operators: ['eq', 'ne', 'in', 'notIn'] as const,
+        },
+        engine: {
+            schema: managedDatabaseSchema.shape.engine,
+            operators: ['eq', 'ne', 'in', 'notIn'] as const,
+        },
+        status: {
+            schema: managedDatabaseSchema.shape.status,
+            operators: ['eq', 'ne', 'in', 'notIn'] as const,
+        },
         name: {
             schema: managedDatabaseSchema.shape.name,
             operators: ['eq', 'like', 'ilike'] as const,
@@ -129,9 +138,7 @@ export const databaseBackupScheduleListContract = backupScheduleOps
     .list()
     .path('/backups/schedules')
     .input((b) =>
-        b.query(
-            z.object({ databaseId: z.uuid().optional() }).default({})
-        )
+        b.query(z.object({ databaseId: z.uuid().optional() }).default({}))
     )
     .output(z.object({ data: z.array(databaseBackupScheduleSchema) }))
     .errors((e) => [...standardDomainErrorContracts(e)])
@@ -174,11 +181,7 @@ export const databaseBackupRunContract = backupExecutionOps
     .input((b) =>
         b
             .params((p) => p`/${p('id', z.uuid())}/backups`)
-            .body(
-                z
-                    .object({ scheduleId: z.uuid().optional() })
-                    .default({})
-            )
+            .body(z.object({ scheduleId: z.uuid().optional() }).default({}))
     )
     .output(databaseBackupExecutionSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])

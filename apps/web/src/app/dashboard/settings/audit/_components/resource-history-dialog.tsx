@@ -97,7 +97,10 @@ export function ResourceHistoryDialog({
                                 className="rounded-md border px-3 py-2 text-sm"
                             >
                                 <div className="flex flex-wrap items-center gap-2">
-                                    <Badge variant="outline" className="font-mono">
+                                    <Badge
+                                        variant="outline"
+                                        className="font-mono"
+                                    >
                                         {row.action}
                                     </Badge>
                                     <span className="text-muted-foreground text-xs">

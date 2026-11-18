@@ -34,7 +34,7 @@ interface Props {
 
 const accountSchema = z.object({
     username: z.string().min(3, 'Username must be at least 3 characters'),
-    email: z.string().email('Enter a valid email address'),
+    email: z.email('Enter a valid email address'),
     password: z.string().min(8, 'Password must be at least 8 characters'),
 })
 
@@ -116,7 +116,7 @@ export function LocalAccountStep({ initial, onBack, onContinue }: Props) {
                                     className="pl-9"
                                 />
                             </div>
-                            {field.state.meta.errors?.length > 0 &&
+                            {field.state.meta.errors.length > 0 &&
                                 field.state.meta.isTouched && (
                                     <p className="text-destructive text-xs">
                                         {field.state.meta.errors[0]?.message}
@@ -153,7 +153,7 @@ export function LocalAccountStep({ initial, onBack, onContinue }: Props) {
                                     className="pl-9"
                                 />
                             </div>
-                            {field.state.meta.errors?.length > 0 &&
+                            {field.state.meta.errors.length > 0 &&
                                 field.state.meta.isTouched && (
                                     <p className="text-destructive text-xs">
                                         {field.state.meta.errors[0]?.message}
@@ -251,7 +251,7 @@ export function LocalAccountStep({ initial, onBack, onContinue }: Props) {
                                     </span>
                                 </div>
                             ) : null}
-                            {field.state.meta.errors?.length > 0 &&
+                            {field.state.meta.errors.length > 0 &&
                                 field.state.meta.isTouched && (
                                     <p className="text-destructive text-xs">
                                         {field.state.meta.errors[0]?.message}

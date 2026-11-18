@@ -6,7 +6,7 @@ import { GithubDeploymentRules } from '@/core/ports/github-deployment-rules.port
  * Minimal glob matcher supporting `*` (within a path segment), `**` (any
  * number of segments) and literal text. Kept dependency-free by design.
  */
-function globMatch(pattern: string, value: string): boolean {
+export function globMatch(pattern: string, value: string): boolean {
     const tokens = pattern.split('/')
     const parts = value.split('/')
     let p = 0
@@ -142,9 +142,14 @@ function matchesPathConditions(
     changedFiles: string[]
 ): boolean {
     const { include = [], exclude = [], requireAll = false } = conditions
+    // `exclude` names the WATCHED code: the rule applies only when no changed file is
+    // inside it. A change confined to docs (nothing watched changed) skips; a change
+    // inside the watched paths — or a mix — means the code changed, so the rule does
+    // not apply. `include` is the opposite gate: a relevant change must exist (all
+    // patterns must match with `requireAll`).
     if (
         exclude.length > 0 &&
-        changedFiles.some((file) => include.some((p) => globMatch(p, file)))
+        changedFiles.some((file) => exclude.some((p) => globMatch(p, file)))
     ) {
         return false
     }

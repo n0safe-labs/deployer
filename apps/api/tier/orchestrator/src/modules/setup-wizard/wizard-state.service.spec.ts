@@ -6,7 +6,6 @@ import type { LocalNodeConfig } from '@deployer/shared/core/modules/node-state/l
 
 import { WizardStateService } from './wizard-state.service'
 
-
 /**
  * These are the wizard's PRE-GATE reads — the first thing its first render asks
  * for, at a moment when the API does not exist yet by design. So the assertions

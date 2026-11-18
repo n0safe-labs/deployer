@@ -9,7 +9,10 @@ import {
     Trash2,
 } from 'lucide-react'
 
-import { Button, buttonVariants } from '@n0safe-labs/ui/components/shadcn/button'
+import {
+    Button,
+    buttonVariants,
+} from '@n0safe-labs/ui/components/shadcn/button'
 import { Card, CardContent } from '@n0safe-labs/ui/components/shadcn/card'
 
 import { cn } from '@/lib/utils'

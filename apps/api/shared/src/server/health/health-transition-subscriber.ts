@@ -15,10 +15,7 @@ export type HealthEventPublisher = {
     }) => Effect.Effect<void, unknown>
 }
 
-export type HealthTransitionSubscriberShape = Pick<
-    ServiceLifecycleShape,
-    'run'
->
+export type HealthTransitionSubscriberShape = Pick<ServiceLifecycleShape, 'run'>
 
 /**
  * The `changes` consumer: turns a health transition into a log line and one outbox event.
@@ -91,16 +88,18 @@ export class HealthTransitionSubscriber extends Context.Service<
                         ),
                     },
                 }
-                yield* this.publisher.enqueue({
-                    topic: eventType,
-                    payload: envelope,
-                }).pipe(
-                    Effect.catchCause((cause) =>
-                        Effect.logWarning(
-                            `health event publish failed: ${Cause.pretty(cause)}`
+                yield* this.publisher
+                    .enqueue({
+                        topic: eventType,
+                        payload: envelope,
+                    })
+                    .pipe(
+                        Effect.catchCause((cause) =>
+                            Effect.logWarning(
+                                `health event publish failed: ${Cause.pretty(cause)}`
+                            )
                         )
                     )
-                )
             })
         }
     }

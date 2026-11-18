@@ -1,7 +1,7 @@
 'use client'
 
 import { GitBranch, RefreshCw, Search, Server } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useDeferredValue, useMemo, useState } from 'react'
 
 import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
@@ -42,7 +42,7 @@ import {
 } from '@/components/dashboard'
 import { useDeploymentList } from '@/domains/deployment/hooks'
 import { useProjectList } from '@/domains/project/hooks'
-import { useServiceList } from '@/domains/service/hooks'
+import { useServiceDirectory } from '@/domains/bff/hooks'
 import {
     AuthDashboardProjects,
     AuthDashboardProjectsProjectIdServicesServiceId,
@@ -60,8 +60,8 @@ import { latestBy } from '../projects/_utils/workload'
 
 type ActivityFilter = 'all' | 'active' | 'inactive'
 
-/** The same input the view's `useServiceList` reads, so the loader's key matches. */
-export const SERVICES_INPUT = { query: { limit: 100, offset: 0 } } as const
+/** The page the screen reads; search/project/activity are added by the view. */
+export const SERVICES_INPUT = { limit: 100, offset: 0 } as const
 
 export function ServicesView() {
     const pushProjects = usePush(AuthDashboardProjects)
@@ -69,7 +69,13 @@ export function ServicesView() {
     const [activity, setActivity] = useState<ActivityFilter>('all')
     const [projectFilter, setProjectFilter] = useState('all')
 
-    const servicesQuery = useServiceList(SERVICES_INPUT)
+    const deferredSearch = useDeferredValue(search.trim())
+    const servicesQuery = useServiceDirectory({
+        ...SERVICES_INPUT,
+        search: deferredSearch === '' ? undefined : deferredSearch,
+        projectId: projectFilter === 'all' ? undefined : projectFilter,
+        activity,
+    })
     const projectsQuery = useProjectList({ query: { limit: 100, offset: 0 } })
     const deploymentsQuery = useDeploymentList({
         query: { limit: 100, offset: 0 },

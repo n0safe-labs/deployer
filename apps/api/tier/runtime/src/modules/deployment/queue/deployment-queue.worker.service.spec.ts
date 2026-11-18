@@ -1,4 +1,4 @@
-import { mkdtempSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 
 import { Cause, Context, Effect, Exit, Fiber, Queue, Stream } from 'effect'
@@ -7,8 +7,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { BadRequestError } from '@n0safe-labs/errors'
 
 import type { DeploymentQueueJob } from '@deployer/contracts-entities'
+import type { GitServiceShape } from '@deployer/shared/core/modules/git/git/services/git.service'
+import { GitService } from '@deployer/shared/core/modules/git/git/services/git.service'
 
 import { DeploymentArtifactBuilder } from '../builders/deployment-artifact-builder.service'
+import { BuilderGitPort } from '../builders/builders.ports'
 import { DeploymentRepositoryPort } from '../deployment.ports'
 
 import {
@@ -34,6 +37,7 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
     }
     let deploymentRepository: {
         insertLog: ReturnType<typeof vi.fn>
+        findById: ReturnType<typeof vi.fn>
     }
     let queueLifecycle: {
         jobQueued: Stream.Stream<DeploymentQueueJob>
@@ -54,10 +58,12 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
                 catch: (error: unknown) => error,
             }),
     })
-    const builderContext = () =>
-        Context.make(DeploymentArtifactBuilder, builder()).pipe(
+    const builderContext = (extra?: Context.Context<never>) => {
+        const base = Context.make(DeploymentArtifactBuilder, builder()).pipe(
             Context.add(DeploymentRepositoryPort, deploymentRepository as never)
         )
+        return extra === undefined ? base : Context.merge(base, extra)
+    }
 
     /** Runs a worker program with the fake builder; a failure is thrown as the original error. */
     const run = async <A>(
@@ -70,7 +76,10 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
         return exit.value
     }
 
-    const makeWorker = (extra: { heartbeatEveryMs?: number } = {}) =>
+    const makeWorker = (
+        extra: { heartbeatEveryMs?: number } = {},
+        context?: Context.Context<never>
+    ) =>
         new DeploymentQueueWorker.live(
             // The deployment service answers Effects; this suite fakes it with Promise spies and lifts them here.
             Object.fromEntries(
@@ -90,7 +99,8 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
             ) as never,
             queueLifecycle,
             {
-                context: () => Promise.resolve(builderContext() as never),
+                context: () =>
+                    Promise.resolve(builderContext(context) as never),
             },
             extra.heartbeatEveryMs === undefined
                 ? {}
@@ -110,6 +120,9 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
         }
         deploymentRepository = {
             insertLog: vi.fn().mockResolvedValue(undefined),
+            // DEPLOY-040: a row is looked up to decide whether the workspace may go; absent in most tests,
+            // which is the "not terminal, keep it" answer the guard needs.
+            findById: vi.fn().mockResolvedValue(null),
         }
         queueLifecycle = {
             jobQueued: Stream.empty,
@@ -254,6 +267,33 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
         )
     })
 
+    it('re-queues a transient failure with the policy backoff, not a fixed 5 s (DEPLOY-020)', async () => {
+        deploymentService.claimQueueJobByIdempotencyKey.mockResolvedValue(
+            claimedJob
+        )
+        deploymentService.completeQueueJob.mockRejectedValue({
+            code: 'ECONNRESET',
+            message: 'socket hang up',
+        })
+
+        await expect(
+            run(
+                worker.processQueueJob(
+                    createQueueJob('job-backoff', 'deploy:job:1') as never
+                )
+            )
+        ).rejects.toMatchObject({ code: 'ECONNRESET' })
+
+        const [, failInput] = deploymentService.failQueueJob.mock.calls[0] ?? []
+        expect(failInput).toMatchObject({ retryable: true })
+        // The first retry waits the deploy policy's initial backoff (1 s +/- 20%), so the job is
+        // claimable again on the policy's schedule instead of the old fixed delay.
+        const retryDelayMs =
+            new Date(String(failInput.retryAt)).getTime() - Date.now()
+        expect(retryDelayMs).toBeGreaterThan(0)
+        expect(retryDelayMs).toBeLessThanOrEqual(1_200)
+    })
+
     it('forwards storageBinding from the typed payload context into completion result', async () => {
         deploymentService.claimQueueJobByIdempotencyKey.mockResolvedValue(
             claimedJob
@@ -380,7 +420,7 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
         )
     })
 
-    it('forwards runtime environment variables from runtime configuration context', async () => {
+    it('keeps runtime environment values out of the job result (DEPLOY-023)', async () => {
         deploymentService.claimQueueJobByIdempotencyKey.mockResolvedValue(
             claimedJob
         )
@@ -405,17 +445,15 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
             )
         )
 
-        expect(deploymentService.completeQueueJob).toHaveBeenCalledWith(
-            'queue-job-1',
-            expect.objectContaining({
-                result: expect.objectContaining({
-                    runtimeEnvironmentVariables: {
-                        NODE_ENV: 'production',
-                        API_URL: 'https://api.example.test',
-                    },
-                }),
-            })
-        )
+        const completion: unknown =
+            deploymentService.completeQueueJob.mock.calls[0]?.[1]
+        const result = (
+            completion as { result?: Record<string, unknown> } | undefined
+        )?.result
+        // The result is persisted on the queue row (`metadata.result`); it must carry no value.
+        expect(result).toBeDefined()
+        expect(result).not.toHaveProperty('runtimeEnvironmentVariables')
+        expect(JSON.stringify(result)).not.toContain('https://api.example.test')
     })
 
     it('retries build phase according to execution plan build health policy', async () => {
@@ -663,6 +701,8 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
                                 buildCommand: 'npm ci && npm run build',
                                 runCommand: 'node dist/server.js',
                             },
+                            buildArgs: { PUBLIC_FLAG: '1' },
+                            buildSecrets: { NPM_TOKEN: 's3cret-value' },
                         },
                     },
                 })
@@ -682,6 +722,9 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
                         bun: false,
                     }),
                 }),
+                // DEPLOY-048: build inputs survive the payload hop into the builder.
+                buildArgs: { PUBLIC_FLAG: '1' },
+                buildSecrets: { NPM_TOKEN: 's3cret-value' },
             })
         )
 
@@ -781,6 +824,8 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
         overrides?: {
             context?: Record<string, unknown>
             type?: DeploymentQueueJob['type']
+            /** The deployment row this job acts on; `GitService` names its checkout `deployment-<deploymentId>`. */
+            deploymentId?: string
         }
     ): DeploymentQueueJob {
         return {
@@ -791,7 +836,7 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
             workerId: null,
             lockToken: null,
             payload: {
-                deploymentId: `deployment-${id}`,
+                deploymentId: overrides?.deploymentId ?? `deployment-${id}`,
                 serviceId: `service-${id}`,
                 projectId: 'proj-1',
                 environment: 'production',
@@ -848,6 +893,129 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
         expect(await run(worker.cancelRunningJob('queue-job-1'))).toBe(false)
     })
 
+    describe('workspace cleanup (DEPLOY-040)', () => {
+        const workspaceRoot = () =>
+            mkdtempSync(path.join('/tmp', 'deployer-workspace-'))
+
+        /** A checkout directory exactly where `GitService` puts it, so the real removal is exercised. */
+        const seedWorkspace = (root: string, deploymentId: string): string => {
+            const workspace = path.join(root, `deployment-${deploymentId}`)
+            mkdirSync(workspace, { recursive: true })
+            writeFileSync(path.join(workspace, 'Dockerfile'), 'FROM scratch')
+            return workspace
+        }
+
+        const gitContext = (root: string) =>
+            Context.make(BuilderGitPort, new GitService.live(root))
+
+        /**
+         * The worker reads its collaborators from the host context, not from the effect it runs,
+         * so the checkout port must be on the INSTANCE built for this test.
+         */
+        const workerWithGit = (context: Context.Context<never>) =>
+            makeWorker({}, context)
+
+        it('removes the workspace once the attempt reached a terminal status', async () => {
+            const root = workspaceRoot()
+            const workspace = seedWorkspace(root, 'job-cleanup')
+            worker = workerWithGit(gitContext(root))
+            deploymentService.claimQueueJobByIdempotencyKey.mockResolvedValue(
+                claimedJob
+            )
+            deploymentRepository.findById.mockResolvedValue({
+                id: 'job-cleanup',
+                status: 'success',
+            })
+
+            await run(
+                worker.processQueueJob(
+                    createQueueJob('job-cleanup', 'deploy:job:1', {
+                        deploymentId: 'job-cleanup',
+                    })
+                )
+            )
+
+            expect(existsSync(workspace)).toBe(false)
+        })
+
+        it('keeps the workspace when the attempt is not terminal (lease lost, retry re-queued)', async () => {
+            const root = workspaceRoot()
+            const workspace = seedWorkspace(root, 'job-live')
+            worker = workerWithGit(gitContext(root))
+            deploymentService.claimQueueJobByIdempotencyKey.mockResolvedValue(
+                claimedJob
+            )
+            deploymentRepository.findById.mockResolvedValue({
+                id: 'job-live',
+                status: 'building',
+            })
+
+            await run(
+                worker.processQueueJob(
+                    createQueueJob('job-live', 'deploy:job:1', {
+                        deploymentId: 'job-live',
+                    })
+                )
+            )
+
+            expect(existsSync(workspace)).toBe(true)
+        })
+
+        it('leaves the retry attempt workspace alone when the failed one is cleaned', async () => {
+            const root = workspaceRoot()
+            const failedWorkspace = seedWorkspace(root, 'job-prev')
+            // A retry is a NEW deployment id, so its checkout lives beside the failed one, not on top of it.
+            const retryWorkspace = seedWorkspace(root, 'job-next')
+            worker = workerWithGit(gitContext(root))
+            deploymentService.claimQueueJobByIdempotencyKey.mockResolvedValue(
+                claimedJob
+            )
+            deploymentRepository.findById.mockResolvedValue({
+                id: 'job-prev',
+                status: 'failed',
+            })
+
+            await run(
+                worker.processQueueJob(
+                    createQueueJob('job-prev', 'deploy:job:1', {
+                        deploymentId: 'job-prev',
+                    })
+                )
+            )
+
+            expect(existsSync(failedWorkspace)).toBe(false)
+            expect(existsSync(retryWorkspace)).toBe(true)
+        })
+
+        it('logs a cleanup failure instead of failing the deployment', async () => {
+            const root = workspaceRoot()
+            seedWorkspace(root, 'job-busy')
+            const failingGit = {
+                cleanupDeployment: () => Effect.die(new Error('disk busy')),
+            } as unknown as GitServiceShape
+            worker = workerWithGit(Context.make(BuilderGitPort, failingGit))
+            deploymentService.claimQueueJobByIdempotencyKey.mockResolvedValue(
+                claimedJob
+            )
+            deploymentRepository.findById.mockResolvedValue({
+                id: 'job-busy',
+                status: 'success',
+            })
+
+            await expect(
+                run(
+                    worker.processQueueJob(
+                        createQueueJob('job-busy', 'deploy:job:1', {
+                            deploymentId: 'job-busy',
+                        })
+                    )
+                )
+            ).resolves.toBeUndefined()
+
+            expect(deploymentService.completeQueueJob).toHaveBeenCalled()
+        })
+    })
+
     describe('concurrency', () => {
         const peerClaimedJob = {
             id: 'queue-job-peer',
@@ -859,10 +1027,7 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
             // The durable queue dedupes on the key; the second claim finds nothing to claim.
             let claims = 0
             deploymentService.claimQueueJobByIdempotencyKey.mockImplementation(
-                () =>
-                    Promise.resolve(
-                        claims++ === 0 ? claimedJob : null
-                    )
+                () => Promise.resolve(claims++ === 0 ? claimedJob : null)
             )
             deploymentArtifactBuilderService.buildContainerizedArtifact.mockResolvedValue(
                 'deployer/service:dup'
@@ -889,16 +1054,19 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
         })
 
         /** Delivers three jobs and reports the highest number of builds that were running at once. */
-        const peakParallelBuilds = async (options: {
-            concurrency?: number
-            sameService?: boolean
-        } = {}): Promise<number> => {
+        const peakParallelBuilds = async (
+            options: {
+                concurrency?: number
+                sameService?: boolean
+            } = {}
+        ): Promise<number> => {
             const jobs = Effect.runSync(Queue.unbounded<DeploymentQueueJob>())
             queueLifecycle = {
                 jobQueued: Stream.fromQueue(jobs),
                 jobCancelled: Stream.empty,
             }
-            const previousConcurrency = process.env.DEPLOYMENT_WORKER_CONCURRENCY
+            const previousConcurrency =
+                process.env.DEPLOYMENT_WORKER_CONCURRENCY
             if (options.concurrency !== undefined) {
                 process.env.DEPLOYMENT_WORKER_CONCURRENCY = String(
                     options.concurrency
@@ -972,5 +1140,58 @@ describe('DeploymentQueueWorker (typed, Bull-free)', () => {
                 })
             ).toBe(1)
         })
+    })
+
+    it('keeps its in-memory bookkeeping flat across many jobs (DEPLOY-022)', async () => {
+        const jobs = Effect.runSync(Queue.unbounded<DeploymentQueueJob>())
+        queueLifecycle = {
+            jobQueued: Stream.fromQueue(jobs),
+            jobCancelled: Stream.empty,
+        }
+        const instance = makeWorker()
+        deploymentService.claimQueueJobByIdempotencyKey.mockImplementation(
+            (key: string) =>
+                Promise.resolve({
+                    ...claimedJob,
+                    id: key,
+                    idempotencyKey: key,
+                })
+        )
+        // Half the jobs fail, so the per-job failure map is exercised too.
+        deploymentService.failQueueJob.mockResolvedValue({
+            transition: { job: { status: 'failed' } },
+        })
+        let builds = 0
+        deploymentArtifactBuilderService.buildContainerizedArtifact.mockImplementation(
+            // eslint-disable-next-line @typescript-eslint/no-misused-promises
+            () =>
+                (builds += 1) % 2 === 0
+                    ? Promise.reject(new Error('build failed'))
+                    : Promise.resolve(null)
+        )
+
+        const fiber = Effect.runFork(instance.run())
+        await Effect.runPromise(Effect.yieldNow)
+        for (let index = 0; index < 20; index += 1) {
+            const job = createQueueJob(`job-many-${index}`, `key-many-${index}`)
+            Queue.offerUnsafe(jobs, {
+                ...job,
+                payload: { ...job.payload, serviceId: 'service-shared' },
+            })
+        }
+        // Give the deliveries time to run to completion before the worker is stopped.
+        await new Promise((resolve) => setTimeout(resolve, 500))
+        await Effect.runPromise(Fiber.interrupt(fiber))
+
+        const internals = instance as unknown as {
+            failures: Map<string, unknown>
+            scheduled: Set<string>
+            keySlots: Map<string, unknown>
+        }
+        expect(builds).toBe(20)
+        // Nothing per-job survives: no parked failure, no scheduled id, and ONE permit for the one service.
+        expect(internals.failures.size).toBe(0)
+        expect(internals.scheduled.size).toBe(0)
+        expect(internals.keySlots.size).toBe(1)
     })
 })

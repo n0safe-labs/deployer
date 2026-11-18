@@ -364,6 +364,7 @@ export class StandardPluginTransformer extends BasePluginTransformer<ObjectSchem
         schema: AnySchema
     ): string | number | boolean | null {
         return typeof schema === 'object' &&
+            // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- runtime discriminator: the type cannot prove null is impossible
             schema !== null &&
             '_value' in schema
             ? (schema as LiteralSchema<string | number | boolean>)._value

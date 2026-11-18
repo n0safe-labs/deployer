@@ -31,7 +31,6 @@ export type {
     DeploymentObservabilityContext,
 } from '@deployer/contracts-entities'
 
-
 export const deploymentStatusSchema = z.enum(DEPLOYMENT_STATUS_VALUES)
 
 export const deploymentPhaseSchema = z.enum(DEPLOYMENT_PHASE_VALUES)
@@ -77,6 +76,8 @@ export const deploymentSchema = z.object({
         .nullable(),
     containerName: z.string().nullable(),
     containerImage: z.string().nullable(),
+    /** DEPLOY-005: the immutable `sha256:…` the deployment ran; null for pre-schema rows. */
+    imageDigest: z.string().nullable(),
     domainUrl: z.string().nullable(),
     healthCheckUrl: z.string().nullable(),
     errorMessage: z.string().nullable(),

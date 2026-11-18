@@ -1,17 +1,6 @@
 import { randomUUID } from 'node:crypto'
 
-import {
-    and,
-    asc,
-    count,
-    desc,
-    eq,
-    ilike,
-    inArray,
-    lte,
-    sql,
-    type SQL,
-} from 'drizzle-orm'
+import { and, asc, desc, eq, inArray, lte, sql } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import type {
@@ -21,12 +10,14 @@ import type {
     ManagedDatabase,
     ManagedDatabaseCreateInput,
 } from '@deployer/contracts-entities'
+import type { DatabaseListInput } from '@deployer/runtime-contracts'
 import { services } from '@deployer/nest-schema/global/project/deployment'
 import {
     databaseBackupExecutions,
     databaseBackupSchedules,
     managedDatabases,
 } from '@deployer/nest-schema/global/runtime/managed-database'
+import { listBuilder } from '@deployer/shared/core/utils/drizzle-filter.utils'
 
 import { RuntimeDb } from '../../../core/database/runtime-db'
 import { RuntimeConflict, RuntimeNotFound } from '../../../core/runtime.errors'
@@ -77,9 +68,7 @@ export function toBackupSchedule(row: ScheduleRow): DatabaseBackupSchedule {
     }
 }
 
-export function toBackupExecution(
-    row: ExecutionRow
-): DatabaseBackupExecution {
+export function toBackupExecution(row: ExecutionRow): DatabaseBackupExecution {
     return {
         id: row.id,
         databaseId: row.databaseId,
@@ -244,59 +233,39 @@ export class ManagedDatabaseStoreImpl {
         )
     }
 
-    list(input: {
-        limit?: number
-        offset?: number
-        filter?: {
-            projectId?: string
-            engine?: ManagedDatabase['engine']
-            status?: ManagedDatabase['status']
-            name?: string
-        }
-    }) {
+    list(input: DatabaseListInput) {
         return wrap(
             'Failed to list managed databases',
             Effect.gen(function* () {
                 const database = yield* RuntimeDb
                 return yield* database.use(async (db) => {
-                    const filters: SQL[] = []
-                    const filter = input.filter ?? {}
-                    if (filter.projectId)
-                        filters.push(
-                            eq(managedDatabases.projectId, filter.projectId)
+                    const result = await listBuilder(input.filter)
+                        .filter({
+                            projectId: managedDatabases.projectId,
+                            engine: managedDatabases.engine,
+                            status: managedDatabases.status,
+                            name: managedDatabases.name,
+                        })
+                        .order(
+                            input.sortBy,
+                            input.sortDirection,
+                            {
+                                createdAt: managedDatabases.createdAt,
+                                updatedAt: managedDatabases.updatedAt,
+                                name: managedDatabases.name,
+                                engine: managedDatabases.engine,
+                            },
+                            managedDatabases.updatedAt
                         )
-                    if (filter.engine)
-                        filters.push(eq(managedDatabases.engine, filter.engine))
-                    if (filter.status)
-                        filters.push(eq(managedDatabases.status, filter.status))
-                    if (filter.name)
-                        filters.push(
-                            ilike(managedDatabases.name, `%${filter.name}%`)
-                        )
-                    const where =
-                        filters.length === 0 ? sql`true` : and(...filters)
-                    const limit = input.limit ?? 20
-                    const offset = input.offset ?? 0
-                    const rows = await db
-                        .select()
-                        .from(managedDatabases)
-                        .where(where)
-                        .orderBy(desc(managedDatabases.updatedAt))
-                        .limit(limit)
-                        .offset(offset)
-                    const [total] = await db
-                        .select({ value: count() })
-                        .from(managedDatabases)
-                        .where(where)
-                    const totalCount = total?.value ?? 0
+                        .pagination({
+                            limit: input.limit,
+                            offset: input.offset,
+                        })
+                        .execute(db, managedDatabases)
+
                     return {
-                        data: rows.map(toManagedDatabase),
-                        meta: {
-                            total: totalCount,
-                            limit,
-                            offset,
-                            hasMore: offset + rows.length < totalCount,
-                        },
+                        data: result.data.map(toManagedDatabase),
+                        meta: result.meta,
                     }
                 })
             })
@@ -322,8 +291,7 @@ export class ManagedDatabaseStoreImpl {
                                 ? {}
                                 : {
                                       publicPort: publicPort.port,
-                                      publicPortExpiresAt:
-                                          publicPort.expiresAt,
+                                      publicPortExpiresAt: publicPort.expiresAt,
                                   }),
                         })
                         .where(eq(managedDatabases.id, id))
@@ -636,9 +604,7 @@ export class ManagedDatabaseStoreImpl {
                 return yield* database.use(async (db) => {
                     const rows = await db
                         .delete(databaseBackupExecutions)
-                        .where(
-                            inArray(databaseBackupExecutions.id, [...ids])
-                        )
+                        .where(inArray(databaseBackupExecutions.id, [...ids]))
                         .returning({ id: databaseBackupExecutions.id })
                     return rows.length
                 })

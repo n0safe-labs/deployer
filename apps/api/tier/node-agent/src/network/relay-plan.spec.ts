@@ -65,7 +65,11 @@ describe('relay plan (NET-073)', () => {
                 targetId: 'B',
                 targetUnreachable: true,
                 candidates: [
-                    { nodeId: 'C', meshAddress: '10.88.0.3', freshLinks: ['A'] },
+                    {
+                        nodeId: 'C',
+                        meshAddress: '10.88.0.3',
+                        freshLinks: ['A'],
+                    },
                 ],
             })
         ).toBeNull()

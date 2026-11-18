@@ -42,7 +42,7 @@ export function makeRedisRegistration({
         engine,
         logger,
         config: {
-            prefix: () => env.get('DEPLOYER_PREFIX') ?? '',
+            prefix: () => env.get('DEPLOYER_PREFIX'),
             image: () => env.get('DEPLOYER_REDIS_IMAGE'),
             password: () => env.get('DEPLOYER_REDIS_PASSWORD'),
             managed: () => splitManagedEnv(env).redis,

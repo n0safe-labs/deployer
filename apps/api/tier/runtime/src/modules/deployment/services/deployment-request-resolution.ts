@@ -35,6 +35,18 @@ export type SavedServiceConfig = {
     readonly metadata?: Record<string, unknown> | null
 }
 
+/**
+ * DEPLOY-054: the release phase of a deployment, resolved from the saved service. Kept apart
+ * from `runtimeRunnerOptions` because it is not a runner option: the workflow runs it in its
+ * own one-shot container, before/after the workload, and decides what a failure means.
+ */
+export type DeployLifecycleCommands = {
+    readonly preDeployCommand: string | null
+    readonly postDeployCommand: string | null
+    /** `null` = the executor's default; never `0`, which would mean "no time at all". */
+    readonly timeoutSeconds: number | null
+}
+
 export type ResolvedDeploymentSettings = {
     /** The source the providers receive; structural fields are server-owned. */
     readonly source: DeploymentTriggerSource
@@ -48,6 +60,8 @@ export type ResolvedDeploymentSettings = {
         | null
     readonly runner: RuntimeRunnerKind | null
     readonly runtimeRunnerOptions: RuntimeRunnerOptions | null
+    /** DEPLOY-054: pre/post-deploy commands; `null` when the service configures neither. */
+    readonly lifecycleCommands: DeployLifecycleCommands | null
     /** Every saved value the plan consumed; the manifest records it. */
     readonly effectiveConfig: Record<string, unknown>
 }
@@ -175,6 +189,11 @@ function resolveSource(
                                     dynamicSource.pullRequestNumber,
                             }
                           : {}),
+                      // DEPLOY-106: keep the fork provenance the webhook supplied; the
+                      // resolution gate and the manifest read it from here.
+                      ...(dynamicSource.isFork === true
+                          ? { isFork: true }
+                          : {}),
                   }
                 : {}
         if (!savedRepositoryUrl) {
@@ -292,6 +311,52 @@ function resolveBuilderAndRunner(
     return { builder: null, runner: null, dockerfilePath }
 }
 
+export type ResolvedExecutionRules = {
+    readonly replicas: {
+        readonly min: number
+        readonly desired: number
+        readonly max: number
+    }
+    /**
+     * The effective limits, or `null` when neither the service nor the project
+     * declared any — the resolver then reports its own hardcoded fallback, which
+     * must NOT become a cap nobody asked for.
+     */
+    readonly resources: {
+        readonly cpuMillicores: number
+        readonly memoryMb: number
+    } | null
+}
+
+/**
+ * DEPLOY-060/061: the runtime configuration resolver is the last word on HOW MUCH a
+ * workload may run with — the service's own limits merged with the project defaults,
+ * bounded by the per-environment and project maxima. Fold its answer into the plan so
+ * the runner (and the sealed manifest it replays from) receives the resolved numbers
+ * instead of re-deriving them from the saved service.
+ */
+export function applyResolvedExecutionRules(
+    settings: ResolvedDeploymentSettings,
+    rules: ResolvedExecutionRules
+): ResolvedDeploymentSettings {
+    const options = settings.runtimeRunnerOptions
+    if (!options) return settings
+
+    const parsed = runtimeRunnerOptionsSchema.safeParse({
+        ...options,
+        replicas: rules.replicas.desired,
+        ...(rules.resources
+            ? {
+                  cpuShares: rules.resources.cpuMillicores / 1000,
+                  memoryLimitBytes: rules.resources.memoryMb * 1024 * 1024,
+              }
+            : {}),
+    })
+    return parsed.success
+        ? { ...settings, runtimeRunnerOptions: parsed.data }
+        : settings
+}
+
 function resolveRuntimeRunnerOptions(input: {
     runner: RuntimeRunnerKind | null
     startCommand: string | null
@@ -326,12 +391,43 @@ function resolveRuntimeRunnerOptions(input: {
     return parsed.success ? parsed.data : null
 }
 
+/**
+ * DEPLOY-054: the saved release-phase commands. Only the command strings and a timeout are
+ * read — the executor supplies the image, env and network from the deployment itself, so a
+ * stale config can never point a migration at another service's image.
+ */
+function resolveLifecycleCommands(
+    builderConfig: Record<string, unknown> | null
+): DeployLifecycleCommands | null {
+    const preDeployCommand = stringField(builderConfig, 'preDeployCommand')
+    const postDeployCommand = stringField(builderConfig, 'postDeployCommand')
+    if (!preDeployCommand && !postDeployCommand) {
+        return null
+    }
+    const timeoutSeconds = numberField(
+        builderConfig,
+        'lifecycleCommandTimeoutSeconds'
+    )
+
+    return {
+        preDeployCommand,
+        postDeployCommand,
+        timeoutSeconds:
+            timeoutSeconds !== null &&
+            Number.isInteger(timeoutSeconds) &&
+            timeoutSeconds > 0
+                ? timeoutSeconds
+                : null,
+    }
+}
+
 function resolveEffectiveConfig(input: {
     service: SavedServiceConfig
     source: DeploymentTriggerSource
     builder: ResolvedDeploymentSettings['builder']
     runner: RuntimeRunnerKind | null
     dockerfilePath: string | null
+    lifecycleCommands: DeployLifecycleCommands | null
 }): Record<string, unknown> {
     const providerConfig = input.service.providerConfig
     const builderConfig = input.service.builderConfig
@@ -366,6 +462,7 @@ function resolveEffectiveConfig(input: {
         volumes: stringArrayField(builderConfig, 'volumeMounts'),
         secretRefs: stringArrayField(builderConfig, 'secretRefs'),
         networkMode: stringField(builderConfig, 'networkMode'),
+        lifecycleCommands: input.lifecycleCommands,
         resources: {
             cpu: input.service.resourceLimits?.cpu ?? null,
             memory: input.service.resourceLimits?.memory ?? null,
@@ -397,6 +494,7 @@ export function resolveDeploymentRequest(input: {
     const resourceLimits = input.service.resourceLimits
     const startCommand = stringField(builderConfig, 'startCommand')
     const networkMode = stringField(builderConfig, 'networkMode')
+    const lifecycleCommands = resolveLifecycleCommands(builderConfig)
     const cpuShares =
         parseCpuCount(resourceLimits?.cpu ?? null) ??
         numberField(declaredResources, 'cpus')
@@ -416,14 +514,53 @@ export function resolveDeploymentRequest(input: {
             memoryLimitBytes,
             healthCheckRetries: input.service.healthCheckRetries,
         }),
+        lifecycleCommands,
         effectiveConfig: resolveEffectiveConfig({
             service: input.service,
             source,
             builder,
             runner,
             dockerfilePath,
+            lifecycleCommands,
         }),
     }
+}
+
+// ─── Build inputs (DEPLOY-048) ─────────────────────────────────────────────
+
+/**
+ * Build-time inputs declared on the saved service: literal `ARG` values and the secret ids whose
+ * VALUES come from this environment. A declared secret with no value is refused here, before a
+ * worker starts, instead of building an image that silently lacks its token.
+ */
+export function resolveBuildInputs(input: {
+    builderConfig: Record<string, unknown> | null
+    environment: Record<string, string>
+}): {
+    buildArgs: Record<string, string>
+    buildSecrets: Record<string, string>
+} {
+    const declaredArgs = input.builderConfig?.['buildArgs']
+    const buildArgs = isRecord(declaredArgs)
+        ? Object.fromEntries(
+              Object.entries(declaredArgs).filter(
+                  (entry): entry is [string, string] =>
+                      typeof entry[1] === 'string'
+              )
+          )
+        : {}
+
+    const buildSecrets: Record<string, string> = {}
+    for (const key of stringArrayField(input.builderConfig, 'buildSecrets')) {
+        const value = input.environment[key]
+        if (value === undefined) {
+            throw new RuntimeInvalid({
+                reason: `build secret '${key}' is declared in the service builder config but has no value in this environment`,
+            })
+        }
+        buildSecrets[key] = value
+    }
+    return { buildArgs, buildSecrets }
 }
 
 // ─── Release manifest (DEPLOY-003) ──────────────────────────────────────────
@@ -447,6 +584,19 @@ export type ReleaseManifest = {
         builder: ResolvedDeploymentSettings['builder']
         runner: RuntimeRunnerKind | null
         runtimeRunnerOptions: RuntimeRunnerOptions | null
+        /**
+         * DEPLOY-010: which builder the checkout actually resolved to, and the evidence for it.
+         *
+         * `builder` above is the request's intent; this is what the build ran. It is merged after the
+         * checkout (the manifest is sealed before the clone), so a Node repository deployed with no
+         * builder says `nixpacks` + "package.json … with no Dockerfile" instead of leaving the plan null.
+         */
+        resolvedBuilder?: {
+            builder: string
+            reason: string
+            source: 'configured' | 'detected' | 'plan'
+            recordedAt: string
+        }
     }
     /** Resolved from the saved service; secret values are never included. */
     effectiveConfig: Record<string, unknown>

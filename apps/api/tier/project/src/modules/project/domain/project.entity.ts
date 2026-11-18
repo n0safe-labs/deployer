@@ -238,7 +238,11 @@ export const projectRules = {
      * last-owner rule: the project row always names exactly one owner, and no
      * membership operation may demote or delete that identity.
      */
-    assertNotOwner(ownerId: string, targetUserId: string, action: string): void {
+    assertNotOwner(
+        ownerId: string,
+        targetUserId: string,
+        action: string
+    ): void {
         if (targetUserId === ownerId) {
             throw new ForbiddenError(
                 `Cannot ${action} the project owner's membership; transfer ownership instead`,

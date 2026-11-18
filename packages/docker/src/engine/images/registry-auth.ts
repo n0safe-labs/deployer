@@ -78,8 +78,7 @@ export function toRegistryAuthConfig(
     return {
         username: credential.username,
         password: credential.password,
-        serveraddress:
-            host === 'docker.io' ? DOCKER_HUB_SERVER_ADDRESS : host,
+        serveraddress: host === 'docker.io' ? DOCKER_HUB_SERVER_ADDRESS : host,
     }
 }
 

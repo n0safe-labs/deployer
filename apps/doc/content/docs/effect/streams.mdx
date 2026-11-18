@@ -5,8 +5,9 @@ order: 3
 ---
 
 <DocCallout title="The rule" tone="success">
-    A server-side collaborator exposes a `Stream`. The procedure boundary converts it once, at
-    the transport edge. No `Observable` survives in the middle of a chain.
+    A server-side collaborator exposes a `Stream`. The procedure boundary
+    converts it once, at the transport edge. No `Observable` survives in the
+    middle of a chain.
 </DocCallout>
 
 ## Why the whole chain, not the leaf
@@ -22,25 +23,25 @@ property of the pool you read from, not of the stream value.
 
 ## Operator map (verified against `effect@4.0.6`)
 
-| RxJS | Effect Stream |
-|---|---|
-| `interval` + `startWith` | `Stream.fromEffectSchedule(effect, Schedule.spaced(...))` |
-| `switchMap` over a poll | the same — a schedule cannot overlap its own effect |
-| `mergeMap` | `Stream.flatMap` (must return a Stream) |
-| `merge(a, b)` | `Stream.merge(a, b)` (both sides share `E`) |
-| `merge(...arr)` | `Stream.mergeAll(iterables, { concurrency })` |
-| `distinctUntilChanged(f)` | `Stream.changesWith(f)` |
-| `takeWhile(p, { inclusive: true })` | `Stream.takeUntil(p, { excludeLast: false })` |
-| `take(n)` + `toArray()` | `Stream.take(n)` + `Stream.runCollect` |
-| `firstValueFrom` | `Stream.runHead` → `Option.getOrThrow` |
-| `catchError(pred, alt)` | `Stream.catchIf(pred, () => alt)` |
-| `tap` | `Stream.tap` |
-| `finalize(fn)` | `Stream.ensuring(effect)` (success, failure **and** interruption) |
-| `defer(() => …)` | `Stream.unwrap(effect)` |
-| `Subject` | `PubSub.unbounded()`; `next` → `PubSub.publishUnsafe(v)(pubsub)` |
-| `ReplaySubject(n)` | `PubSub.unbounded({ replay: n })` |
-| `Subject.complete()` | `PubSub.shutdown(pubsub)` |
-| `subject.asObservable()` | `Stream.fromPubSub(pubsub)` |
+| RxJS                                | Effect Stream                                                     |
+| ----------------------------------- | ----------------------------------------------------------------- |
+| `interval` + `startWith`            | `Stream.fromEffectSchedule(effect, Schedule.spaced(...))`         |
+| `switchMap` over a poll             | the same — a schedule cannot overlap its own effect               |
+| `mergeMap`                          | `Stream.flatMap` (must return a Stream)                           |
+| `merge(a, b)`                       | `Stream.merge(a, b)` (both sides share `E`)                       |
+| `merge(...arr)`                     | `Stream.mergeAll(iterables, { concurrency })`                     |
+| `distinctUntilChanged(f)`           | `Stream.changesWith(f)`                                           |
+| `takeWhile(p, { inclusive: true })` | `Stream.takeUntil(p, { excludeLast: false })`                     |
+| `take(n)` + `toArray()`             | `Stream.take(n)` + `Stream.runCollect`                            |
+| `firstValueFrom`                    | `Stream.runHead` → `Option.getOrThrow`                            |
+| `catchError(pred, alt)`             | `Stream.catchIf(pred, () => alt)`                                 |
+| `tap`                               | `Stream.tap`                                                      |
+| `finalize(fn)`                      | `Stream.ensuring(effect)` (success, failure **and** interruption) |
+| `defer(() => …)`                    | `Stream.unwrap(effect)`                                           |
+| `Subject`                           | `PubSub.unbounded()`; `next` → `PubSub.publishUnsafe(v)(pubsub)`  |
+| `ReplaySubject(n)`                  | `PubSub.unbounded({ replay: n })`                                 |
+| `Subject.complete()`                | `PubSub.shutdown(pubsub)`                                         |
+| `subject.asObservable()`            | `Stream.fromPubSub(pubsub)`                                       |
 
 Non-existent APIs: `Stream.fromOption`, `Stream.unwrapScoped`, `Effect.fork`, `Effect.catchAll`.
 Use `Option.match`, `flatMap`, `Effect.forkScoped`, `Effect.catchIf`/`catchCause`.
@@ -66,6 +67,6 @@ Use `Option.match`, `flatMap`, `Effect.forkScoped`, `Effect.catchIf`/`catchCause
 - **oRPC**: a handler returns a `Stream`; the boundary yields an `AsyncIteratorObject` (it has
   `next`, and `observable()` output schemas also re-check `Symbol.asyncIterator`).
 - **Nest `@Sse`**: `health.module.ts` composes Streams and converts once with
-  `from(Stream.toAsyncIterable(stream))`. That is the *only* `rxjs` import left in `apps/api`.
+  `from(Stream.toAsyncIterable(stream))`. That is the _only_ `rxjs` import left in `apps/api`.
 - **The browser**: `packages/transport/orpc`'s observable transport stays RxJS on purpose — the
   browser has no Effect runtime. Do not convert it.

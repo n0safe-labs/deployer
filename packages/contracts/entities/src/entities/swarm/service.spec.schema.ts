@@ -85,6 +85,27 @@ export const swarmUpdateConfigSchema = z
     })
 export type SwarmUpdateConfig = z.infer<typeof swarmUpdateConfigSchema>
 
+// ─── Task restart policy ────────────────────────────────────────────────────
+
+/**
+ * What the engine does with a task whose container exits (`TaskTemplate.RestartPolicy`).
+ *
+ * Swarm's own default is "any" — restart whatever exits, forever. It is a spec
+ * field (not an engine default left implicit) because "any" is wrong for a
+ * stateful service that finished its work, and because `maxAttempts` is how a
+ * crash-looping workload is capped instead of hammering the node.
+ */
+export const swarmRestartPolicySchema = z.object({
+    condition: z.enum(['none', 'on-failure', 'any']).default('any'),
+    /** Wait before restarting (ms). Omitted = the engine's default (5s). */
+    delayMs: z.number().nonnegative().optional(),
+    /** Restarts before the task is parked as failed. 0 = unlimited (engine default). */
+    maxAttempts: z.number().int().nonnegative().optional(),
+    /** Sliding window the attempts are counted in (ms). 0 = forever (engine default). */
+    windowMs: z.number().nonnegative().optional(),
+})
+export type SwarmRestartPolicy = z.infer<typeof swarmRestartPolicySchema>
+
 // ─── Mounts (named-volume storage bindings) ──────────────────────────────────
 
 export const swarmMountSchema = z.object({
@@ -218,6 +239,8 @@ export const swarmServiceSpecInputSchema = z.object({
     placementMaxReplicasPerNode: swarmPlacementMaxReplicasPerNodeSchema,
     resourcesLimits: swarmResourcesShapeSchema.default({}),
     resourcesReservations: swarmResourcesShapeSchema.default({}),
+    /** Task restart behaviour. Omitted = the engine's own default ("any", unlimited). */
+    restartPolicy: swarmRestartPolicySchema.optional(),
     /** Overlay networks the task attaches to (created via `ensureOverlayNetwork`). */
     networks: z.array(swarmNetworkAttachmentSchema).default([]),
     /** Linux capabilities ADDED to the task container (e.g. `NET_ADMIN`). */

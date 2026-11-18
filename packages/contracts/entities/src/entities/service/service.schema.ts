@@ -57,6 +57,8 @@ export const serviceObjectShape = z.object({
     deploymentRetention: z
         .object({
             maxSuccessfulDeployments: z.number().optional(),
+            /** DEPLOY-052: local images to keep for rollback. Default 5. */
+            maxImages: z.number().optional(),
             keepArtifacts: z.boolean().optional(),
             autoCleanup: z.boolean().optional(),
             cleanupSchedule: z.string().optional(),
@@ -149,6 +151,8 @@ export const serviceEffectiveConfigSchema = z.object({
     deploymentRetention: z
         .object({
             maxSuccessfulDeployments: z.number().optional(),
+            /** DEPLOY-052: local images to keep for rollback. Default 5. */
+            maxImages: z.number().optional(),
             keepArtifacts: z.boolean().optional(),
             autoCleanup: z.boolean().optional(),
             cleanupSchedule: z.string().optional(),

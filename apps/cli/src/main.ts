@@ -77,16 +77,20 @@ program
 const env = program.command('env').description('Environment variables')
 env.command('set <projectId> <environmentId> <pairs...>')
     .description('Set KEY=VALUE pairs on an environment')
-    .action(async (projectId: string, environmentId: string, pairs: string[]) => {
-        console.log(await setEnv(projectId, environmentId, pairs))
-    })
+    .action(
+        async (projectId: string, environmentId: string, pairs: string[]) => {
+            console.log(await setEnv(projectId, environmentId, pairs))
+        }
+    )
 
 program
     .command('whoami')
     .description('Show which API this CLI is logged in to')
     .action(async () => {
         const credentials = await requireCredentials()
-        console.log(`${credentials.apiUrl} (token: ${credentials.token !== undefined ? 'yes' : 'cookie'})`)
+        console.log(
+            `${credentials.apiUrl} (token: ${credentials.token !== undefined ? 'yes' : 'cookie'})`
+        )
     })
 
 program.parseAsync(process.argv).catch((error: unknown) => {

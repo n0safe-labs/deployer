@@ -229,8 +229,7 @@ export function resolveRelayForwarder(
     env: Pick<NodeAgentEnv, 'MESH_RELAY_FORWARDER'>
 ): boolean {
     return (
-        env.MESH_RELAY_FORWARDER === 'true' ||
-        env.MESH_RELAY_FORWARDER === '1'
+        env.MESH_RELAY_FORWARDER === 'true' || env.MESH_RELAY_FORWARDER === '1'
     )
 }
 

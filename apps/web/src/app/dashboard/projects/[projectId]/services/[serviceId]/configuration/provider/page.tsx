@@ -30,12 +30,14 @@ export default AuthDashboardProjectsProjectIdServicesServiceIdConfigurationProvi
                 // `cacheLife('hours')` and hydrated per request. The service row is
                 // caller-scoped and stays a plain prefetch.
                 const cookie = await cookieHeader()
-                const providers = providerSchemaEndpoints.getAllProviders.queryOptions(
-                    { input: {} }
-                )
-                const builders = providerSchemaEndpoints.getAllBuilders.queryOptions(
-                    { input: {} }
-                )
+                const providers =
+                    providerSchemaEndpoints.getAllProviders.queryOptions({
+                        input: {},
+                    })
+                const builders =
+                    providerSchemaEndpoints.getAllBuilders.queryOptions({
+                        input: {},
+                    })
 
                 await Promise.all([
                     prefetch(

@@ -9,8 +9,14 @@ export const providerConfigValidators: Record<
         branch: z.string().min(1).optional(),
         buildContext: z.string().optional(),
     }),
-    static: z.object({
-        artifactPath: z.string().min(1),
-        cleanUrls: z.boolean().optional(),
+    gitlab: z.object({
+        repositoryUrl: z.url(),
+        branch: z.string().min(1).optional(),
+        buildContext: z.string().optional(),
+    }),
+    // An uploaded bundle is per-trigger work product: nothing is saved on the service.
+    upload: z.object({}),
+    custom: z.object({
+        image: z.string().min(1),
     }),
 }

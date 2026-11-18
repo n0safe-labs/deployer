@@ -6,6 +6,7 @@ import { RuntimeInvalid } from '../../../core/runtime.errors'
 import { ApiTriggerSource } from './api-trigger.source'
 import { DeploymentTriggerRegistry } from './deployment-trigger-registry.service'
 import { TriggerServiceLinkPort } from './deployment-trigger.ports'
+import { GithubPullRequestTriggerSource } from './github-pull-request-trigger.source'
 import { GithubPushTriggerSource } from './github-push-trigger.source'
 
 import type { DeploymentTriggerSource } from './base/deployment-trigger-source.interface'
@@ -21,12 +22,39 @@ const makeRegistry = (
     sources: DeploymentTriggerSource<TriggerServiceLinkPort>[]
 ) => new DeploymentTriggerRegistry.live(sources)
 
-type Links = {
-    findServiceBySourceUrl: (
-        url: string
-    ) => Promise<{ id: string; providerConfig: unknown } | null>
+type ServiceLink = {
+    id: string
+    providerConfig: unknown
 }
-const noLinks: Links = { findServiceBySourceUrl: () => Promise.resolve(null) }
+
+/**
+ * DEPLOY-008/DEPLOY-096: the enforcement seed the push source reads before it may deploy —
+ * an ACTIVE `stable` environment that allows automatic deploys, and an enabled service link.
+ * The neutral "this may deploy" seed keeps the REAL policy path in play; a test that wants a
+ * refusal overrides the field it cares about instead of stubbing the policy.
+ */
+const activeEnforcementSeed = {
+    environment: {
+        id: 'env-1',
+        isActive: true,
+        kind: 'stable',
+        rules: { autoDeployEnabled: true },
+        deploymentConfig: null,
+    },
+    link: { isEnabled: true, overrides: null },
+}
+
+type Links = {
+    findServicesBySourceUrl: (url: string) => Promise<ServiceLink[]>
+    getDeploymentEnforcementSeed: (
+        serviceId: string,
+        reference: string
+    ) => Promise<typeof activeEnforcementSeed>
+}
+const noLinks: Links = {
+    findServicesBySourceUrl: () => Promise.resolve([]),
+    getDeploymentEnforcementSeed: () => Promise.resolve(activeEnforcementSeed),
+}
 
 /** Runs a source/registry program with the repo link port faked, resolving to the success value. */
 const run = <A, E>(
@@ -50,16 +78,18 @@ const stubSource = (
     matches: (event) =>
         event.provider === provider && event.eventName === eventName,
     toTriggerInput: () =>
-        Effect.succeed({
-            serviceId: `svc-from-${sourceId}`,
-            environment: 'production',
-            source: {
-                sourceType: 'github',
-                repositoryUrl: 'https://example.test/r.git',
-                branch: 'main',
-                commitSha: 'a'.repeat(40),
+        Effect.succeed([
+            {
+                serviceId: `svc-from-${sourceId}`,
+                environment: 'production',
+                source: {
+                    sourceType: 'github',
+                    repositoryUrl: 'https://example.test/r.git',
+                    branch: 'main',
+                    commitSha: 'a'.repeat(40),
+                },
             },
-        }),
+        ]),
 })
 
 describe('DeploymentTriggerRegistry', () => {
@@ -78,7 +108,33 @@ describe('DeploymentTriggerRegistry', () => {
         )
 
         expect(result?.sourceId).toBe('two')
-        expect(result?.input?.serviceId).toBe('svc-from-two')
+        expect(result?.inputs[0]?.serviceId).toBe('svc-from-two')
+    })
+
+    it('answers every input a source produces, so one event can deploy several services', async () => {
+        const registry = makeRegistry([
+            {
+                ...stubSource('multi', 'github', 'push'),
+                toTriggerInput: () =>
+                    Effect.succeed([
+                        { serviceId: 'svc-a', environment: 'production' },
+                        { serviceId: 'svc-b', environment: 'production' },
+                    ]),
+            },
+        ])
+
+        const result = await run(
+            registry.toTriggerInput({
+                provider: 'github',
+                eventName: 'push',
+                payload: {},
+            })
+        )
+
+        expect(result?.inputs.map((input) => input.serviceId)).toEqual([
+            'svc-a',
+            'svc-b',
+        ])
     })
 
     it('returns null for an event no source wants, rather than throwing', async () => {
@@ -95,6 +151,27 @@ describe('DeploymentTriggerRegistry', () => {
                 })
             )
         ).resolves.toBeNull()
+    })
+
+    it('reports a matched source that declined as empty inputs, not as "no source"', async () => {
+        // A push to a branch no linked service tracks: the source matched, and there is
+        // nothing to deploy. The caller must be able to tell that from "nobody owns this event".
+        const registry = makeRegistry([
+            {
+                ...stubSource('push', 'github', 'push'),
+                toTriggerInput: () => Effect.succeed(null),
+            },
+        ])
+
+        const result = await run(
+            registry.toTriggerInput({
+                provider: 'github',
+                eventName: 'push',
+                payload: {},
+            })
+        )
+
+        expect(result).toEqual({ sourceId: 'push', inputs: [] })
     })
 
     it('fails requireInput with RuntimeInvalid when nothing matched, listing the enabled sources', async () => {
@@ -188,9 +265,7 @@ describe('ApiTriggerSource', () => {
                     payload,
                 })
             )
-        ).resolves.toMatchObject({
-            serviceId: 'svc-1',
-        })
+        ).resolves.toMatchObject([{ serviceId: 'svc-1' }])
     })
 
     it('rejects a payload without serviceId or source — it must not claim a malformed body', () => {
@@ -224,7 +299,7 @@ describe('ApiTriggerSource', () => {
 
 describe('GithubPushTriggerSource', () => {
     /**
-     * The repo→service bridge DOES exist: `DeploymentRepository.findServiceBySourceUrl`
+     * The repo→service bridge DOES exist: `DeploymentRepository.findServicesBySourceUrl`
      * queries `services` and matches the normalized `providerConfig.sourceUrl`. An
      * earlier version of the source reported itself disabled on the false premise that
      * the bridge was missing — which made a working feature inert. Asserting `enabled`
@@ -245,8 +320,11 @@ describe('GithubPushTriggerSource', () => {
     it('deploys a push whose repository matches a linked service', async () => {
         const source = new GithubPushTriggerSource()
         const links = {
-            findServiceBySourceUrl: vi.fn(() =>
-                Promise.resolve({ id: 'svc-1', providerConfig: null })
+            findServicesBySourceUrl: vi.fn(() =>
+                Promise.resolve([{ id: 'svc-1', providerConfig: null }])
+            ),
+            getDeploymentEnforcementSeed: vi.fn(() =>
+                Promise.resolve(activeEnforcementSeed)
             ),
         }
 
@@ -263,22 +341,129 @@ describe('GithubPushTriggerSource', () => {
             links
         )
 
-        expect(input).toMatchObject({
-            serviceId: 'svc-1',
-            environment: 'production',
-            source: {
-                sourceType: 'github',
-                repositoryUrl: 'https://github.com/acme/app',
-                branch: 'main',
-                commitSha: 'abc1234def',
+        expect(input).toMatchObject([
+            {
+                serviceId: 'svc-1',
+                environment: 'production',
+                source: {
+                    sourceType: 'github',
+                    repositoryUrl: 'https://github.com/acme/app',
+                    branch: 'main',
+                    commitSha: 'abc1234def',
+                },
             },
-        })
+        ])
+    })
+
+    it('deploys EVERY service linked to one repository (a monorepo), in resolution order', async () => {
+        const source = new GithubPushTriggerSource()
+        const links = {
+            findServicesBySourceUrl: vi.fn(() =>
+                Promise.resolve([
+                    { id: 'svc-api', providerConfig: { branch: 'main' } },
+                    { id: 'svc-web', providerConfig: { branch: 'main' } },
+                ])
+            ),
+            getDeploymentEnforcementSeed: vi.fn(() =>
+                Promise.resolve(activeEnforcementSeed)
+            ),
+        }
+
+        const input = await run(
+            source.toTriggerInput({
+                provider: 'github',
+                eventName: 'push',
+                payload: {
+                    ref: 'refs/heads/main',
+                    after: 'abc1234def',
+                    repository: {
+                        html_url: 'https://github.com/acme/app',
+                        default_branch: 'main',
+                    },
+                },
+            }),
+            links
+        )
+
+        expect((input ?? []).map((entry) => entry.serviceId)).toEqual([
+            'svc-api',
+            'svc-web',
+        ])
+    })
+
+    it('declines a push to a branch the linked service does not track', async () => {
+        const source = new GithubPushTriggerSource()
+        const links = {
+            findServicesBySourceUrl: vi.fn(() =>
+                Promise.resolve([
+                    { id: 'svc-1', providerConfig: { branch: 'production' } },
+                ])
+            ),
+            getDeploymentEnforcementSeed: vi.fn(() =>
+                Promise.resolve(activeEnforcementSeed)
+            ),
+        }
+
+        const input = await run(
+            source.toTriggerInput({
+                provider: 'github',
+                eventName: 'push',
+                payload: {
+                    ref: 'refs/heads/feature/x',
+                    after: 'abc1234def',
+                    repository: {
+                        html_url: 'https://github.com/acme/app',
+                        default_branch: 'main',
+                    },
+                },
+            }),
+            links
+        )
+
+        expect(input).toBeNull()
+    })
+
+    it('falls back to the repository default branch when the service pins none', async () => {
+        const source = new GithubPushTriggerSource()
+        const links = {
+            findServicesBySourceUrl: vi.fn(() =>
+                Promise.resolve([{ id: 'svc-1', providerConfig: {} }])
+            ),
+            getDeploymentEnforcementSeed: vi.fn(() =>
+                Promise.resolve(activeEnforcementSeed)
+            ),
+        }
+
+        const pushed = (ref: string) =>
+            run(
+                source.toTriggerInput({
+                    provider: 'github',
+                    eventName: 'push',
+                    payload: {
+                        ref,
+                        after: 'abc1234def',
+                        repository: {
+                            html_url: 'https://github.com/acme/app',
+                            default_branch: 'main',
+                        },
+                    },
+                }),
+                links
+            )
+
+        await expect(pushed('refs/heads/main')).resolves.not.toBeNull()
+        await expect(pushed('refs/heads/other')).resolves.toBeNull()
     })
 
     it('declines a push whose repository matches no service', async () => {
         const source = new GithubPushTriggerSource()
         const links = {
-            findServiceBySourceUrl: vi.fn(() => Promise.resolve(null)),
+            findServicesBySourceUrl: vi.fn(() => Promise.resolve([])),
+            // The branch/no-service skips are decided BEFORE enforcement is read; a seed
+            // that would refuse proves the skip did not need it.
+            getDeploymentEnforcementSeed: vi.fn(() =>
+                Promise.resolve(activeEnforcementSeed)
+            ),
         }
 
         const input = await run(
@@ -359,5 +544,124 @@ describe('GithubPushTriggerSource', () => {
         )
 
         expect(input).toBeNull()
+    })
+})
+
+describe('GithubPullRequestTriggerSource', () => {
+    const repositoryUrl = 'https://github.com/acme/app'
+    const payload = {
+        action: 'opened',
+        number: 7,
+        pull_request: {
+            number: 7,
+            head: { ref: 'feat/x', sha: 'abc123', repo: { fork: false } },
+        },
+        repository: { html_url: repositoryUrl },
+    }
+    const linked = {
+        findServicesBySourceUrl: vi.fn(() =>
+            Promise.resolve([{ id: 'svc-1', providerConfig: null }])
+        ),
+        getDeploymentEnforcementSeed: vi.fn(() =>
+            Promise.resolve(activeEnforcementSeed)
+        ),
+    }
+
+    it('claims opened/synchronize/reopened, and never a closed PR (that is teardown)', () => {
+        const source = new GithubPullRequestTriggerSource()
+
+        for (const action of ['opened', 'synchronize', 'reopened']) {
+            expect(
+                source.matches({
+                    provider: 'github',
+                    eventName: 'pull_request',
+                    payload: { ...payload, action },
+                })
+            ).toBe(true)
+        }
+        expect(
+            source.matches({
+                provider: 'github',
+                eventName: 'pull_request',
+                payload: { ...payload, action: 'closed' },
+            })
+        ).toBe(false)
+        expect(
+            source.matches({
+                provider: 'github',
+                eventName: 'push',
+                payload,
+            })
+        ).toBe(false)
+    })
+
+    it('deploys the PR head into the PREVIEW environment and names the PR', async () => {
+        const source = new GithubPullRequestTriggerSource()
+
+        const input = await run(
+            source.toTriggerInput({
+                provider: 'github',
+                eventName: 'pull_request',
+                payload,
+            }),
+            linked
+        )
+
+        expect(input).toEqual([
+            {
+                serviceId: 'svc-1',
+                environment: 'preview',
+                source: {
+                    sourceType: 'github',
+                    repositoryUrl,
+                    // The PR ref overrides the service's saved branch, so the preview builds the PR.
+                    branch: 'refs/pull/7/head',
+                    commitSha: 'abc123',
+                    pullRequestNumber: 7,
+                },
+            },
+        ])
+    })
+
+    it('declines a PR whose repository matches no service', async () => {
+        const source = new GithubPullRequestTriggerSource()
+
+        const input = await run(
+            source.toTriggerInput({
+                provider: 'github',
+                eventName: 'pull_request',
+                payload,
+            })
+        )
+
+        expect(input).toBeNull()
+    })
+
+    it('records the fork provenance a preview gate needs (DEPLOY-106)', async () => {
+        const source = new GithubPullRequestTriggerSource()
+
+        const input = await run(
+            source.toTriggerInput({
+                provider: 'github',
+                eventName: 'pull_request',
+                payload: {
+                    ...payload,
+                    pull_request: {
+                        ...payload.pull_request,
+                        head: {
+                            ...payload.pull_request.head,
+                            repo: { fork: true },
+                        },
+                    },
+                },
+            }),
+            linked
+        )
+
+        expect(input?.[0]?.source).toMatchObject({
+            sourceType: 'github',
+            pullRequestNumber: 7,
+            isFork: true,
+        })
     })
 })

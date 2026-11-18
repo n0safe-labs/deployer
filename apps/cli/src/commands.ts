@@ -7,7 +7,9 @@ import type { Credentials } from './credentials'
 export async function requireCredentials(): Promise<Credentials> {
     const credentials = await readCredentials()
     if (credentials === null) {
-        throw new Error('Not logged in. Run `deployer login --api <url>` first.')
+        throw new Error(
+            'Not logged in. Run `deployer login --api <url>` first.'
+        )
     }
     return credentials
 }
@@ -71,10 +73,7 @@ type LogsResult = {
     logs: { timestamp: string; level: string; message: string }[]
 }
 
-export async function logs(
-    deploymentId: string,
-    limit = 100
-): Promise<string> {
+export async function logs(deploymentId: string, limit = 100): Promise<string> {
     const credentials = await requireCredentials()
     const result = await request<LogsResult>(
         credentials,
@@ -147,7 +146,8 @@ export async function setEnv(
     }
     for (const pair of pairs) {
         const index = pair.indexOf('=')
-        if (index <= 0) throw new Error(`Expected KEY=VALUE, received "${pair}"`)
+        if (index <= 0)
+            throw new Error(`Expected KEY=VALUE, received "${pair}"`)
         layer.set(pair.slice(0, index), pair.slice(index + 1))
     }
     await request(
@@ -184,14 +184,10 @@ export async function exec(
         method: 'POST',
         body: { containerId, shell: 'sh' },
     })
-    await request(
-        credentials,
-        '/terminal/input',
-        {
-            method: 'POST',
-            body: { sessionId: opened.sessionId, input: `${command.join(' ')}\n` },
-        }
-    )
+    await request(credentials, '/terminal/input', {
+        method: 'POST',
+        body: { sessionId: opened.sessionId, input: `${command.join(' ')}\n` },
+    })
 
     const base = credentials.apiUrl.replace(/\/+$/, '')
     const headers: Record<string, string> = { accept: 'text/event-stream' }
@@ -200,7 +196,9 @@ export async function exec(
     if (credentials.cookie !== undefined) headers.cookie = credentials.cookie
 
     const controller = new AbortController()
-    const timer = setTimeout(() => { controller.abort(); }, timeoutMs)
+    const timer = setTimeout(() => {
+        controller.abort()
+    }, timeoutMs)
     const chunks: string[] = []
     try {
         const response = await fetch(
@@ -208,7 +206,9 @@ export async function exec(
             { headers, signal: controller.signal }
         )
         if (!response.ok) {
-            throw new Error(`The terminal stream refused: ${String(response.status)}`)
+            throw new Error(
+                `The terminal stream refused: ${String(response.status)}`
+            )
         }
         const reader = response.body?.getReader()
         if (reader === undefined) return ''
@@ -244,11 +244,10 @@ export async function exec(
         // A timeout returns what arrived; the exit code is reported by the caller.
     } finally {
         clearTimeout(timer)
-        await request(
-            credentials,
-            '/terminal/close',
-            { method: 'POST', body: { sessionId: opened.sessionId } }
-        ).catch(() => undefined)
+        await request(credentials, '/terminal/close', {
+            method: 'POST',
+            body: { sessionId: opened.sessionId },
+        }).catch(() => undefined)
     }
     return chunks.join('')
 }

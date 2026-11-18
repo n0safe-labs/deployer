@@ -67,7 +67,9 @@ describe('PhaseRunner', () => {
         const { service, status } = booted('compose')
         expect(status.phase).toBe('ready')
 
-        new PhaseRunner(service, provisions(), { fetchImpl: fetchAnswering() }).start()
+        new PhaseRunner(service, provisions(), {
+            fetchImpl: fetchAnswering(),
+        }).start()
         await vi.advanceTimersByTimeAsync(2_000)
 
         expect(run(service.status()).phase).toBe('running')

@@ -36,7 +36,7 @@ export type GithubPrAction = 'opened' | 'synchronize' | 'reopened' | 'closed'
 
 export type GithubPrEvent = {
     action: GithubPrAction
-    /** Project scope for rule evaluation; optional until repo→project resolution is wired. */
+    /** Project scope for rule evaluation, resolved from the linked service. */
     projectId?: string
     prNumber: number
     branchName: string
@@ -48,6 +48,11 @@ export type GithubPrEvent = {
     deliveryId: string
     /** The verified webhook body: what the single-service trigger reads when no plan can be built. */
     payload?: unknown
+    /**
+     * DEPLOY-106: the PR head lives in a fork, read from the verified body. A fork run
+     * builds only when the project opted in and never receives the service's environment.
+     */
+    isFork?: boolean
 }
 
 export type GithubPushEvent = {
@@ -64,6 +69,24 @@ export type PreviewDispatchResult = {
     resolvedUrl?: string
     /** PROJ-164: the preview RUN the PR deployed, when it deployed one. */
     runId?: string
+}
+
+/**
+ * DEPLOY-106: is this verified pull-request body a fork's? GitHub sends
+ * `pull_request.head.repo.fork`; an absent body is not classified as a fork here (the
+ * runtime PR trigger source is conservative), so a caller that omits it keeps today's
+ * behaviour while the webhook path always supplies the real answer.
+ */
+function isForkPullRequestPayload(payload: unknown): boolean {
+    if (payload === null || typeof payload !== 'object') return false
+    const pullRequest = (
+        payload as {
+            pull_request?: {
+                head?: { repo?: { fork?: unknown } | null } | null
+            } | null
+        }
+    ).pull_request
+    return pullRequest?.head?.repo?.fork === true
 }
 
 /**
@@ -93,6 +116,16 @@ type RequirementsOfShape<S> = {
 type ProvisioningRequirements =
     | PreviewProvisioningService
     | RequirementsOfShape<PreviewProvisioningServiceShape>
+
+/** What reading the project's preview policy reads: the preview store and what it reads in turn. */
+type StoreRequirements =
+    PreviewEnvironmentStore | RequirementsOfShape<PreviewEnvironmentStoreShape>
+
+/** The preview name and URL a pull request resolves to. */
+type PreviewNamingPair = {
+    readonly previewName: string
+    readonly resolvedUrl: string
+}
 
 /**
  * What deploying a PR as a preview RUN reads: the stored dependency graph and the runtime relay.
@@ -136,6 +169,48 @@ export class GithubWebhookDispatchService extends Context.Service<
     GithubWebhookDispatchServiceShape
 >()('fleet/GithubWebhookDispatchService') {
     static readonly live = class GithubWebhookDispatchServiceImpl implements GithubWebhookDispatchServiceShape {
+        /**
+         * DEPLOY-104: the ONE naming step, shared by create and cleanup. Both must resolve the same
+         * name and host — two copies of this derivation is how cleanup ended up looking for a
+         * preview create never made (`pr-<n>` vs the naming service).
+         */
+        private previewNamingFor(input: {
+            serviceId: string
+            branchName: string
+            prNumber: number
+            commitSha?: string | null
+            previewUrlPattern?: string | null
+        }): Effect.Effect<
+            PreviewNamingPair,
+            unknown,
+            | NamingRequirements
+            | DomainRouting
+            | RequirementsOf<DomainRoutingShape>
+        > {
+            return Effect.gen(function* () {
+                // The base domain comes from the service's primary domain mapping
+                // (data-driven — never env vars, never a `.local` fallback).
+                const routing = yield* DomainRouting
+                const urls = yield* routing.resolveServiceUrls(input.serviceId)
+                const primary = urls.find((u) => u.isPrimary) ?? urls[0]
+                const urlPattern =
+                    input.previewUrlPattern ??
+                    (primary?.domain
+                        ? `preview-pr-{{pr_number}}.${primary.domain}`
+                        : 'preview-pr-{{pr_number}}')
+
+                const naming = yield* PreviewNaming
+                return yield* naming.buildPreviewName({
+                    serviceId: input.serviceId,
+                    branchName: input.branchName,
+                    prNumber: input.prNumber,
+                    commitSha: input.commitSha,
+                    urlPattern,
+                    namingStrategy: 'pr',
+                })
+            })
+        }
+
         private handlePrOpenedOrUpdated(input: {
             prNumber: number
             branchName: string
@@ -146,6 +221,8 @@ export class GithubWebhookDispatchService extends Context.Service<
             deliveryId: string
             payload?: unknown
             action: string
+            /** DEPLOY-106: derived from the verified body; the run passes it to runtime. */
+            isFork?: boolean
         }): Effect.Effect<
             PreviewDispatchResult,
             unknown,
@@ -157,31 +234,38 @@ export class GithubWebhookDispatchService extends Context.Service<
             | RequirementsOf<DomainRoutingShape>
         > {
             return Effect.gen({ self: this }, function* () {
-                // B2: derive the preview base domain from the service's primary domain
-                // mapping (data-driven — never env vars, never a `.local` fallback).
-                const routing = yield* DomainRouting
-                const urls = yield* routing.resolveServiceUrls(input.serviceId)
-                const primary = urls.find((u) => u.isPrimary) ?? urls[0]
-                const baseDomain = primary?.domain
-                const urlPattern =
-                    input.previewUrlPattern ??
-                    (baseDomain
-                        ? `preview-pr-{{pr_number}}.${baseDomain}`
-                        : 'preview-pr-{{pr_number}}')
-
-                const naming = yield* PreviewNaming
-                const previewNaming = yield* naming.buildPreviewName({
+                const previewNaming = yield* this.previewNamingFor({
                     serviceId: input.serviceId,
                     branchName: input.branchName,
                     prNumber: input.prNumber,
                     commitSha: input.commitSha,
-                    urlPattern,
-                    namingStrategy: 'pr',
+                    previewUrlPattern: input.previewUrlPattern,
                 })
 
                 const isCreate = input.action === 'opened'
                 const timestamp = new Date().toISOString()
                 const lifecycle = yield* PreviewLifecycleEventService
+                const provisioning = yield* PreviewProvisioningService
+
+                // DEPLOY-108: the project's preview quota decides BEFORE a run is
+                // deployed or a DNS record exists. A refused preview leaves nothing
+                // behind, and the refusal is what the webhook acknowledges.
+                const admission = yield* provisioning.canProvisionPreview({
+                    serviceId: input.serviceId,
+                    previewName: previewNaming.previewName,
+                    prNumber: input.prNumber,
+                    deliveryId: input.deliveryId,
+                })
+                if (!admission.allowed) {
+                    yield* Effect.logWarning(
+                        `Preview ${previewNaming.previewName} refused: ${admission.reason} (service=${input.serviceId})`
+                    )
+                    return {
+                        action: 'skipped',
+                        reason: admission.reason,
+                        previewName: previewNaming.previewName,
+                    } satisfies PreviewDispatchResult
+                }
 
                 if (isCreate) {
                     yield* lifecycle.emitEffect(
@@ -229,13 +313,18 @@ export class GithubWebhookDispatchService extends Context.Service<
                     serviceId: input.serviceId,
                     deliveryId: input.deliveryId,
                     previewName: previewNaming.previewName,
+                    isFork: input.isFork === true,
                 })
+                // DEPLOY-103: when no run plan exists, the single-service relay is what builds the
+                // PR. Its deployment id is what the preview row must point at — otherwise the row
+                // attaches to whichever deployment of the service happened to be latest.
+                let singleServiceDeploymentId: string | null = null
                 if (run.reason !== null) {
                     yield* Effect.logWarning(
                         `Preview run not deployed for PR #${String(input.prNumber)} (${run.reason}); falling back to the single-service trigger`
                     )
                     const gateway = yield* DeploymentTriggerGateway
-                    yield* recover(
+                    const relayed = yield* recover(
                         gateway.relay({
                             provider: 'github',
                             eventName: 'pull_request',
@@ -245,34 +334,55 @@ export class GithubWebhookDispatchService extends Context.Service<
                         (error) =>
                             Effect.logWarning(
                                 `Single-service fallback failed for PR #${String(input.prNumber)}: ${describeFailure(error)}`
-                            )
+                            ).pipe(Effect.as(null))
                     )
+                    singleServiceDeploymentId = relayed?.deploymentId ?? null
                 }
+                const previewDeploymentId =
+                    run.deploymentId ?? singleServiceDeploymentId
 
-                // Provision DNS + route + preview record (non-blocking for the webhook).
-                const provisioning = yield* PreviewProvisioningService
-                yield* Effect.forkDetach(
-                    recover(
-                        provisioning.provisionPreview({
-                            serviceId: input.serviceId,
-                            previewName: previewNaming.previewName,
-                            branchName: input.branchName,
-                            prNumber: input.prNumber,
-                            commitSha: input.commitSha,
-                            deliveryId: input.deliveryId,
-                            // The row is what teardown reads back: it names the run, so a PR
-                            // close releases the whole graph instead of one deployment.
-                            ...(run.runId === null ? {} : { runId: run.runId }),
-                            ...(run.deploymentId === null
-                                ? {}
-                                : { deploymentId: run.deploymentId }),
-                        }),
-                        (error) =>
-                            Effect.logWarning(
-                                `Preview provisioning failed for ${previewNaming.previewName}: ${describeFailure(error)}`
-                            )
-                    )
-                )
+                // DEPLOY-107: provisioning is QUEUED, not detached unobserved: the queue is
+                // bounded and the job settles the preview row, so its failure is visible on
+                // the row instead of only in a log line.
+                const queued = yield* provisioning.enqueuePreview({
+                    serviceId: input.serviceId,
+                    previewName: previewNaming.previewName,
+                    branchName: input.branchName,
+                    prNumber: input.prNumber,
+                    commitSha: input.commitSha,
+                    deliveryId: input.deliveryId,
+                    // The row is what teardown reads back: it names the run, so a PR
+                    // close releases the whole graph instead of one deployment.
+                    ...(run.runId === null ? {} : { runId: run.runId }),
+                    ...(previewDeploymentId === null
+                        ? {}
+                        : { deploymentId: previewDeploymentId }),
+                })
+                if (!queued.accepted) {
+                    // The quota filled between admission and the queue: the deployment this
+                    // PR just made must not outlive the refused preview.
+                    const gateway = yield* DeploymentTriggerGateway
+                    const notReleased = (error: unknown) =>
+                        Effect.logWarning(
+                            `Refused preview deployment not released: ${describeFailure(error)}`
+                        )
+                    if (run.runId !== null) {
+                        yield* recover(
+                            gateway.teardownPreviewRun(run.runId),
+                            notReleased
+                        )
+                    } else if (previewDeploymentId !== null) {
+                        yield* recover(
+                            gateway.teardownPreview(previewDeploymentId),
+                            notReleased
+                        )
+                    }
+                    return {
+                        action: 'skipped',
+                        reason: queued.reason,
+                        previewName: previewNaming.previewName,
+                    } satisfies PreviewDispatchResult
+                }
 
                 return {
                     action: isCreate ? 'created' : 'updated',
@@ -300,6 +410,8 @@ export class GithubWebhookDispatchService extends Context.Service<
             serviceId: string
             deliveryId: string
             previewName: string
+            /** DEPLOY-106: a fork PR's run is gated by the project and receives no environment. */
+            isFork?: boolean
         }): Effect.Effect<
             {
                 readonly runId: string | null
@@ -350,7 +462,9 @@ export class GithubWebhookDispatchService extends Context.Service<
                     )
                 }
 
-                const run = yield* gateway.deployPreviewRun(outcome.plan)
+                const run = yield* gateway.deployPreviewRun(outcome.plan, {
+                    isFork: input.isFork === true,
+                })
                 const root = run.waves
                     .flatMap((wave) => wave.deployments)
                     .find((entry) => entry.key === input.serviceId)
@@ -368,9 +482,11 @@ export class GithubWebhookDispatchService extends Context.Service<
         private handlePrClosed(input: {
             prNumber: number
             branchName: string
+            commitSha: string
             merged: boolean
             serviceId: string
             previewTemplateId?: string | null
+            previewUrlPattern?: string | null
             deliveryId: string
         }): Effect.Effect<
             PreviewDispatchResult,
@@ -378,17 +494,24 @@ export class GithubWebhookDispatchService extends Context.Service<
             | LifecycleRequirements
             | ProvisioningRequirements
             | PreviewCleanupPolicy
+            | StoreRequirements
             | NamingRequirements
             | DomainRouting
             | RequirementsOf<DomainRoutingShape>
         > {
-            return Effect.gen(function* () {
+            return Effect.gen({ self: this }, function* () {
                 const trigger = input.merged ? 'merge' : 'close'
+                // The project's `autoCleanupDays` is the TTL everywhere else; the
+                // cleanup decision must read the same value, not a literal.
+                const store = yield* PreviewEnvironmentStore
+                const policy = yield* store.findPolicyForService(
+                    input.serviceId
+                )
                 const cleanupPolicy = yield* PreviewCleanupPolicy
                 const decision = cleanupPolicy.shouldCleanup(trigger, {
                     autoDeleteOnMerge: true,
                     autoDeleteOnClose: true,
-                    ttlHours: 168,
+                    ttlHours: policy.ttlHours,
                 })
 
                 if (!decision.cleanup) {
@@ -398,22 +521,13 @@ export class GithubWebhookDispatchService extends Context.Service<
                     } satisfies PreviewDispatchResult
                 }
 
-                // DEPLOY-104: resolve the SAME name the create path used. The
-                // hardcoded `pr-<n>` diverged from the naming service as soon as
-                // the URL pattern changed, so cleanup missed its own preview.
-                const routing = yield* DomainRouting
-                const urls = yield* routing.resolveServiceUrls(input.serviceId)
-                const primary = urls.find((u) => u.isPrimary) ?? urls[0]
-                const urlPattern = primary?.domain
-                    ? `preview-pr-{{pr_number}}.${primary.domain}`
-                    : 'preview-pr-{{pr_number}}'
-                const naming = yield* PreviewNaming
-                const previewNaming = yield* naming.buildPreviewName({
+                // DEPLOY-104: resolve the SAME name the create path used.
+                const previewNaming = yield* this.previewNamingFor({
                     serviceId: input.serviceId,
                     branchName: input.branchName,
                     prNumber: input.prNumber,
-                    urlPattern,
-                    namingStrategy: 'pr',
+                    commitSha: input.commitSha,
+                    previewUrlPattern: input.previewUrlPattern,
                 })
                 const previewName = previewNaming.previewName
 
@@ -479,20 +593,25 @@ export class GithubWebhookDispatchService extends Context.Service<
                     previewUrlPattern,
                     deliveryId,
                     payload,
+                    isFork,
                 } = event
+                // DEPLOY-106: when the caller did not classify the PR, read the verified body.
+                const pullRequestIsFork =
+                    isFork ?? isForkPullRequestPayload(payload)
 
                 // T0xx: Wire the per-project github_deployment_rules into the decision
                 // before the default behavior, so an event can be gated (skip) or
-                // explicitly routed (deploy/preview) by configured rules. Only runs
-                // when a real projectId is available (repo→project resolution not yet
-                // wired in the webhook controller).
+                // explicitly routed (deploy/preview) by configured rules. The webhook
+                // controller passes the linked service's projectId (DEPLOY-094), so the
+                // rules run for a real project instead of being silently skipped. Path
+                // conditions are not evaluated here: a PR payload carries no diff (the
+                // push gate evaluates them).
                 if (projectId) {
                     const rules = yield* GithubDeploymentRuleService
                     const rule = yield* rules.resolveAction({
                         projectId,
                         event: 'pull_request',
                         branch: branchName,
-                        changedFiles: [],
                     })
                     if (rule.action === 'skip') {
                         yield* Effect.logInfo(
@@ -509,9 +628,11 @@ export class GithubWebhookDispatchService extends Context.Service<
                     return yield* this.handlePrClosed({
                         prNumber,
                         branchName,
+                        commitSha,
                         merged,
                         serviceId,
                         previewTemplateId,
+                        previewUrlPattern,
                         deliveryId,
                     })
                 }
@@ -526,6 +647,7 @@ export class GithubWebhookDispatchService extends Context.Service<
                     deliveryId,
                     payload,
                     action,
+                    isFork: pullRequestIsFork,
                 })
             })
         }

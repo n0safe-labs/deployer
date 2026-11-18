@@ -42,10 +42,7 @@ export class PublishedBuilderStrategy implements BuilderStrategy {
 
     build(
         context: BuilderStrategyContext
-    ): Effect.Effect<
-        { image: string | null },
-        BuilderStrategyFailure
-    > {
+    ): Effect.Effect<{ image: string | null }, BuilderStrategyFailure> {
         return Effect.gen({ self: this }, function* () {
             const result = yield* this.inner.build(context)
             if (result.image === null) {
@@ -55,6 +52,7 @@ export class PublishedBuilderStrategy implements BuilderStrategy {
                 deploymentId: context.deploymentId,
                 image: result.image,
                 cacheTag: createImageCacheTag(context.serviceId),
+                ...(context.commitTag ? { commitTag: context.commitTag } : {}),
                 registryCredentials: context.registryCredentials ?? [],
                 ...(context.onProgressLine
                     ? { onProgressLine: context.onProgressLine }

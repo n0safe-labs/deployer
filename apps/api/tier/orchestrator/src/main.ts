@@ -40,9 +40,10 @@ void bootstrapApiServer({
         // reason to the operator, and every app can still ask what it may do.
         try {
             await app
-                .get<typeof SetupSessionService, SetupSessionService['Service']>(
-                    SetupSessionService
-                )
+                .get<
+                    typeof SetupSessionService,
+                    SetupSessionService['Service']
+                >(SetupSessionService)
                 .start()
         } catch (error: unknown) {
             console.error(

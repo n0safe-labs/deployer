@@ -248,7 +248,7 @@ describe('Identity happy-path workflows e2e: the domains this service owns', () 
             users.list({
                 limit: 20,
                 offset: 0,
-                sortField: 'createdAt',
+                sortBy: 'createdAt',
                 sortDirection: 'desc',
                 filter: {},
             })

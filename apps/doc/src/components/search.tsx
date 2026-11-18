@@ -46,6 +46,7 @@ export default function StaticSearchDialog({
     // Memoise the client: `staticClient()` returns a fresh object each call, and
     // `useDocsSearch` re-runs its effect whenever the client identity changes.
     const client = useMemo(() => staticClient(), [staticClient])
+    // eslint-disable-next-line @typescript-eslint/no-deprecated -- staticClient's non-deprecated hooks are not typed in this version; this is the documented static-export path
     const { search, setSearch, query } = useDocsSearch({ client })
 
     return (

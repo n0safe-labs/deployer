@@ -19,6 +19,12 @@ import { runnerNetworkModeSchema } from '@deployer/contracts-common'
 const executionLevelOptionsShape = {
     containerName: z.string().min(1).optional(),
     networkMode: runnerNetworkModeSchema.optional(),
+    /**
+     * Replica count the runner must converge the workload to (DEPLOY-060). Only
+     * a scheduler-backed runner (swarm) can honour >1; a single-container runner
+     * ignores it. 0 is legal: "scaled to zero" is a state, not an error.
+     */
+    replicas: z.number().int().min(0).optional(),
     cpuShares: z.number().positive().optional(),
     memoryLimitBytes: z.number().positive().optional(),
     healthCheckUrl: z.string().min(1).optional(),

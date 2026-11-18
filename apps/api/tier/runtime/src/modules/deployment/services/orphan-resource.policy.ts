@@ -19,8 +19,7 @@ export function toManagedResource(input: {
 }): ManagedResource | null {
     const labels = input.labels
     if (
-        !labels ||
-        labels['deployer.managed'] !== 'true' ||
+        labels?.['deployer.managed'] !== 'true' ||
         labels['deployer.managed_reason'] !== 'deployment_execution'
     ) {
         return null
@@ -37,7 +36,6 @@ export function selectOrphans(
     const known = new Set(knownDeploymentIds)
     return resources.filter(
         (resource) =>
-            resource.deploymentId !== null &&
-            !known.has(resource.deploymentId)
+            resource.deploymentId !== null && !known.has(resource.deploymentId)
     )
 }

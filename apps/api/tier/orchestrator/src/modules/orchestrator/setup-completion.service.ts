@@ -41,16 +41,14 @@ export class SetupCompletionService extends Context.Service<
 
         markDone(): Effect.Effect<void, SetupStateNotPersisted> {
             return Effect.gen({ self: this }, function* () {
-                const row = yield* this.nodeConfig
-                    .find()
-                    .pipe(
-                        Effect.mapError(
-                            (error) =>
-                                new SetupStateNotPersisted({
-                                    reason: `could not read this node's setup state: ${messageOf(error)}`,
-                                })
-                        )
+                const row = yield* this.nodeConfig.find().pipe(
+                    Effect.mapError(
+                        (error) =>
+                            new SetupStateNotPersisted({
+                                reason: `could not read this node's setup state: ${messageOf(error)}`,
+                            })
                     )
+                )
 
                 if (row === null) {
                     return yield* Effect.fail(

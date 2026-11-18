@@ -86,7 +86,7 @@ export function makeGlobalDbRegistration({
                     )
                     return null
                 }
-                if (row?.databaseProvisioning === 'local') {
+                if (row.databaseProvisioning === 'local') {
                     logger.log(
                         'Locally-managed database detected — Postgres supervisor active'
                     )

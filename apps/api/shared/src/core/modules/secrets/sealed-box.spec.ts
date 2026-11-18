@@ -136,11 +136,9 @@ describe('sealed box (NET-077)', () => {
             recipients: [{ nodeId: 'node-a', publicKey: a.publicKey }],
         })
         await expect(
-            rewrapBox(
-                box,
-                { nodeId: 'node-b', privateKey: b.privateKey },
-                [{ nodeId: 'node-b', publicKey: b.publicKey }]
-            )
+            rewrapBox(box, { nodeId: 'node-b', privateKey: b.privateKey }, [
+                { nodeId: 'node-b', publicKey: b.publicKey },
+            ])
         ).resolves.toBeNull()
     })
 })

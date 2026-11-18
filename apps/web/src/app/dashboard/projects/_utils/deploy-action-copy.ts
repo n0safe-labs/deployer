@@ -55,6 +55,22 @@ export function rollbackToastCopy(input: { restoredId: string }): ActionCopy {
 export const ROLLBACK_UNDO_HINT =
     'Undo: redeploy the latest code from the service page.'
 
+/**
+ * A failed run never takes the old version down: the header says which version
+ * is still serving and what the operator can do about it.
+ */
+export function stillServingCopy(input: {
+    failedId: string
+    servingId: string
+    servingCommit?: string | null
+}): ActionCopy {
+    const version = input.servingCommit ?? shortId(input.servingId)
+    return {
+        title: `Last deploy failed — still serving ${version}`,
+        description: `Deployment ${shortId(input.failedId)} did not replace ${version}. The previous version keeps serving; check the logs, then redeploy or roll back.`,
+    }
+}
+
 export const SECRET_COPY = {
     savedTitle: 'Environment variables saved',
     savedDescription:

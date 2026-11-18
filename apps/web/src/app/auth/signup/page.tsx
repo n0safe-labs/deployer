@@ -68,7 +68,9 @@ export default AuthSignup.Route(({ searchParams }) => {
                         </div>
                     </div>
                     <div>
-                        <h1 className="text-2xl font-bold">Sign-up is closed</h1>
+                        <h1 className="text-2xl font-bold">
+                            Sign-up is closed
+                        </h1>
                         <CardDescription className="text-base">
                             Accounts on this server are created by an
                             administrator or through an invitation. Ask yours

@@ -51,9 +51,8 @@ class RegistriesStoreImpl {
     list() {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(
-                async (db): Promise<RegistryRow[]> =>
-                    db.select().from(registries)
+            return yield* database.use(async (db): Promise<RegistryRow[]> =>
+                db.select().from(registries)
             )
         })
     }
@@ -67,19 +66,17 @@ class RegistriesStoreImpl {
     }) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
-            return yield* database.use(
-                async (db): Promise<RegistryRow> => {
-                    const rows = await db
-                        .insert(registries)
-                        .values(values)
-                        .returning()
-                    const row = rows[0]
-                    if (row === undefined) {
-                        throw new Error('registries insert returned no row')
-                    }
-                    return row
+            return yield* database.use(async (db): Promise<RegistryRow> => {
+                const rows = await db
+                    .insert(registries)
+                    .values(values)
+                    .returning()
+                const row = rows[0]
+                if (row === undefined) {
+                    throw new Error('registries insert returned no row')
                 }
-            )
+                return row
+            })
         })
     }
 

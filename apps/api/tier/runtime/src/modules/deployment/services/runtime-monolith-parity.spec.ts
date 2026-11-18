@@ -97,17 +97,20 @@ const MONOLITH_FILES = [
  *    interfaces; a Nest injection token per collaborator does not exist here.
  */
 const ACCEPTED_DIVERGENCES: Readonly<Record<string, string>> = {
-    'mesh/entities/deployment-resource.entity.ts': 'monolith mesh architecture removed',
+    'mesh/entities/deployment-resource.entity.ts':
+        'monolith mesh architecture removed',
     'mesh/registrars/deployment-mesh-handler-registrar.service.spec.ts':
         'monolith mesh architecture removed',
     'mesh/registrars/deployment-mesh-handler-registrar.service.ts':
         'monolith mesh architecture removed',
     'mesh/services/deployment-mesh.service.spec.ts':
         'monolith mesh architecture removed',
-    'mesh/services/deployment-mesh.service.ts': 'monolith mesh architecture removed',
+    'mesh/services/deployment-mesh.service.ts':
+        'monolith mesh architecture removed',
     'mesh/services/deployments.mesh.service.spec.ts':
         'monolith mesh architecture removed',
-    'mesh/services/deployments.mesh.service.ts': 'monolith mesh architecture removed',
+    'mesh/services/deployments.mesh.service.ts':
+        'monolith mesh architecture removed',
     'mesh/services/deployment-stream-bridge.service.ts':
         'stream bridge replaced by the runtime stream orchestrator',
     'preview/preview-env-overlay.service.ts':
@@ -139,17 +142,24 @@ describe('runtime deployment parity with the frozen monolith (DEPLOY-109)', () =
 
     it('keeps the behaviour this tier was missing: builder and trigger registries', () => {
         expect(
-            existsSync(resolve(RUNTIME_ROOT, 'builders/builder-registry.service.ts'))
+            existsSync(
+                resolve(RUNTIME_ROOT, 'builders/builder-registry.service.ts')
+            )
         ).toBe(true)
         expect(
             existsSync(
-                resolve(RUNTIME_ROOT, 'triggers/deployment-trigger-registry.service.ts')
+                resolve(
+                    RUNTIME_ROOT,
+                    'triggers/deployment-trigger-registry.service.ts'
+                )
             )
         ).toBe(true)
     })
 
     it('keeps a real rollback executor and calls it before recording success (DEPLOY-074)', () => {
-        const workflow = read('services/deployment-execution-workflow.service.ts')
+        const workflow = read(
+            'services/deployment-execution-workflow.service.ts'
+        )
         const service = read('services/deployment.service.ts')
 
         expect(workflow).toContain('executeRollbackDeployment')
@@ -165,7 +175,9 @@ describe('runtime deployment parity with the frozen monolith (DEPLOY-109)', () =
     })
 
     it('has no nginx fallback image left in the runtime paths it inherited', () => {
-        expect(read('services/deployment.service.ts')).not.toContain('nginx:alpine')
+        expect(read('services/deployment.service.ts')).not.toContain(
+            'nginx:alpine'
+        )
         expect(
             read('services/deployment-execution-workflow.service.ts')
         ).not.toContain('nginx:alpine')

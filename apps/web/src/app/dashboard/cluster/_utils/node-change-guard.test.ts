@@ -100,18 +100,24 @@ describe('lifecycleConfirmationFor', () => {
     })
 
     it('names the tasks a drain reschedules', () => {
-        const c = lifecycleConfirmationFor(node('a'), 'drain', [task()], [
+        const c = lifecycleConfirmationFor(
             node('a'),
-        ])
+            'drain',
+            [task()],
+            [node('a')]
+        )
         expect(c.title).toBe('Drain a?')
         expect(c.consequence).toContain('rescheduled')
         expect(c.consequence).toContain('web.1')
     })
 
     it('says a pause keeps its tasks in place', () => {
-        const c = lifecycleConfirmationFor(node('a'), 'pause', [task()], [
+        const c = lifecycleConfirmationFor(
             node('a'),
-        ])
+            'pause',
+            [task()],
+            [node('a')]
+        )
         expect(c.consequence).toContain('are not moved')
         expect(c.consequence).toContain('web.1')
     })

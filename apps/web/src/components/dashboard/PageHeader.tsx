@@ -120,9 +120,7 @@ export function PageFrame({
                 description={description}
                 actions={actions}
             />
-            {strip ? (
-                <Skeleton className="h-12 w-full rounded-xl" />
-            ) : null}
+            {strip ? <Skeleton className="h-12 w-full rounded-xl" /> : null}
             {shape ? (
                 <FrameContent shape={shape} className={contentClassName} />
             ) : (

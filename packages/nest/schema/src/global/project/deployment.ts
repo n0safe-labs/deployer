@@ -24,12 +24,6 @@ import type {
 } from '@deployer/contracts-entities'
 import { user } from '@deployer/nest-schema/global/identity/auth'
 import { sourceTypeEnum } from '@deployer/nest-schema/global/platform/deployment'
-import { environments } from '@deployer/nest-schema/global/project/environment'
-import { environmentVariables } from '@deployer/nest-schema/global/project/environment'
-import {
-    deploymentRules,
-    deployments,
-} from '@deployer/nest-schema/global/runtime/deployment'
 import { zodEnumToPgEnumValues } from '@deployer/nest-schema/global/utils/zod-enum'
 
 import { encryptedJson, encryptedText } from '../../codecs/codec-registry'
@@ -121,7 +115,7 @@ export const services = pgTable('services', {
     providerId: serviceProviderTypeEnum('provider_id').notNull(), // Provider ID from registry: "github", "static", etc.
     // Dynamic provider configuration - validated against provider's ConfigSchema
     // Structure defined by the provider's getConfigSchema() method
-    providerConfig: jsonb('provider_config').$type<Record<string, any>>(),
+    providerConfig: jsonb('provider_config').$type<Record<string, unknown>>(),
 
     // ==========================================
     // BUILD SYSTEM CONFIGURATION
@@ -130,7 +124,7 @@ export const services = pgTable('services', {
     builderId: serviceRunnerTypeEnum('builder_id').notNull(), // Builder ID from registry: "dockerfile", "nixpack", etc.
     // Dynamic builder configuration - validated against builder's ConfigSchema
     // Structure defined by the builder's getConfigSchema() method
-    builderConfig: jsonb('builder_config').$type<Record<string, any>>(),
+    builderConfig: jsonb('builder_config').$type<Record<string, unknown>>(),
 
     // ==========================================
     // RUNTIME CONFIGURATION
@@ -170,6 +164,9 @@ export const services = pgTable('services', {
     deploymentRetention: jsonb('deployment_retention')
         .$type<{
             maxSuccessfulDeployments?: number // Default: 5 - max successful deployments to keep
+            // DEPLOY-052: local images to keep per service for rollback. The default (5) is
+            // applied by the image GC policy, so the DDL default object stays untouched.
+            maxImages?: number
             keepArtifacts?: boolean // Default: true - keep Docker images and build artifacts
             autoCleanup?: boolean // Default: true - auto-cleanup old deployments
             cleanupSchedule?: string // Cron expression for cleanup schedule
@@ -275,7 +272,7 @@ export const services = pgTable('services', {
         lastDeployedAt?: string // Last successful deployment timestamp
         lastDeployedBy?: string // User ID who triggered last deployment
         deploymentCount?: number // Total number of deployments
-        customData?: Record<string, any> // Additional custom metadata
+        customData?: Record<string, unknown> // Additional custom metadata
     }>(),
 
     // ==========================================
@@ -295,6 +292,18 @@ export const services = pgTable('services', {
     }),
     parentPath: text('parent_path'),
     depth: integer('depth').default(0).notNull(),
+
+    // ==========================================
+    // DEPLOY HOOK (DEPLOY-081)
+    // A rotatable token a CI job presents to start a deployment. Only its
+    // SHA-256 is stored: the raw token is returned once, at creation/rotation.
+    // Revoking clears all three columns, so presence of the hash IS "enabled".
+    // ==========================================
+    /** SHA-256 (hex) of the deploy-hook token; `null` when no hook is configured. */
+    deployHookTokenHash: text('deploy_hook_token_hash'),
+    /** The leading characters of the token, shown so an operator can tell two hooks apart. */
+    deployHookTokenPrefix: text('deploy_hook_token_prefix'),
+    deployHookRotatedAt: timestamp('deploy_hook_rotated_at'),
 
     // ==========================================
     // TIMESTAMPS

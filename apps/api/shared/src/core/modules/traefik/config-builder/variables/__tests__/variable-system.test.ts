@@ -244,7 +244,7 @@ describe('Variable System', () => {
             const result = validator.validate({})
             expect(result.success).toBe(false)
             expect(result.errors).toHaveLength(1)
-            expect(result.errors?.at(0)?.message).toContain(
+            expect(result.errors.at(0)?.message).toContain(
                 "Required variable 'host' is missing"
             )
         })
@@ -259,7 +259,7 @@ describe('Variable System', () => {
 
             expect(result.success).toBe(true)
             expect(result.warnings).toHaveLength(1)
-            expect(result.warnings?.at(0)?.variable).toBe('extra')
+            expect(result.warnings.at(0)?.variable).toBe('extra')
         })
 
         it('should extract variable references', () => {
@@ -278,7 +278,7 @@ describe('Variable System', () => {
             })
 
             expect(errors).toHaveLength(1)
-            expect(errors?.at(0)?.variable).toBe('port')
+            expect(errors.at(0)?.variable).toBe('port')
         })
     })
 

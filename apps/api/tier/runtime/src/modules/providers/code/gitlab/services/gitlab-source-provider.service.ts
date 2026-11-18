@@ -11,6 +11,7 @@ import {
     matchesSourceType,
     type CodeProviderShape,
 } from '../../shared/code-provider.interface'
+import { GitlabCredentials } from './gitlab-credentials.service'
 
 const gitlabSourceContextSchema = z.object({
     repositoryUrl: z.string().min(1),
@@ -19,11 +20,9 @@ const gitlabSourceContextSchema = z.object({
     mergeRequestIid: z.number().int().positive().optional(),
 })
 
-/** The gitlab provider over its git port. */
+/** The gitlab provider over its git port and the stored account token. */
 export class GitlabSourceProviderImpl implements CodeProviderShape {
     readonly sourceType = 'gitlab'
-
-    constructor(private readonly git: SourceGitPort['Service']) {}
 
     resolveSourceCheckout(
         input: DeploymentTriggerInput
@@ -58,11 +57,25 @@ export class GitlabSourceProviderImpl implements CodeProviderShape {
                     ? `refs/merge-requests/${String(mergeRequestIid)}/head`
                     : 'main')
 
+            // A private repository cannot answer an anonymous `ls-remote`, so reachability is
+            // proven WITH the account token when one exists (a default-branch read is the same
+            // probe `ls-remote` performs). A public one keeps the plain check.
+            const credentials = yield* GitlabCredentials
+            const git = yield* SourceGitPort
+            const credential = yield* credentials.forRepository(repositoryUrl)
             const isValidRepository =
-                yield* this.git.validateRepository(repositoryUrl)
+                credential === null
+                    ? yield* git.validateRepository(repositoryUrl)
+                    : (yield* git.resolveDefaultBranch(
+                          repositoryUrl,
+                          credential
+                      )) !== null
             if (!isValidRepository) {
                 return yield* new RuntimeInvalid({
-                    reason: `GitLab repository '${repositoryUrl}' is not accessible`,
+                    reason:
+                        credential === null
+                            ? `GitLab repository '${repositoryUrl}' is not accessible. If it is private, add a GitLab account for its host under Providers → Code.`
+                            : `GitLab repository '${repositoryUrl}' is not accessible with the stored GitLab account token`,
                 })
             }
 

@@ -1,5 +1,4 @@
+dist
 .next
-out
-coverage
 node_modules
-.turbo
+content/docs/**/*.mdx

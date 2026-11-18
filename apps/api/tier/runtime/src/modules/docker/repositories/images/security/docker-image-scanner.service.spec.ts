@@ -12,9 +12,11 @@ function createCleanupHarness(params: {
     removeImpl?: () => Promise<unknown>
 }) {
     const inspect = vi.fn(params.inspectImpl)
-    const remove = vi.fn(params.removeImpl ?? (async () => undefined))
+    const remove = vi.fn(
+        params.removeImpl ?? (() => Promise.resolve(undefined))
+    )
 
-    const removeContainer = vi.fn(async () => undefined)
+    const removeContainer = vi.fn(() => Promise.resolve(undefined))
     // The engine's containers: the failure of a rejected call travels as the Effect's own error,
     // which the repository reads back (a 404 means the container is gone).
     const engine = {
@@ -62,7 +64,7 @@ function createCleanupHarness(params: {
         {} as never
     )
 
-    const delaySpy = vi.fn(async () => undefined)
+    const delaySpy = vi.fn(() => Promise.resolve(undefined))
     ;(repository as unknown as { delay: (ms: number) => Promise<void> }).delay =
         delaySpy
 
@@ -87,7 +89,7 @@ function createCleanupHarness(params: {
 describe('DockerImageScannerService scanner container cleanup', () => {
     it('returns when container is already gone after standard remove', async () => {
         const harness = createCleanupHarness({
-            inspectImpl: async () => {
+            inspectImpl: () => {
                 throw {
                     statusCode: 404,
                     message: 'No such container',
@@ -123,7 +125,8 @@ describe('DockerImageScannerService scanner container cleanup', () => {
 
     it('retries cleanup up to three attempts when container keeps reappearing', async () => {
         const harness = createCleanupHarness({
-            inspectImpl: async () => ({ State: { Status: 'running' } }),
+            inspectImpl: () =>
+                Promise.resolve({ State: { Status: 'running' } }),
         })
 
         await harness.cleanupScannerContainer('scanner-ctr-3', 'dive')

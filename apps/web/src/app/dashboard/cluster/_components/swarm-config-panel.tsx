@@ -258,7 +258,9 @@ export function SwarmConfigPanel() {
                                 variant="outline"
                                 size="sm"
                                 className="text-destructive gap-1.5"
-                                disabled={leave.isPending || setConfig.isPending}
+                                disabled={
+                                    leave.isPending || setConfig.isPending
+                                }
                                 onClick={() => {
                                     setLeaving(true)
                                 }}

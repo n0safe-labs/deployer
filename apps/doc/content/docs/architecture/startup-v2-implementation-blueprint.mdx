@@ -34,7 +34,7 @@ see:
 - [Onboarding & lifecycle](../deployment/onboarding-and-lifecycle.mdx) — the two-app handover
 - [API-centric deployment architecture](../deployment/api-centric-deployment-architecture.mdx)
 - `docs/setup-app-refactor-plan.md` — the refactor that replaced it
-</DocCallout>
+      </DocCallout>
 
 # Startup v2 Implementation Blueprint — Sub-App Trigger Chain
 
@@ -554,9 +554,7 @@ export const AppModule = declareModule(
             },
             {
                 provide: 'APP_BOOTSTRAP',
-                useFactory: async (
-                    orchestrator: SubAppOrchestratorShape
-                ) => {
+                useFactory: async (orchestrator: SubAppOrchestratorShape) => {
                     await orchestrator.runAll(ALL_SUB_APPS)
                     return true
                 },
@@ -676,9 +674,7 @@ import {
     type TriggerRegistryShape,
 } from '../triggers/trigger-registry'
 
-import type {
-    SubAppOrchestratorShape,
-} from './sub-app-orchestrator.service'
+import type { SubAppOrchestratorShape } from './sub-app-orchestrator.service'
 import type { ServiceLifecycleShape } from '@deployer/nest-effect'
 import type { SubApp, SubAppContext } from '../sub-app-runner/sub-app.interface'
 
@@ -836,8 +832,8 @@ describe('SubAppOrchestrator', () => {
 
 ### New Files
 
-| #     | File                                                                    | Purpose                                 |
-| ----- | ----------------------------------------------------------------------- | --------------------------------------- |
+| #     | File                                                                                    | Purpose                                 |
+| ----- | --------------------------------------------------------------------------------------- | --------------------------------------- |
 | 1     | `apps/api/shared/src/core/modules/triggers/trigger.ts`                                  | `Trigger&lt;T&gt;` class                |
 | 2     | `apps/api/shared/src/core/modules/triggers/trigger-registry.ts`                         | TriggerRegistry + payload types         |
 | 3     | `apps/api/shared/src/core/modules/triggers/triggers.module.ts`                          | TriggersModule                          |
@@ -852,12 +848,12 @@ describe('SubAppOrchestrator', () => {
 | 12    | `apps/api/shared/src/sub-apps/database/database.sub-app.ts`                             | Definition                              |
 | 13    | `apps/api/shared/src/sub-apps/database/database.sub-app.module.ts`                      | Module                                  |
 | 14    | `apps/api/shared/src/sub-apps/database/database.sub-app.service.ts`                     | Service                                 |
-| 15-20 | `auth/`, `mesh/`, `events/`, `docker/` sub-apps                         | 3 files each                            |
+| 15-20 | `auth/`, `mesh/`, `events/`, `docker/` sub-apps                                         | 3 files each                            |
 
 ### Deleted Files
 
-| File                                                            | Replaced By            |
-| --------------------------------------------------------------- | ---------------------- |
+| File                                                                            | Replaced By            |
+| ------------------------------------------------------------------------------- | ---------------------- |
 | `apps/api/shared/src/core/modules/startup/startup.module.ts`                    | — (pattern eliminated) |
 | `apps/api/shared/src/core/modules/startup/startup-orchestrator.service.ts`      | `SubAppOrchestrator`   |
 | `apps/api/shared/src/core/modules/startup/feature-module-loader.ts`             | — (pattern eliminated) |
@@ -865,7 +861,7 @@ describe('SubAppOrchestrator', () => {
 | `apps/api/shared/src/core/modules/startup/interfaces/core-startup.interface.ts` | `SubApp` interface     |
 | `apps/api/shared/src/modules/setup/setup.module.ts`                             | Setup Wizard SubApp    |
 | `apps/api/shared/src/modules/setup/controllers/setup.controller.ts`             | Setup Wizard SubApp    |
-| Per-module `*StartupService` files                              | Respective SubApps     |
+| Per-module `*StartupService` files                                              | Respective SubApps     |
 
 ---
 

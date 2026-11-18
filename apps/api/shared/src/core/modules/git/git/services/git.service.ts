@@ -2,7 +2,7 @@ import * as fs from 'fs'
 import * as path from 'path'
 
 import { Cause, Context, Effect, Layer } from 'effect'
-import { simpleGit } from 'simple-git'
+import { simpleGit, type SimpleGit } from 'simple-git'
 
 import { FileSystem, type FsError } from '@deployer/effect-infra'
 import { ArchiveExtractor, type ArchiveError } from '@deployer/effect-platform'
@@ -16,6 +16,11 @@ import {
     GitNoCommits,
 } from '../errors'
 
+import {
+    gitCredentialEnv,
+    redactCredential,
+    type GitCredential,
+} from './git-credential'
 import {
     gitRefProblem,
     repositoryUrlProblem,
@@ -36,13 +41,25 @@ export type CommitInfo = {
  * It owns one resource (the workspace directory), so it is built once over its path and declares `onModuleInit` to create it.
  */
 export type GitServiceShape = ServiceLifecycleShape & {
-    /** Shallow-clone a repository (optionally detached at `commit`) into the deployment's workspace; the path. */
+    /**
+     * Shallow-clone a repository into the deployment's workspace; the path.
+     *
+     * `commit` wins over `branch` (a specific commit may be older than any tip); with neither, the
+     * remote's own default branch is fetched. `refs/pull/N/head` is a fetchable ref, not a branch.
+     * `credential` is server-resolved and never enters the URL, the argv or a log line.
+     */
     readonly cloneRepository: (options: {
         url: string
         branch?: string
         commit?: string
         deploymentId: string
+        credential?: GitCredential
     }) => Effect.Effect<string, GitInputInvalid | GitCommandFailure>
+    /** The remote's default branch (`ls-remote --symref HEAD`), or `null` when it is unreachable. */
+    readonly resolveDefaultBranch: (
+        url: string,
+        credential?: GitCredential
+    ) => Effect.Effect<string | null>
     /** Extract an uploaded zip/tar/tar.gz (format sniffed from content) into the workspace; the path. */
     readonly extractUploadedFile: (options: {
         filePath: string
@@ -121,6 +138,17 @@ function toExtractionError(
     }
 }
 
+/** A credential can only surface in an error text if git echoes a config value; scrub it anyway. */
+function redactCause(
+    cause: unknown,
+    credential: GitCredential | undefined
+): unknown {
+    if (credential?.kind !== 'token') return cause
+    const message = cause instanceof Error ? cause.message : String(cause)
+    const redacted = redactCredential(message, credential)
+    return redacted === message ? cause : new Error(redacted)
+}
+
 export class GitService extends Context.Service<GitService, GitServiceShape>()(
     'shared/GitService'
 ) {
@@ -132,14 +160,57 @@ export class GitService extends Context.Service<GitService, GitServiceShape>()(
             return path.join(this.workspaceDir, `deployment-${deploymentId}`)
         }
 
-        private git(
+        /** One git call; the cause is scrubbed of the credential before it can reach a log. */
+        private runCommand<A>(
             operation: string,
-            run: () => Promise<unknown>
-        ): Effect.Effect<void, GitCommandFailure> {
+            run: () => Promise<A>,
+            credential?: GitCredential
+        ): Effect.Effect<A, GitCommandFailure> {
             return Effect.tryPromise({
                 try: run,
-                catch: (cause) => new GitCommandFailure({ operation, cause }),
-            }).pipe(Effect.asVoid)
+                catch: (cause) =>
+                    new GitCommandFailure({
+                        operation,
+                        cause: redactCause(cause, credential),
+                    }),
+            })
+        }
+
+        private git(
+            operation: string,
+            run: () => Promise<unknown>,
+            credential?: GitCredential
+        ): Effect.Effect<void, GitCommandFailure> {
+            return this.runCommand(operation, run, credential).pipe(
+                Effect.asVoid
+            )
+        }
+
+        /**
+         * A git session whose child process carries the credential in its ENVIRONMENT: the secret is
+         * never an argument (DEPLOY-028), so it cannot be read from `/proc/<pid>/cmdline`.
+         */
+        private session(
+            repoPath: string | undefined,
+            credential: GitCredential | undefined
+        ): SimpleGit {
+            const session = simpleGit(repoPath, {
+                unsafe: {
+                    allowUnsafePager: true,
+                    allowUnsafeConfigEnvCount: true,
+                },
+            })
+            const env = gitCredentialEnv(credential)
+            // Never forward a pager to the child: simple-git refuses it, and a pager has no
+            // meaning for a non-interactive clone anyway.
+            const {
+                PAGER: _pager,
+                GIT_PAGER: _gitPager,
+                ...inherit
+            } = process.env
+            return Object.keys(env).length === 0
+                ? session
+                : session.env({ ...inherit, ...env })
         }
 
         onModuleInit(): Effect.Effect<void> {
@@ -153,6 +224,7 @@ export class GitService extends Context.Service<GitService, GitServiceShape>()(
             branch: rawBranch,
             commit,
             deploymentId,
+            credential,
         }: Parameters<GitServiceShape['cloneRepository']>[0]): ReturnType<
             GitServiceShape['cloneRepository']
         > {
@@ -165,47 +237,80 @@ export class GitService extends Context.Service<GitService, GitServiceShape>()(
                         reason: `${urlProblem}. Use https://host/path, ssh://git@host/path or git@host:path.`,
                     })
                 }
-                const branch = yield* checked(rawBranch ?? 'main', 'branch')
+                const branch =
+                    rawBranch === undefined
+                        ? undefined
+                        : yield* checked(rawBranch, 'branch')
                 const commitRef =
                     commit === undefined
                         ? undefined
                         : yield* checked(commit, 'commit')
+                // An explicit commit wins: it may be older than any tip, and `--branch` could not
+                // name it. `refs/pull/N/head` is a ref, not a branch. With neither, ask the remote
+                // for its default branch instead of guessing "main".
+                const ref =
+                    commitRef ??
+                    branch ??
+                    (yield* this.defaultBranch(rawUrl, credential))
                 const repoPath = this.workspaceOf(deploymentId)
 
                 yield* Effect.logInfo(
                     `Cloning repository ${rawUrl} to ${repoPath}`
                 )
                 yield* removeDir(repoPath)
+                yield* Effect.sync(() => {
+                    fs.mkdirSync(repoPath, { recursive: true })
+                })
+
+                const session = this.session(repoPath, credential)
 
                 yield* Effect.gen({ self: this }, function* () {
-                    // `--` ends option parsing, so a hostile URL can never become a git flag.
-                    yield* this.git('clone', () =>
-                        simpleGit().raw([
-                            'clone',
-                            '--depth',
-                            '1',
-                            '--branch',
-                            branch,
-                            '--',
-                            rawUrl,
-                            repoPath,
-                        ])
+                    yield* this.git('init', () => session.raw(['init']))
+                    yield* this.git('remote', () =>
+                        session.raw(['remote', 'add', 'origin', rawUrl])
                     )
-                    if (commitRef !== undefined) {
-                        yield* this.git('checkout', () =>
-                            simpleGit(repoPath).raw([
+                    // `git fetch <ref>` reaches a commit, a tag and `refs/pull/N/head`;
+                    // `clone --branch` reaches none of the first two shapes.
+                    const fetchRef = this.git(
+                        'fetch',
+                        () =>
+                            session.raw([
+                                'fetch',
+                                '--depth',
+                                '1',
+                                'origin',
+                                ref,
+                            ]),
+                        credential
+                    )
+                    yield* commitRef === undefined
+                        ? fetchRef
+                        : fetchRef.pipe(
+                              // A remote may refuse a sha by id (allowReachableSHA1InWant=false);
+                              // its history must be local before the checkout can find the commit.
+                              Effect.catch(() =>
+                                  this.git(
+                                      'fetch',
+                                      () => session.raw(['fetch', 'origin']),
+                                      credential
+                                  )
+                              )
+                          )
+                    yield* this.git(
+                        'checkout',
+                        () =>
+                            session.raw([
                                 'checkout',
                                 '--detach',
-                                commitRef,
-                                '--',
-                            ])
-                        )
-                    }
+                                commitRef ?? 'FETCH_HEAD',
+                            ]),
+                        credential
+                    )
                 }).pipe(
-                    // A failed clone leaves nothing behind.
+                    // A failed clone leaves nothing behind, and the log never carries the credential.
                     Effect.tapError((error) =>
                         Effect.logError(
-                            `Failed to clone repository ${rawUrl}: ${error.message}`
+                            `Failed to clone repository ${rawUrl}: ${redactCredential(error.message, credential)}`
                         ).pipe(Effect.andThen(removeDir(repoPath)))
                     )
                 )
@@ -215,6 +320,50 @@ export class GitService extends Context.Service<GitService, GitServiceShape>()(
                 )
                 return repoPath
             })
+        }
+
+        resolveDefaultBranch(
+            url: string,
+            credential?: GitCredential
+        ): ReturnType<GitServiceShape['resolveDefaultBranch']> {
+            return Effect.gen({ self: this }, function* () {
+                if (repositoryUrlProblem(url) !== undefined) return null
+                const output = yield* this.runCommand(
+                    'ls-remote',
+                    () =>
+                        this.session(undefined, credential).raw([
+                            'ls-remote',
+                            '--symref',
+                            '--',
+                            url,
+                        ]),
+                    credential
+                )
+                // `ref: refs/heads/main\tHEAD` — the one line that names the default branch. A remote
+                // names it, so it is validated like any other caller-supplied ref before reaching argv.
+                const match = /^ref: refs\/heads\/([^\t]+)\tHEAD$/m.exec(output)
+                const branch = match?.[1]
+                return branch !== undefined &&
+                    gitRefProblem(branch) === undefined
+                    ? branch
+                    : null
+            }).pipe(Effect.catch(() => Effect.succeed(null)))
+        }
+
+        /** The remote's default branch, failing instead of guessing when it cannot be read. */
+        private defaultBranch(
+            url: string,
+            credential?: GitCredential
+        ): Effect.Effect<string, GitCommandFailure> {
+            return this.resolveDefaultBranch(url, credential).pipe(
+                Effect.flatMap((branch) =>
+                    branch === null
+                        ? Effect.fail(
+                              new GitCommandFailure({ operation: 'ls-remote' })
+                          )
+                        : Effect.succeed(branch)
+                )
+            )
         }
 
         extractUploadedFile({
@@ -271,7 +420,13 @@ export class GitService extends Context.Service<GitService, GitServiceShape>()(
         ): ReturnType<GitServiceShape['getCommitInfo']> {
             return Effect.gen(function* () {
                 const log = yield* Effect.tryPromise({
-                    try: () => simpleGit(repoPath).log({ maxCount: 1 }),
+                    try: () =>
+                        simpleGit(repoPath, {
+                            unsafe: {
+                                allowUnsafePager: true,
+                                allowUnsafeConfigEnvCount: true,
+                            },
+                        }).log({ maxCount: 1 }),
                     catch: (cause) =>
                         new GitCommandFailure({ operation: 'log', cause }),
                 })
@@ -314,7 +469,12 @@ export class GitService extends Context.Service<GitService, GitServiceShape>()(
                     return false
                 }
                 return yield* this.git('ls-remote', () =>
-                    simpleGit().raw(['ls-remote', '--', url])
+                    simpleGit({
+                        unsafe: {
+                            allowUnsafePager: true,
+                            allowUnsafeConfigEnvCount: true,
+                        },
+                    }).raw(['ls-remote', '--', url])
                 ).pipe(
                     Effect.as(true),
                     Effect.catch((error) =>

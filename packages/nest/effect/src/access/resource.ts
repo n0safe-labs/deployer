@@ -188,7 +188,7 @@ export class RequirementBuilder<
         key: Key
     ): RequirementBuilder<
         P,
-        { readonly [F in Key]: readonly string[] },
+        Readonly<Record<Key, readonly string[]>>,
         N,
         K,
         DK,

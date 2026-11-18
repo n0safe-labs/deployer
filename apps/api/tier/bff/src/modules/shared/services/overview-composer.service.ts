@@ -1,5 +1,7 @@
 import { Context, Effect } from 'effect'
 
+import type { ProjectListInput } from '@deployer/project-contracts'
+
 import { serviceNotFound } from '../errors/service-not-found.error'
 
 import {
@@ -50,11 +52,7 @@ class OverviewComposerServiceImpl {
      * list slow in exactly the case (a full page) where it is most visible. Issuing
      * them together bounds the cost to roughly one round trip's latency.
      */
-    projectOverviews(input: {
-        limit: number
-        offset: number
-        search?: string
-    }) {
+    projectOverviews(input: ProjectListInput) {
         return Effect.gen({ self: this }, function* () {
             const reads = yield* ScreenReadService
             const page = yield* reads.listProjects(input)
@@ -102,7 +100,16 @@ class OverviewComposerServiceImpl {
                     reads.listProjectServices(project.id)
                 ),
                 settle('deployments', sections, () =>
-                    reads.listDeployments({ projectId: project.id }, 50)
+                    reads.listDeployments({
+                        limit: 50,
+                        offset: 0,
+                        filter: {
+                            projectId: {
+                                operator: 'eq',
+                                value: project.id,
+                            },
+                        },
+                    })
                 ),
             ])
 
@@ -173,7 +180,16 @@ class OverviewComposerServiceImpl {
 
             const [deployments, serviceDomains] = yield* Effect.all([
                 settle('deployments', ignored, () =>
-                    reads.listDeployments({ serviceId: service.id }, 1)
+                    reads.listDeployments({
+                        limit: 1,
+                        offset: 0,
+                        filter: {
+                            serviceId: {
+                                operator: 'eq',
+                                value: service.id,
+                            },
+                        },
+                    })
                 ),
                 settle('serviceDomains', ignored, () =>
                     reads.listServiceDomains(service.id)
@@ -220,7 +236,13 @@ class OverviewComposerServiceImpl {
 
             const [deployments, serviceDomains] = yield* Effect.all([
                 settle('deployments', sections, () =>
-                    reads.listDeployments({ serviceId }, 10)
+                    reads.listDeployments({
+                        limit: 10,
+                        offset: 0,
+                        filter: {
+                            serviceId: { operator: 'eq', value: serviceId },
+                        },
+                    })
                 ),
                 settle('serviceDomains', sections, () =>
                     reads.listServiceDomains(serviceId)

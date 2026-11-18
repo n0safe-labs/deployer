@@ -228,9 +228,8 @@ export function InviteUserDialog({
                                 </p>
                             ) : projects.isError ? (
                                 <p className="text-muted-foreground text-xs">
-                                    Projects could not be listed; the
-                                    invitation can still be created without
-                                    project access.
+                                    Projects could not be listed; the invitation
+                                    can still be created without project access.
                                 </p>
                             ) : projectOptions.length === 0 ? (
                                 <p className="text-muted-foreground text-xs">

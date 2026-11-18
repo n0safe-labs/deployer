@@ -12,7 +12,6 @@ import type { ClusterOrchestratorService } from '@/modules/setup-cluster/service
 import type { SetupPhase } from '@/modules/setup-health/setup-phase.service'
 import type { OrchestrationStreamService } from '@/modules/setup-progress/services/orchestration-stream.service'
 
-
 /**
  * The gate that decides when the API may start.
  *
@@ -454,4 +453,3 @@ export class SetupGateService extends Context.Service<
 >()('orchestrator/SetupGateService') {
     static readonly live = SetupGateServiceImpl
 }
-

@@ -45,9 +45,7 @@ export const userRevokeSessionsContract = userOps
     // A POST with nothing to send. Declared explicitly: `.create()` otherwise
     // defaults the body to the entity, which no caller can supply here.
     .input((b) =>
-        b
-            .params(z.object({ id: userSchema.shape.id }))
-            .body(z.object({}))
+        b.params(z.object({ id: userSchema.shape.id })).body(z.object({}))
     )
     .output(z.object({ revoked: z.literal(true) }))
     .tags('User')

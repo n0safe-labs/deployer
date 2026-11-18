@@ -46,7 +46,7 @@ export function contractPlugin(
         ) {
             // `serviceLink` prefixes the contract id, so the contract is rooted one segment in.
             const path = call.path.slice(1)
-            const procedure = get(contract, path as never)
+            const procedure = get(contract, path)
 
             if (!transform.matches(procedure)) {
                 return next(call)

@@ -1,6 +1,6 @@
-import { describe, expect, it, vi } from 'vitest'
-import { Effect, Stream } from 'effect'
 import { eventIterator, oc } from '@orpc/contract'
+import { Effect, Stream } from 'effect'
+import { describe, expect, it, vi } from 'vitest'
 import * as z from 'zod'
 
 import { contractPlugin } from './contract-plugin'
@@ -56,12 +56,15 @@ describe('contractPlugin', () => {
             input: undefined,
         }
 
-        const result = await plugin.intercept(call, async () => {
-            return (async function* () {
-                yield { id: 'a' }
-                yield { id: 'b' }
-            })()
-        })
+        const result = await plugin.intercept(call, () =>
+            Promise.resolve(
+                (async function* () {
+                    await Promise.resolve()
+                    yield { id: 'a' }
+                    yield { id: 'b' }
+                })()
+            )
+        )
 
         // The payoff: a Stream, not an AsyncIterable, so `yield*` keeps interruption.
         const collected = await Effect.runPromise(
@@ -79,7 +82,7 @@ describe('contractPlugin', () => {
         const payload = { id: 'plain' }
         const result = await plugin.intercept(
             { path: ['contract-id', 'nodes', 'plain'], input: undefined },
-            async () => payload
+            () => Promise.resolve(payload)
         )
         expect(result).toBe(payload)
     })
@@ -87,7 +90,7 @@ describe('contractPlugin', () => {
     it('passes an unknown path through rather than guessing', async () => {
         const contract = makeContract(eventIterator(chunk))
         const plugin = contractPlugin(contract, streamTransform())
-        const next = vi.fn(async () => 'untouched')
+        const next = vi.fn(() => Promise.resolve('untouched'))
 
         const result = await plugin.intercept(
             { path: ['contract-id', 'nope'], input: undefined },
@@ -107,9 +110,9 @@ describe('contractPlugin', () => {
 
         await plugin.intercept(
             { path: ['contract-id', 'nodes', 'stream'], input: stream },
-            async (call) => {
+            (call) => {
                 forwarded = call.input
-                return 'ok'
+                return Promise.resolve('ok')
             }
         )
 

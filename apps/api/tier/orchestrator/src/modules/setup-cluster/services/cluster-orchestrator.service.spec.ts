@@ -3,9 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { SetupPhase } from '@/modules/setup-health/setup-phase.service'
 import type { OrchestrationStreamService } from '@/modules/setup-progress/services/orchestration-stream.service'
 
-import {
-    ClusterOrchestratorService,
-} from './cluster-orchestrator.service'
+import { ClusterOrchestratorService } from './cluster-orchestrator.service'
 
 import type { SwarmBootstrapService } from './swarm-bootstrap.service'
 import type { ClusterBootstrapResult, ClusterEntryMode } from '../cluster.types'
@@ -81,7 +79,11 @@ describe('ClusterOrchestratorService', () => {
             'Cluster bootstrap failed: engine said no'
         )
         expect(orchestration.snapshot).toHaveBeenLastCalledWith([
-            { id: 'initialize_swarm', status: 'failed', error: 'engine said no' },
+            {
+                id: 'initialize_swarm',
+                status: 'failed',
+                error: 'engine said no',
+            },
             { id: 'start_api', status: 'pending' },
             { id: 'await_api_boot', status: 'pending' },
         ])

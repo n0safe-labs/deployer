@@ -27,7 +27,7 @@ import {
 import { GrantsService, type GrantsServiceShape } from './grants.service'
 import { rule } from './user.service.utils'
 
-import type { UserQuery } from './user.service.types'
+import type { UserListInput } from '@deployer/identity-contracts/modules/user/list'
 import type {
     NewUser,
     SelfExportData,
@@ -35,10 +35,7 @@ import type {
     UserPatch,
     UserSessionRow,
 } from '../domain/user.types'
-import type {
-    UserFilter,
-    UserPage,
-} from '../repositories/user.repository.types'
+import type { UserPage } from '../repositories/user.repository.types'
 import type { UserRepositoryFailure } from '../user.failures'
 
 /** What a user use case can fail with: its own refusals, or the database. */
@@ -51,14 +48,14 @@ export type UserFailure = UserDomainFailure | UserRepositoryFailure
  */
 export type UserServiceShape = {
     readonly list: (
-        query: UserQuery
+        query: UserListInput
     ) => Effect.Effect<
         UserPage,
         UserFailure,
         Ambient | UserRepository | DatabasePort
     >
     readonly count: (
-        filter: UserFilter
+        filter: NonNullable<UserListInput['filter']>
     ) => Effect.Effect<
         number,
         UserFailure,
@@ -277,13 +274,7 @@ function makeUserService(
             yield* rule(() => {
                 userRules.assertCanAdminister(actor)
             })
-            return yield* users.list({
-                ...query.filter,
-                limit: query.limit,
-                offset: query.offset,
-                sortField: query.sortField,
-                sortDirection: query.sortDirection,
-            })
+            return yield* users.list(query)
         }),
 
         count: Effect.fn('UserService.count')(function* (filter) {

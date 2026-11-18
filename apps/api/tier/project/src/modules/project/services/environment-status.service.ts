@@ -6,11 +6,7 @@ import { ProjectStore } from '../repositories/project.repository'
 import { assertProjectAccess } from './project-access'
 
 export type EnvironmentHealthStatus =
-    | 'healthy'
-    | 'updating'
-    | 'error'
-    | 'pending'
-    | 'inactive'
+    'healthy' | 'updating' | 'error' | 'pending' | 'inactive'
 
 const IN_FLIGHT = new Set(['pending', 'queued', 'building', 'deploying'])
 
@@ -42,9 +38,7 @@ export function deriveEnvironmentStatus(input: {
         return { status: 'updating', healthyServicesCount }
     }
     if (
-        statuses.some(
-            (status) => status === 'failed' || status === 'cancelled'
-        )
+        statuses.some((status) => status === 'failed' || status === 'cancelled')
     ) {
         return { status: 'error', healthyServicesCount }
     }
@@ -123,9 +117,8 @@ export class EnvironmentStatusServiceImpl {
     list(projectId: string, requesterId: string) {
         return Effect.gen(function* () {
             const store = yield* ProjectStore
-            const environments = yield* store.findEnvironmentsByProject(
-                projectId
-            )
+            const environments =
+                yield* store.findEnvironmentsByProject(projectId)
             const statuses = yield* Effect.all(
                 environments.map((environment) =>
                     recomputeEnvironmentStatus(

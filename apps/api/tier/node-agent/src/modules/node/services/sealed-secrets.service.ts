@@ -63,7 +63,8 @@ function parseBox(
     id: string,
     value: string | undefined
 ): Effect.Effect<SealedBox, SealedSecretNotFound | SealedSecretUnreadable> {
-    if (value === undefined) return Effect.fail(new SealedSecretNotFound({ id }))
+    if (value === undefined)
+        return Effect.fail(new SealedSecretNotFound({ id }))
     return Effect.try({
         try: () => sealedBoxSchema.parse(JSON.parse(value) as unknown),
         catch: () =>
@@ -151,7 +152,12 @@ export class SealedSecrets extends Context.Service<
                 const candidates: SealedRecipient[] = [
                     ...(ownPublicKey === undefined
                         ? []
-                        : [{ nodeId: identity.nodeId, publicKey: ownPublicKey }]),
+                        : [
+                              {
+                                  nodeId: identity.nodeId,
+                                  publicKey: ownPublicKey,
+                              },
+                          ]),
                     ...(yield* agents.known()).flatMap((agent) =>
                         agent.overlay === null ||
                         agent.nodeId === revokedNodeId ||

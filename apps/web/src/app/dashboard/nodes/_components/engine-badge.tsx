@@ -14,8 +14,7 @@ const HINT: Record<NodeEngineState, string> = {
     active: 'The Docker engine reports this node as active.',
     drained:
         'The Docker engine has drained this node: its tasks are moved off and no new tasks are scheduled here.',
-    paused:
-        'The Docker engine has paused this node: existing tasks stay, and no new tasks are scheduled here.',
+    paused: 'The Docker engine has paused this node: existing tasks stay, and no new tasks are scheduled here.',
     down: 'The Docker engine reports this node as down.',
     unknown:
         'No engine state has been reported for this node (it may not have joined the swarm yet).',

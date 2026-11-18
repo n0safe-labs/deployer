@@ -272,7 +272,8 @@ export class WorkspaceScanner {
 
             return Object.keys(parsed.data.devDependencies ?? {}).filter(
                 (dep) =>
-                    dep.startsWith('@deployer/') || dep.startsWith('@n0safe-labs/')
+                    dep.startsWith('@deployer/') ||
+                    dep.startsWith('@n0safe-labs/')
             )
         } catch {
             return []

@@ -152,10 +152,7 @@ function schemaHasKeys(schema: z.ZodType): boolean {
     return shape !== undefined && Object.keys(shape).length > 0
 }
 
-type ClientRouteHelpers<
-    Params extends z.ZodType,
-    Search extends z.ZodType,
-> = {
+type ClientRouteHelpers<Params extends z.ZodType, Search extends z.ZodType> = {
     params: z.output<Params>
     search: z.output<Search>
     route: PageRouteHelpers<Params, Search>
@@ -232,10 +229,7 @@ function useStaticRouteHelpers<
 }
 
 /** The setters, shared by the live and the URL-free variants. */
-function useRouteHelpers<
-    Params extends z.ZodType,
-    Search extends z.ZodType,
->(
+function useRouteHelpers<Params extends z.ZodType, Search extends z.ZodType>(
     schemas: SchemasConfig<Params, Search>,
     runtime: RouteRuntimeConfig<Params, Search> | undefined,
     router: ReturnType<typeof useRouter>,

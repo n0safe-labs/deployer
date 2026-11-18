@@ -49,7 +49,7 @@ describe('sanitizeForPostgres', () => {
         expect(sanitizeForPostgres(42)).toBe(42)
         expect(sanitizeForPostgres(true)).toBe(true)
         expect(sanitizeForPostgres(null)).toBeNull()
-        expect(sanitizeForPostgres(undefined)).toBeUndefined()
+        expect(sanitizeForPostgres<unknown>(undefined)).toBeUndefined()
     })
 
     it('handles deep nesting without losing structure', () => {

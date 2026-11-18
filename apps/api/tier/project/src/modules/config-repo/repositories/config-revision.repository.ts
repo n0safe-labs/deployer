@@ -3,7 +3,10 @@ import { randomUUID } from 'node:crypto'
 import { and, desc, eq } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
-import { environmentRulesSchema, environmentTypeSchema } from '@deployer/contracts-entities'
+import {
+    environmentRulesSchema,
+    environmentTypeSchema,
+} from '@deployer/contracts-entities'
 import {
     projects,
     serviceDependencies,
@@ -139,7 +142,8 @@ class ConfigRepoStoreImpl {
             for (const dependency of dependencyRows) {
                 const name = serviceNameById.get(dependency.dependsOnServiceId)
                 if (!name) continue
-                const list = dependenciesByService.get(dependency.serviceId) ?? []
+                const list =
+                    dependenciesByService.get(dependency.serviceId) ?? []
                 list.push({
                     name,
                     id: dependency.id,
@@ -210,9 +214,7 @@ class ConfigRepoStoreImpl {
         })
     }
 
-    findUserByEmail(
-        email: string
-    ) {
+    findUserByEmail(email: string) {
         return Effect.gen(function* () {
             const { db } = yield* DatabasePort
             const [row] = yield* Effect.promise(() =>
@@ -226,10 +228,7 @@ class ConfigRepoStoreImpl {
         })
     }
 
-    findRevision(
-        commitSha: string,
-        planHash: string
-    ) {
+    findRevision(commitSha: string, planHash: string) {
         return Effect.gen(function* () {
             const { db } = yield* DatabasePort
             const [row] = yield* Effect.promise(() =>
@@ -248,9 +247,7 @@ class ConfigRepoStoreImpl {
         })
     }
 
-    appliedCommit(
-        commitSha: string
-    ) {
+    appliedCommit(commitSha: string) {
         return Effect.gen(function* () {
             const { db } = yield* DatabasePort
             const [row] = yield* Effect.promise(() =>
@@ -439,7 +436,10 @@ async function applyProject(
             .update(environments)
             .set({
                 ...(environment.kind !== undefined
-                    ? { kind: environment.kind as 'stable' | 'preview' | 'ephemeral' }
+                    ? {
+                          kind: environment.kind as
+                              'stable' | 'preview' | 'ephemeral',
+                      }
                     : {}),
                 ...(environment.description !== undefined
                     ? { description: environment.description }
@@ -610,8 +610,7 @@ async function applyProject(
         if (change.action !== 'remove') continue
         skipped.push({
             name: `${change.entity}:${change.name}`,
-            reason:
-                'removal never deletes; remove it here and archive it from the dashboard',
+            reason: 'removal never deletes; remove it here and archive it from the dashboard',
         })
     }
 

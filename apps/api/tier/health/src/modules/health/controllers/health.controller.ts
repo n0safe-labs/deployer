@@ -93,11 +93,11 @@ export class HealthController {
                 )
             )
             .effect(function* ({ context }) {
-            const { status, timestamp, service, indicators } =
-                yield* report(context)
+                const { status, timestamp, service, indicators } =
+                    yield* report(context)
 
-            return { status, timestamp, service, indicators }
-        })
+                return { status, timestamp, service, indicators }
+            })
     }
 
     /**

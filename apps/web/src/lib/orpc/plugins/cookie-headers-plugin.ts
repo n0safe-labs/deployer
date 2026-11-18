@@ -63,7 +63,8 @@ export class CookieHeadersPlugin<
                         // next/headers again" — that call throws once a streamed
                         // fetch has outlived the render.
                         if (explicit !== undefined) {
-                            headers.cookie = explicit.length > 0 ? explicit : undefined
+                            headers.cookie =
+                                explicit.length > 0 ? explicit : undefined
                         } else {
                             try {
                                 // Import Next.js headers and get cookies

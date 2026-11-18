@@ -14,6 +14,7 @@ type RetentionTarget = {
         keepArtifacts?: boolean
         autoCleanup?: boolean
     } | null
+    projectSettings?: { autoCleanupDays?: number } | null
 }
 
 const candidate = (id: string, status: string, hour: number) => ({
@@ -25,14 +26,13 @@ const candidate = (id: string, status: string, hour: number) => ({
 
 function setup() {
     const repository = {
-        findRetentionTargets: vi.fn(
-            (): Promise<RetentionTarget[]> =>
-                Promise.resolve([
-                    {
-                        id: 'svc-1',
-                        deploymentRetention: { maxSuccessfulDeployments: 2 },
-                    },
-                ])
+        findRetentionTargets: vi.fn((): Promise<RetentionTarget[]> =>
+            Promise.resolve([
+                {
+                    id: 'svc-1',
+                    deploymentRetention: { maxSuccessfulDeployments: 2 },
+                },
+            ])
         ),
         findRetentionCandidates: vi.fn(() =>
             Promise.resolve([
@@ -41,6 +41,9 @@ function setup() {
                 candidate('2', 'success', 2),
                 candidate('1', 'failed', 1),
             ])
+        ),
+        pruneLogsOlderThan: vi.fn((_serviceId: string, _cutoff: Date) =>
+            Promise.resolve(0)
         ),
         delete: vi.fn(() => Promise.resolve()),
     }
@@ -61,10 +64,7 @@ function setup() {
                     DeploymentRepositoryPort,
                     repository as never
                 ),
-                Effect.provideService(
-                    DockerEngine,
-                    docker as never
-                )
+                Effect.provideService(DockerEngine, docker as never)
             )
         )
 
@@ -121,6 +121,37 @@ describe('DeploymentRetentionService', () => {
         await run()
 
         expect(repository.findRetentionCandidates).not.toHaveBeenCalled()
+        expect(repository.delete).not.toHaveBeenCalled()
+    })
+
+    it('expires old logs even for a service that keeps every deployment (DEPLOY-055)', async () => {
+        const { repository, run } = setup()
+        repository.findRetentionTargets.mockResolvedValue([
+            {
+                id: 'svc-1',
+                deploymentRetention: {
+                    maxSuccessfulDeployments: 2,
+                    autoCleanup: false,
+                },
+                projectSettings: { autoCleanupDays: 7 },
+            },
+        ])
+        repository.pruneLogsOlderThan.mockResolvedValue(12)
+
+        await run()
+
+        expect(repository.pruneLogsOlderThan).toHaveBeenCalledTimes(1)
+        const firstCall = repository.pruneLogsOlderThan.mock.calls[0]
+        expect(firstCall).toBeDefined()
+        if (firstCall === undefined) {
+            throw new Error('expected pruneLogsOlderThan to have been called')
+        }
+        const [serviceId, cutoff] = firstCall
+        expect(serviceId).toBe('svc-1')
+        // Seven days back, within a second of the run.
+        const days = (Date.now() - cutoff.getTime()) / (24 * 60 * 60 * 1000)
+        expect(days).toBeGreaterThan(6.99)
+        expect(days).toBeLessThan(7.01)
         expect(repository.delete).not.toHaveBeenCalled()
     })
 })

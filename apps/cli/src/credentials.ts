@@ -13,9 +13,7 @@ export type Credentials = {
 }
 
 /** `$XDG_CONFIG_HOME/deployer/credentials.json`, or `~/.config/...`. */
-export function credentialsPath(
-    env: NodeJS.ProcessEnv = process.env
-): string {
+export function credentialsPath(env: NodeJS.ProcessEnv = process.env): string {
     const base =
         env.XDG_CONFIG_HOME !== undefined && env.XDG_CONFIG_HOME !== ''
             ? env.XDG_CONFIG_HOME

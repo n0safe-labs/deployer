@@ -6,7 +6,11 @@ import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
 import { DatabasePort, StorageFailure } from '../../database/storage'
-import { ConfigBuildError, ConfigNotFoundError, ConfigSyncFailure } from '../errors'
+import {
+    ConfigBuildError,
+    ConfigNotFoundError,
+    ConfigSyncFailure,
+} from '../errors'
 import { TraefikRepository } from '../repositories/traefik.repository'
 
 import { TraefikFileSystemService } from './traefik-file-system.service'

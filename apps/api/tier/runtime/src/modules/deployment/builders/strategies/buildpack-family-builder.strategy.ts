@@ -63,12 +63,33 @@ export class BuildpackFamilyBuilderStrategy implements BuilderStrategy {
                         ...(context.cacheFrom && context.cacheFrom.length > 0
                             ? { cacheFrom: context.cacheFrom }
                             : {}),
-                        ...(context.registryConfig && Object.keys(context.registryConfig).length > 0
+                        ...(context.cacheTo && context.cacheTo.length > 0
+                            ? { cacheTo: context.cacheTo }
+                            : {}),
+                        ...(context.registryConfig &&
+                        Object.keys(context.registryConfig).length > 0
                             ? { registryConfig: context.registryConfig }
+                            : {}),
+                        ...(context.buildArgs
+                            ? { buildArgs: context.buildArgs }
+                            : {}),
+                        ...(context.buildSecrets
+                            ? { secrets: context.buildSecrets }
                             : {}),
                     }
                 )
                 return { image: context.imageTag }
+            }
+
+            // A toolchain build has no ARG/secret pass-through; refusing beats dropping a
+            // secret the caller believes the build consumed.
+            if (
+                Object.keys(context.buildArgs ?? {}).length > 0 ||
+                Object.keys(context.buildSecrets ?? {}).length > 0
+            ) {
+                return yield* new RuntimeInvalid({
+                    reason: `build args and build secrets are only supported by the dockerfile builder and the generated custom-command Dockerfile, not by '${this.builderType}'`,
+                })
             }
 
             const binary = findToolchain(this.toolchain)

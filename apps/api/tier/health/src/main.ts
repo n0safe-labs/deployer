@@ -50,21 +50,23 @@ const rootModule = assertRequirementsMet(HealthServiceModule)
 
 const gateUrl = process.env.ORCHESTRATOR_URL
 
-void (gateUrl === undefined
-    ? bootstrapApiServer({
-          rootModule,
-          port: PORT,
-          name: NAME,
-          dependencies: DEPENDENCIES.database,
-      })
-    : waitForGate({ baseUrl: gateUrl, service: 'health' }).then(() =>
-          bootstrapApiServer({
+void (
+    gateUrl === undefined
+        ? bootstrapApiServer({
               rootModule,
               port: PORT,
               name: NAME,
               dependencies: DEPENDENCIES.database,
           })
-      ))
+        : waitForGate({ baseUrl: gateUrl, service: 'health' }).then(() =>
+              bootstrapApiServer({
+                  rootModule,
+                  port: PORT,
+                  name: NAME,
+                  dependencies: DEPENDENCIES.database,
+              })
+          )
+)
     .then((app) => {
         // Which services a controller reaches today that its module does not allow once the scope is enforced.
         if (process.env.EFFECT_SCOPE_REPORT === '1') {

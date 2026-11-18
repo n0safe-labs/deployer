@@ -111,9 +111,9 @@ export class ContainerDockerodeNormalizer {
                 : new Date().toISOString()
 
         const name =
-            String(raw.Names?.[0] ?? '').replace(/^\//, '') ||
-            String(raw.Id ?? 'unknown-container')
-        const containerId = String(raw.Id ?? '')
+            (raw.Names[0] ?? '').replace(/^\//, '') ||
+            (raw.Id ?? 'unknown-container')
+        const containerId = raw.Id ?? ''
         const imageId =
             typeof raw.ImageID === 'string' && raw.ImageID.length > 0
                 ? raw.ImageID

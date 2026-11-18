@@ -104,9 +104,9 @@ describe('planDeploymentCascade (DEPLOY-080)', () => {
             edges: [edge('web', 'api'), edge('web', 'cache', false)],
         })
         const wave = plan.waves[0] ?? []
-        expect(
-            wave.find((node) => node.serviceId === 'api')?.isRequired
-        ).toBe(true)
+        expect(wave.find((node) => node.serviceId === 'api')?.isRequired).toBe(
+            true
+        )
         expect(
             wave.find((node) => node.serviceId === 'cache')?.isRequired
         ).toBe(false)

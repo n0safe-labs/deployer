@@ -73,9 +73,8 @@ describe('NodeInventoryService', () => {
         )
     })
 
-    const withEngine = <A, E>(
-        effect: Effect.Effect<A, E, DockerEngine | never>
-    ) => Effect.provideService(effect, DockerEngine, {} as never)
+    const withEngine = <A, E>(effect: Effect.Effect<A, E, DockerEngine>) =>
+        Effect.provideService(effect, DockerEngine, {} as never)
     const sync = () => Effect.runPromise(withEngine(service.syncOnce()))
 
     it('enrolls the local node globally at init + on every sync (FK fix)', async () => {

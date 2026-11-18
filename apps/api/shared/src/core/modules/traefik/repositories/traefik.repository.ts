@@ -192,6 +192,26 @@ class TraefikRepositoryImpl {
         })
     }
 
+    /**
+     * Remove every route row of one service (a service has at most one config,
+     * but a leftover duplicate must not survive a delete). Domain routes,
+     * targets, SSL rows and config files cascade off the config row.
+     * Returns the config ids removed: empty when the deletion already removed
+     * them, which is what makes a retried teardown safe.
+     */
+    deleteServiceConfigsByServiceId(serviceId: string) {
+        return Effect.gen(function* () {
+            const database = yield* DatabasePort
+            return yield* storage(database, async (db) => {
+                const removed = await db
+                    .delete(traefikServiceConfigs)
+                    .where(eq(traefikServiceConfigs.serviceId, serviceId))
+                    .returning({ id: traefikServiceConfigs.id })
+                return removed.map((row) => row.id)
+            })
+        })
+    }
+
     deleteServiceConfig(id: string) {
         return Effect.gen(function* () {
             const database = yield* DatabasePort

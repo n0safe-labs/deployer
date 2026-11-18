@@ -109,11 +109,7 @@ export function DnsCheckDialog({
                 {result === null ? null : (
                     <div className="space-y-4 py-2">
                         <div className="flex items-center gap-2" role="status">
-                            <Badge
-                                variant={summaryVariant}
-                            >
-                                {summary}
-                            </Badge>
+                            <Badge variant={summaryVariant}>{summary}</Badge>
                             {result.httpStatusCode ? (
                                 <Badge variant="outline">
                                     HTTP {result.httpStatusCode}

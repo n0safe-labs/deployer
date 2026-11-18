@@ -64,52 +64,17 @@ export class CoreEventStreamRepository extends Context.Service<
             input: CoreEventStreamListInput | undefined
         ): ReturnType<CoreEventStreamRepositoryShape['findMany']> {
             return storage(this.database, async (db) => {
-                const filter = input?.filter ?? {}
                 const sort = input?.sortBy ?? 'createdAt'
                 const direction = input?.sortDirection ?? 'desc'
 
-                return listBuilder(filter)
+                return listBuilder(input?.filter)
                     .filter({
-                        name: (entry) => {
-                            switch (entry.operator) {
-                                case 'eq':
-                                    return entry.common.eq(
-                                        coreEventStreams.name
-                                    )
-                                case 'like':
-                                    return entry.common.like(
-                                        coreEventStreams.name
-                                    )
-                                case 'ilike':
-                                    return entry.common.ilike(
-                                        coreEventStreams.name
-                                    )
-                            }
-                        },
-                        namespace: (entry) => {
-                            switch (entry.operator) {
-                                case 'eq':
-                                    return entry.common.eq(
-                                        coreEventStreams.namespace
-                                    )
-                                case 'like':
-                                    return entry.common.like(
-                                        coreEventStreams.namespace
-                                    )
-                                case 'ilike':
-                                    return entry.common.ilike(
-                                        coreEventStreams.namespace
-                                    )
-                            }
-                        },
-                        isActive: (entry) =>
-                            entry.common.eq(coreEventStreams.isActive),
-                        scope: (entry) =>
-                            entry.common.eq(coreEventStreams.scope),
-                        scopeId: (entry) =>
-                            entry.common.eq(coreEventStreams.scopeId),
-                        createdBy: (entry) =>
-                            entry.common.eq(coreEventStreams.createdBy),
+                        name: coreEventStreams.name,
+                        namespace: coreEventStreams.namespace,
+                        isActive: coreEventStreams.isActive,
+                        scope: coreEventStreams.scope,
+                        scopeId: coreEventStreams.scopeId,
+                        createdBy: coreEventStreams.createdBy,
                     })
                     .order(
                         sort,

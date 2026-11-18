@@ -30,6 +30,10 @@ import { ServiceClientModule } from './clients/service-client.module'
 import { SetupDomainModule } from './domains/setup/setup.module'
 import { PlatformConsoleModule } from './modules/console/platform-console.module'
 import { OrchestrationModule } from './modules/dashboard/orchestration.module'
+import { ProjectsDirectoryModule } from './modules/projects-directory/projects-directory.module'
+import { ServicesDirectoryModule } from './modules/services-directory/services-directory.module'
+import { DeploymentsDirectoryModule } from './modules/deployments-directory/deployments-directory.module'
+import { UsersDirectoryModule } from './modules/users-directory/users-directory.module'
 import { DelegationModule } from './modules/delegation/delegation.module'
 import { DocsModule } from './modules/docs/docs.module'
 import { PlatformHealthModule } from './modules/health/platform-health.module'
@@ -167,6 +171,10 @@ export class BffModule extends createModuleContext({
         // Front-facing composition. Each screen module owns the shape the front
         // consumes and calls whatever services it needs.
         OrchestrationModule,
+        ProjectsDirectoryModule,
+        ServicesDirectoryModule,
+        DeploymentsDirectoryModule,
+        UsersDirectoryModule,
         PlatformHealthModule,
         PlatformConsoleModule,
 

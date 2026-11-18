@@ -233,17 +233,14 @@ export function DashboardServiceDeploymentsView() {
         enabled: selectedId !== null && selectedInWindow === null,
     })
     const fetchedSelection =
-        selectedQuery.data?.serviceId === serviceId
-            ? selectedQuery.data
-            : null
+        selectedQuery.data?.serviceId === serviceId ? selectedQuery.data : null
     const selected =
         selectedInWindow ??
         fetchedSelection ??
         (selectedId === null ? (rows[0] ?? null) : null)
     const rollbackPool = useMemo(
         () =>
-            selected === null ||
-            deployments.some((d) => d.id === selected.id)
+            selected === null || deployments.some((d) => d.id === selected.id)
                 ? deployments
                 : [...deployments, selected],
         [deployments, selected]
@@ -672,9 +669,11 @@ export function DashboardServiceDeploymentsView() {
                                         projectId={projectId}
                                         serviceId={serviceId}
                                         serviceName={
-                                            (serviceData as
-                                                | { name?: string }
-                                                | undefined)?.name
+                                            (
+                                                serviceData as
+                                                    | { name?: string }
+                                                    | undefined
+                                            )?.name
                                         }
                                         now={now}
                                         previousLiveNote={failure?.description}

@@ -42,6 +42,7 @@ import {
 import { RedeployNeededBadge } from '../../../../_components/workload/RedeployNeededBadge'
 import { RelativeTime } from '../../../../_components/workload/RelativeTime'
 import { ServiceUrl } from '../../../../_components/workload/ServiceUrl'
+import { stillServingCopy } from '../../../../_utils/deploy-action-copy'
 import { deriveRedeployNeed } from '../../../../_utils/redeploy-needed'
 import { deriveServiceStatus } from '../../../../_utils/service-status'
 import {
@@ -53,7 +54,9 @@ import { statusBadgeVariant } from '../../../_utils/helpers'
 import { useServiceEnv } from '../_hooks/use-service-env'
 import {
     commitLabel,
+    deployingChip,
     enabledServiceEnvironments,
+    failedButServing,
     filterByEnvironment,
     newestDeployment,
     summarizeReplicas,
@@ -138,6 +141,8 @@ export function ServiceDetailLayoutInner({
         [allDeployments, env]
     )
     const newest = newestDeployment(scopedDeployments)
+    const deployChip = deployingChip(newest)
+    const stillServing = failedButServing(scopedDeployments)
     const environments = useMemo(
         () => enabledServiceEnvironments(envLinksData?.links ?? [], serviceId),
         [envLinksData, serviceId]
@@ -269,6 +274,14 @@ export function ServiceDetailLayoutInner({
     )
     const replicaHealth = summarizeReplicas(replicas)
     const lastDeployCommit = commitLabel(newest)
+    const stillServingNotice =
+        stillServing === null
+            ? null
+            : stillServingCopy({
+                  failedId: stillServing.failed.id,
+                  servingId: stillServing.serving.id,
+                  servingCommit: commitLabel(stillServing.serving),
+              })
 
     const handleToggleActive = async () => {
         try {
@@ -376,6 +389,15 @@ export function ServiceDetailLayoutInner({
                                         {isActive ? 'Active' : 'Inactive'}
                                     </Badge>
                                     <RedeployNeededBadge report={redeploy} />
+                                    {deployChip !== null ? (
+                                        <Badge
+                                            variant="secondary"
+                                            className="gap-1"
+                                        >
+                                            <span className="size-1.5 animate-pulse rounded-full bg-current" />
+                                            {deployChip}
+                                        </Badge>
+                                    ) : null}
                                 </>
                             }
                             description={service.description ?? undefined}
@@ -446,8 +468,6 @@ export function ServiceDetailLayoutInner({
                     <ServiceActions
                         projectId={projectId}
                         serviceId={serviceId}
-                        providerId={service.providerId}
-                        providerConfig={service.providerConfig}
                         deployments={scopedDeployments}
                         selectedEnv={env}
                     />
@@ -471,6 +491,17 @@ export function ServiceDetailLayoutInner({
                     )}
                 </div>
             </div>
+
+            {stillServing !== null && stillServingNotice !== null ? (
+                <Alert role="alert">
+                    <Siren className="size-4" />
+                    <AlertTitle>{stillServingNotice.title}</AlertTitle>
+                    <AlertDescription>
+                        {stillServingNotice.description} Serving since{' '}
+                        <RelativeTime value={stillServing.serving.createdAt} />.
+                    </AlertDescription>
+                </Alert>
+            ) : null}
 
             {isViewer ? <ProjectViewerNote /> : null}
 

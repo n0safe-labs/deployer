@@ -90,7 +90,7 @@ export const projectDomains = pgTable(
                 registrar?: string
                 expiresAt?: Date
                 autoRenew?: boolean
-                [key: string]: any
+                [key: string]: unknown
             }>()
             .default({}),
     },
@@ -184,7 +184,7 @@ export const serviceDomainMappings = pgTable(
         metadata: jsonb('metadata')
             .$type<{
                 healthCheckPath?: string
-                [key: string]: any
+                [key: string]: unknown
             }>()
             .default({}),
     },

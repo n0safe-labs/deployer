@@ -12,7 +12,6 @@ import { oc } from '@orpc/contract'
 
 import { deploymentContract } from './modules/deployment'
 import { dockerContract } from './modules/docker'
-import { databaseContract } from './modules/database'
 
 /**
  * The WHOLE runtime service, as one contract.

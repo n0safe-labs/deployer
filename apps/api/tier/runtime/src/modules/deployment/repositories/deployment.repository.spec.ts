@@ -18,6 +18,7 @@ vi.mock('../../../core/database/runtime-db', () => ({
 import {
     DeploymentRepository,
     TERMINAL_DEPLOYMENT_STATUSES,
+    deploymentClaimedBy,
     deploymentNotTerminal,
 } from './deployment.repository'
 
@@ -108,5 +109,112 @@ describe('DeploymentRepository — terminal state guards (DEPLOY-018)', () => {
         )
 
         expect(whereSql(fake.where[0]).sql).not.toMatch(/not in/i)
+    })
+})
+
+describe('DeploymentRepository — queue claim ownership (DEPLOY-019)', () => {
+    beforeEach(() => {
+        tx.value = undefined
+    })
+
+    it('turns a lock token into a metadata CAS on the owning attempt', () => {
+        const query = whereSql(deploymentClaimedBy('lock-attempt-1'))
+
+        expect(query.sql).toMatch(/queueClaim/)
+        expect(query.sql).toMatch(/lockToken/)
+        expect(query.params).toContain('lock-attempt-1')
+    })
+
+    it('CASes a failure write on the claim: the late attempt matches 0 rows, so the retry keeps building', async () => {
+        // The row is owned by attempt 2 (`queueClaim.lockToken = 'lock-attempt-2'`), so attempt 1's guarded
+        // UPDATE matches nothing and the repository reports a refused write.
+        const fake = makeFakeDb([])
+        tx.value = fake.db
+        const repository = new DeploymentRepository({
+            db: fake.db,
+        } as never)
+
+        const updated = await repository.updateStatus(
+            '11111111-1111-4111-8111-111111111111',
+            'failed',
+            { stage: 'failed' } as never,
+            deploymentClaimedBy('lock-attempt-1')
+        )
+
+        expect(updated).toBeNull()
+        expect(fake.where).toHaveLength(1)
+        const query = whereSql(fake.where[0])
+        expect(query.sql).toMatch(/not in/i)
+        expect(query.sql).toMatch(/queueClaim/)
+        expect(query.params).toContain('lock-attempt-1')
+    })
+
+    it('CASes the retrying metadata write on the same claim', async () => {
+        const fake = makeFakeDb([])
+        const repository = new DeploymentRepository({
+            db: fake.db,
+        } as never)
+
+        await repository.updateMetadata(
+            '11111111-1111-4111-8111-111111111111',
+            { stage: 'building' } as never,
+            deploymentClaimedBy('lock-attempt-1')
+        )
+
+        const query = whereSql(fake.where[0])
+        expect(query.sql).toMatch(/queueClaim/)
+        expect(query.params).toContain('lock-attempt-1')
+    })
+})
+
+describe('DeploymentRepository — release artifact digest (DEPLOY-005)', () => {
+    it('writes the digest to image_digest as well as the release manifest', async () => {
+        let assigned: Record<string, unknown> | undefined
+        type FakeChain = {
+            select: (fields: unknown) => FakeChain
+            from: (table: unknown) => FakeChain
+            where: (fragment: unknown) => FakeChain
+            limit: (
+                count: number
+            ) => Promise<Array<{ releaseManifest: unknown }>>
+            update: (table: unknown) => FakeChain
+            set: (values: Record<string, unknown>) => FakeChain
+        }
+        const chain = {} as FakeChain
+        Object.assign(chain, {
+            select: () => chain,
+            from: () => chain,
+            where: () => chain,
+            limit: () =>
+                Promise.resolve([{ releaseManifest: { planHash: 'h' } }]),
+            update: () => chain,
+            set: (values: Record<string, unknown>) => {
+                assigned = values
+                return chain
+            },
+        })
+        const repository = new DeploymentRepository({ db: chain } as never)
+
+        await repository.recordReleaseArtifact(
+            '11111111-1111-4111-8111-111111111111',
+            {
+                image: `ghcr.io/acme/app@sha256:${'a'.repeat(64)}`,
+                digest: `sha256:${'a'.repeat(64)}`,
+                recordedAt: '2026-11-18T00:00:00.000Z',
+            }
+        )
+
+        expect(assigned).toEqual({
+            releaseManifest: {
+                planHash: 'h',
+                artifact: {
+                    image: `ghcr.io/acme/app@sha256:${'a'.repeat(64)}`,
+                    digest: `sha256:${'a'.repeat(64)}`,
+                    recordedAt: '2026-11-18T00:00:00.000Z',
+                },
+            },
+            imageDigest: `sha256:${'a'.repeat(64)}`,
+            updatedAt: expect.any(Date),
+        })
     })
 })

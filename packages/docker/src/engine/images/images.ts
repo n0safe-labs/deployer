@@ -50,6 +50,33 @@ export type PushedImage = {
     readonly digest: string
 }
 
+/**
+ * The digest that pins an image already on this engine: its repo digest when the image was
+ * pulled or pushed (that is the manifest digest a registry also answers to), else the local
+ * image id — which still names exactly these bytes, so a single-node build is pinned too.
+ */
+export function imageDigestOf(
+    info: Pick<Docker.ImageInspectInfo, 'Id' | 'RepoDigests'>
+): string {
+    const repoDigest = info.RepoDigests[0]
+    return repoDigest === undefined
+        ? info.Id
+        : repoDigest.slice(repoDigest.indexOf('@') + 1)
+}
+
+/**
+ * The digest an image REFERENCE already pins (`repo@sha256:…`, or a bare image id): null for a
+ * mutable tag, where only the registry can say which digest the tag resolves to.
+ */
+export function imageDigestFromReference(image: string): string | null {
+    const at = image.lastIndexOf('@')
+    if (at !== -1) {
+        const digest = image.slice(at + 1)
+        return /^sha256:[0-9a-f]{64}$/i.test(digest) ? digest : null
+    }
+    return /^sha256:[0-9a-f]{64}$/i.test(image) ? image : null
+}
+
 /** `repo:tag` split in one place: the last `:` AFTER the last `/` is a tag, never a registry port. */
 export function splitImageReference(image: string): {
     repository: string
@@ -253,7 +280,7 @@ class ImagesImpl implements ImagesShape {
         })()
     }
 
-    exists(image: string): Effect.Effect<boolean, never> {
+    exists(image: string): Effect.Effect<boolean> {
         const client = this.client
         return engineCall(`inspect image ${image}`, () =>
             client.getImage(image).inspect()
@@ -291,31 +318,27 @@ class ImagesImpl implements ImagesShape {
             yield* engineCall(
                 `push image ${image}`,
                 async (signal) => {
-                    const stream = await client
-                        .getImage(image)
-                        .push(
-                            {
-                                ...(options.registryAuth
-                                    ? { authconfig: options.registryAuth }
-                                    : {}),
-                                abortSignal: options.signal ?? signal,
-                            },
-                            undefined
-                        )
-                    await followProgress(
-                        client,
-                        stream,
-                        options.onProgressLine
+                    const stream = await client.getImage(image).push(
+                        {
+                            ...(options.registryAuth
+                                ? { authconfig: options.registryAuth }
+                                : {}),
+                            abortSignal: options.signal ?? signal,
+                        },
+                        undefined
                     )
+                    await followProgress(client, stream, options.onProgressLine)
                 },
                 `image '${image}'`
             )
             const info = yield* inspect(image)
             const { repository } = splitImageReference(image)
-            const repoDigest = (info.RepoDigests ?? []).find(
+            const repoDigest = info.RepoDigests.find(
                 (digest) =>
                     digest.startsWith(`${repository}@sha256:`) ||
-                    digest.startsWith(`${repository.replace(/^docker\.io\//, '')}@sha256:`)
+                    digest.startsWith(
+                        `${repository.replace(/^docker\.io\//, '')}@sha256:`
+                    )
             )
             if (repoDigest === undefined) {
                 return yield* Effect.fail(

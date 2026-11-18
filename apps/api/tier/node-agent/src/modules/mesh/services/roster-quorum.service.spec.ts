@@ -107,10 +107,7 @@ describe('RosterQuorum (IDEA-004)', () => {
 
     it('needs one approval for a plain member, even with a quorum configured', async () => {
         const mesh = meshFixture({ nodeId: 'A' })
-        await withPolicy(
-            mesh,
-            policy({ A: ['revoke'], B: ['revoke'] }, 3)
-        )
+        await withPolicy(mesh, policy({ A: ['revoke'], B: ['revoke'] }, 3))
 
         const outcome = await mesh.run(
             new RosterQuorum.live().collect('A', 'plain')

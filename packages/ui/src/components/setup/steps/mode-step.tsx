@@ -67,7 +67,9 @@ export function ModeStep({ initialMode, onContinue }: Props) {
             <div className="flex justify-end">
                 <Button
                     disabled={!selected}
-                    onClick={() => selected && onContinue(selected)}
+                    onClick={() => {
+                        if (selected) onContinue(selected)
+                    }}
                     className="gap-2"
                     size="lg"
                 >

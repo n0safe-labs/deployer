@@ -12,8 +12,6 @@
  * - .queryKey(input) - Cache key for invalidation
  */
 
-import type { PlatformRole } from '@deployer/auth'
-
 import { authClient } from '@/lib/auth'
 import { orpc } from '@/lib/orpc'
 

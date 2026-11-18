@@ -37,9 +37,10 @@ export type EventStreamsShape = {
  * No stream is invented here: `listStreams`/`getStreamById` read the stored definitions, and
  * `stream` asks the namespace adapter registered for the definition's namespace for its events.
  */
-export class EventStreams extends Context.Service<EventStreams, EventStreamsShape>()(
-    'fleet/EventStreams'
-) {
+export class EventStreams extends Context.Service<
+    EventStreams,
+    EventStreamsShape
+>()('fleet/EventStreams') {
     static readonly live = class EventStreamsImpl implements EventStreamsShape {
         /** The registry is a constructor collaborator: its operations need no Effect context. */
         constructor(private readonly sync: CoreEventSyncServiceShape) {}

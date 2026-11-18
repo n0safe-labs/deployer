@@ -137,7 +137,10 @@ export const CONFIG_REPO_LAYOUT = [
         kind: 'Service',
         pattern: /^services\/[a-z0-9][a-z0-9-]*\/service\.yaml$/,
     },
-    { kind: 'Environment', pattern: /^environments\/[a-z0-9][a-z0-9-]*\.yaml$/ },
+    {
+        kind: 'Environment',
+        pattern: /^environments\/[a-z0-9][a-z0-9-]*\.yaml$/,
+    },
 ] as const
 
 // ─── Commit trust ───────────────────────────────────────────────────────────
@@ -307,7 +310,12 @@ export const configManagedSchema = z.object({
     /** Fields the applied files own, per resource (the UI write lock). */
     resources: z.array(
         z.object({
-            resource: z.enum(['organization', 'project', 'environment', 'service']),
+            resource: z.enum([
+                'organization',
+                'project',
+                'environment',
+                'service',
+            ]),
             name: z.string(),
             project: z.string().nullable(),
             fields: z.array(z.string()),

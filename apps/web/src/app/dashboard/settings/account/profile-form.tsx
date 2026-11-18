@@ -69,7 +69,7 @@ export function ProfileForm({ initialSession }: ProfileFormProps) {
 
     // Get user name from session - session data can be null when not authenticated
 
-    const userName = currentSession?.user?.name ?? ''
+    const userName = currentSession?.user.name ?? ''
 
     const form = useForm({
         defaultValues: {
@@ -141,7 +141,7 @@ export function ProfileForm({ initialSession }: ProfileFormProps) {
                                 {}
                                 <AvatarImage
                                     src={user.image ?? undefined}
-                                    alt={user.name ?? 'User'}
+                                    alt={user.name}
                                 />
                                 <AvatarFallback className="text-2xl">
                                     {getInitials(user.name)}
@@ -151,7 +151,7 @@ export function ProfileForm({ initialSession }: ProfileFormProps) {
                         <div className="space-y-1">
                             {}
                             <h3 className="text-xl font-semibold">
-                                {user.name ?? 'User'}
+                                {user.name}
                             </h3>
                             <p className="text-muted-foreground text-sm">
                                 {user.email}

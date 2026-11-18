@@ -13,6 +13,8 @@ import type Docker from 'dockerode'
 export type VolumesShape = {
     /** Creates the named volume unless it exists. A create that loses a race is not an error. */
     readonly ensure: (name: string) => Effect.Effect<void, DockerError>
+    /** Removes the named volume; one that is already gone counts as removed (a retried teardown). */
+    readonly remove: (name: string) => Effect.Effect<void, DockerError>
     /** The named volume, or `DockerNotFound`. */
     readonly inspect: (
         name: string
@@ -57,6 +59,18 @@ class VolumesImpl implements VolumesShape {
             `inspect volume ${name}`,
             () => this.client.getVolume(name).inspect(),
             `volume '${name}'`
+        )
+    }
+
+    remove(name: string): Effect.Effect<void, DockerError> {
+        return engineCall(
+            `remove volume ${name}`,
+            () => this.client.getVolume(name).remove(),
+            `volume '${name}'`
+        ).pipe(
+            // A retried teardown must not fail because the first pass already won.
+            Effect.catchTag('DockerNotFound', () => Effect.void),
+            Effect.asVoid
         )
     }
 

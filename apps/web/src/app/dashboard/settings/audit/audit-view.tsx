@@ -157,18 +157,19 @@ function SettingsAuditPage() {
                 <AlertTitle>What this view can and cannot show</AlertTitle>
                 <AlertDescription className="space-y-1">
                     <p>
-                        Rows are the authentication and administration events the
-                        audit API returns (read-only). A row carries no actor kind,
-                        so actors are labelled from id conventions: UUID = user,{' '}
-                        <code>node-*</code> = mesh member, otherwise a named system
-                        component. Values are redacted by key before rendering,
-                        never echoed when the producer stored a credential.
+                        Rows are the authentication and administration events
+                        the audit API returns (read-only). A row carries no
+                        actor kind, so actors are labelled from id conventions:
+                        UUID = user, <code>node-*</code> = mesh member,
+                        otherwise a named system component. Values are redacted
+                        by key before rendering, never echoed when the producer
+                        stored a credential.
                     </p>
                     <p>
-                        There is no retention setting, no live stream and no JSON
-                        export in the contract — only the CSV export below. The
-                        per-resource History action reads the same log filtered by
-                        target.
+                        There is no retention setting, no live stream and no
+                        JSON export in the contract — only the CSV export below.
+                        The per-resource History action reads the same log
+                        filtered by target.
                     </p>
                 </AlertDescription>
             </Alert>
@@ -345,8 +346,7 @@ function SettingsAuditPage() {
                                                     <TableCell className="text-sm">
                                                         <p>
                                                             {auditSentence({
-                                                                action:
-                                                                    row.action,
+                                                                action: row.action,
                                                                 targetId:
                                                                     row.targetId,
                                                                 actor:

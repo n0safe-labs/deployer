@@ -137,7 +137,7 @@ class AutoScanQueue {
                 // `runForEach` is the sequential reader the queue needs: one event handled
                 // before the next is taken, which is what the subscription did implicitly.
                 Stream.runForEach((event) =>
-                    Effect.promise(() => this.handleRuntimeEvent(event))
+                    Effect.sync(() => this.handleRuntimeEvent(event))
                 ),
                 Effect.catchCause(() =>
                     Effect.sync(() => {
@@ -180,7 +180,7 @@ class AutoScanQueue {
         })
     }
 
-    private async handleRuntimeEvent(event: DockerRuntimeEvent): Promise<void> {
+    private handleRuntimeEvent(event: DockerRuntimeEvent): void {
         if (event.source !== 'container') {
             return
         }

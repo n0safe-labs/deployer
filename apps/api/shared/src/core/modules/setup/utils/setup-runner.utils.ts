@@ -140,7 +140,9 @@ export function listMigrationNames(migrationsFolder: string): string[] {
             .filter(
                 (entry) =>
                     entry.isDirectory() &&
-                    existsSync(join(migrationsFolder, entry.name, 'migration.sql'))
+                    existsSync(
+                        join(migrationsFolder, entry.name, 'migration.sql')
+                    )
             )
             .map((entry) => entry.name)
             .sort()

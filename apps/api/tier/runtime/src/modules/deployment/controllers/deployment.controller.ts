@@ -1,10 +1,18 @@
 import { Controller } from '@nestjs/common'
 import { ORPCError } from '@orpc/client'
 import { Implement } from '@orpc/nest'
+import { Effect } from 'effect'
 
 import type { PlatformRole } from '@deployer/auth'
-import { accessDeferred, accessDelegated, procedure } from '@deployer/nest-effect'
+import {
+    accessDeferred,
+    accessDelegated,
+    accessPublic,
+    procedure,
+} from '@deployer/nest-effect'
+import { domainErrorOptions } from '@deployer/orpc-utils'
 import { deploymentContract } from '@deployer/runtime-contracts'
+import type { DeploymentDeployHookInput } from '@deployer/runtime-contracts/modules/deployment/deploy-hook'
 import {
     requireAuth,
     requirePlatformRole,
@@ -14,6 +22,7 @@ import {
 import { DeploymentStreamOrchestratorService } from '../mesh/services/deployment-stream-orchestrator.service'
 import { DeploymentScaleService } from '../services/deployment-scale.service'
 import { DeploymentService } from '../services/deployment.service'
+import { DeployHookService } from '../triggers/deploy-hook.service'
 import { PreviewTeardownService } from '../services/preview-teardown.service'
 import { OrphanReconciliationService } from '../services/orphan-reconciliation.service'
 import { DeploymentEventTriggerService } from '../triggers/deployment-event-trigger.service'
@@ -38,6 +47,17 @@ const EVENT_PEER_REASON =
 const PREVIEW_PEER_REASON =
     'fleet owns the preview lifecycle and signs the claim that authenticates the call; the runtime checks the preview it tears down or starts inside'
 
+/**
+ * A deploy-hook call has no session: its bearer token IS the credential (`DEPLOY-081`).
+ * The handler verifies it against the stored hash in constant time before dispatch, so
+ * the declaration must not pretend a session gate applies.
+ */
+const DEPLOY_HOOK_REASON =
+    'the deploy-hook token is the caller credential; the handler verifies it in constant time before any deployment is queued'
+
+/** Every field of the hook query is optional, so an absent query IS the empty one. */
+const NO_DEPLOY_HOOK_QUERY: DeploymentDeployHookInput = {}
+
 @Controller()
 export class DeploymentController {
     private static readonly DEPLOYMENT_CONTROL_PLATFORM_ROLES: readonly PlatformRole[] =
@@ -57,6 +77,32 @@ export class DeploymentController {
             )
             ? (role as PlatformRole)
             : null
+    }
+
+    /**
+     * One header off the request, across the transports the API runs on: a fetch
+     * `Request` under the HTTP gateway, an Express request in the e2e harness, and
+     * a plain object in a spec. Express repeats a header as an ARRAY, so the first
+     * string wins.
+     */
+    private static headerOf(context: unknown, name: string): string | null {
+        const request =
+            context !== null && typeof context === 'object'
+                ? (context as { request?: { headers?: unknown } }).request
+                : undefined
+        const headers = request?.headers
+        if (headers instanceof Headers) return headers.get(name)
+        if (headers === null || typeof headers !== 'object') return null
+        const record = headers as Record<string, unknown>
+        const value = record[name] ?? record[name.toLowerCase()]
+        if (typeof value === 'string') return value === '' ? null : value
+        if (Array.isArray(value)) {
+            const first = value.find(
+                (entry): entry is string => typeof entry === 'string'
+            )
+            return first ?? null
+        }
+        return null
     }
 
     // ── ROUTE ORDER MATTERS ──────────────────────────────────────────────────
@@ -241,6 +287,62 @@ export class DeploymentController {
             })
     }
 
+    /**
+     * DEPLOY-081: `POST /deployments/hooks/:serviceId` — the entry point a CI job
+     * calls. Public by design (no session), protected by the per-service token, a
+     * constant-time compare, and two sliding-window budgets. The deployment itself
+     * is queued through the trigger registry as the system actor, exactly like any
+     * other event-triggered deploy.
+     */
+    @Implement(deploymentContract.deployHook)
+    deployHook() {
+        return procedure(deploymentContract.deployHook)
+            .use(accessPublic(DEPLOY_HOOK_REASON))
+            .effect(function* ({ input, context, errors }) {
+                const hooks = yield* DeployHookService
+                // The contract marks the query optional; normalise once rather than at
+                // every read.
+                const query = input.query ?? NO_DEPLOY_HOOK_QUERY
+                const token =
+                    query.token ??
+                    DeploymentController.headerOf(
+                        context,
+                        'x-deploy-hook-token'
+                    )
+                const address = DeploymentController.headerOf(
+                    context,
+                    'x-forwarded-for'
+                )?.split(',')[0]
+                const call = {
+                    serviceId: input.params.serviceId,
+                    token,
+                    ...(query.tag === undefined ? {} : { tag: query.tag }),
+                    ...(address === undefined || address.trim() === ''
+                        ? {}
+                        : { clientKey: address.trim() }),
+                }
+                const result = yield* hooks.dispatch(call)
+                if (result.outcome === 'rate_limited') {
+                    return yield* Effect.fail(
+                        errors.TOO_MANY_REQUESTS(
+                            domainErrorOptions(
+                                'TOO_MANY_REQUESTS',
+                                429,
+                                `Too many deploy hook calls — retry in ${String(
+                                    Math.ceil(result.retryAfterMs / 1000)
+                                )}s`
+                            )
+                        )
+                    )
+                }
+                return {
+                    deploymentId: result.deploymentId,
+                    status: result.deploymentStatus,
+                    message: 'Deployment queued by deploy hook',
+                }
+            })
+    }
+
     @Implement(deploymentContract.trigger)
     trigger() {
         return procedure(deploymentContract.trigger)
@@ -348,6 +450,31 @@ export class DeploymentController {
                     },
                     {
                         includeRetrySummary: input.query.includeRetrySummary,
+                        tail: input.query.tail,
+                    }
+                )
+            })
+    }
+
+    @Implement(deploymentContract.downloadLogs)
+    downloadLogs() {
+        return procedure(deploymentContract.downloadLogs)
+            .use(requireAuth())
+            .use(accessDeferred(READ_SCOPE_REASON))
+            .effect(function* ({ input, context }) {
+                const deployments = yield* DeploymentService
+                const query = input.query ?? {}
+                yield* deployments.assertReadAccess(
+                    { deploymentId: input.params.id },
+                    callerId(context),
+                    DeploymentController.resolvePlatformRole(context)
+                )
+                return yield* deployments.downloadDeploymentLogs(
+                    input.params.id,
+                    {
+                        level: query.level,
+                        phase: query.phase,
+                        step: query.step,
                     }
                 )
             })

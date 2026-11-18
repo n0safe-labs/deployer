@@ -55,7 +55,9 @@ describe('deployment lifecycle e2e: build, run, health gate, route flip', () => 
         }
     })
 
-    async function uploadCheckout(files: Record<string, string>): Promise<string> {
+    async function uploadCheckout(
+        files: Record<string, string>
+    ): Promise<string> {
         const dir = await mkdtemp(path.join(tmpdir(), 'deployer-e2e-build-'))
         buildDirs.push(dir)
         for (const [name, content] of Object.entries(files)) {
@@ -133,7 +135,7 @@ describe('deployment lifecycle e2e: build, run, health gate, route flip', () => 
             harness.docker.containers.list({ all: true })
         )
         const running = containers.find(
-            (container) => container.Names?.includes(containerName) ?? false
+            (container) => container.Names.includes(containerName) ?? false
         )
         expect(running).toBeTruthy()
     })
@@ -160,6 +162,6 @@ describe('deployment lifecycle e2e: build, run, health gate, route flip', () => 
                     fallbackContainerImage: null,
                 })
             )
-        ).rejects.toThrow(/No builder could be resolved/)
+        ).rejects.toThrow(/No builder could be detected/)
     })
 })

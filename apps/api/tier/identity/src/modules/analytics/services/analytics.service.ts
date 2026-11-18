@@ -453,9 +453,7 @@ const serviceHealthImpl = (services?: readonly string[]) =>
         return {
             data,
             timestamp: now,
-            dataSource: probed
-                ? ('probes' as const)
-                : ('services' as const),
+            dataSource: probed ? ('probes' as const) : ('services' as const),
         }
     })
 

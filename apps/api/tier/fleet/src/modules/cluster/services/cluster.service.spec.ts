@@ -119,7 +119,6 @@ const inventoryRow = {
     updatedAt: '2026-09-04T00:00:00Z',
 }
 
-
 describe('ClusterService', () => {
     let service: ReturnType<
         typeof provideTo<ClusterServiceShape, SwarmPortNeeds>
@@ -250,7 +249,11 @@ describe('ClusterService', () => {
                         Labels: {},
                         Mode: engineService.global
                             ? { Global: {} }
-                            : { Replicated: { Replicas: engineService.replicas } },
+                            : {
+                                  Replicated: {
+                                      Replicas: engineService.replicas,
+                                  },
+                              },
                     },
                 })
             ),
@@ -281,7 +284,9 @@ describe('ClusterService', () => {
             applyConfig: vi.fn().mockReturnValue(Effect.succeed({})),
         }
         mesh = { revokeMeshMember: vi.fn().mockReturnValue(Effect.void) }
-        networkConfig = { deleteByNodeId: vi.fn().mockReturnValue(Effect.succeed(1)) }
+        networkConfig = {
+            deleteByNodeId: vi.fn().mockReturnValue(Effect.succeed(1)),
+        }
         nodeEvents = { enqueue: vi.fn().mockReturnValue(Effect.void) }
         service = provideTo<ClusterServiceShape, SwarmPortNeeds>(
             new ClusterService.live(),
@@ -297,10 +302,7 @@ describe('ClusterService', () => {
                         NodeInventoryPort,
                         inventoryRepo as never
                     ),
-                    Effect.provideService(
-                        MeshMemberRevokePort,
-                        mesh as never
-                    ),
+                    Effect.provideService(MeshMemberRevokePort, mesh as never),
                     Effect.provideService(
                         NodeNetworkConfigPort,
                         networkConfig as never
@@ -652,9 +654,9 @@ describe('ClusterService', () => {
     it('refuses to scale a GLOBAL service instead of rewriting it as replicated', async () => {
         engineService.global = true
 
-        await expect(
-            run(service.scaleService('svc', 3))
-        ).rejects.toMatchObject({ _tag: 'SwarmInvalid' })
+        await expect(run(service.scaleService('svc', 3))).rejects.toMatchObject(
+            { _tag: 'SwarmInvalid' }
+        )
         expect(swarm.scaleSwarmService).not.toHaveBeenCalled()
     })
 

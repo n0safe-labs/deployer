@@ -1,15 +1,36 @@
 /**
  * CodeProvider — the contract of a CODE source provider, as a shape.
  *
- * Concrete providers are constants/factories over this shape, each under its own tag, and the module
- * collects them under `CODE_PROVIDERS`. `CodeProviderRegistry` dispatches by `sourceType`.
+ * A provider is an ordinary Effect service: it yields its collaborators when a method runs, and
+ * `CodeProviderRegistry` yields the provider for a source type. The requirement channel is written
+ * once, as the union of what any provider may yield; a provider that reads nothing satisfies it as
+ * it stands. Nothing is collected into a constructor list or a module token.
  */
 import type { Effect } from 'effect'
 
 import type { DeploymentSourceCheckoutContext } from '@deployer/contracts-entities'
 import type { DeploymentTriggerInput } from '@deployer/runtime-contracts/modules/deployment/crud'
+import type { GitHubService } from '@deployer/shared/core/modules/git/github/services/github.service'
 
+import type {
+    RuntimeDatabasePort,
+    RuntimeDb,
+} from '../../../../core/database/runtime-db'
 import type { RuntimeInvalid } from '../../../../core/runtime.errors'
+import type { SourceGitPort } from '../../providers.ports'
+import type { GithubCredentials } from '../github/services/github-credentials.service'
+import type { GitlabCredentials } from '../gitlab/services/gitlab-credentials.service'
+import type { UploadBundleRegistry } from '../upload/services/upload-bundle-registry.service'
+
+/** Everything a CODE source provider may read from the Effect context while it resolves. */
+export type CodeProviderRequirements =
+    | SourceGitPort
+    | GithubCredentials
+    | GitlabCredentials
+    | GitHubService
+    | RuntimeDb
+    | RuntimeDatabasePort
+    | UploadBundleRegistry
 
 export type CodeProviderShape = {
     /** Dispatch key (lowercase): "github" | "gitlab" | "upload" | "custom" | ... */
@@ -20,11 +41,12 @@ export type CodeProviderShape = {
      */
     readonly resolveSourceCheckout: (
         input: DeploymentTriggerInput
-    ) => Effect.Effect<DeploymentSourceCheckoutContext | null, RuntimeInvalid>
+    ) => Effect.Effect<
+        DeploymentSourceCheckoutContext | null,
+        RuntimeInvalid,
+        CodeProviderRequirements
+    >
 }
-
-/** Injection token for every registered provider, as one collection the registry dispatches over. */
-export const CODE_PROVIDERS = 'runtime/CodeProviders'
 
 /** True when the trigger targets this provider type. */
 export function matchesSourceType(

@@ -107,10 +107,8 @@ export function ProviderDomainForm({
                     })
                 ).projectDomain
 
-                const recordName =
-                    created.verificationInstructions?.recordName
-                const recordValue =
-                    created.verificationInstructions?.recordValue
+                const recordName = created.verificationInstructions.recordName
+                const recordValue = created.verificationInstructions.recordValue
                 let dnsRecordCreated = false
                 if (
                     value.autoDns &&
@@ -160,8 +158,7 @@ export function ProviderDomainForm({
                     method: created.verificationMethod,
                     token: created.verificationToken,
                     status: created.verificationStatus,
-                    instructions:
-                        created.verificationInstructions?.instructions,
+                    instructions: created.verificationInstructions.instructions,
                     verifiedAt: created.verifiedAt,
                 })
             } catch (err) {

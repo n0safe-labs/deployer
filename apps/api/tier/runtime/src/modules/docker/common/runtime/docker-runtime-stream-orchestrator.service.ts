@@ -93,13 +93,16 @@ export class DockerRuntimeStreamOrchestratorService {
         const noEventsTimeout = setTimeout(() => {
             const counters = this.streamEventCounters.get(traceId)
             if (!counters) return
-            this.scopedLogger.info('[docker-runtime-stream] stream_no_events_yet', {
-                traceId,
-                afterMs: 5000,
-                includeMetricsEvents,
-                counters,
-                fastPath: this.summarizeFastPath(fastPath),
-            })
+            this.scopedLogger.info(
+                '[docker-runtime-stream] stream_no_events_yet',
+                {
+                    traceId,
+                    afterMs: 5000,
+                    includeMetricsEvents,
+                    counters,
+                    fastPath: this.summarizeFastPath(fastPath),
+                }
+            )
         }, 5000)
 
         this.scopedLogger.info('[docker-runtime-stream] stream_open', {
@@ -232,12 +235,10 @@ export class DockerRuntimeStreamOrchestratorService {
                     }
                     return payload.containerName === containerIdentifier
                 }),
-                Stream.map(
-                    (): InspectTrigger => ({
-                        containerId: containerIdentifier,
-                        origin: 'runtime',
-                    })
-                )
+                Stream.map((): InspectTrigger => ({
+                    containerId: containerIdentifier,
+                    origin: 'runtime',
+                }))
             )
 
         const initialTrigger: Stream.Stream<InspectTrigger, DockerError> =
@@ -255,12 +256,10 @@ export class DockerRuntimeStreamOrchestratorService {
                 Stream.fromSchedule(
                     Schedule.spaced(Duration.millis(refreshIntervalMs))
                 ).pipe(
-                    Stream.map(
-                        (): InspectTrigger => ({
-                            containerId: containerIdentifier,
-                            origin: 'interval',
-                        })
-                    )
+                    Stream.map((): InspectTrigger => ({
+                        containerId: containerIdentifier,
+                        origin: 'interval',
+                    }))
                 )
             )
         }
@@ -307,8 +306,7 @@ export class DockerRuntimeStreamOrchestratorService {
                                     > =>
                                         Effect.succeed(
                                             Option.match(option, {
-                                                onNone: () =>
-                                                    Stream.empty,
+                                                onNone: () => Stream.empty,
                                                 onSome: (detail) =>
                                                     Stream.make(detail),
                                             })
@@ -325,8 +323,7 @@ export class DockerRuntimeStreamOrchestratorService {
             // `changesWith` IS `distinctUntilChanged`: emit only when the key differs from
             // the previous emission, with the same structural comparison.
             Stream.changesWith(
-                (left, right) =>
-                    JSON.stringify(left) === JSON.stringify(right)
+                (left, right) => JSON.stringify(left) === JSON.stringify(right)
             )
         )
     }
@@ -384,8 +381,7 @@ export class DockerRuntimeStreamOrchestratorService {
                 dockerImageInspectDetailSchema.parse(detail)
             ),
             Stream.changesWith(
-                (left, right) =>
-                    JSON.stringify(left) === JSON.stringify(right)
+                (left, right) => JSON.stringify(left) === JSON.stringify(right)
             )
         )
     }

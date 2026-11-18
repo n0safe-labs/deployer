@@ -87,8 +87,7 @@ class DockerRuntimeEventsStreamImpl implements DockerRuntimeEventsStreamShape {
 }
 
 /** Trace the first events, then every hundredth. */
-const shouldTrace = (count: number): boolean =>
-    count <= 20 || count % 100 === 0
+const shouldTrace = (count: number): boolean => count <= 20 || count % 100 === 0
 
 /** A `Context.Service`, so a consumer `yield*`s it instead of taking it in a constructor. */
 export class DockerRuntimeEventsStreamService extends Context.Service<

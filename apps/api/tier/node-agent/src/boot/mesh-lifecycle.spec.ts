@@ -113,7 +113,7 @@ describe('mesh lifecycle over real sockets', () => {
 
     it('blocks a member out of the roster, and unblocks it', async () => {
         const a = await boot({ nodeId: 'node-a' })
-        const b = await boot({ nodeId: 'node-b', seeds: [a.ws] })
+        await boot({ nodeId: 'node-b', seeds: [a.ws] })
         const toA = peer(a)
 
         await vi.waitFor(async () => {

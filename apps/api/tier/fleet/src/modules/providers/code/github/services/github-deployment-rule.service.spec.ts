@@ -8,7 +8,10 @@ import {
     type GithubDeploymentRulesShape,
 } from '@/core/ports/github-deployment-rules.port'
 
-import { GithubDeploymentRuleService } from './github-deployment-rule.service'
+import {
+    GithubDeploymentRuleService,
+    globMatch,
+} from './github-deployment-rule.service'
 
 const rule = (overrides: Record<string, unknown> = {}) => ({
     id: 'r1',
@@ -24,6 +27,27 @@ const rule = (overrides: Record<string, unknown> = {}) => ({
     deploymentStrategy: null,
     bypassCache: false,
     ...overrides,
+})
+
+describe('globMatch', () => {
+    it('matches literal paths and single-segment star', () => {
+        expect(globMatch('src/index.ts', 'src/index.ts')).toBe(true)
+        expect(globMatch('src/*.ts', 'src/index.ts')).toBe(true)
+        expect(globMatch('src/*.ts', 'src/deep/index.ts')).toBe(false)
+        expect(globMatch('src/index.ts', 'src/index.js')).toBe(false)
+    })
+
+    it('matches any depth with **', () => {
+        expect(globMatch('**', 'anything/at/all.md')).toBe(true)
+        expect(globMatch('docs/**', 'docs/a/b/c.md')).toBe(true)
+        expect(globMatch('docs/**', 'src/docs/a.md')).toBe(false)
+        expect(globMatch('**/*.spec.ts', 'a/b/c.spec.ts')).toBe(true)
+    })
+
+    it('matches several stars inside one segment', () => {
+        expect(globMatch('pkg-*-x', 'pkg-123-x')).toBe(true)
+        expect(globMatch('pkg-*-x', 'pkg-123-y')).toBe(false)
+    })
 })
 
 describe('GithubDeploymentRuleService', () => {
@@ -181,6 +205,38 @@ describe('GithubDeploymentRuleService', () => {
                 event: 'pull_request',
                 branch: 'main',
                 changedFiles: ['src/a.ts'],
+            })
+        )
+
+        expect(docsOnly.action).toBe('skip')
+        expect(code.action).toBe('deploy')
+    })
+
+    it('treats exclude as a watch path: a change outside it matches, one inside does not', async () => {
+        findActiveByProjectId.mockReturnValue(
+            Effect.succeed([
+                rule({
+                    event: 'push',
+                    action: 'skip',
+                    pathConditions: { exclude: ['src/**'] },
+                }),
+            ])
+        )
+
+        const docsOnly = await Effect.runPromise(
+            service.resolveAction({
+                projectId: 'p1',
+                event: 'push',
+                branch: 'main',
+                changedFiles: ['docs/a.md'],
+            })
+        )
+        const code = await Effect.runPromise(
+            service.resolveAction({
+                projectId: 'p1',
+                event: 'push',
+                branch: 'main',
+                changedFiles: ['src/a.ts', 'docs/a.md'],
             })
         )
 

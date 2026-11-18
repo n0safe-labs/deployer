@@ -62,6 +62,15 @@ export {
     type SearchSchemaOutput,
 } from '@deployer/orpc-utils/operations/base/utils/search'
 
+// Filter-tree composition (screen -> service, scope -> caller filters)
+export {
+    mergeFilters,
+    mapScreenFilters,
+    type FilterNode,
+    type ScreenFilterMapping,
+    type ScreenFilterResult,
+} from '@deployer/orpc-utils/operations/base/utils/filter-tree'
+
 // Query Builder
 export {
     QueryBuilder,

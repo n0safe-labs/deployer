@@ -1,6 +1,11 @@
 import { Context, Effect } from 'effect'
 
-import { DockerEngine, platformOverlayForPrefix } from '@deployer/docker'
+import {
+    DockerEngine,
+    type DockerEngineShape,
+    imageDigestOf,
+    platformOverlayForPrefix,
+} from '@deployer/docker'
 import { ConfigNotFoundError } from '@deployer/shared/core/modules/traefik/errors/index'
 import {
     TraefikService,
@@ -11,7 +16,14 @@ import type { RequirementsOf } from '@n0safe-labs/effect-core'
 
 import { RuntimeInvalid } from '../../../core/runtime.errors'
 import { resolveContainerImage } from '../base/container-image.guard'
-import { RegistryCredentials } from '../registry-credentials.service'
+import {
+    healthCheckPathOf,
+    resolveWorkloadHealthcheck,
+} from '../base/service-healthcheck'
+import {
+    RegistryCredentials,
+    type RegistryCredentialsRequirements,
+} from '../registry-credentials.service'
 
 import { RunnerEnvPort } from '../runners.ports'
 
@@ -27,6 +39,7 @@ import {
 
 import type {
     DeploymentRuntimeRunner,
+    HealthGateResult,
     RuntimeExecutionInput,
 } from '../runtime-runner.interface'
 
@@ -43,6 +56,7 @@ export type DockerRuntimeRunnerRequirements =
     | TraefikService
     | RunnerEnvPort
     | RegistryCredentials
+    | RegistryCredentialsRequirements
     | RequirementsOf<TraefikServiceShape>
 
 /**
@@ -202,33 +216,87 @@ export class DockerRuntimeRunner extends Context.Service<
             })
         }
 
+        /**
+         * DEPLOY-071: a running container already carrying the exact name and image this run would create.
+         * That is the workload an automatic restore puts back, so it is verified in place instead of being
+         * stopped and recreated — replacing it would drop the requests it is serving for no gain. A name
+         * held by a different image is not reused: the conflict must surface, not be papered over.
+         */
+        private findRunningContainerByName(
+            containerName: string,
+            containerImage: string
+        ) {
+            return Effect.gen(function* () {
+                const docker = yield* DockerEngine
+                const rows = yield* docker.containers.list({
+                    filters: { name: [containerName] },
+                })
+                const match = rows.find(
+                    (row) =>
+                        row.Image === containerImage &&
+                        (row.Names ?? []).some(
+                            (name) =>
+                                name === containerName ||
+                                name === `/${containerName}`
+                        )
+                )
+                return match?.Id ?? null
+            })
+        }
+
+        /** DEPLOY-069: poll the container's OWN healthcheck when no probe URL is used. */
+        private waitForContainerHealthcheck(
+            docker: DockerEngineShape,
+            containerId: string,
+            config: { maxRetries: number; retryIntervalMs: number }
+        ) {
+            return Effect.gen(function* () {
+                for (let attempt = 1; attempt <= config.maxRetries; attempt++) {
+                    if (yield* docker.containers.isHealthy(containerId)) {
+                        return true
+                    }
+                    if (attempt < config.maxRetries) {
+                        yield* Effect.sleep(config.retryIntervalMs)
+                    }
+                }
+                return false
+            })
+        }
+
         /** Holds the container to its readiness probe; a container that never answers fails the run. */
         private enforceReadinessHealthGate(
             containerId: string,
             healthCheckUrl: string | null,
-            config: { maxRetries: number; retryIntervalMs: number }
+            config: { maxRetries: number; retryIntervalMs: number },
+            options: {
+                /** DEPLOY-069: the container carries a healthcheck from the saved config. */
+                awaitHealthcheck: boolean
+                healthCheckPath: string | null
+            }
         ): Effect.Effect<
-            {
-                passed: true
-                containerId: string
-                healthCheckUrl: string | null
-                maxRetries: number
-                retryIntervalMs: number
-                verifiedAt: string
-            },
+            HealthGateResult,
             RuntimeInvalid,
             DockerRuntimeRunnerRequirements
         > {
-            return Effect.gen(function* () {
+            return Effect.gen({ self: this }, function* () {
                 const docker = yield* DockerEngine
-                const isHealthy = yield* docker.containers.waitForHealth(
-                    containerId,
-                    {
-                        maxRetries: config.maxRetries,
-                        retryIntervalMs: config.retryIntervalMs,
-                        ...(healthCheckUrl === null ? {} : { healthCheckUrl }),
-                    }
-                )
+                // DEPLOY-069: with no probe URL, the container's own healthcheck is
+                // what the gate waits for.
+                const awaitOwnHealthcheck =
+                    options.awaitHealthcheck && healthCheckUrl === null
+                const isHealthy = yield* awaitOwnHealthcheck
+                    ? this.waitForContainerHealthcheck(
+                          docker,
+                          containerId,
+                          config
+                      )
+                    : docker.containers.waitForHealth(containerId, {
+                          maxRetries: config.maxRetries,
+                          retryIntervalMs: config.retryIntervalMs,
+                          ...(healthCheckUrl === null
+                              ? {}
+                              : { healthCheckUrl }),
+                      })
                 if (!isHealthy) {
                     return yield* Effect.fail(
                         new RuntimeInvalid({
@@ -238,8 +306,15 @@ export class DockerRuntimeRunner extends Context.Service<
                 }
                 return {
                     passed: true as const,
+                    mode:
+                        healthCheckUrl !== null
+                            ? ('http' as const)
+                            : options.awaitHealthcheck
+                              ? ('container_healthcheck' as const)
+                              : ('container_running' as const),
                     containerId,
                     healthCheckUrl,
+                    healthCheckPath: options.healthCheckPath,
                     maxRetries: config.maxRetries,
                     retryIntervalMs: config.retryIntervalMs,
                     verifiedAt: new Date().toISOString(),
@@ -259,10 +334,30 @@ export class DockerRuntimeRunner extends Context.Service<
                     deployment,
                     artifact,
                     healthGateConfig,
+                    healthCheck,
                     storageBinding,
                     executorOptions,
                     convergenceConfig,
                 } = input
+                // DEPLOY-069: the saved service health config becomes the container's
+                // Docker healthcheck (and the gate polls it), so a failing healthcheck
+                // fails the deploy instead of a "is the process up" check.
+                const workloadHealthcheck = resolveWorkloadHealthcheck(
+                    healthCheck ?? null
+                )
+                const healthCheckPath = healthCheckPathOf(
+                    healthCheck ?? null,
+                    deployment.healthCheckUrl
+                )
+                // dockerode health intervals are nanoseconds.
+                const containerHealthcheck = workloadHealthcheck
+                    ? {
+                          Test: workloadHealthcheck.test,
+                          Interval: workloadHealthcheck.intervalMs * 1_000_000,
+                          Timeout: workloadHealthcheck.timeoutMs * 1_000_000,
+                          Retries: workloadHealthcheck.retries,
+                      }
+                    : null
                 const sanitizedExecutorLabels = yield* Effect.try({
                     try: () => sanitizeExecutorLabels(executorOptions?.labels),
                     catch: (cause) => cause,
@@ -330,6 +425,13 @@ export class DockerRuntimeRunner extends Context.Service<
                 })
                 const hostConfig = {
                     NetworkMode: networkMode,
+                    // DEPLOY-061: a container that crashes was previously left dead — the
+                    // engine's default is "no". `unless-stopped` restarts it, and an operator
+                    // stopping it by hand still wins (unlike `always`).
+                    RestartPolicy: {
+                        Name: 'unless-stopped',
+                        MaximumRetryCount: 0,
+                    },
                     ...(typeof deployment.cpuShares === 'number' &&
                     deployment.cpuShares > 0
                         ? {
@@ -359,38 +461,72 @@ export class DockerRuntimeRunner extends Context.Service<
                 })
 
                 return yield* Effect.gen({ self: this }, function* () {
-                    yield* docker.containers.stopByDeployment(
-                        deployment.deploymentId
+                    // DEPLOY-071: the previous deployment's container is still serving when this run is an
+                    // automatic restore. Reuse it — a stop/create cycle here would fail the requests the
+                    // rollback exists to protect — and only create a container when nothing is running
+                    // under that name.
+                    let containerId = yield* this.findRunningContainerByName(
+                        containerName,
+                        containerImage
                     )
-                    const staleContainers =
-                        yield* docker.containers.listByDeployment(
+                    if (containerId === null) {
+                        yield* docker.containers.stopByDeployment(
                             deployment.deploymentId
                         )
-                    for (const stale of staleContainers) {
-                        yield* docker.containers.remove(stale.id)
+                        const staleContainers =
+                            yield* docker.containers.listByDeployment(
+                                deployment.deploymentId
+                            )
+                        for (const stale of staleContainers) {
+                            yield* docker.containers.remove(stale.id)
+                        }
+
+                        const created = yield* docker.containers.create({
+                            Image: containerImage,
+                            name: containerName,
+                            ...(registryAuth === null ? {} : { registryAuth }),
+                            Labels: {
+                                ...storageMaterialization.labels,
+                                ...sanitizedExecutorLabels,
+                                ...managedLabels,
+                            },
+                            ...(sanitizedStartupCommand
+                                ? {
+                                      Cmd: [
+                                          'sh',
+                                          '-lc',
+                                          sanitizedStartupCommand,
+                                      ],
+                                  }
+                                : {}),
+                            ...(sanitizedEnvironmentVariables.length > 0
+                                ? { Env: sanitizedEnvironmentVariables }
+                                : {}),
+                            ...(containerHealthcheck
+                                ? { Healthcheck: containerHealthcheck }
+                                : {}),
+                            ...(Object.keys(hostConfig).length > 0
+                                ? { HostConfig: hostConfig }
+                                : {}),
+                        })
+                        createdContainerId = created.id
+                        containerId = created.id
+                        yield* docker.containers.start(created.id)
                     }
 
-                    const created = yield* docker.containers.create({
-                        Image: containerImage,
-                        name: containerName,
-                        ...(registryAuth === null ? {} : { registryAuth }),
-                        Labels: {
-                            ...storageMaterialization.labels,
-                            ...sanitizedExecutorLabels,
-                            ...managedLabels,
-                        },
-                        ...(sanitizedStartupCommand
-                            ? { Cmd: ['sh', '-lc', sanitizedStartupCommand] }
-                            : {}),
-                        ...(sanitizedEnvironmentVariables.length > 0
-                            ? { Env: sanitizedEnvironmentVariables }
-                            : {}),
-                        ...(Object.keys(hostConfig).length > 0
-                            ? { HostConfig: hostConfig }
-                            : {}),
-                    })
-                    createdContainerId = created.id
-                    yield* docker.containers.start(created.id)
+                    // DEPLOY-005: the image is present on this engine now (the pull just happened), so
+                    // the engine can name the exact bytes that started — a prebuilt `repo:tag` has no
+                    // digest until it is pulled. A failed inspect must not fail a healthy deploy.
+                    const imageDigest = yield* docker.images
+                        .inspect(containerImage)
+                        .pipe(
+                            Effect.map((info) => imageDigestOf(info)),
+                            Effect.catch((error) =>
+                                Effect.logWarning(
+                                    `Could not read the digest of ${containerImage}: ${String(error)}`
+                                ).pipe(Effect.as(null))
+                            )
+                        )
 
                     const routeVerification = yield* this.applyRouteAndVerify(
                         deployment.serviceId,
@@ -398,9 +534,13 @@ export class DockerRuntimeRunner extends Context.Service<
                         resolvedConvergenceConfig.retryBaseDelayMs
                     )
                     const healthGate = yield* this.enforceReadinessHealthGate(
-                        created.id,
+                        containerId,
                         deployment.healthCheckUrl,
-                        healthGateConfig
+                        healthGateConfig,
+                        {
+                            awaitHealthcheck: workloadHealthcheck !== null,
+                            healthCheckPath,
+                        }
                     )
 
                     // DEPLOY-057: the new container passed the health gate and the route
@@ -415,16 +555,17 @@ export class DockerRuntimeRunner extends Context.Service<
                         })
                     )
                     for (const previous of previousContainers) {
-                        if (previous.Id === created.id) continue
+                        if (previous.Id === containerId) continue
                         yield* docker.containers
                             .remove(previous.Id)
                             .pipe(Effect.ignore)
                     }
 
                     return {
-                        containerId: created.id,
+                        containerId,
                         containerName,
                         containerImage,
+                        imageDigest,
                         routeVerification,
                         healthGate,
                         managedRuntime: {

@@ -73,7 +73,7 @@ const files = (readdirSync(srcRoot, { recursive: true }) as string[]).filter(
 const controllers = (
     await Promise.all(files.map((file) => import(path.join(srcRoot, file))))
 )
-    .flatMap((module) => Object.values(module))
+    .flatMap((module: Record<string, unknown>) => Object.values(module))
     .filter(
         (value): value is { readonly prototype: object } =>
             typeof value === 'function'

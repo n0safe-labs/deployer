@@ -22,12 +22,10 @@ describe('container streams', () => {
                 entry('2026-10-01T10:00:20.000Z', 'b'),
             ],
         ]
-        const collect = vi.fn(
-            async (_tail: number, since: number | undefined) => {
-                calls.push(since)
-                return batches[Math.min(calls.length - 1, 1)]!
-            }
-        )
+        const collect = vi.fn((_tail: number, since: number | undefined) => {
+            calls.push(since)
+            return Promise.resolve(batches[Math.min(calls.length - 1, 1)]!)
+        })
 
         const out = [
             ...(await Effect.runPromise(
@@ -52,7 +50,7 @@ describe('container streams', () => {
         ]
         const correlated = [
             ...(await Effect.runPromise(
-                streamProcessLogs(async () => lines, {
+                streamProcessLogs(() => Promise.resolve(lines), {
                     pid: 42,
                     refreshIntervalMs: 5,
                 }).pipe(Stream.take(1), Stream.runCollect)
@@ -62,7 +60,7 @@ describe('container streams', () => {
 
         const uncorrelated = [
             ...(await Effect.runPromise(
-                streamProcessLogs(async () => [lines[1]!], {
+                streamProcessLogs(() => Promise.resolve([lines[1]!]), {
                     pid: 7,
                     refreshIntervalMs: 5,
                 }).pipe(Stream.take(1), Stream.runCollect)
@@ -79,7 +77,7 @@ describe('container streams', () => {
         // is what proves the failure is not swallowed into an empty stream.
         const exit = await Effect.runPromiseExit(
             streamLogs(
-                async () => {
+                () => {
                     throw new Error('engine down')
                 },
                 { refreshIntervalMs: 5 }

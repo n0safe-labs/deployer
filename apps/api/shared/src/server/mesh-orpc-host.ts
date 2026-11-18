@@ -113,7 +113,9 @@ export type CreateMeshOrpcModuleOptions<ExtraD extends ExtraTokens = []> = {
  * per-request Effect context.
  */
 export type CreateInternalOrpcModuleOptions<ExtraD extends ExtraTokens = []> =
-    CreateMeshOrpcModuleOptions<ExtraD> & { readonly boundary?: BoundaryOptions }
+    CreateMeshOrpcModuleOptions<ExtraD> & {
+        readonly boundary?: BoundaryOptions
+    }
 
 export function createInternalOrpcModule<ExtraD extends ExtraTokens = []>(
     options: CreateInternalOrpcModuleOptions<ExtraD> = {}

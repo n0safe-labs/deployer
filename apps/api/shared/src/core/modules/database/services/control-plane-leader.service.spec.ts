@@ -21,9 +21,7 @@ function fakePool(locked: boolean, alive = true) {
     return {
         pool,
         client,
-        service: new ControlPlaneLeaderService.live(
-            pool as unknown as Pool
-        ),
+        service: new ControlPlaneLeaderService.live(pool as unknown as Pool),
     }
 }
 

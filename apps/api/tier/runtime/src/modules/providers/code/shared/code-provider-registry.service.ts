@@ -4,82 +4,82 @@ import type { DeploymentSourceCheckoutContext } from '@deployer/contracts-entiti
 import type { ServiceLifecycleShape } from '@deployer/nest-effect'
 import type { DeploymentTriggerInput } from '@deployer/runtime-contracts/modules/deployment/crud'
 
-import type { CodeProviderShape } from './code-provider.interface'
 import type { RuntimeInvalid } from '../../../../core/runtime.errors'
+import { CustomSourceProvider } from '../custom/services/custom-source-provider.service'
+import { GithubSourceProvider } from '../github/services/github-source-provider.service'
+import { GitlabSourceProvider } from '../gitlab/services/gitlab-source-provider.service'
+import { UploadSourceProvider } from '../upload/services/upload-source-provider.service'
+
+import type { CodeProviderRequirements } from './code-provider.interface'
+
+/** The four provider TAGS, in dispatch order. A provider is yielded when its method runs. */
+const REGISTERED_PROVIDERS = [
+    { sourceType: 'github', provider: GithubSourceProvider },
+    { sourceType: 'gitlab', provider: GitlabSourceProvider },
+    { sourceType: 'upload', provider: UploadSourceProvider },
+    { sourceType: 'custom', provider: CustomSourceProvider },
+] as const
+
+/** What a registry method leaves open: the provider tag it yields, and what that provider reads. */
+export type CodeProviderRegistryRequirements =
+    | CodeProviderRequirements
+    | GithubSourceProvider
+    | GitlabSourceProvider
+    | UploadSourceProvider
+    | CustomSourceProvider
 
 export type CodeProviderRegistryShape = ServiceLifecycleShape & {
-    /** Registered provider types (e.g. ["github", "upload", "custom"]). */
+    /** Registered provider types (e.g. ["github", "gitlab", "upload", "custom"]). */
     readonly listProviderTypes: () => Effect.Effect<string[]>
-    /** The adapter for a source type, or null when unsupported. */
-    readonly getProvider: (
-        sourceType: string
-    ) => Effect.Effect<CodeProviderShape | null>
     /** Shared dispatch: null when no provider handles the source type. */
     readonly resolveSourceCheckout: (
         input: DeploymentTriggerInput
-    ) => Effect.Effect<DeploymentSourceCheckoutContext | null, RuntimeInvalid>
+    ) => Effect.Effect<
+        DeploymentSourceCheckoutContext | null,
+        RuntimeInvalid,
+        CodeProviderRegistryRequirements
+    >
 }
 
 /**
- * The registry over the collected providers; a later provider of the same type overwrites (and logs it).
+ * The registry over the provider tags; a new source type is one more entry in
+ * `REGISTERED_PROVIDERS` and nothing else changes.
  *
- * The collection is constructor state: the module builds it once from its provider tags and a spec passes its own.
+ * The collection is a list of TAGS, not of built shapes: each provider yields its collaborators when
+ * a method runs, so the registry holds the tag and yields it at dispatch time.
  */
-export class CodeProviderRegistryImpl implements CodeProviderRegistryShape {
-    private readonly providersByType = new Map<string, CodeProviderShape>()
-    private readonly overwritten: string[] = []
-
-    constructor(providers: readonly CodeProviderShape[]) {
-        for (const provider of providers) {
-            const key = provider.sourceType.toLowerCase()
-            if (this.providersByType.has(key)) this.overwritten.push(key)
-            this.providersByType.set(key, provider)
-        }
-    }
-
-    listProviderTypes(): ReturnType<
-        CodeProviderRegistryShape['listProviderTypes']
-    > {
-        return Effect.sync(() => [...this.providersByType.keys()])
-    }
-
-    getProvider(
-        sourceType: string
-    ): ReturnType<CodeProviderRegistryShape['getProvider']> {
-        return Effect.sync(
-            () => this.providersByType.get(sourceType.toLowerCase()) ?? null
-        )
-    }
-
-    resolveSourceCheckout(
-        input: DeploymentTriggerInput
-    ): ReturnType<CodeProviderRegistryShape['resolveSourceCheckout']> {
-        return Effect.flatMap(
-            this.getProvider(input.source?.sourceType ?? ''),
-            (provider) =>
-                provider
-                    ? provider.resolveSourceCheckout(input)
-                    : Effect.succeed(null)
-        )
-    }
-
-    onModuleInit(): Effect.Effect<void, unknown> {
-        return Effect.gen({ self: this }, function* () {
-            for (const key of this.overwritten) {
-                yield* Effect.logWarning(
-                    `CodeProvider '${key}' registered twice, the last one wins`
-                )
-            }
-            yield* Effect.logInfo(
-                `Code provider registry initialized: ${[...this.providersByType.keys()].join(', ')}`
-            )
-        })
-    }
-}
-
 export class CodeProviderRegistry extends Context.Service<
     CodeProviderRegistry,
     CodeProviderRegistryShape
 >()('runtime/CodeProviderRegistry') {
-    static readonly live = CodeProviderRegistryImpl
+    static readonly live = class CodeProviderRegistryImpl implements CodeProviderRegistryShape {
+        listProviderTypes(): ReturnType<
+            CodeProviderRegistryShape['listProviderTypes']
+        > {
+            return Effect.succeed(
+                REGISTERED_PROVIDERS.map((entry) => entry.sourceType)
+            )
+        }
+
+        resolveSourceCheckout(
+            input: DeploymentTriggerInput
+        ): ReturnType<CodeProviderRegistryShape['resolveSourceCheckout']> {
+            return Effect.gen(function* () {
+                const sourceType = input.source?.sourceType.toLowerCase()
+                const registered = REGISTERED_PROVIDERS.find(
+                    (entry) => entry.sourceType === sourceType
+                )
+                if (registered === undefined) return null
+                return yield* (yield* registered.provider).resolveSourceCheckout(
+                    input
+                )
+            })
+        }
+
+        onModuleInit(): Effect.Effect<void, unknown> {
+            return Effect.logInfo(
+                `Code provider registry initialized: ${REGISTERED_PROVIDERS.map((entry) => entry.sourceType).join(', ')}`
+            )
+        }
+    }
 }

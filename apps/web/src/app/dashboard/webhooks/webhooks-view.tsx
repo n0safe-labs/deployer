@@ -79,8 +79,7 @@ const EVENT_LABEL: Record<DeploymentRule['event'], string> = {
 function WebhooksPage() {
     const projects = useProjectList({ query: { limit: 100, offset: 0 } })
     const [selected, setSelected] = useState<string>()
-    const projectId =
-        selected ?? projects.data?.data.at(0)?.id ?? undefined
+    const projectId = selected ?? projects.data?.data.at(0)?.id ?? undefined
 
     const rules = useProjectDeploymentRules(projectId ?? '')
     const security = useProjectSecurityConfig(projectId ?? '')
@@ -177,10 +176,7 @@ function WebhooksPage() {
                     </Badge>
                 }
                 actions={
-                    <Select
-                        value={projectId}
-                        onValueChange={setSelected}
-                    >
+                    <Select value={projectId} onValueChange={setSelected}>
                         <SelectTrigger className="w-56" aria-label="Project">
                             <SelectValue placeholder="Project" />
                         </SelectTrigger>
@@ -202,8 +198,9 @@ function WebhooksPage() {
                         Inbound webhook
                     </CardTitle>
                     <CardDescription>
-                        GitHub posts pushes and pull requests here. The URL is what
-                        GitHub must reach; the secret is the HMAC key it signs with.
+                        GitHub posts pushes and pull requests here. The URL is
+                        what GitHub must reach; the secret is the HMAC key it
+                        signs with.
                     </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-4">
@@ -285,13 +282,16 @@ function WebhooksPage() {
                 <CardHeader>
                     <CardTitle>Push / PR trigger status</CardTitle>
                     <CardDescription>
-                        Whether a provider event currently deploys, from the rules
-                        below. The GitHub App is how the event is authenticated.
+                        Whether a provider event currently deploys, from the
+                        rules below. The GitHub App is how the event is
+                        authenticated.
                     </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-2 text-sm">
                     <p>
-                        <span className="text-muted-foreground">GitHub App: </span>
+                        <span className="text-muted-foreground">
+                            GitHub App:{' '}
+                        </span>
                         {app === undefined
                             ? 'none active — no event can be verified'
                             : `${app.name} (active)`}
@@ -308,9 +308,7 @@ function WebhooksPage() {
                                 ? 'installed'
                                 : 'not installed on any repository'}
                     </p>
-                    {(
-                        ['push', 'pull_request', 'tag'] as const
-                    ).map((event) => (
+                    {(['push', 'pull_request', 'tag'] as const).map((event) => (
                         <p key={event}>
                             <span className="text-muted-foreground">
                                 {EVENT_LABEL[event]}:{' '}
@@ -327,8 +325,8 @@ function WebhooksPage() {
                         <div>
                             <CardTitle>Auto-deploy rules</CardTitle>
                             <CardDescription>
-                                Branch/glob → deploy, preview or skip. First match
-                                wins by priority.
+                                Branch/glob → deploy, preview or skip. First
+                                match wins by priority.
                             </CardDescription>
                         </div>
                         <Button
@@ -417,15 +415,20 @@ function WebhooksPage() {
                                                     updateRule.mutate(
                                                         {
                                                             params: {
-                                                                id: projectId ?? '',
+                                                                id:
+                                                                    projectId ??
+                                                                    '',
                                                                 ruleId: rule.id,
                                                             },
                                                             body: {
-                                                                isActive: checked,
+                                                                isActive:
+                                                                    checked,
                                                             },
                                                         },
                                                         {
-                                                            onError: (error) => {
+                                                            onError: (
+                                                                error
+                                                            ) => {
                                                                 toast.error(
                                                                     getErrorMessage(
                                                                         error
@@ -451,7 +454,9 @@ function WebhooksPage() {
                                                 <Button
                                                     size="sm"
                                                     variant="outline"
-                                                    disabled={removeRule.isPending}
+                                                    disabled={
+                                                        removeRule.isPending
+                                                    }
                                                     onClick={() => {
                                                         removeRule.mutate(
                                                             {
@@ -463,11 +468,12 @@ function WebhooksPage() {
                                                                 },
                                                             },
                                                             {
-                                                                onSuccess: () => {
-                                                                    toast.success(
-                                                                        'Rule deleted'
-                                                                    )
-                                                                },
+                                                                onSuccess:
+                                                                    () => {
+                                                                        toast.success(
+                                                                            'Rule deleted'
+                                                                        )
+                                                                    },
                                                                 onError: (
                                                                     error
                                                                 ) => {
@@ -500,7 +506,8 @@ function WebhooksPage() {
                         Deploy tokens
                     </CardTitle>
                     <CardDescription>
-                        A scoped credential a CI job uses to trigger a deployment.
+                        A scoped credential a CI job uses to trigger a
+                        deployment.
                     </CardDescription>
                 </CardHeader>
                 <CardContent>
@@ -509,9 +516,9 @@ function WebhooksPage() {
                         <AlertDescription>
                             The API has no project-scoped deploy-token contract:
                             API keys exist only at the account level (Settings →
-                            Account) and no procedure lets a token expire or pin an
-                            IP allowlist. Nothing is created here that could not be
-                            revoked.
+                            Account) and no procedure lets a token expire or pin
+                            an IP allowlist. Nothing is created here that could
+                            not be revoked.
                         </AlertDescription>
                     </Alert>
                 </CardContent>

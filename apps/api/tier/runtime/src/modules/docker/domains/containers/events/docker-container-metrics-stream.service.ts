@@ -96,7 +96,9 @@ export class DockerContainerMetricsStreamService extends AbstractDomainEventStre
                         // One collection per tick, awaited: a tick that is still running when
                         // the next fires is what `exhaustMap` dropped, and a schedule cannot
                         // overlap its own effect.
-                        Effect.promise(() => this.collectMetricEvents(selector)),
+                        Effect.promise(() =>
+                            this.collectMetricEvents(selector)
+                        ),
                         Schedule.spaced(
                             Duration.millis(DEFAULT_METRICS_INTERVAL_MS)
                         )

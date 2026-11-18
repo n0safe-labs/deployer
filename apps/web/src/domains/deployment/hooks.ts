@@ -75,13 +75,14 @@ export function useDeploymentLogs(
         query?: infer Q
     }
         ? Q
-        : never
+        : never,
+    options?: { enabled?: boolean }
 ) {
     return useQuery({
         ...deploymentEndpoints.getLogs.queryOptions({
             input: { params: { id: deploymentId }, query: query ?? {} },
         }),
-        enabled: isIdUsable(deploymentId),
+        enabled: isIdUsable(deploymentId) && (options?.enabled ?? true),
     })
 }
 
@@ -91,7 +92,15 @@ export function useDeploymentLogs(
  * Replays the recent events on subscribe and then streams `statusChanged` /
  * `logAppended` / `completed`. The streamed hook accumulates the events, so the
  * caller can derive both the newest status and the log tail without polling.
+ *
+ * `isComplete` makes a CUT stream retry: without it a torn connection ends with a
+ * clean `complete()`, TanStack records a success, and the viewer sits on its last
+ * line forever. A run that reached a terminal status is genuinely finished, so
+ * the resolved list stops the retries; anything else reconnects and the replay
+ * catches the client up.
  */
+const TERMINAL_DEPLOYMENT_STATUSES = new Set(['success', 'failed', 'cancelled'])
+
 export function useDeploymentStream(
     deploymentId: string,
     options?: { enabled?: boolean }
@@ -104,8 +113,24 @@ export function useDeploymentStream(
             },
             enabled: isIdUsable(deploymentId) && (options?.enabled ?? true),
             refetchInterval: false,
+            isComplete: (events) =>
+                events.some(
+                    (event) =>
+                        event.type === 'statusChanged' &&
+                        TERMINAL_DEPLOYMENT_STATUSES.has(event.status)
+                ),
         })
     )
+}
+
+/**
+ * The whole log as one file (`deployment.downloadLogs`), bounded server-side.
+ *
+ * `truncated` in the result is the honest marker: a long build may not fit the
+ * byte budget, and the file says so instead of reading as a complete run.
+ */
+export function useDownloadDeploymentLogs() {
+    return useMutation(deploymentEndpoints.downloadLogs.mutationOptions())
 }
 
 /** All deployments of a service (`deployment.streamService`). */

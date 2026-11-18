@@ -328,15 +328,15 @@ composition is `apps/api/bff/src/orpc/app-contract.ts` (mounts `bff`, `console`,
 `setup`, `template`) plus `apps/api/bff/src/orpc/service-surface.ts` (the resource
 namespaces). Each namespace comes from its owning package:
 
-| Namespace group         | Contract package                    |
-| ----------------------- | ----------------------------------- |
-| `project`, `service`, `domain` | `packages/contracts/project/index.ts` |
-| `deployment`, `docker`  | `packages/contracts/runtime/index.ts` |
-| `user`, `role`, `analytics`, … | `packages/contracts/identity/index.ts` |
-| `nodes`, `mesh`, `cluster`, `providers`, … | `packages/contracts/fleet/index.ts` |
-| `health`                | `packages/contracts/health/index.ts`  |
-| `bff`, `console`, `setup`, `template` | `packages/contracts/bff/index.ts` |
-| mesh/node internal      | `packages/contracts/node-agent/index.ts` |
+| Namespace group                            | Contract package                         |
+| ------------------------------------------ | ---------------------------------------- |
+| `project`, `service`, `domain`             | `packages/contracts/project/index.ts`    |
+| `deployment`, `docker`                     | `packages/contracts/runtime/index.ts`    |
+| `user`, `role`, `analytics`, …             | `packages/contracts/identity/index.ts`   |
+| `nodes`, `mesh`, `cluster`, `providers`, … | `packages/contracts/fleet/index.ts`      |
+| `health`                                   | `packages/contracts/health/index.ts`     |
+| `bff`, `console`, `setup`, `template`      | `packages/contracts/bff/index.ts`        |
+| mesh/node internal                         | `packages/contracts/node-agent/index.ts` |
 
 ---
 

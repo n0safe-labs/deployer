@@ -47,16 +47,21 @@ export type DeploymentTriggerSource<R = never> = {
     matches(event: DeploymentTriggerEvent): boolean
 
     /**
-     * Translate the event into the input `triggerDeployment` accepts.
+     * Translate the event into the inputs `triggerDeployment` accepts.
      *
      * Called only after `matches()` returned true, so it may assume the event shape —
      * and it SHOULD fail with a domain error when the event is well-formed but the deployment
      * cannot be built. "Nothing to deploy" (e.g. no service is linked to that repository) is `null`.
+     *
+     * It answers a LIST because one event can name several deployments: a repository may be
+     * linked to more than one service (a monorepo), and a push to it must deploy each of them.
+     * A source that deploys one thing returns a one-element list.
+     *
      * `R` is what the source reads while it runs (a lookup port); it is yielded, never injected.
      */
     toTriggerInput(
         event: DeploymentTriggerEvent
-    ): Effect.Effect<DeploymentTriggerInput | null, unknown, R>
+    ): Effect.Effect<readonly DeploymentTriggerInput[] | null, unknown, R>
 
     /**
      * Whether this source can fire right now.

@@ -4,10 +4,7 @@ import { Context, Effect } from 'effect'
 import type { AuthAuditAction } from '@deployer/auth/audit'
 import { authAuditEvents } from '@deployer/nest-schema/global/identity/audit'
 
-import {
-    DatabasePort,
-    type DatabaseShape,
-} from '@identity/core/database/database.port'
+import { DatabasePort } from '@identity/core/database/database.port'
 
 import type { PlatformAuditAction } from './platform-audit-events'
 
@@ -100,10 +97,10 @@ export class AuditRepository extends Context.Service<
                         userAgent: event.userAgent ?? null,
                         // The result lives in `detail`: adding a column would need a migration for a
                         // value the reader can already derive, and the table stays append-only.
-                    detail: {
-                        ...(event.detail ?? {}),
-                        result: event.result ?? 'success',
-                    },
+                        detail: {
+                            ...(event.detail ?? {}),
+                            result: event.result ?? 'success',
+                        },
                     })
                 })
             })

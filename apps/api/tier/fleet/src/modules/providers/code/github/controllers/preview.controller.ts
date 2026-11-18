@@ -38,6 +38,8 @@ function toPreviewDto(row: ProjectPreviewRow) {
         expiresAt: row.expiresAt ? row.expiresAt.toISOString() : null,
         deploymentId: row.deploymentId,
         deploymentStatus: row.deploymentStatus,
+        provisioningStatus: row.provisioningStatus,
+        provisioningError: row.provisioningError,
         containerName: row.containerName,
         containerImage: row.containerImage,
         pullRequestUrl: row.pullRequestUrl,

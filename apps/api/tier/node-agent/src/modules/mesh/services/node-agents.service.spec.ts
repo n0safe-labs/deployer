@@ -21,7 +21,7 @@ const agent = (nodeId: string, address = `ws://${nodeId}`): AgentInfo => ({
 
 const fakeLink = () => ({
     call: vi.fn(),
-    closeAll: vi.fn(async () => undefined),
+    closeAll: vi.fn(() => Promise.resolve()),
 })
 
 /** A registry over an empty (or pre-seeded) roster, with a link factory that records how often it is asked for a link. */

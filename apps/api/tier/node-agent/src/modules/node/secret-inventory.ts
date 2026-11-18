@@ -82,7 +82,10 @@ export function adoptionOf(
     ]
     return ids.map((id) => {
         const held = nodes.map((node) => {
-            const secret = node.secrets.find((candidate) => candidate.id === id)
+            // Ids are read as plain strings: this map is id-driven, not tied to today's single secret kind.
+            const secret = node.secrets.find(
+                (candidate: { readonly id: string }) => candidate.id === id
+            )
             return {
                 nodeId: node.nodeId,
                 fingerprint: secret?.fingerprint ?? null,

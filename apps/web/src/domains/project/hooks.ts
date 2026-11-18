@@ -149,8 +149,7 @@ export function useResolvedServiceEnvironment(
                 query: requiredKeys ? { required: requiredKeys } : {},
             },
         }),
-        enabled:
-            isProjectIdUsable(projectId) && isProjectIdUsable(serviceId),
+        enabled: isProjectIdUsable(projectId) && isProjectIdUsable(serviceId),
     })
 }
 

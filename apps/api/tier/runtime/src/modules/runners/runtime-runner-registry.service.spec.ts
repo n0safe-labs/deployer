@@ -56,9 +56,7 @@ function registryWith(swarmActive: boolean) {
     const compose = fakeRunner('docker_compose')
     const cluster = {
         assertClusterReady: vi.fn(() =>
-            swarmActive
-                ? Effect.void
-                : Effect.fail(new Error('swarm inactive'))
+            swarmActive ? Effect.void : Effect.fail(new Error('swarm inactive'))
         ),
     }
     const registry = provideTo(new RuntimeRunnerRegistry.live(), (effect) =>
@@ -83,9 +81,9 @@ describe('RuntimeRunnerRegistry', () => {
         expect((await run(registry.execute(null, input))).containerId).toBe(
             'swarm'
         )
-        expect((await run(registry.execute(undefined, input))).containerId).toBe(
-            'swarm'
-        )
+        expect(
+            (await run(registry.execute(undefined, input))).containerId
+        ).toBe('swarm')
         expect(swarm.executeRuntime).toHaveBeenCalledTimes(2)
         expect(docker.executeRuntime).not.toHaveBeenCalled()
     })

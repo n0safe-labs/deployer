@@ -36,6 +36,15 @@
 import { createRouterUtils, type ProcedureUtils } from '@orpc/tanstack-query'
 
 /**
+ * The empty context (`{}`) oRPC uses for procedures that declare none.
+ *
+ * `Record<string, never>` is NOT equivalent: it carries an index signature,
+ * which `MaybeOptionalOptions`' emptiness test reads as a non-empty option bag.
+ */
+// eslint-disable-next-line @typescript-eslint/no-generated-empty-object-type -- `{}` is the semantic; `Record<string, never>` changes the emptiness test
+type EmptyContext = Record<never, never>
+
+/**
  * Public surface of a single auto-generated procedure utility.
  *
  * oRPC v2 wraps the class in an internal `Public<T> = Pick<T, keyof T>` helper
@@ -43,8 +52,8 @@ import { createRouterUtils, type ProcedureUtils } from '@orpc/tanstack-query'
  * helpers can name their return type.
  */
 type ProcedureUtilsPublic<TInput, TOutput, TError> = Pick<
-    ProcedureUtils<Record<never, never>, TInput, TOutput, TError>,
-    keyof ProcedureUtils<Record<never, never>, TInput, TOutput, TError>
+    ProcedureUtils<EmptyContext, TInput, TOutput, TError>,
+    keyof ProcedureUtils<EmptyContext, TInput, TOutput, TError>
 >
 import {
     enhanceSingleEndpoint,
@@ -56,10 +65,9 @@ import type { Client } from '@orpc/client'
 import type { useQueryClient } from '@tanstack/react-query'
 import type { MutationOptions, QueryKey, DataTag } from '@tanstack/react-query'
 import type { z } from 'zod'
-type MaybeOptionalOptions<TOptions> =
-    Record<never, never> extends TOptions
-        ? [options?: TOptions]
-        : [options: TOptions]
+type MaybeOptionalOptions<TOptions> = EmptyContext extends TOptions
+    ? [options?: TOptions]
+    : [options: TOptions]
 
 // ============================================================================
 // ERROR HANDLING UTILITIES
@@ -591,14 +599,11 @@ export function custom<
 
     // Create ORPC Client-compatible function with optional Zod validation and map function
     // Client signature: (...rest: ClientRest<TContext, TInput>) => Promise<TOutput>
-    // For Record<never, never> context, this is: (input?: TInput, options?) => Promise<TOutput>
+    // For the empty (EmptyContext) context, this is: (input?: TInput, options?) => Promise<TOutput>
     // When map is provided, TOutput becomes TMappedOutput
-    const client: Client<
-        Record<never, never>,
-        TInput,
-        TMappedOutput,
-        TError
-    > = (...args: unknown[]) => {
+    const client: Client<EmptyContext, TInput, TMappedOutput, TError> = (
+        ...args: unknown[]
+    ) => {
         const input = args[0] as TInput
 
         // Validate with Zod if schema provided
@@ -987,15 +992,16 @@ export function defineInvalidations<
     const keys = getKeysRetrieval(record)
 
     // ─── Detect graph mode: check if any config function uses `invalidations` ──
-    const hasGraphRefs = Object.values(config).some(
-        (fn): fn is NonNullable<typeof fn> =>
-            typeof fn === 'function' && fn.toString().includes('invalidations')
-    )
+    const hasGraphRefs = Object.values(config).some((fn: unknown) => {
+        if (typeof fn !== 'function') return false
+        return fn.toString().includes('invalidations')
+    })
 
     // ─── Build reference graph (graph mode only) ─────────────────────────
     let refGraph: Record<string, Set<string>> | undefined
     if (hasGraphRefs) {
-        refGraph = {}
+        const graph: Record<string, Set<string>> = {}
+        refGraph = graph
 
         for (const mutationName in config) {
             const fn = config[mutationName]
@@ -1003,7 +1009,7 @@ export function defineInvalidations<
 
             const refDetector = buildInvalidationProxy<TRecord>(
                 (name: string) => {
-                    ;(refGraph![name] ??= new Set()).add(mutationName)
+                    ;(graph[name] ??= new Set()).add(mutationName)
                 }
             )
 
@@ -1076,7 +1082,9 @@ export function defineInvalidations<
             // ── Standard mode (backward compatible) ──
             callableConfig[key] = (input: unknown) => {
                 const dummyInvalidations = buildInvalidationProxy<TRecord>(
-                    () => {}
+                    () => {
+                        /* empty */
+                    }
                 )
                 return invalidationFn({
                     input: input as never,
@@ -1208,7 +1216,9 @@ export function wrapWithInvalidations<
             // Check if this is already a callable (1 param) or raw config (expects an object context)
             // A raw config destructures the first parameter (e.g., `({ input, keys })` or `({ invalidations, keys })`)
             const fnString = rawInvalidationFn.toString()
-            const isRawConfig = /^\s*\(\s*\{/.test(fnString.split('=>')[0]!)
+            const isRawConfig = /^\s*\(\s*\{/.test(
+                fnString.split('=>')[0] ?? ''
+            )
 
             // Create unified invalidation function that takes just input
             const invalidationFn = isRawConfig

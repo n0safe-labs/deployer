@@ -173,5 +173,5 @@ export function formatBytes(bytes: number): string {
         BYTE_UNITS.length - 1
     )
     const value = bytes / 1024 ** exponent
-    return `${exponent === 0 || value >= 100 ? value.toFixed(0) : value.toFixed(1)} ${BYTE_UNITS[exponent]}`
+    return `${exponent === 0 || value >= 100 ? value.toFixed(0) : value.toFixed(1)} ${BYTE_UNITS[exponent] ?? 'B'}`
 }

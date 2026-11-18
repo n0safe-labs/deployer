@@ -86,7 +86,9 @@ function world(
                             // same transaction; the fake runs the body synchronously.
                             Context.add(ProjectDb, {
                                 use: (fn: (db: unknown) => unknown) =>
-                                    Effect.promise(async () => fn({})),
+                                    Effect.promise(() =>
+                                        Promise.resolve(fn({}))
+                                    ),
                                 transaction: (effect: Effect.Effect<unknown>) =>
                                     effect,
                             } as never),
@@ -195,7 +197,9 @@ describe('ServiceNetworkService.provisionDnsRecord', () => {
                             // same transaction; the fake runs the body synchronously.
                             Context.add(ProjectDb, {
                                 use: (fn: (db: unknown) => unknown) =>
-                                    Effect.promise(async () => fn({})),
+                                    Effect.promise(() =>
+                                        Promise.resolve(fn({}))
+                                    ),
                                 transaction: (effect: Effect.Effect<unknown>) =>
                                     effect,
                             } as never),

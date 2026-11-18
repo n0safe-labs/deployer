@@ -423,8 +423,8 @@ describe('CloudflareTunnelService.deleteTunnel', () => {
             Promise.reject(new Error('permission denied'))
         )
 
-        await expect(run(service.deleteTunnel('p1', 'tunnel-1'))).rejects.toThrow(
-            'permission denied'
-        )
+        await expect(
+            run(service.deleteTunnel('p1', 'tunnel-1'))
+        ).rejects.toThrow('permission denied')
     })
 })

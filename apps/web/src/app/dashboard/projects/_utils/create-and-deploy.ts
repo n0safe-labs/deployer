@@ -1,14 +1,9 @@
-import { buildTriggerSource } from './trigger-source'
-
-import type {
-    DeploymentTriggerInput,
-    DeploymentTriggerSource,
-} from '@deployer/runtime-contracts/modules/deployment/crud'
+import type { DeploymentTriggerInput } from '@deployer/runtime-contracts/modules/deployment/crud'
 
 /**
- * The deployment trigger accepts these four environment names. The create
- * wizard has no environment step, so the first run goes to `production` — the
- * same default the manual trigger dialog uses.
+ * The create wizard has no environment step, so the first run goes to
+ * `production` — the same default the manual trigger dialog uses. The trigger
+ * accepts any project environment name (DEPLOY-007).
  */
 export const FIRST_DEPLOY_ENVIRONMENT = 'production'
 
@@ -17,20 +12,17 @@ type TriggerEnvironment = NonNullable<DeploymentTriggerInput['environment']>
 export interface FirstDeploymentRequest {
     serviceId: string
     environment: TriggerEnvironment
-    source: DeploymentTriggerSource
 }
 
 /**
  * The payload for the first deployment of a just-created service, or null when
  * the create call returned no id (nothing to deploy against).
  *
- * The trigger source comes from `buildTriggerSource` so the wizard and the
- * deployments page build the same source for the same provider.
+ * No `source`: since DEPLOY-002 the server resolves repository, builder, runner,
+ * port, health check and start command from the saved service row.
  */
 export function planFirstDeployment(input: {
     serviceId?: string | null
-    providerId?: string | null
-    providerConfig?: Record<string, unknown> | null
     environment?: TriggerEnvironment
 }): FirstDeploymentRequest | null {
     const serviceId = input.serviceId
@@ -38,7 +30,6 @@ export function planFirstDeployment(input: {
     return {
         serviceId,
         environment: input.environment ?? FIRST_DEPLOY_ENVIRONMENT,
-        source: buildTriggerSource(input.providerId, input.providerConfig),
     }
 }
 

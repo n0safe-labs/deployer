@@ -521,7 +521,14 @@ function ContinueButton({
             setLoginError(msg)
             setLoggingIn(false)
         }
-    }, [context.email, context.password, context.mode, destination])
+    }, [
+        context.mode,
+        context.email,
+        context.password,
+        destination,
+        signInWithEmail,
+        getErrorMessage,
+    ])
 
     return (
         <div className="flex flex-col gap-2">

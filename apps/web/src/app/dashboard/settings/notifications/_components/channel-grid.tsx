@@ -26,7 +26,10 @@ import {
     TableRow,
 } from '@n0safe-labs/ui/components/shadcn/table'
 
-import { NOTIFICATION_EVENTS, toggleEvent } from '@/domains/notifications/events'
+import {
+    NOTIFICATION_EVENTS,
+    toggleEvent,
+} from '@/domains/notifications/events'
 import {
     useDeleteNotificationChannel,
     useTestNotificationChannel,
@@ -179,7 +182,10 @@ export function ChannelGrid({ channels }: { channels: NotificationChannel[] }) {
                                                 checked={enabled}
                                                 disabled={update.isPending}
                                                 onCheckedChange={() => {
-                                                    setEvent(channel, event.type)
+                                                    setEvent(
+                                                        channel,
+                                                        event.type
+                                                    )
                                                 }}
                                             />
                                         </TableCell>
@@ -192,7 +198,9 @@ export function ChannelGrid({ channels }: { channels: NotificationChannel[] }) {
                                             variant="outline"
                                             aria-label={`Send test to ${channel.name}`}
                                             disabled={test.isPending}
-                                            onClick={() => void sendTest(channel)}
+                                            onClick={() =>
+                                                void sendTest(channel)
+                                            }
                                         >
                                             <Send className="size-4" />
                                         </Button>
@@ -245,8 +253,8 @@ export function ChannelGrid({ channels }: { channels: NotificationChannel[] }) {
                             Delete {deleting?.name}?
                         </AlertDialogTitle>
                         <AlertDialogDescription>
-                            Its delivery history goes with it. Events already sent
-                            cannot be recalled.
+                            Its delivery history goes with it. Events already
+                            sent cannot be recalled.
                         </AlertDialogDescription>
                     </AlertDialogHeader>
                     <AlertDialogFooter>

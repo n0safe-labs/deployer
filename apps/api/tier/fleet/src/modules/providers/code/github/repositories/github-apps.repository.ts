@@ -266,11 +266,12 @@ export class GithubAppsStoreImpl {
     }
 
     /**
-     * Find the platform service mapped to a repository source URL, the webhook-to-service bridge.
+     * Find every platform service mapped to a repository source URL, the webhook-to-service bridge.
      * Matches `providerConfig.sourceUrl` normalized (trimmed, lowercased, trailing slashes stripped).
-     * When `projectId` is given the scan is project-scoped.
+     * When `projectId` is given the scan is project-scoped. A repository may be linked to several
+     * services (a monorepo), so every match is returned.
      */
-    findServiceBySourceUrl(sourceUrl: string, projectId?: string) {
+    findServicesBySourceUrl(sourceUrl: string, projectId?: string) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
             return yield* database.use(async (db) => {
@@ -284,7 +285,7 @@ export class GithubAppsStoreImpl {
                           .from(services)
                           .where(eq(services.projectId, projectId))
                     : await db.select().from(services)
-                const match = rows.find((row) => {
+                return rows.filter((row) => {
                     const source = (
                         row.providerConfig as { sourceUrl?: string } | null
                     )?.sourceUrl
@@ -295,7 +296,6 @@ export class GithubAppsStoreImpl {
                             normalized
                     )
                 })
-                return match ?? null
             })
         })
     }

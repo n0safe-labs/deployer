@@ -110,12 +110,7 @@ function harness(
     }
 
     const agents = new NodeAgents.live(
-        new Map(
-            (options.agents ?? []).map((entry) => [
-                entry.nodeId,
-                { ...entry, freshLinks: entry.freshLinks ?? [] },
-            ])
-        )
+        new Map((options.agents ?? []).map((entry) => [entry.nodeId, entry]))
     )
     for (const nodeId of options.unreachable ?? []) {
         Effect.runSync(agents.markUnreachable(nodeId, 60_000))
@@ -142,7 +137,10 @@ function harness(
                     stunServers: options.stunServers ?? [],
                     relayForwarder: options.relayForwarder ?? false,
                 }),
-                Effect.provideService(RelayForwarder, new RelayForwarder.live()),
+                Effect.provideService(
+                    RelayForwarder,
+                    new RelayForwarder.live()
+                ),
                 Effect.provideService(RelayMetrics, new RelayMetrics.live()),
                 Effect.provideService(WireguardDriver, driver),
                 Effect.provideService(WireguardPaths, {
@@ -335,7 +333,7 @@ describe('WireguardTick', () => {
 
         await tick.run()
 
-        expect(tick.configs[0]).toContain(`Endpoint = ${PEER.endpoint ?? ''}`)
+        expect(tick.configs[0]).toContain(`Endpoint = ${PEER.endpoint}`)
         expect(tick.mtus).toEqual([undefined])
     })
 })

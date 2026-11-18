@@ -102,7 +102,6 @@ import {
     canDeployToEnvironment,
     isEnvironmentPaused,
 } from '../../_utils/environment-deployability'
-import { buildTriggerSource } from '../../_utils/trigger-source'
 import { deploymentDetailsHref } from '../../../deployments/_components/deployments-table'
 import { useProjectDetail } from '../_hooks/use-project-detail'
 import { useDeploymentFilters } from '../_hooks/use-project-filters'
@@ -114,12 +113,12 @@ import {
 } from '../../_utils/deployment-list'
 import { rollbackCandidatesFor } from './_utils/rollback-candidates'
 
-/** The manual-trigger form: a service and one of the environment names the API accepts. */
+/** The manual-trigger form: a service and one of the project's environments (DEPLOY-007). */
 const triggerSchema = z.object({
     serviceId: z.string().min(1, 'Select a service'),
-    // The deployment API accepts only these canonical targets (the
-    // `deployment_environment` enum), so the form offers exactly them.
-    environment: z.enum(['development', 'preview', 'production', 'staging']),
+    // Any project environment — custom names included. The API resolves the
+    // name (or slug/id) against the project and refuses an unknown one.
+    environment: z.string().trim().min(1, 'Select an environment'),
 })
 
 export function ProjectDeploymentsView() {
@@ -170,24 +169,31 @@ export function ProjectDeploymentsView() {
         }[]
     }, [environmentsData])
 
-    /** Environment pause state by name — deployments keep their legacy env name. */
+    /** Environment rows by NAME — the trigger stores and filters by the name. */
     const environmentsByName = useMemo(
         () => new Map(projectEnvironments.map((env) => [env.name, env])),
         [projectEnvironments]
     )
 
     /**
-     * The trigger contract accepts only the canonical deployment environments
-     * (`deployment_environment` enum), not a project's free-form environment
-     * names. Offer exactly those, reusing the project row for pause state when
-     * one exists.
+     * The trigger accepts any of the project's environments by name (DEPLOY-007),
+     * so offer exactly those — custom names included. The legacy built-ins are
+     * only a fallback while the environment list is not loaded.
      */
     const targetEnvironments = useMemo(
         () =>
-            DEPLOYMENT_ENVIRONMENT_VALUES.map(
-                (name) => environmentsByName.get(name) ?? { id: name, name }
-            ),
-        [environmentsByName]
+            projectEnvironments.length > 0
+                ? projectEnvironments
+                : DEPLOYMENT_ENVIRONMENT_VALUES.map((name) => ({
+                      id: name,
+                      name,
+                      // No row loaded yet: "no pause information", which never
+                      // blocks. The field is required on the fallback shape so
+                      // every union member stays assignable to
+                      // `EnvironmentDeployability` (weak-type detection).
+                      isActive: undefined,
+                  })),
+        [projectEnvironments]
     )
 
     // ── Service filter state (not URL-synced — derived per project) ──
@@ -260,15 +266,10 @@ export function ProjectDeploymentsView() {
                 toast.error(PAUSED_ENVIRONMENT.reason)
                 return
             }
-            const source = buildTriggerSource(
-                svc.providerId,
-                svc.providerConfig
-            )
             try {
                 await triggerDeployment.mutateAsync({
                     serviceId: parsed.data.serviceId,
                     environment: parsed.data.environment,
-                    source,
                 })
                 toast.success('Deployment triggered')
                 setTriggerOpen(false)
@@ -325,7 +326,9 @@ export function ProjectDeploymentsView() {
     // ── Rollback confirm ────────────────────────────────────────────
     const [rollbackOpen, setRollbackOpen] = useState(false)
     const [rollbackId, setRollbackId] = useState<string | null>(null)
-    const [rollbackTargetId, setRollbackTargetId] = useState<string | null>(null)
+    const [rollbackTargetId, setRollbackTargetId] = useState<string | null>(
+        null
+    )
 
     /**
      * Every earlier SUCCESSFUL run of the same service, newest first. The API needs an explicit target

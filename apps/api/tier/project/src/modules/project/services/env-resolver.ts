@@ -31,11 +31,7 @@ import type { ResolvedPreviewNode } from '@deployer/project-contracts/modules/se
  */
 
 export type EnvLayerName =
-    | 'project'
-    | 'dependency'
-    | 'environment'
-    | 'service'
-    | 'preview'
+    'project' | 'dependency' | 'environment' | 'service' | 'preview'
 
 /** Precedence order; also the order the response reports applied layers in. */
 export const ENV_LAYER_ORDER: readonly EnvLayerName[] = [
@@ -203,10 +199,7 @@ function hashEntries(
  * A secret or a computed dependency reference is `{ sync: false }` — the
  * manifest never carries it, and plan/apply never overwrite it.
  */
-function manifestOf(
-    value: string | null,
-    isSecret: boolean
-): ManifestEnvEntry {
+function manifestOf(value: string | null, isSecret: boolean): ManifestEnvEntry {
     return isSecret || value === null ? { sync: false } : value
 }
 
@@ -403,10 +396,7 @@ export function resolveEnvironmentGraph(
 
         const merged = mergeLayers({
             ...node.layers,
-            dependency: [
-                ...(node.layers.dependency ?? []),
-                ...linkLayer,
-            ],
+            dependency: [...(node.layers.dependency ?? []), ...linkLayer],
         })
 
         const entries: ResolvedEnvEntry[] = []

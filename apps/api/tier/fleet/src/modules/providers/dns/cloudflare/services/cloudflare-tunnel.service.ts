@@ -124,7 +124,10 @@ const fetchConnections = (
     client: Cloudflare,
     accountId: string,
     tunnelId: string
-): Effect.Effect<{ connections: TunnelConnectionShape[]; error: string | null }> =>
+): Effect.Effect<{
+    connections: TunnelConnectionShape[]
+    error: string | null
+}> =>
     attempt(() =>
         client.zeroTrust.tunnels.cloudflared.connections.get(tunnelId, {
             account_id: accountId,

@@ -108,9 +108,7 @@ describe('platform secret rotation across two agents', () => {
             const fleet = await Effect.runPromise(
                 local(a).node.fleetSecrets({})
             )
-            const platform = fleet.adoption.find(
-                (entry) => entry.id === 'platform'
-            )
+            const platform = fleet.adoption[0]
             expect(platform?.currentGeneration).toBe(2)
             expect(platform?.nodes.map((node) => node.status)).toEqual([
                 'current',
@@ -119,9 +117,7 @@ describe('platform secret rotation across two agents', () => {
             expect(fleet.nodes.every((node) => node.reachable)).toBe(true)
             expect(
                 fleet.nodes.flatMap(
-                    (node) =>
-                        node.secrets.find((s) => s.id === 'platform')
-                            ?.earlierGenerations ?? []
+                    (node) => node.secrets[0]?.earlierGenerations ?? []
                 )
             ).toEqual([1, 1])
         })

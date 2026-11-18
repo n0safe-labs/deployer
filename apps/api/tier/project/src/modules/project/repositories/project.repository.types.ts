@@ -36,7 +36,12 @@ export type ProjectCreateInput = Pick<ProjectRow, 'name' | 'ownerId'> & {
 export type ProjectUpdateInput = Partial<
     Pick<
         ProjectRow,
-        'name' | 'description' | 'baseDomain' | 'network' | 'settings' | 'metadata'
+        | 'name'
+        | 'description'
+        | 'baseDomain'
+        | 'network'
+        | 'settings'
+        | 'metadata'
     >
 >
 

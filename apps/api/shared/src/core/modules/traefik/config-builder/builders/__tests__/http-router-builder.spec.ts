@@ -192,7 +192,7 @@ describe('HttpRouterBuilder', () => {
                 .build()
 
             expect(
-                typeof config.tls === 'object' && config.tls?.certResolver
+                typeof config.tls === 'object' && config.tls.certResolver
             ).toBe('letsencrypt')
         })
 

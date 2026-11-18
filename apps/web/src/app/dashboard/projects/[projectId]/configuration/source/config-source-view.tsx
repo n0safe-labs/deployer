@@ -197,9 +197,8 @@ export function DashboardProjectConfigurationSourceView() {
                         Configuration source
                     </h2>
                     <p className="text-muted-foreground text-sm">
-                        {status.remoteUrl
-                            ? status.remoteUrl
-                            : 'No config-repository remote is configured.'}
+                        {status.remoteUrl ??
+                            'No config-repository remote is configured.'}
                     </p>
                     <p className="flex flex-wrap items-center gap-2 text-sm">
                         {status.dirty ? (
@@ -209,9 +208,8 @@ export function DashboardProjectConfigurationSourceView() {
                         ) : null}
                         {liveRevision ? (
                             <span className="text-muted-foreground">
-                                Live at{' '}
-                                <CommitSha sha={liveRevision.commit} /> ·{' '}
-                                {liveRevision.operation} by{' '}
+                                Live at <CommitSha sha={liveRevision.commit} />{' '}
+                                · {liveRevision.operation} by{' '}
                                 {liveRevision.appliedBy ?? 'unknown'} ·{' '}
                                 {formatCommitTime(liveRevision.appliedAt)}
                             </span>
@@ -502,10 +500,10 @@ function describeTrustPolicy(policy: {
     if (policy.allowUntrusted) return 'open (untrusted allowed)'
     const parts = [
         policy.trustedSigners.length > 0
-            ? `${policy.trustedSigners.length} trusted signer(s)`
+            ? `${String(policy.trustedSigners.length)} trusted signer(s)`
             : null,
         policy.trustedAuthors.length > 0
-            ? `${policy.trustedAuthors.length} trusted author(s)`
+            ? `${String(policy.trustedAuthors.length)} trusted author(s)`
             : null,
     ].filter((part): part is string => part !== null)
     return parts.length > 0 ? parts.join(' · ') : 'nothing is trusted'
@@ -592,7 +590,10 @@ function PreviewNodes({ plan }: { plan: ConfigRepoProjectPlan }) {
             </p>
             <ul className="space-y-1 text-xs">
                 {roots.map((root) => (
-                    <li key={root.service} className="rounded-md border px-3 py-2">
+                    <li
+                        key={root.service}
+                        className="rounded-md border px-3 py-2"
+                    >
                         <span className="font-mono">{root.service}</span>
                         <ul className="text-muted-foreground mt-1 space-y-0.5">
                             {root.nodes.map((node) => (
@@ -607,9 +608,7 @@ function PreviewNodes({ plan }: { plan: ConfigRepoProjectPlan }) {
                                         {node.service}
                                     </span>
                                     {node.targetEnvironment ? (
-                                        <span>
-                                            → {node.targetEnvironment}
-                                        </span>
+                                        <span>→ {node.targetEnvironment}</span>
                                     ) : null}
                                 </li>
                             ))}
@@ -667,7 +666,7 @@ function RevisionHistory({
                         className="hover:bg-muted/50 aria-pressed:bg-muted flex w-full flex-wrap items-center justify-between gap-2 px-1 py-2 text-left"
                     >
                         <span className="min-w-0 space-y-0.5">
-                            <span className="block truncate text-sm font-mono">
+                            <span className="block truncate font-mono text-sm">
                                 {revision.commit.slice(0, 7)}
                                 {revision.rollbackOf ? (
                                     <span className="text-muted-foreground">
@@ -717,9 +716,12 @@ function OperationResultBanner({ last }: { last: ResultBanner }) {
                     : ''}
                 {result.projects.length === 0
                     ? 'No project needed a write.'
-                    : `${result.projects.reduce(
-                          (total, project) => total + project.applied.length,
-                          0
+                    : `${String(
+                          result.projects.reduce(
+                              (total, project) =>
+                                  total + project.applied.length,
+                              0
+                          )
                       )} change(s) written.`}
                 {last.kind === 'rollback'
                     ? ` Rolled back to ${last.result.rolledBackTo.slice(0, 7)}.`

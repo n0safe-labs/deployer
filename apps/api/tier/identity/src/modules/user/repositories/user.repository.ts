@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 
-import { and, asc, count, desc, eq, isNull, or, sql } from 'drizzle-orm'
+import { and, count, desc, eq, isNull, or, sql } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import {
@@ -10,25 +10,22 @@ import {
     user,
 } from '@deployer/nest-schema/global/identity/auth'
 import { authzEpoch } from '@deployer/nest-schema/global/identity/index'
+import type { UserListInput } from '@deployer/identity-contracts/modules/user/list'
+import {
+    buildFilterCondition,
+    listBuilder,
+    type FilterResolvers,
+} from '@deployer/shared/core/utils/drizzle-filter.utils'
 
 import { DatabasePort } from '@identity/core/database/database.port'
 
 import { userRules } from '../domain/user.rules'
 import { UserRepositoryFailure } from '../user.failures'
 
-import {
-    buildWhere,
-    ownerRemovalRefusal,
-    toUser,
-    USER_SORT_COLUMNS,
-} from './user.repository.sql'
+import { ownerRemovalRefusal, toUser } from './user.repository.sql'
 import { attempt } from './user.repository.utils'
 
-import type {
-    UserFilter,
-    UserListFilter,
-    UserPage,
-} from './user.repository.types'
+import type { UserPage } from './user.repository.types'
 import type {
     NewUser,
     SelfExportData,
@@ -36,6 +33,20 @@ import type {
     UserPatch,
     UserSessionRow,
 } from '../domain/user.types'
+
+/** The contract filter, as the list/count procedures validate it. */
+type UserFilter = NonNullable<UserListInput['filter']>
+
+/** Exhaustive over the user contract's filters: a new one breaks the build. */
+const USER_FILTERS: FilterResolvers<UserFilter> = {
+    id: user.id,
+    email: user.email,
+    name: user.name,
+    emailVerified: user.emailVerified,
+    role: user.role,
+    banned: user.banned,
+    createdAt: user.createdAt,
+}
 
 /** The repository contract, declared BEFORE the implementation. */
 export type UserRepositoryShape = {
@@ -50,7 +61,7 @@ export type UserRepositoryShape = {
         excludingId?: string
     ) => Effect.Effect<boolean, UserRepositoryFailure, DatabasePort>
     readonly list: (
-        filter: UserListFilter
+        query: UserListInput
     ) => Effect.Effect<UserPage, UserRepositoryFailure, DatabasePort>
     readonly count: (
         filter: UserFilter
@@ -282,31 +293,32 @@ export class UserRepository extends Context.Service<
             })
         }
 
-        list(filter: UserListFilter): ReturnType<UserRepositoryShape['list']> {
+        list(query: UserListInput): ReturnType<UserRepositoryShape['list']> {
             return Effect.gen(function* () {
                 const { db } = yield* DatabasePort
                 return yield* attempt(async () => {
-                    const where = buildWhere(filter)
-                    const column = USER_SORT_COLUMNS[filter.sortField]
-                    const order =
-                        filter.sortDirection === 'asc'
-                            ? asc(column)
-                            : desc(column)
-
-                    const [rows, total] = await Promise.all([
-                        db
-                            .select()
-                            .from(user)
-                            .where(where)
-                            .orderBy(order)
-                            .limit(filter.limit)
-                            .offset(filter.offset),
-                        db.select({ value: count() }).from(user).where(where),
-                    ])
+                    const result = await listBuilder(query.filter)
+                        .filter(USER_FILTERS)
+                        .order(
+                            query.sortBy,
+                            query.sortDirection,
+                            {
+                                createdAt: user.createdAt,
+                                name: user.name,
+                                email: user.email,
+                                updatedAt: user.updatedAt,
+                            },
+                            user.createdAt
+                        )
+                        .pagination({
+                            limit: query.limit,
+                            offset: query.offset,
+                        })
+                        .execute(db, user)
 
                     return {
-                        data: rows.map(toUser),
-                        total: total[0]?.value ?? 0,
+                        data: result.data.map(toUser),
+                        total: result.meta.total,
                     }
                 })
             })
@@ -319,7 +331,7 @@ export class UserRepository extends Context.Service<
                     const rows = await db
                         .select({ value: count() })
                         .from(user)
-                        .where(buildWhere(filter))
+                        .where(buildFilterCondition(filter, USER_FILTERS))
                     return rows[0]?.value ?? 0
                 })
             })

@@ -178,10 +178,7 @@ describe('NodeState', () => {
 
         const inventory = await node.run(new NodeState.live().secrets())
 
-        expect(
-            inventory.secrets.find((entry) => entry.id === 'platform')
-                ?.fingerprint
-        ).toMatch(/^[0-9a-f]{12}$/)
+        expect(inventory.secrets[0]?.fingerprint).toMatch(/^[0-9a-f]{12}$/)
         expect(JSON.stringify(inventory)).not.toContain('platform-value')
     })
 

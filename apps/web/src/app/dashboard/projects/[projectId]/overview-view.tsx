@@ -103,11 +103,7 @@ export function DashboardProjectOverviewView() {
 
     if (projectQuery.isLoading)
         return (
-            <PageSkeleton
-                label="Loading project"
-                blocks={1}
-                header={false}
-            />
+            <PageSkeleton label="Loading project" blocks={1} header={false} />
         )
 
     const firstError =

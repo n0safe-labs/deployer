@@ -18,7 +18,10 @@ import type {
     SwarmDataUnmountBodyInput,
 } from '@deployer/runtime-contracts'
 
-import { RuntimeInvalid, RuntimeNotFound } from '../../../../core/runtime.errors'
+import {
+    RuntimeInvalid,
+    RuntimeNotFound,
+} from '../../../../core/runtime.errors'
 
 /** A `Secrets`/`Configs` entry as the engine returns it (only the fields we read). */
 type MountedRef = { name?: unknown; id?: unknown }
@@ -52,17 +55,21 @@ export function nextSwarmDataName(
 
 /** The mounted references of one kind in a service spec, defensive about shape. */
 function readMountedRefs(spec: unknown, kind: SwarmDataKind): MountedRef[] {
-    const containerSpec = record(record(record(spec)?.TaskTemplate)?.ContainerSpec)
+    const containerSpec = record(
+        record(record(spec)?.TaskTemplate)?.ContainerSpec
+    )
     const refs = containerSpec?.[kind === 'secret' ? 'Secrets' : 'Configs']
     if (!Array.isArray(refs)) return []
-    return refs.filter(
-        (ref): ref is Record<string, unknown> =>
-            typeof ref === 'object' && ref !== null
-    ).map((ref) =>
-        kind === 'secret'
-            ? { name: ref.SecretName, id: ref.SecretID }
-            : { name: ref.ConfigName, id: ref.ConfigID }
-    )
+    return refs
+        .filter(
+            (ref): ref is Record<string, unknown> =>
+                typeof ref === 'object' && ref !== null
+        )
+        .map((ref) =>
+            kind === 'secret'
+                ? { name: ref.SecretName, id: ref.SecretID }
+                : { name: ref.ConfigName, id: ref.ConfigID }
+        )
 }
 
 function record(value: unknown): Record<string, unknown> | undefined {
@@ -370,15 +377,11 @@ function writeMount(
         : []
 
     const withoutTarget = refs.filter(
-        (ref) =>
-            nameOf(readRef(ref, input.kind)) !== input.name
+        (ref) => nameOf(readRef(ref, input.kind)) !== input.name
     )
     const next =
         mode === 'mount'
-            ? [
-                  ...withoutTarget,
-                  buildRef(input as SwarmDataMountBodyInput),
-              ]
+            ? [...withoutTarget, buildRef(input as SwarmDataMountBodyInput)]
             : withoutTarget
 
     return {
@@ -390,9 +393,7 @@ function writeMount(
             },
         },
         mounted: next
-            .map((ref: unknown) =>
-                nameOf(readRef(ref, input.kind))
-            )
+            .map((ref: unknown) => nameOf(readRef(ref, input.kind)))
             .filter((name): name is string => name !== undefined),
     }
 }

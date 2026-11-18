@@ -67,7 +67,7 @@ describe('service worker', () => {
         const onMessage = listeners.get('message')
 
         expect(onMessage).toBeTypeOf('function')
-        await onMessage?.({ data: { type: 'SKIP_WAITING' } })
+        onMessage?.({ data: { type: 'SKIP_WAITING' } })
 
         expect(workerSelf.skipWaiting).toHaveBeenCalledTimes(1)
     })
@@ -76,8 +76,8 @@ describe('service worker', () => {
         const { workerSelf, listeners } = await loadWorker(MANIFEST)
         const onMessage = listeners.get('message')
 
-        await onMessage?.({ data: { type: 'PING' } })
-        await onMessage?.({ data: null })
+        onMessage?.({ data: { type: 'PING' } })
+        onMessage?.({ data: null })
 
         expect(workerSelf.skipWaiting).not.toHaveBeenCalled()
     })

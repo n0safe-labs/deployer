@@ -35,24 +35,24 @@ bunx playwright test -c apps/web/src/e2e/playwright/playwright.config.ts --proje
 
 Variables:
 
-| Variable | Meaning | Default |
-| --- | --- | --- |
-| `E2E_BASE_URL` | the dashboard | `http://localhost:3000` |
-| `E2E_API_URL` | the BFF (`/openapi.json` must answer) | `http://localhost:3005` |
-| `E2E_ADMIN_EMAIL` / `E2E_ADMIN_PASSWORD` | the admin the wizard created | — (specs skip without) |
-| `E2E_HOST_ADDRESS` | address containers use to reach published host ports | `172.17.0.1` |
-| `E2E_DNS_SERVER` | enables J3's verification step (see below) | unset |
-| `E2E_VIEWER_EMAIL` / `E2E_VIEWER_PASSWORD` | enables J5's non-admin token check | unset |
-| `E2E_SECOND_NODE` | enables J5's add/drain steps | unset |
-| `E2E_RUN_INSTALLER=1` | enables J1 (clean VM/DinD only) | unset |
-| `E2E_SKIP_SUPPORT=1` | use support services you started yourself | unset |
+| Variable                                   | Meaning                                              | Default                 |
+| ------------------------------------------ | ---------------------------------------------------- | ----------------------- |
+| `E2E_BASE_URL`                             | the dashboard                                        | `http://localhost:3000` |
+| `E2E_API_URL`                              | the BFF (`/openapi.json` must answer)                | `http://localhost:3005` |
+| `E2E_ADMIN_EMAIL` / `E2E_ADMIN_PASSWORD`   | the admin the wizard created                         | — (specs skip without)  |
+| `E2E_HOST_ADDRESS`                         | address containers use to reach published host ports | `172.17.0.1`            |
+| `E2E_DNS_SERVER`                           | enables J3's verification step (see below)           | unset                   |
+| `E2E_VIEWER_EMAIL` / `E2E_VIEWER_PASSWORD` | enables J5's non-admin token check                   | unset                   |
+| `E2E_SECOND_NODE`                          | enables J5's add/drain steps                         | unset                   |
+| `E2E_RUN_INSTALLER=1`                      | enables J1 (clean VM/DinD only)                      | unset                   |
+| `E2E_SKIP_SUPPORT=1`                       | use support services you started yourself            | unset                   |
 
 CI grouping (`JRN-002`):
 
-| Tier | Projects |
-| --- | --- |
-| `@pr` | `j2`, `j3`, `j4`, `j6`, `smoke`, `web` |
-| nightly | `j1`, `j5` |
+| Tier    | Projects                               |
+| ------- | -------------------------------------- |
+| `@pr`   | `j2`, `j3`, `j4`, `j6`, `smoke`, `web` |
+| nightly | `j1`, `j5`                             |
 
 ## Support services (real, not mocks)
 
@@ -93,14 +93,14 @@ instead of a bare 404.
 These are asserted as `test.skip(...)` with the reason inline, so the report
 below is the current truth rather than a checklist of intentions.
 
-| Journey | Step | Blocked by |
-| --- | --- | --- |
-| J1 | installer run, claim token, one-admin restart | needs a clean VM/DinD; another stack owns `:80` |
-| J2 | push deploy, PR previews, webhook signature/dedupe | `JRN-042`: the GitHub webhook needs a registered GitHub App (reachable public URL); Gitea is not a provider |
-| J3 | TXT verification, HTTPS/ACME | the verifier's resolver is Docker's embedded one and the product exposes no override; cert table + lane ACME (`NET-028/029`) not wired |
-| J4 | metrics history, viewer shell 403 | `OBS-045` (no history procedure), `SEC-003`/`JRN-016` (exec is `requireAuth()` only) |
-| J5 | add/drain/remove/replace a node | single Docker host; needs `E2E_SECOND_NODE` (VM or mesh-6 profile) |
-| J6 | production approval gate, live session revocation | `DEPLOY-009` (no project approval setting), `AUTH-013` (no session revocation) |
+| Journey | Step                                               | Blocked by                                                                                                                             |
+| ------- | -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| J1      | installer run, claim token, one-admin restart      | needs a clean VM/DinD; another stack owns `:80`                                                                                        |
+| J2      | push deploy, PR previews, webhook signature/dedupe | `JRN-042`: the GitHub webhook needs a registered GitHub App (reachable public URL); Gitea is not a provider                            |
+| J3      | TXT verification, HTTPS/ACME                       | the verifier's resolver is Docker's embedded one and the product exposes no override; cert table + lane ACME (`NET-028/029`) not wired |
+| J4      | metrics history, viewer shell 403                  | `OBS-045` (no history procedure), `SEC-003`/`JRN-016` (exec is `requireAuth()` only)                                                   |
+| J5      | add/drain/remove/replace a node                    | single Docker host; needs `E2E_SECOND_NODE` (VM or mesh-6 profile)                                                                     |
+| J6      | production approval gate, live session revocation  | `DEPLOY-009` (no project approval setting), `AUTH-013` (no session revocation)                                                         |
 
 ## Rules (from JRN-001)
 

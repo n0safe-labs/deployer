@@ -9,10 +9,11 @@ order: 5
 Auth is not global. The `ORPCGlobalContext` only has `request`. Routes that need auth explicitly opt in via `.use()`.
 
 <DocCallout title="Migrated" tone="info">
-    The old form — `implement(contract)`, a controller constructor holding services, and a
-    promise-returning `.handler()` — is gone. A controller has no constructor: it builds the
-    procedure with `procedure(...)` from `@deployer/nest-effect` and `yield*`s the services it
-    needs inside `.effect()`. See [Effect Procedures](/docs/effect/procedures).
+    The old form — `implement(contract)`, a controller constructor holding
+    services, and a promise-returning `.handler()` — is gone. A controller has
+    no constructor: it builds the procedure with `procedure(...)` from
+    `@deployer/nest-effect` and `yield*`s the services it needs inside
+    `.effect()`. See [Effect Procedures](/docs/effect/procedures).
 </DocCallout>
 
 ---
@@ -186,10 +187,10 @@ Each middleware can:
 
 ## Available Middleware Functions
 
-| Function                             | Source                                      | Context Input                   | Effect                                   |
-| ------------------------------------ | ------------------------------------------- | ------------------------------- | ---------------------------------------- |
-| `publicAccess()`                     | `core/modules/auth/orpc/middlewares.ts`     | `{ request }`                   | Allows anonymous reads of `context.auth` |
-| `requireAuth()`                      | `core/modules/auth/orpc/middlewares.ts`     | `{ request }`                   | Resolves the session, grants `CurrentActor`, refuses anonymous callers |
-| `requireSystemActor(audience)`       | `core/modules/auth/orpc/middlewares.ts`     | `{ request }`                   | Verifies a signed system-actor claim, grants `context.systemActor` |
-| `requirePlatformRole(roles)`         | `core/modules/auth/orpc/middlewares.ts`     | `ORPCAuthContextWithAuthOnly<true>` | Throws `FORBIDDEN` if wrong role      |
-| `accessRequired(capability)`         | `@deployer/nest-effect`                     | `ORPCAuthContextWithAuthOnly<true>` | Throws when the permission is missing |
+| Function                       | Source                                  | Context Input                       | Effect                                                                 |
+| ------------------------------ | --------------------------------------- | ----------------------------------- | ---------------------------------------------------------------------- |
+| `publicAccess()`               | `core/modules/auth/orpc/middlewares.ts` | `{ request }`                       | Allows anonymous reads of `context.auth`                               |
+| `requireAuth()`                | `core/modules/auth/orpc/middlewares.ts` | `{ request }`                       | Resolves the session, grants `CurrentActor`, refuses anonymous callers |
+| `requireSystemActor(audience)` | `core/modules/auth/orpc/middlewares.ts` | `{ request }`                       | Verifies a signed system-actor claim, grants `context.systemActor`     |
+| `requirePlatformRole(roles)`   | `core/modules/auth/orpc/middlewares.ts` | `ORPCAuthContextWithAuthOnly<true>` | Throws `FORBIDDEN` if wrong role                                       |
+| `accessRequired(capability)`   | `@deployer/nest-effect`                 | `ORPCAuthContextWithAuthOnly<true>` | Throws when the permission is missing                                  |

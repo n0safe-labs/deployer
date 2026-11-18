@@ -21,6 +21,7 @@ import { attempt } from '../../../core/effects'
 import { DeploymentRepositoryPort } from '../deployment.ports'
 
 import {
+    logRetentionCutoff,
     retentionLimit,
     selectDeploymentsToPrune,
     type DeploymentRetentionConfig,
@@ -77,9 +78,24 @@ export class DeploymentRetentionService extends Context.Service<
                     const config =
                         target.deploymentRetention as DeploymentRetentionConfig | null
                     const limit = retentionLimit(config)
-                    if (limit === 0) continue
 
                     yield* Effect.gen(function* () {
+                        // DEPLOY-055: log history expires on the project's `autoCleanupDays` even
+                        // when the service opted out of deployment pruning — keeping a run for
+                        // rollback is not keeping every line it printed.
+                        const prunedLogs = yield* attempt(() =>
+                            repository.value.pruneLogsOlderThan(
+                                target.id,
+                                logRetentionCutoff(target.projectSettings)
+                            )
+                        )
+                        if (prunedLogs > 0) {
+                            yield* Effect.logInfo(
+                                `Retention: pruned ${String(prunedLogs)} old log row(s) for service ${target.id}`
+                            )
+                        }
+                        if (limit === 0) return
+
                         const candidates = yield* attempt(() =>
                             repository.value.findRetentionCandidates(target.id)
                         )
@@ -89,7 +105,9 @@ export class DeploymentRetentionService extends Context.Service<
                         )
 
                         for (const candidate of prunable) {
-                            yield* attempt(() => repository.value.delete(candidate.id))
+                            yield* attempt(() =>
+                                repository.value.delete(candidate.id)
+                            )
                             if (
                                 config?.keepArtifacts === false &&
                                 candidate.containerImage

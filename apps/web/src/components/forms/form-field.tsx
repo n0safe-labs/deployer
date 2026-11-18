@@ -74,7 +74,9 @@ export function FormField({
                 ) : null}
             </FieldLabel>
             {control}
-            {help ? <FieldDescription id={helpId}>{help}</FieldDescription> : null}
+            {help ? (
+                <FieldDescription id={helpId}>{help}</FieldDescription>
+            ) : null}
             {error ? <FieldError id={errorId}>{error}</FieldError> : null}
         </Field>
     )

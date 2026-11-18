@@ -48,11 +48,16 @@ const JOIN_PAYLOAD = {
 function makeStore(initial: Partial<NodeConfigRow> | null = null) {
     let row: NodeConfigRow | null =
         initial === null ? null : ({ ...initial } as NodeConfigRow)
-    const upsert = vi.fn((data: Parameters<LocalNodeConfig['Service']['upsert']>[0]) => {
-        row = { ...(row ?? ({} as NodeConfigRow)), ...data }
-        return Effect.succeed(row)
-    })
-    const store = { find: () => Effect.succeed(row), upsert } as unknown as LocalNodeConfig['Service']
+    const upsert = vi.fn(
+        (data: Parameters<LocalNodeConfig['Service']['upsert']>[0]) => {
+            row = { ...(row ?? ({} as NodeConfigRow)), ...data }
+            return Effect.succeed(row)
+        }
+    )
+    const store = {
+        find: () => Effect.succeed(row),
+        upsert,
+    } as unknown as LocalNodeConfig['Service']
     return Object.assign(store, { upsert, row: () => row })
 }
 
@@ -74,9 +79,7 @@ function makeNode(options: {
         SETUP_MODE: options.mode,
         // Dev: compose owns the API at a fixed address; the handover's backend is
         // that address. Prod derives it from the tier's service name instead.
-        ...(options.mode === 'dev'
-            ? { SETUP_API_URL: 'http://bff:3005' }
-            : {}),
+        ...(options.mode === 'dev' ? { SETUP_API_URL: 'http://bff:3005' } : {}),
         ...options.env,
     })
     const phases = new SetupPhase.live()
@@ -99,7 +102,11 @@ function makeNode(options: {
             )(mode)
         },
     } as unknown as SwarmBootstrapService['Service']
-    const cluster = new ClusterOrchestratorService.live(swarm, phases, orchestration)
+    const cluster = new ClusterOrchestratorService.live(
+        swarm,
+        phases,
+        orchestration
+    )
 
     const gate = new SetupGateService.live(
         phases,

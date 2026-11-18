@@ -64,9 +64,7 @@ export const unresolvedEnvVariableSchema = z.object({
     reason: z.enum(['absent', 'empty', 'unresolved_reference']),
     detail: z.string().nullable(),
 })
-export type UnresolvedEnvVariable = z.infer<
-    typeof unresolvedEnvVariableSchema
->
+export type UnresolvedEnvVariable = z.infer<typeof unresolvedEnvVariableSchema>
 
 export const resolvedEnvironmentSchema = z.object({
     environmentId: z.uuid(),
@@ -110,7 +108,7 @@ export const environmentVariableInputSchema = z
         // value, and an empty secret would be stored (and read back) unmasked.
         if (variable.value === MASKED_ENV_VALUE) {
             ctx.addIssue({
-                code: z.ZodIssueCode.custom,
+                code: 'custom',
                 path: ['value'],
                 message:
                     'a secret cannot be the mask sentinel; send null to keep the stored value',
@@ -118,7 +116,7 @@ export const environmentVariableInputSchema = z
         }
         if (variable.value === '') {
             ctx.addIssue({
-                code: z.ZodIssueCode.custom,
+                code: 'custom',
                 path: ['value'],
                 message:
                     'a secret cannot be empty; send a value, or null to keep the stored one',

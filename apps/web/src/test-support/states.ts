@@ -150,12 +150,22 @@ export function describePageStates(name: string, spec: PageStatesSpec): void {
         }
 
         const boundary = spec.statesHandledByBoundary
-        const mountable = (state: Scenario, title: string, fn: () => Promise<void>) => {
-            if (boundary === undefined) return testFor(state)(title, fn)
+        const mountable = (
+            state: Scenario,
+            title: string,
+            fn: () => Promise<void>
+        ) => {
+            if (boundary === undefined) {
+                testFor(state)(title, fn)
+                return
+            }
             it.skip(`${title} [boundary: ${boundary}]`, fn)
         }
 
-        mountable('loading', 'loading: renders a skeleton or labelled loading region', async () => {
+        mountable(
+            'loading',
+            'loading: renders a skeleton or labelled loading region',
+            async () => {
                 arrange(spec, 'loading')
                 const { container } = await mount(spec)
                 if (spec.skipLoading === undefined)
@@ -165,7 +175,10 @@ export function describePageStates(name: string, spec: PageStatesSpec): void {
             }
         )
 
-        mountable('error', 'error: shows a readable message and a Retry control that refetches', async () => {
+        mountable(
+            'error',
+            'error: shows a readable message and a Retry control that refetches',
+            async () => {
                 arrange(spec, 'error')
                 const { container } = await mount(spec)
                 spec.checks?.error?.(container)

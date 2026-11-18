@@ -18,7 +18,9 @@ import type { Permission } from '../authz'
 const platform = { kind: 'platform' } as const
 const projectA = { kind: 'project', id: 'a' } as const
 
-const facts = (overrides: Partial<Parameters<typeof evaluate>[0]['facts']> = {}) => ({
+const facts = (
+    overrides: Partial<Parameters<typeof evaluate>[0]['facts']> = {}
+) => ({
     actorId: 'u1',
     ownerId: null,
     environmentKind: null,
@@ -252,9 +254,9 @@ describe('assertGrantable (SEC-054)', () => {
             })
         ).toMatchObject({ code: 'reserved-role' })
 
-        expect(
-            assertGrantable({ grantor, request })
-        ).toMatchObject({ code: 'reserved-role' })
+        expect(assertGrantable({ grantor, request })).toMatchObject({
+            code: 'reserved-role',
+        })
 
         // The root role is the one role that may grant itself; equality is allowed only there.
         expect(
@@ -311,7 +313,10 @@ describe('PermissionResolver (SEC-055)', () => {
         epoch: 7,
         roles: [
             { name: 'viewer', permissions: ['service:read'] },
-            { name: 'deployer', permissions: ['service:read', 'service:deploy'] },
+            {
+                name: 'deployer',
+                permissions: ['service:read', 'service:deploy'],
+            },
         ],
         grants: [
             {
@@ -344,7 +349,10 @@ describe('PermissionResolver (SEC-055)', () => {
 
         const capabilities = await resolver.capabilities(request)
         expect([...capabilities]).toEqual(['service:deploy'])
-        expect((await resolver.decide({ ...request, permission: 'service:read' })).allowed).toBe(false)
+        expect(
+            (await resolver.decide({ ...request, permission: 'service:read' }))
+                .allowed
+        ).toBe(false)
 
         await resolver.capabilities(request)
         expect(read).toHaveBeenCalledTimes(1)
@@ -356,9 +364,9 @@ describe('PermissionResolver (SEC-055)', () => {
             { read: async () => Promise.reject(new Error('db down')) },
             { ttlMs: 0 }
         )
-        await expect(
-            resolver.capabilities(request)
-        ).rejects.toBeInstanceOf(AuthzUnavailableError)
+        await expect(resolver.capabilities(request)).rejects.toBeInstanceOf(
+            AuthzUnavailableError
+        )
         await expect(
             resolver.decide({ ...request, permission: 'service:deploy' })
         ).rejects.toBeInstanceOf(AuthzUnavailableError)
@@ -377,7 +385,9 @@ describe('PermissionResolver (SEC-055)', () => {
     })
 
     it('uses the per-request memo instead of recomputing', async () => {
-        const resolver = new PermissionResolver({ read: () => Promise.resolve(snapshot) })
+        const resolver = new PermissionResolver({
+            read: () => Promise.resolve(snapshot),
+        })
         const memo = new Map<string, readonly Permission[]>()
         await resolver.capabilities({ ...request, memo })
         await resolver.capabilities({ ...request, memo })
@@ -442,8 +452,12 @@ describe('ResourceResolver (SEC-056)', () => {
     })
 
     it('matches a node selector against labels', () => {
-        expect(matchesNodeSelector({ region: 'eu' }, { region: 'eu' })).toBe(true)
-        expect(matchesNodeSelector({ region: 'eu' }, { region: 'us' })).toBe(false)
+        expect(matchesNodeSelector({ region: 'eu' }, { region: 'eu' })).toBe(
+            true
+        )
+        expect(matchesNodeSelector({ region: 'eu' }, { region: 'us' })).toBe(
+            false
+        )
         expect(matchesNodeSelector(undefined, {})).toBe(true)
     })
 })

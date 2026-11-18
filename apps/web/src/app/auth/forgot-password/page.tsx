@@ -49,9 +49,7 @@ function ForgotPasswordPage() {
             }
             setSent(true)
         } catch (error) {
-            toast.error(
-                getErrorMessage(error, 'The request could not be sent')
-            )
+            toast.error(getErrorMessage(error, 'The request could not be sent'))
         } finally {
             setBusy(false)
         }

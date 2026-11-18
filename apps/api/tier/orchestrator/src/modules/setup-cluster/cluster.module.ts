@@ -25,7 +25,6 @@ import {
     type SwarmParticipationDefaults,
 } from '@deployer/swarm'
 
-
 import { SetupHealthModule } from '@/modules/setup-health/setup-health.module'
 import { SetupPhase } from '@/modules/setup-health/setup-phase.service'
 import { SetupProgressModule } from '@/modules/setup-progress/progress.module'
@@ -163,7 +162,9 @@ export class SetupClusterModule extends createModuleContext({
         {
             provide: SwarmBootstrapService,
             useFactory: (
-                ...deps: ConstructorParameters<typeof SwarmBootstrapService.live>
+                ...deps: ConstructorParameters<
+                    typeof SwarmBootstrapService.live
+                >
             ) => new SwarmBootstrapService.live(...deps),
             inject: [
                 SwarmCluster,

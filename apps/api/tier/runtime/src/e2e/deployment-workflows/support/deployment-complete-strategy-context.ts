@@ -3,12 +3,21 @@ import { randomUUID } from 'node:crypto'
 import { user } from '@deployer/nest-schema/global/identity/auth'
 import { services } from '@deployer/nest-schema/global/project/deployment'
 import { projects } from '@deployer/nest-schema/global/project/deployment'
+import { environments } from '@deployer/nest-schema/global/project/environment'
 import {
     GlobalDatabaseService,
     type GlobalDatabaseServiceShape,
 } from '@deployer/shared/core/modules/database/services/global-database.service'
 
 import { type SharedApiRuntimeContext } from '@/e2e/runtime'
+
+/** The four environments every project starts with (PROJ-060), as names. */
+const DEFAULT_ENVIRONMENT_NAMES = [
+    'production',
+    'staging',
+    'preview',
+    'development',
+] as const
 
 /**
  * Fixtures for the deployment workflow suite.
@@ -58,6 +67,23 @@ export class DeploymentFixtures {
             })
             .returning()
         if (created === undefined) throw new Error('failed to seed a project')
+
+        // DEPLOY-007: a trigger resolves its environment against the project, so the
+        // fixture seeds the same four environments a real project starts with. Without
+        // them `deployment.triggerDeployment` refuses the request as an unknown env.
+        await this.database.db.insert(environments).values(
+            DEFAULT_ENVIRONMENT_NAMES.map((name) => ({
+                projectId: created.id,
+                name,
+                slug: name,
+                type: name,
+                kind:
+                    name === 'preview'
+                        ? ('preview' as const)
+                        : ('stable' as const),
+                createdBy: ownerId,
+            }))
+        )
         return created
     }
 

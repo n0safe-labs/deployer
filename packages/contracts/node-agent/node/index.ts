@@ -1,10 +1,7 @@
 import { oc } from '@orpc/contract'
 import { openapi } from '@orpc/openapi'
 
-import {
-    meshImagesPullContract,
-    meshImagesPutContract,
-} from '../mesh/images'
+import { meshImagesPullContract, meshImagesPutContract } from '../mesh/images'
 
 import { meshNodeConfigureContract } from './configure'
 import { meshNodeLabelsContract } from './labels'

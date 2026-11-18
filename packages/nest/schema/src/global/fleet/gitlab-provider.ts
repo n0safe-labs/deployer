@@ -26,5 +26,5 @@ export const gitlabApps = pgTable(
             .$defaultFn(() => new Date())
             .notNull(),
     },
-    (table) => []
+    () => []
 )

@@ -296,16 +296,14 @@ function buildPreviewView(
         })
         roots.push({
             service: service.name,
-            nodes: resolved.nodes.map(
-                (node): ManifestPreviewNode => ({
-                    service: node.serviceName,
-                    resolution: node.resolution,
-                    targetEnvironment: node.targetEnvironment,
-                    reason: node.reason,
-                    depth: node.depth,
-                    path: node.path,
-                })
-            ),
+            nodes: resolved.nodes.map((node): ManifestPreviewNode => ({
+                service: node.serviceName,
+                resolution: node.resolution,
+                targetEnvironment: node.targetEnvironment,
+                reason: node.reason,
+                depth: node.depth,
+                path: node.path,
+            })),
         })
     }
 
@@ -453,7 +451,11 @@ const asSet = (values: readonly string[]): string[] =>
 const same = (a: unknown, b: unknown): boolean =>
     stableStringify(a) === stableStringify(b)
 
-function field(fieldName: string, from: unknown, to: unknown): ManifestChangeField {
+function field(
+    fieldName: string,
+    from: unknown,
+    to: unknown
+): ManifestChangeField {
     return { field: fieldName, from: from ?? null, to: to ?? null }
 }
 
@@ -505,9 +507,7 @@ function appliedQuota(
 ): ManifestDependency['quota'] {
     if (!lock) return undefined
     const parsed = safeParseManifest(lock.manifest)
-    const service = parsed?.services.find(
-        (entry) => entry.name === serviceName
-    )
+    const service = parsed?.services.find((entry) => entry.name === serviceName)
     const dependency = service
         ? effectiveDependencies(service).find(
               (entry) => entry.service === dependencyName
@@ -571,10 +571,12 @@ export function diffManifest(
             )
         )
     }
-    const projectChange = changed('project', manifest.project.name, projectFields)
-    changes.push(
-        projectChange ?? unchanged('project', manifest.project.name)
+    const projectChange = changed(
+        'project',
+        manifest.project.name,
+        projectFields
     )
+    changes.push(projectChange ?? unchanged('project', manifest.project.name))
 
     const projectWrite =
         projectFields.length === 0
@@ -774,9 +776,7 @@ export function diffManifest(
                     builderId: service.builder.id,
                     builderConfig: {
                         ...(service.builder.config ?? {}),
-                        ...(volumeMounts.length > 0
-                            ? { volumeMounts }
-                            : {}),
+                        ...(volumeMounts.length > 0 ? { volumeMounts } : {}),
                     },
                     port: service.port ?? null,
                     environmentVariables:
@@ -891,11 +891,19 @@ export function diffManifest(
         }
         if (service.resourceLimits !== undefined) {
             if (!same(service.resourceLimits, current.resourceLimits)) {
-                set('resourceLimits', current.resourceLimits, service.resourceLimits)
+                set(
+                    'resourceLimits',
+                    current.resourceLimits,
+                    service.resourceLimits
+                )
             }
         }
         if (service.health) {
-            const checks: [string, number | string | null, number | string | null][] = [
+            const checks: [
+                string,
+                number | string | null,
+                number | string | null,
+            ][] = [
                 [
                     'healthCheckPath',
                     current.healthCheckPath,
@@ -924,12 +932,11 @@ export function diffManifest(
         // Explicit template wins; otherwise the compiled dependency policy is
         // what the preview engine reads from the row.
         const desiredPreview =
-            service.preview !== undefined
-                ? service.preview
-                : previewPolicy.policy !== null
-                  ? previewPolicy.policy
-                  : undefined
-        if (desiredPreview !== undefined && !same(desiredPreview, current.preview)) {
+            service.preview ?? previewPolicy.policy ?? undefined
+        if (
+            desiredPreview !== undefined &&
+            !same(desiredPreview, current.preview)
+        ) {
             set('preview', current.preview, desiredPreview)
         }
 
@@ -1035,7 +1042,11 @@ export function diffManifest(
             )
             if (!same(quotaBefore ?? null, dependency.quota ?? null)) {
                 policyFields.push(
-                    field('quota', quotaBefore ?? null, dependency.quota ?? null)
+                    field(
+                        'quota',
+                        quotaBefore ?? null,
+                        dependency.quota ?? null
+                    )
                 )
             }
             if (policyFields.length > 0) {
@@ -1159,7 +1170,13 @@ export function diffManifest(
                       entity: 'lock',
                       name: 'project',
                       action: 'update',
-                      fields: [field('manifestHash', lock.manifestHash, manifestHash)],
+                      fields: [
+                          field(
+                              'manifestHash',
+                              lock.manifestHash,
+                              manifestHash
+                          ),
+                      ],
                   }
             : {
                   entity: 'lock',
@@ -1175,17 +1192,21 @@ export function diffManifest(
         )
     )
     const summary = {
-        create: sortedChanges.filter((change) => change.action === 'create').length,
-        update: sortedChanges.filter((change) => change.action === 'update').length,
-        unchanged: sortedChanges.filter((change) => change.action === 'unchanged').length,
-        remove: sortedChanges.filter((change) => change.action === 'remove').length,
-        manual: sortedChanges.filter((change) => change.action === 'manual').length,
+        create: sortedChanges.filter((change) => change.action === 'create')
+            .length,
+        update: sortedChanges.filter((change) => change.action === 'update')
+            .length,
+        unchanged: sortedChanges.filter(
+            (change) => change.action === 'unchanged'
+        ).length,
+        remove: sortedChanges.filter((change) => change.action === 'remove')
+            .length,
+        manual: sortedChanges.filter((change) => change.action === 'manual')
+            .length,
         errors: issues.filter((issue) => issue.severity === 'error').length,
     }
     const noop =
-        summary.create === 0 &&
-        summary.update === 0 &&
-        summary.errors === 0
+        summary.create === 0 && summary.update === 0 && summary.errors === 0
     const planHash = hashValue({
         manifestHash,
         changes: sortedChanges,
@@ -1373,7 +1394,9 @@ export function serviceManifestMetadata(
     manifestHash: string
 ): Record<string, unknown> {
     const customData =
-        metadata && typeof metadata.customData === 'object' && metadata.customData
+        metadata &&
+        typeof metadata.customData === 'object' &&
+        metadata.customData
             ? (metadata.customData as Record<string, unknown>)
             : {}
     return {

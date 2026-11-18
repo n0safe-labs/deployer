@@ -3,21 +3,20 @@ import {
     effectHostProvider,
     serviceLifecycle,
 } from '@deployer/nest-effect'
-import type { GitServiceShape } from '@deployer/shared/core/modules/git/git/services/git.service'
+import { GitHubModule } from '@deployer/shared/core/modules/git/github/github.module'
+import { GitHubService } from '@deployer/shared/core/modules/git/github/services/github.service'
 import { GitModule, GitService } from '@deployer/shared/core/modules/git/index'
 
+import { RuntimeDb } from '../../core/database/runtime-db'
+import { RuntimeDatabaseModule } from '../../core/database/database.module'
+
 import { CustomSourceProvider } from './code/custom/services/custom-source-provider.service'
+import { GithubCredentials } from './code/github/services/github-credentials.service'
 import { GithubSourceProvider } from './code/github/services/github-source-provider.service'
+import { GitlabCredentials } from './code/gitlab/services/gitlab-credentials.service'
 import { GitlabSourceProvider } from './code/gitlab/services/gitlab-source-provider.service'
 import { CodeProviderRegistry } from './code/shared/code-provider-registry.service'
-import {
-    CODE_PROVIDERS,
-    type CodeProviderShape,
-} from './code/shared/code-provider.interface'
-import {
-    UploadBundleRegistry,
-    type UploadBundleRegistryShape,
-} from './code/upload/services/upload-bundle-registry.service'
+import { UploadBundleRegistry } from './code/upload/services/upload-bundle-registry.service'
 import { UploadSourceProvider } from './code/upload/services/upload-source-provider.service'
 import { SourceGitPort } from './providers.ports'
 
@@ -36,62 +35,36 @@ import { SourceGitPort } from './providers.ports'
  * *app* (installations, OAuth, webhooks) because that is fleet state; runtime keeps the
  * *source resolution* because that is build machinery.
  *
- * ── WHY STILL A COLLECTION UNDER ONE TOKEN ──────────────────────────────────────
- * The registry dispatches by `sourceType`, so the providers must reach it as a
- * COLLECTION. Collecting them under `CODE_PROVIDERS` is what lets a fifth
- * provider be added by listing it here, with no change to the registry or its callers.
+ * ── WHY A REGISTRY OVER TAGS ────────────────────────────────────────────────────
+ * The registry dispatches by `sourceType`, and each provider yields its collaborators when
+ * a method runs. `REGISTERED_PROVIDERS` is the one place that names them, so a fifth
+ * provider is one more entry there — no collection token, no `useFactory`.
  */
 export class ProviderDomainsModule extends createModuleContext({
-    imports: [GitModule],
+    imports: [GitModule, GitHubModule, RuntimeDatabaseModule],
     providers: [
         effectHostProvider(),
         { provide: SourceGitPort, useExisting: GitService },
-        {
-            provide: GithubSourceProvider,
-            useFactory: (git: GitServiceShape) =>
-                new GithubSourceProvider.live(git),
-            inject: [SourceGitPort],
-        },
-        {
-            provide: GitlabSourceProvider,
-            useFactory: (git: GitServiceShape) =>
-                new GitlabSourceProvider.live(git),
-            inject: [SourceGitPort],
-        },
-        {
-            provide: UploadBundleRegistry,
-            useClass: UploadBundleRegistry.live,
-        },
-        {
-            provide: UploadSourceProvider,
-            useFactory: (bundles: UploadBundleRegistryShape) =>
-                new UploadSourceProvider.live(bundles),
-            inject: [UploadBundleRegistry],
-        },
+        // The Effect view of the global database: yielded by the credential services when a
+        // method runs. `RuntimeDatabasePort` itself is global (`RuntimeDatabaseModule`).
+        { provide: RuntimeDb, useValue: RuntimeDb.live },
+        { provide: GitlabCredentials, useClass: GitlabCredentials.live },
+        { provide: GithubCredentials, useClass: GithubCredentials.live },
+        { provide: GithubSourceProvider, useClass: GithubSourceProvider.live },
+        { provide: GitlabSourceProvider, useClass: GitlabSourceProvider.live },
+        { provide: UploadBundleRegistry, useClass: UploadBundleRegistry.live },
+        { provide: UploadSourceProvider, useClass: UploadSourceProvider.live },
         { provide: CustomSourceProvider, useClass: CustomSourceProvider.live },
-        {
-            provide: CODE_PROVIDERS,
-            useFactory: (
-                github: CodeProviderShape,
-                gitlab: CodeProviderShape,
-                upload: CodeProviderShape,
-                custom: CodeProviderShape
-            ): readonly CodeProviderShape[] => [github, gitlab, upload, custom],
-            inject: [
-                GithubSourceProvider,
-                GitlabSourceProvider,
-                UploadSourceProvider,
-                CustomSourceProvider,
-            ],
-        },
-        {
-            provide: CodeProviderRegistry,
-            useFactory: (providers: readonly CodeProviderShape[]) =>
-                new CodeProviderRegistry.live(providers),
-            inject: [CODE_PROVIDERS],
-        },
+        { provide: CodeProviderRegistry, useClass: CodeProviderRegistry.live },
         // The registry declares its start (it logs what it registered); one generic runner binds it.
         serviceLifecycle(CodeProviderRegistry),
     ],
-    exports: [CodeProviderRegistry, UploadBundleRegistry],
+    exports: [
+        CodeProviderRegistry,
+        UploadBundleRegistry,
+        GitlabCredentials,
+        GithubCredentials,
+        // `GithubCredentials` reads the App registry, so a consumer of it needs the tag visible.
+        GitHubService,
+    ],
 }) {}

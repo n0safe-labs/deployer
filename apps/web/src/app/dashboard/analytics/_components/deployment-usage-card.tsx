@@ -45,9 +45,7 @@ const seconds = (milliseconds: number): string =>
 
 const day = (value: string | Date): string => {
     const date = new Date(value)
-    return Number.isNaN(date.getTime())
-        ? '—'
-        : date.toISOString().slice(0, 10)
+    return Number.isNaN(date.getTime()) ? '—' : date.toISOString().slice(0, 10)
 }
 
 export function DeploymentUsageCard({
@@ -82,10 +80,12 @@ export function DeploymentUsageCard({
         <Card>
             <CardHeader className="flex flex-row items-start justify-between gap-3 pb-2">
                 <div>
-                    <CardTitle className="text-base">Deployment usage</CardTitle>
+                    <CardTitle className="text-base">
+                        Deployment usage
+                    </CardTitle>
                     <CardDescription>
-                        Per-day deployment counts and outcomes · {rangeLabel}{' '}
-                        · usage buckets are daily
+                        Per-day deployment counts and outcomes · {rangeLabel} ·
+                        usage buckets are daily
                     </CardDescription>
                 </div>
                 <DataSourceBadge source={dataSource} />

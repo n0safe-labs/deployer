@@ -6,11 +6,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { RuntimeInvalid } from '../../../../core/runtime.errors'
 
-import {
-    findToolchain,
-    runToolchain,
-    type Toolchain,
-} from './toolchain'
+import { findToolchain, runToolchain, type Toolchain } from './toolchain'
 
 const toolchain: Toolchain = {
     binary: 'fake-builder',

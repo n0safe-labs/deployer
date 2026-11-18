@@ -81,7 +81,10 @@ const RANGES: Record<(typeof FIELDS)[number], [number, number]> = {
     dayOfWeek: [0, 6],
 }
 
-function parseCronField(field: string, name: (typeof FIELDS)[number]): Set<number> {
+function parseCronField(
+    field: string,
+    name: (typeof FIELDS)[number]
+): Set<number> {
     const [min, max] = RANGES[name]
     const values = new Set<number>()
     for (const part of field.split(',')) {

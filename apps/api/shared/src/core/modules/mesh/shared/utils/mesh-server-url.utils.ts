@@ -25,8 +25,8 @@ const LOCAL_FALLBACK_URL = 'http://localhost:3001'
 export function resolveLocalServerUrl(envService?: EnvService): string {
     const fromEnvService = envService?.get('APP_URL')
     const candidate =
-        fromEnvService !== undefined && fromEnvService !== null
-            ? String(fromEnvService).trim()
+        fromEnvService !== undefined
+            ? fromEnvService.trim()
             : (process.env.APP_URL ?? '').trim()
 
     if (candidate.length === 0) {

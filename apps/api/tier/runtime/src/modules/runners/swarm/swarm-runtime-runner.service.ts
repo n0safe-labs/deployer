@@ -29,6 +29,7 @@ import type {
 import { platformOverlayForPrefix } from '@deployer/docker'
 import {
     DockerEngine,
+    imageDigestFromReference,
     type DockerEngineShape,
 } from '@deployer/docker'
 import { toDockerServiceSpec } from '@deployer/docker'
@@ -40,7 +41,14 @@ import { SwarmCluster, type SwarmClusterShape } from '@deployer/swarm'
 import { attempt } from '../../../core/effects'
 import { RuntimeConflict } from '../../../core/runtime.errors'
 import { resolveContainerImage } from '../base/container-image.guard'
-import { RegistryCredentials } from '../registry-credentials.service'
+import {
+    healthCheckPathOf,
+    resolveWorkloadHealthcheck,
+} from '../base/service-healthcheck'
+import {
+    RegistryCredentials,
+    type RegistryCredentialsRequirements,
+} from '../registry-credentials.service'
 import { RunnerEnvPort } from '../runners.ports'
 
 import {
@@ -61,12 +69,19 @@ import type {
 
 const RUNNER_TYPE = 'swarm' as const
 
+/**
+ * Consecutive healthy polls the gate accepts as "stable". One poll can catch a
+ * task in a brief healthy window while its app is still starting.
+ */
+const MIN_STABLE_HEALTH_CHECKS = 2
+
 /** What the swarm runner reads from the Effect context while it runs. */
 export type SwarmRunnerServices =
     | DockerEngine
     | SwarmCluster
     | RunnerEnvPort
     | RegistryCredentials
+    | RegistryCredentialsRequirements
 
 /** The swarm runner also manages the services it deployed (SW-027). */
 export type SwarmRuntimeRunnerShape =
@@ -171,7 +186,9 @@ export class SwarmRuntimeRunner extends Context.Service<
             return Effect.gen({ self: this }, function* () {
                 yield* this.assertClusterReady(cluster, docker)
                 yield* docker.swarmServices.rollback(serviceName)
-                yield* Effect.logInfo(`Rolled back swarm service ${serviceName}`)
+                yield* Effect.logInfo(
+                    `Rolled back swarm service ${serviceName}`
+                )
             })
         }
 
@@ -223,31 +240,37 @@ export class SwarmRuntimeRunner extends Context.Service<
             })
         }
 
-        /** Health gate: wait for tasks to reach Running within the budget; a failed task fails fast. */
+        /**
+         * Health gate. Tasks must reach Running; when the service has a health
+         * check, their CONTAINERS must also report `healthy` for
+         * {@link MIN_STABLE_HEALTH_CHECKS} consecutive polls — a workload with a
+         * failing healthcheck therefore never converges (DEPLOY-059/069). A
+         * failed task fails fast.
+         */
         private awaitTaskConvergence(
             docker: DockerEngineShape,
             serviceId: string,
             serviceName: string,
             maxRetries: number,
-            retryIntervalMs: number
+            retryIntervalMs: number,
+            healthCheckPath: string | null
         ) {
+            const awaitHealthcheck = healthCheckPath !== null
             return Effect.gen(function* () {
                 let check: SwarmTaskStateCheck = computeTaskStateCheck([], 1)
                 let taskList: DockerodeTaskSummary[] = []
+                let healthyPolls = 0
+                let settled = false
                 for (
                     let attemptNumber = 1;
                     attemptNumber <= maxRetries;
                     attemptNumber++
                 ) {
-                    taskList =
-                        yield* docker.swarmServices.listTasks(serviceId)
+                    taskList = yield* docker.swarmServices.listTasks(serviceId)
                     check = computeTaskStateCheck(taskList, 1)
                     yield* Effect.logDebug(
                         `Swarm task convergence attempt ${String(attemptNumber)}/${String(maxRetries)}: ${String(check.runningCount)} running, ${String(check.failedCount)} failed`
                     )
-                    if (check.ready) {
-                        break
-                    }
                     if (check.failedCount > 0) {
                         return yield* Effect.fail(
                             new RuntimeConflict({
@@ -255,14 +278,54 @@ export class SwarmRuntimeRunner extends Context.Service<
                             })
                         )
                     }
+                    if (check.ready) {
+                        if (!awaitHealthcheck) {
+                            settled = true
+                            break
+                        }
+                        // The engine reports the task as running before its
+                        // healthcheck has answered: the container record is what
+                        // says whether the workload is actually ready.
+                        const containerIds = taskList
+                            .filter((task) => task.Status.State === 'running')
+                            .map(
+                                (task) =>
+                                    task.Status.ContainerStatus?.ContainerID
+                            )
+                            .filter(
+                                (id): id is string =>
+                                    typeof id === 'string' && id.length > 0
+                            )
+                        const health = yield* Effect.forEach(
+                            containerIds,
+                            (id) => docker.containers.isHealthy(id),
+                            { concurrency: 'unbounded' }
+                        )
+                        if (
+                            containerIds.length > 0 &&
+                            health.every((healthy) => healthy)
+                        ) {
+                            healthyPolls += 1
+                            if (healthyPolls >= MIN_STABLE_HEALTH_CHECKS) {
+                                settled = true
+                                break
+                            }
+                        } else {
+                            healthyPolls = 0
+                        }
+                    }
                     if (attemptNumber < maxRetries) {
                         yield* Effect.sleep(retryIntervalMs)
                     }
                 }
-                if (!check.ready) {
+                if (!settled) {
                     return yield* Effect.fail(
                         new TimeoutError(
-                            `waiting for swarm service ${serviceName} to reach running state`,
+                            `waiting for swarm service ${serviceName} to reach running state${
+                                awaitHealthcheck
+                                    ? ` with a healthy ${healthCheckPath} probe`
+                                    : ''
+                            }`,
                             maxRetries * retryIntervalMs
                         )
                     )
@@ -405,9 +468,11 @@ export class SwarmRuntimeRunner extends Context.Service<
                 // the credential is forwarded as `X-Registry-Auth` on apply so a node
                 // that never built the image can still fetch it.
                 const credentials = yield* RegistryCredentials
-                const registryAuth = yield* credentials.authForImage(
-                    containerImage
-                )
+                const registryAuth =
+                    yield* credentials.authForImage(containerImage)
+
+                const healthCheckUrl = deployment.healthCheckUrl ?? null
+                const healthCheck = input.healthCheck ?? null
 
                 const managedLabels: Record<string, string> = {
                     ...(yield* Effect.try({
@@ -426,26 +491,65 @@ export class SwarmRuntimeRunner extends Context.Service<
                     ...(deployment.projectId
                         ? { 'deployer.project_id': deployment.projectId }
                         : {}),
+                    // DEPLOY-069: the health/endpoint settings that produced the
+                    // spec are visible on the service, so an operator can compare
+                    // `docker service inspect` with the service config.
+                    ...(healthCheck
+                        ? {
+                              'deployer.health_check_path': healthCheck.path,
+                              'deployer.health_check_interval_s': String(
+                                  healthCheck.intervalSeconds
+                              ),
+                              'deployer.health_check_timeout_s': String(
+                                  healthCheck.timeoutSeconds
+                              ),
+                              'deployer.health_check_retries': String(
+                                  healthCheck.retries
+                              ),
+                          }
+                        : {}),
+                    ...(healthCheck?.port !== null &&
+                    healthCheck?.port !== undefined
+                        ? { 'deployer.service_port': String(healthCheck.port) }
+                        : {}),
                 }
 
-                const healthCheckUrl = deployment.healthCheckUrl ?? null
-                const healthcheck: SwarmHealthcheckConfig = healthCheckUrl
+                // DEPLOY-069: the saved service health config becomes a real Docker
+                // healthcheck on the task, so "converged" means the app answers its own
+                // probe — not merely that a task is Running. An explicit probe URL
+                // (operator/runner option) still wins.
+                const workloadHealthcheck =
+                    healthCheckUrl === null
+                        ? resolveWorkloadHealthcheck(healthCheck)
+                        : null
+                const healthcheck: SwarmHealthcheckConfig = workloadHealthcheck
                     ? {
-                          test: [
-                              'CMD-SHELL',
-                              `wget --no-verbose --tries=1 --spider "${healthCheckUrl}" || exit 1`,
-                          ],
-                          intervalMs: healthGateConfig.retryIntervalMs,
-                          timeoutMs: Math.max(
-                              5_000,
-                              healthGateConfig.retryIntervalMs
-                          ),
-                          retries: Math.min(
-                              5,
-                              Math.max(1, healthGateConfig.maxRetries)
-                          ),
+                          test: workloadHealthcheck.test,
+                          intervalMs: workloadHealthcheck.intervalMs,
+                          timeoutMs: workloadHealthcheck.timeoutMs,
+                          retries: workloadHealthcheck.retries,
                       }
-                    : null
+                    : healthCheckUrl
+                      ? {
+                            test: [
+                                'CMD-SHELL',
+                                `wget --no-verbose --tries=1 --spider "${healthCheckUrl}" || exit 1`,
+                            ],
+                            intervalMs: healthGateConfig.retryIntervalMs,
+                            timeoutMs: Math.max(
+                                5_000,
+                                healthGateConfig.retryIntervalMs
+                            ),
+                            retries: Math.min(
+                                5,
+                                Math.max(1, healthGateConfig.maxRetries)
+                            ),
+                        }
+                      : null
+                const healthCheckPath = healthCheckPathOf(
+                    healthCheck,
+                    healthCheckUrl
+                )
 
                 const networks: SwarmServiceSpecInput['networks'] = []
                 if (
@@ -582,7 +686,10 @@ export class SwarmRuntimeRunner extends Context.Service<
                     name: serviceName,
                     image: containerImage,
                     mode: 'replicated',
-                    replicas: 1,
+                    // DEPLOY-060: the resolved desired count, not a hardcoded 1. A redeploy
+                    // converges the service back to what the config says; only the scale
+                    // procedure changes it in between.
+                    replicas: Math.max(0, Math.trunc(deployment.replicas ?? 1)),
                     env: sanitizeEnvironmentVariables(
                         executorOptions?.environmentVariables
                     ),
@@ -613,8 +720,23 @@ export class SwarmRuntimeRunner extends Context.Service<
                         order: 'start-first',
                         failureAction: 'rollback',
                     },
-                    endpointPorts: [],
+                    // DEPLOY-069: the app port the health probe and the route target.
+                    // The VIP endpoint needs it to front the tasks' port.
+                    endpointPorts: workloadHealthcheck
+                        ? [
+                              {
+                                  targetPort: workloadHealthcheck.endpointPort,
+                                  protocol: 'tcp' as const,
+                              },
+                          ]
+                        : [],
                     capabilitiesAdd: [],
+                    // DEPLOY-061: state the restart behaviour instead of inheriting an engine
+                    // default nobody wrote down. "any" = restart whatever exits, forever; a
+                    // crash-looping task is bounded by the orchestrator, not by a silent cap.
+                    // ponytail: not user-configurable yet — add `restartPolicy`/`maxRestarts` to
+                    // the service config when an operator needs "on-failure" per workload.
+                    restartPolicy: { condition: 'any' },
                     // USER WORKLOADS keep the default VIP endpoint: they may be scaled to
                     // many replicas, so the load-balanced name is what consumers want.
                     endpointMode: 'vip',
@@ -656,10 +778,25 @@ export class SwarmRuntimeRunner extends Context.Service<
                     )
                 }
 
-                const maxRetries = Math.max(1, healthGateConfig.maxRetries)
                 const retryIntervalMs = Math.max(
                     500,
                     healthGateConfig.retryIntervalMs
+                )
+                // A healthcheck only reports after `interval` (× retries before it is
+                // unhealthy), so the poll budget must cover the probe it installed —
+                // otherwise the gate "passes" before the first probe ever runs.
+                const healthcheckBudgetAttempts = workloadHealthcheck
+                    ? Math.ceil(
+                          (workloadHealthcheck.intervalMs *
+                              (workloadHealthcheck.retries + 1) +
+                              workloadHealthcheck.timeoutMs) /
+                              retryIntervalMs
+                      ) + MIN_STABLE_HEALTH_CHECKS
+                    : 0
+                const maxRetries = Math.max(
+                    1,
+                    healthGateConfig.maxRetries,
+                    healthcheckBudgetAttempts
                 )
                 // A failed UPDATE must not leave a half-rolled service: the engine's
                 // FailureAction is the first line, an explicit rollback is the second,
@@ -671,7 +808,8 @@ export class SwarmRuntimeRunner extends Context.Service<
                         serviceId,
                         serviceName,
                         maxRetries,
-                        retryIntervalMs
+                        retryIntervalMs,
+                        workloadHealthcheck ? healthCheckPath : null
                     )
                 )
                 if (Exit.isFailure(converged)) {
@@ -779,11 +917,18 @@ export class SwarmRuntimeRunner extends Context.Service<
                     containerId: serviceId,
                     containerName: serviceName,
                     containerImage,
+                    // DEPLOY-005: the builder's digest reference is what the tasks pull, so the digest
+                    // the row records is read from the reference itself; a mutable tag yields null.
+                    imageDigest: imageDigestFromReference(containerImage),
                     routeVerification,
                     healthGate: {
                         passed: true as const,
+                        mode: 'swarm_task' as const,
                         containerId: serviceId,
+                        // A loopback probe is not a reachable URL: only an explicit
+                        // one is recorded, so reconciliation never probes 127.0.0.1.
                         healthCheckUrl,
+                        healthCheckPath,
                         maxRetries,
                         retryIntervalMs,
                         verifiedAt,

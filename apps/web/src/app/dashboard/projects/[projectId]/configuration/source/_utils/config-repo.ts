@@ -49,7 +49,9 @@ export function driftForProject(
     drift: ConfigDrift | undefined,
     projectId: string
 ) {
-    return drift?.projects.find((entry) => entry.projectId === projectId) ?? null
+    return (
+        drift?.projects.find((entry) => entry.projectId === projectId) ?? null
+    )
 }
 
 /** One-line summary; zero counts stay visible so "nothing changed" reads as such. */

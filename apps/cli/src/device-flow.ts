@@ -44,7 +44,9 @@ export async function requestDeviceCode(
         {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ client_id: options.clientId ?? 'deployer-cli' }),
+            body: JSON.stringify({
+                client_id: options.clientId ?? 'deployer-cli',
+            }),
         }
     )
     if (!response.ok) {
@@ -122,14 +124,19 @@ export async function loginWithDeviceFlow(
 
     const doSleep =
         options.sleep ??
-        ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)))
+        ((ms: number) =>
+            new Promise<void>((resolve) => setTimeout(resolve, ms)))
     const now = options.now ?? Date.now
     const deadline = now() + grant.expires_in * 1000
     let intervalMs = Math.max(grant.interval, 1) * 1000
 
     while (now() < deadline) {
         const { result, response } = await pollDeviceToken(options, grant)
-        if (response.ok && (result.access_token !== undefined || response.headers.getSetCookie().length > 0)) {
+        if (
+            response.ok &&
+            (result.access_token !== undefined ||
+                response.headers.getSetCookie().length > 0)
+        ) {
             return extractCredentials(options.apiUrl, result, response)
         }
         switch (result.error) {
@@ -143,10 +150,13 @@ export async function loginWithDeviceFlow(
             case 'access_denied':
                 throw new Error('The login was denied')
             case 'expired_token':
-                throw new Error('The device code expired; run `deployer login` again')
+                throw new Error(
+                    'The device code expired; run `deployer login` again'
+                )
             default:
                 throw new Error(
-                    result.error_description ?? `The login failed: ${result.error}`
+                    result.error_description ??
+                        `The login failed: ${result.error}`
                 )
         }
         await doSleep(intervalMs)

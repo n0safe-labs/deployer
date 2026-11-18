@@ -17,7 +17,7 @@ async function loadPolicy(env: Record<string, string | undefined>) {
     // `vi.resetModules` drops the cached module so the top-level read runs again.
     vi.resetModules()
     for (const [key, value] of Object.entries(env)) {
-        if (value === undefined) delete process.env[key]
+        if (value === undefined) Reflect.deleteProperty(process.env, key)
         else process.env[key] = value
     }
     const { WAIT_FOR_DEPENDENCIES, REPORT_ONLY } = await import('../runner')

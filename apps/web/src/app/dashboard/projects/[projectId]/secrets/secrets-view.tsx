@@ -85,8 +85,8 @@ export function DashboardProjectSecretsView() {
                 <AlertDescription className="space-y-2">
                     <p>
                         The API stores each service&apos;s{' '}
-                        <code>authSecretRef</code> as a plain string and resolves
-                        nothing from it. There is no project- or
+                        <code>authSecretRef</code> as a plain string and
+                        resolves nothing from it. There is no project- or
                         environment-scoped secret to create, read or rotate, so
                         this page does not offer those controls.
                     </p>
@@ -106,11 +106,14 @@ export function DashboardProjectSecretsView() {
 
             <Card>
                 <CardHeader>
-                    <CardTitle>Secret references used by this project</CardTitle>
+                    <CardTitle>
+                        Secret references used by this project
+                    </CardTitle>
                     <CardDescription>
-                        Where each service says its source credentials come from.
-                        A reference is configuration only until the API resolves
-                        it (PROJ-023); the value is never displayed here.
+                        Where each service says its source credentials come
+                        from. A reference is configuration only until the API
+                        resolves it (PROJ-023); the value is never displayed
+                        here.
                     </CardDescription>
                 </CardHeader>
                 <CardContent>
@@ -133,8 +136,8 @@ export function DashboardProjectSecretsView() {
                             <TableBody>
                                 {services.map((service) => {
                                     const ref =
-                                        service.providerConfig
-                                            ?.authSecretRef ?? 'default'
+                                        service.providerConfig?.authSecretRef ??
+                                        'default'
                                     return (
                                         <TableRow key={service.id}>
                                             <TableCell className="font-medium">

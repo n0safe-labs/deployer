@@ -87,8 +87,8 @@ export function ResolvedEnvironmentsCard({
                     Resolved per environment
                 </CardTitle>
                 <CardDescription className="text-xs">
-                    Project default → dependency link → environment → service
-                    → preview. The winning layer is shown per key. Secrets and
+                    Project default → dependency link → environment → service →
+                    preview. The winning layer is shown per key. Secrets and
                     dependency links stay references (masked); a missing or
                     empty key is reported, never defaulted.
                 </CardDescription>
@@ -117,9 +117,7 @@ export function ResolvedEnvironmentsCard({
             </CardHeader>
             <CardContent className="space-y-4">
                 {query.isLoading ? (
-                    <p className="text-muted-foreground text-sm">
-                        Resolving…
-                    </p>
+                    <p className="text-muted-foreground text-sm">Resolving…</p>
                 ) : query.error ? (
                     <InlineError
                         title="Could not resolve the environment variables"
@@ -203,10 +201,14 @@ export function ResolvedEnvironmentsCard({
                                                         {entry ? (
                                                             <span className="flex items-center">
                                                                 <span className="max-w-56 truncate">
-                                                                    {entry.masked}
+                                                                    {
+                                                                        entry.masked
+                                                                    }
                                                                 </span>
                                                                 <SourceBadge
-                                                                    entry={entry}
+                                                                    entry={
+                                                                        entry
+                                                                    }
                                                                 />
                                                             </span>
                                                         ) : (

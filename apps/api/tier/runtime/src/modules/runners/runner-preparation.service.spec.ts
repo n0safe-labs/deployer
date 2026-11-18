@@ -60,8 +60,10 @@ function makeResult(): RuntimeExecutionResult {
         },
         healthGate: {
             passed: true,
+            mode: 'container_running',
             containerId: 'container-1',
             healthCheckUrl: null,
+            healthCheckPath: null,
             maxRetries: 3,
             retryIntervalMs: 200,
             verifiedAt: new Date().toISOString(),

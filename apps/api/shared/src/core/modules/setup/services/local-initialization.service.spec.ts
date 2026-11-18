@@ -349,8 +349,7 @@ function makeMatrixService(options: {
     const flags: Record<string, string> =
         options.owner === 'deployment owns everything' ? OWNED_ENV : {}
     const env = {
-        get: (key: string) =>
-            key === 'DEPLOYER_PREFIX' ? '' : flags[key],
+        get: (key: string) => (key === 'DEPLOYER_PREFIX' ? '' : flags[key]),
     } as unknown as EnvService
     const service = makeServiceWith(
         {

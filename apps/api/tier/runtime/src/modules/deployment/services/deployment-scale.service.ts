@@ -10,9 +10,15 @@ import { Context, Effect } from 'effect'
 
 import type { PlatformRole } from '@deployer/auth'
 import { DockerEngine } from '@deployer/docker'
+import { requestedEnvironmentSchema } from '@deployer/shared/core/modules/configuration/schemas/runtime-configuration.schema'
+import { RuntimeConfigurationAccessorService } from '@deployer/shared/core/modules/configuration/services/runtime-configuration-accessor.service'
 
 import { attempt } from '../../../core/effects'
-import { RuntimeConflict, RuntimeNotFound } from '../../../core/runtime.errors'
+import {
+    RuntimeConflict,
+    RuntimeInvalid,
+    RuntimeNotFound,
+} from '../../../core/runtime.errors'
 import { DeploymentRepositoryPort } from '../deployment.ports'
 
 import { DeploymentService } from './deployment.service'
@@ -38,7 +44,10 @@ export type DeploymentScaleShape = {
     ) => Effect.Effect<
         DeploymentScaleResult,
         unknown,
-        DeploymentService | DeploymentRepositoryPort | DockerEngine
+        | DeploymentService
+        | DeploymentRepositoryPort
+        | DockerEngine
+        | RuntimeConfigurationAccessorService
     >
 }
 
@@ -92,6 +101,37 @@ export class DeploymentScaleService extends Context.Service<
                     })
                 }
 
+                // DEPLOY-060: the environment's replica rules bound what a scale may ask
+                // for. Scaling is where an operator changes the count, so it is where the
+                // ceiling has to be enforced — the deploy path only converges to it.
+                const environment = requestedEnvironmentSchema.safeParse(
+                    latest.environment
+                ).data
+                if (environment) {
+                    const seed = yield* attempt(() =>
+                        repository.getRuntimeConfigurationSeed(input.serviceId)
+                    )
+                    if (seed) {
+                        const accessor =
+                            yield* RuntimeConfigurationAccessorService
+                        const configuration =
+                            yield* accessor.resolveForDeployment({
+                                serviceId: input.serviceId,
+                                projectId: seed.projectId,
+                                environment,
+                                sourceType: 'custom',
+                                projectSettings: seed.projectSettings,
+                                serviceRecord: seed.service,
+                            })
+                        const { min, max } = configuration.effective.replicas
+                        if (input.replicas < min || input.replicas > max) {
+                            return yield* new RuntimeInvalid({
+                                reason: `Replica count ${String(input.replicas)} is outside the allowed range ${String(min)}–${String(max)} for environment '${environment}'`,
+                            })
+                        }
+                    }
+                }
+
                 const docker = yield* DockerEngine
                 yield* docker.swarmServices
                     .scale(serviceName, input.replicas)
@@ -114,8 +154,7 @@ export class DeploymentScaleService extends Context.Service<
                         Effect.map(
                             (tasks) =>
                                 tasks.filter(
-                                    (task) =>
-                                        task.Status?.State === 'running'
+                                    (task) => task.Status.State === 'running'
                                 ).length
                         ),
                         Effect.catch(() => Effect.succeed(0))

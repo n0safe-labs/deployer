@@ -47,21 +47,23 @@ const rootModule = assertRequirementsMet(IdentityServiceModule)
  */
 const gateUrl = process.env.ORCHESTRATOR_URL
 
-void (gateUrl === undefined
-    ? bootstrapApiServer({
-          rootModule,
-          port: PORT,
-          name: NAME,
-          dependencies: DEPENDENCIES.platform,
-      })
-    : waitForGate({ baseUrl: gateUrl, service: 'identity' }).then(() =>
-          bootstrapApiServer({
+void (
+    gateUrl === undefined
+        ? bootstrapApiServer({
               rootModule,
               port: PORT,
               name: NAME,
               dependencies: DEPENDENCIES.platform,
           })
-      ))
+        : waitForGate({ baseUrl: gateUrl, service: 'identity' }).then(() =>
+              bootstrapApiServer({
+                  rootModule,
+                  port: PORT,
+                  name: NAME,
+                  dependencies: DEPENDENCIES.platform,
+              })
+          )
+)
     .then((app) => {
         // The port is bound and the dependencies are proven: take the service onto the mesh of its node, if it has an agent.
         const membership = joinServiceMeshOnNode({

@@ -226,7 +226,9 @@ export function ProjectDomainsView() {
                                         <ProjectDomainRow
                                             key={d.id}
                                             domain={d}
-                                            verifyPending={verifyDomain.isPending}
+                                            verifyPending={
+                                                verifyDomain.isPending
+                                            }
                                             onVerify={(domain) => {
                                                 void verify(domain)
                                             }}
@@ -240,10 +242,10 @@ export function ProjectDomainsView() {
                                                     token:
                                                         domain.verificationToken ??
                                                         null,
-                                                    status:
-                                                        domain.verificationStatus,
+                                                    status: domain.verificationStatus,
                                                     verifiedAt:
-                                                        domain.verifiedAt ?? null,
+                                                        domain.verifiedAt ??
+                                                        null,
                                                 })
                                             }}
                                             onRemove={setRemoving}

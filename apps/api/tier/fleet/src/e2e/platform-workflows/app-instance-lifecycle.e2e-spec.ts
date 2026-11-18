@@ -71,7 +71,8 @@ describe('Platform: app-instance lifecycle (BYO)', () => {
             const detail =
                 (error as { message?: string }).message ?? String(error)
             throw new Error(
-                `provisioning the e2e account failed: ${JSON.stringify(detail)}`
+                `provisioning the e2e account failed: ${JSON.stringify(detail)}`,
+                { cause: error }
             )
         }
         if (

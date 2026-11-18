@@ -76,12 +76,14 @@ describe('MeshStep', () => {
     })
 
     it("shows the agent's reason when an invite is refused", async () => {
-        const join = vi.fn(async (): Promise<SetupMeshJoinResult> => ({
-            joined: false,
-            swarmId: null,
-            agents: [],
-            reason: 'This invite is not valid for this swarm.',
-        }))
+        const join = vi.fn((): Promise<SetupMeshJoinResult> =>
+            Promise.resolve({
+                joined: false,
+                swarmId: null,
+                agents: [],
+                reason: 'This invite is not valid for this swarm.',
+            })
+        )
         render(<MeshStep api={makeApi({ status: standalone, join })} />)
 
         fireEvent.change(screen.getByLabelText(/join a swarm/i), {
@@ -96,7 +98,7 @@ describe('MeshStep', () => {
     })
 
     it('shows a freshly issued invite once', async () => {
-        const issue = vi.fn(async () => ({ token: 'invite-xyz' }))
+        const issue = vi.fn(() => Promise.resolve({ token: 'invite-xyz' }))
         render(<MeshStep api={makeApi({ status: standalone, issue })} />)
 
         fireEvent.click(

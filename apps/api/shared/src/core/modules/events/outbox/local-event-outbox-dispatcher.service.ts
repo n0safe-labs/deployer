@@ -149,13 +149,15 @@ export class LocalEventOutboxDispatcherService extends Context.Service<
                 }
 
                 if (bus !== undefined) {
-                    yield* bus.notify(parsed.data.eventId).pipe(
-                        Effect.catchCause((cause) =>
-                            Effect.logWarning(
-                                `Outbox item '${row.id}' committed but peers were not notified: ${describeError(Cause.squash(cause))}`
+                    yield* bus
+                        .notify(parsed.data.eventId)
+                        .pipe(
+                            Effect.catchCause((cause) =>
+                                Effect.logWarning(
+                                    `Outbox item '${row.id}' committed but peers were not notified: ${describeError(Cause.squash(cause))}`
+                                )
                             )
                         )
-                    )
                 }
             }).pipe(
                 // `catchCause`, not `catch`: a consumer that THROWS (a defect) must spend an attempt too, or the row
@@ -184,7 +186,7 @@ export class LocalEventOutboxDispatcherService extends Context.Service<
                 )
                 if (outcome === 'dead_letter')
                     yield* Effect.logError(
-                        `Outbox item '${row.id}' moved to dead-letter after ${row.retryCount} attempt(s): ${reason}`
+                        `Outbox item '${row.id}' moved to dead-letter after ${String(row.retryCount)} attempt(s): ${reason}`
                     )
                 else if (outcome === 'lease_lost')
                     yield* Effect.logWarning(

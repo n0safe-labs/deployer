@@ -7,13 +7,17 @@ import { Context, Effect } from 'effect'
 import type { ComposeRealizationPlan } from '@deployer/contracts-entities'
 import {
     DockerEngine,
+    imageDigestFromReference,
     platformOverlayForPrefix,
     type DockerEngineShape,
 } from '@deployer/docker'
 
 import { attempt } from '../../../core/effects'
 import { RuntimeInvalid } from '../../../core/runtime.errors'
-import { RegistryCredentials } from '../registry-credentials.service'
+import {
+    RegistryCredentials,
+    type RegistryCredentialsRequirements,
+} from '../registry-credentials.service'
 
 import { SwarmComposeRealizer } from '../swarm/swarm-compose-realizer.service'
 
@@ -38,6 +42,7 @@ export type ComposeRunnerServices =
     | DockerEngine
     | SwarmComposeRealizer
     | RegistryCredentials
+    | RegistryCredentialsRequirements
 
 /**
  * ComposeRuntimeRunner — a compose project becomes a real swarm stack.
@@ -122,8 +127,7 @@ export class ComposeRuntimeRunner extends Context.Service<
                     services: parsed.services.map((service) => ({
                         ...service,
                         image:
-                            service.image ??
-                            `${projectName}-${service.name}`,
+                            service.image ?? `${projectName}-${service.name}`,
                     })),
                 }
                 yield* Effect.forEach(
@@ -189,6 +193,8 @@ export class ComposeRuntimeRunner extends Context.Service<
                 const verifiedAt = new Date().toISOString()
                 const primary = converged[0]
                 const image = reachable.services[0]?.spec.image ?? ''
+                // DEPLOY-005: a digest-pinned compose image records its digest; a mutable tag has none.
+                const composeImageDigest = imageDigestFromReference(image)
                 yield* Effect.logInfo(
                     `Compose stack for project ${projectId} converged: ${serviceNames.length} service(s)`
                 )
@@ -219,11 +225,18 @@ export class ComposeRuntimeRunner extends Context.Service<
                     containerId: primary?.serviceId ?? '',
                     containerName: serviceNames[0] ?? '',
                     containerImage: image,
+                    ...(composeImageDigest === null
+                        ? {}
+                        : { imageDigest: composeImageDigest }),
                     routeVerification,
                     healthGate: {
                         passed: true as const,
+                        // The compose realizer converges swarm services but runs no
+                        // endpoint probe itself, so the gate never claims one.
+                        mode: 'container_running' as const,
                         containerId: primary?.serviceId ?? '',
                         healthCheckUrl: deployment.healthCheckUrl ?? null,
+                        healthCheckPath: null,
                         maxRetries,
                         retryIntervalMs,
                         verifiedAt,
@@ -254,8 +267,7 @@ export class ComposeRuntimeRunner extends Context.Service<
 
 /** Where the git service cloned/extracted this deployment's context. */
 function buildContextPathFor(deploymentId: string): string {
-    const workspaceDir =
-        process.env.WORKSPACE_DIR ?? '/tmp/deployer-workspace'
+    const workspaceDir = process.env.WORKSPACE_DIR ?? '/tmp/deployer-workspace'
     return path.join(workspaceDir, `deployment-${deploymentId}`)
 }
 

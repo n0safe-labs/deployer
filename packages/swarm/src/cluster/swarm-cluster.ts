@@ -425,9 +425,7 @@ class SwarmClusterImpl implements SwarmClusterShape {
         idOrName: string
     ): Effect.Effect<DockerodeServiceSummary, DockerError, DockerEngine> {
         return DockerEngine.pipe(
-            Effect.flatMap((engine) =>
-                engine.swarmServices.inspect(idOrName)
-            )
+            Effect.flatMap((engine) => engine.swarmServices.inspect(idOrName))
         )
     }
 

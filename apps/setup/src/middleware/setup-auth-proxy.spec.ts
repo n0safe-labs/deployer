@@ -19,10 +19,14 @@ const servers: Server[] = []
 
 afterEach(async () => {
     await Promise.all(
-        servers.splice(0).map(
-            (server) =>
-                new Promise<void>((resolve) => server.close(() => resolve()))
-        )
+        servers
+            .splice(0)
+            .map(
+                (server) =>
+                    new Promise<void>((resolve) =>
+                        server.close(() => resolve())
+                    )
+            )
     )
 })
 
@@ -85,11 +89,14 @@ describe('createSetupAuthProxy', () => {
         const upstreamPort = await listen(upstream)
         const base = await listenProxy(`http://127.0.0.1:${upstreamPort}`)
 
-        const response = await fetch(`${base}${SETUP_AUTH_PREFIX}/sign-in/email`, {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ email: 'admin@example.com' }),
-        })
+        const response = await fetch(
+            `${base}${SETUP_AUTH_PREFIX}/sign-in/email`,
+            {
+                method: 'POST',
+                headers: { 'content-type': 'application/json' },
+                body: JSON.stringify({ email: 'admin@example.com' }),
+            }
+        )
 
         expect(response.status).toBe(201)
         const cookies = response.headers.get('set-cookie') ?? ''

@@ -34,7 +34,7 @@ export class GitlabSourceProviderService extends Context.Service<
         > {
             return Effect.gen(function* () {
                 const source = input.source
-                if (!source || source.sourceType !== 'gitlab') return null
+                if (source?.sourceType !== 'gitlab') return null
 
                 const parsed = gitlabSourceContextSchema.safeParse({
                     repositoryUrl: source.repositoryUrl,

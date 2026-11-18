@@ -4,7 +4,6 @@ import { RotateCcw } from 'lucide-react'
 import * as React from 'react'
 import { toast } from 'sonner'
 
-
 import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import {
@@ -155,12 +154,13 @@ export function DeploymentDetail({
         { label: 'Build finished', at: deployment.buildCompletedAt },
         { label: 'Deploy started', at: deployment.deployStartedAt },
         { label: 'Deploy finished', at: deployment.deployCompletedAt },
-    ].filter((step) => step.at !== null && step.at !== undefined)
+    ].filter((step) => step.at !== null)
 
     // Same query key as the viewer below, so both read one fetch.
     const logsQuery = useDeploymentLogs(deployment.id, {
         limit: 500,
         offset: 0,
+        tail: true,
     })
     const logs = logsQuery.isSuccess ? logsQuery.data.logs : null
     const progress = deploymentProgressCopy({
@@ -175,10 +175,7 @@ export function DeploymentDetail({
     const canRollbackThis = useProjectCan(projectId, 'deployment:rollback')
     const [cancelOpen, setCancelOpen] = React.useState(false)
     const [rollbackOpen, setRollbackOpen] = React.useState(false)
-    const restore = resolveRollbackTarget(
-        allDeployments ?? [],
-        deployment.id
-    )
+    const restore = resolveRollbackTarget(allDeployments ?? [], deployment.id)
     const canCancel =
         canCancelThis && isRunningDeployment({ ...deployment, status })
 

@@ -4,7 +4,6 @@ import {
     createUpdateSchema,
 } from 'drizzle-zod'
 
-import { projectCollaborators } from '@deployer/nest-schema/global/project/deployment'
 import { deployments } from '@deployer/nest-schema/global/runtime/deployment'
 
 export const deploymentSelectSchema = createSelectSchema(deployments)

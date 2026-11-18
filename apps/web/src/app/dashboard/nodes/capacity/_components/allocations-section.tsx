@@ -257,8 +257,8 @@ function AllocationsTable({
             <CardContent>
                 {isError ? (
                     <p role="status" className="text-muted-foreground text-sm">
-                        The allocation list could not be read, so it is unknown —
-                        not empty.{' '}
+                        The allocation list could not be read, so it is unknown
+                        — not empty.{' '}
                         <Button
                             variant="link"
                             size="sm"

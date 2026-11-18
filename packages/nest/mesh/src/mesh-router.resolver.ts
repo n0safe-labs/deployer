@@ -86,10 +86,7 @@ function buildRouters({ discovery, options }: MeshResolverDeps): MeshRouters {
         if (read.has(metatype)) continue
         read.add(metatype)
 
-        if (
-            !(wrapper.isDependencyTreeStatic?.() ?? true) ||
-            wrapper.instance === null
-        ) {
+        if (!wrapper.isDependencyTreeStatic() || wrapper.instance === null) {
             throw new Error(
                 `${metatype.name} extends MeshController but is not a singleton controller: a mesh procedure class holds no request state`
             )
@@ -98,8 +95,8 @@ function buildRouters({ discovery, options }: MeshResolverDeps): MeshRouters {
         const router = (meta: MeshProcedureMeta) =>
             meta.door === 'peer' ? peer : node
         const instance = wrapper.instance as Record<string, unknown>
-        const declared =
-            (metatype as unknown as typeof MeshController).procedures ?? {}
+        const declared = (metatype as unknown as typeof MeshController)
+            .procedures
         if (Object.keys(declared).length === 0) {
             throw new Error(
                 `${metatype.name} extends MeshController but declares no procedures: add static readonly procedures = declareProcedures({ … })`

@@ -22,9 +22,7 @@ import {
     useProjectEnvironments,
     useProjectServiceEnvironmentLinks,
 } from '@/domains/project/hooks'
-import {
-    AuthDashboardProjectsProjectIdServicesServiceId,
-} from '@/routes'
+import { AuthDashboardProjectsProjectIdServicesServiceId } from '@/routes'
 import { usePush } from '@/routes/hooks'
 
 import {
@@ -309,4 +307,3 @@ export function ProjectDependenciesView() {
         </Card>
     )
 }
-

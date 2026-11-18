@@ -8,7 +8,6 @@ import { DomainVerificationService } from './domain-verification.service'
 
 import type { ProjectDomainRepositoryShape } from '../repositories/project-domain.repository'
 
-
 const resolveTxt = vi.fn()
 
 vi.mock('dns/promises', () => ({

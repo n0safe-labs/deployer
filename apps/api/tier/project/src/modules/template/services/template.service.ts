@@ -108,7 +108,9 @@ function installConfig(
 ): Effect.Effect<InstallConfig, ProjectInvalid> {
     return Effect.suspend((): Effect.Effect<InstallConfig, ProjectInvalid> => {
         if (template.kind === 'database') {
-            const parsed = databaseTemplateConfigSchema.safeParse(template.config)
+            const parsed = databaseTemplateConfigSchema.safeParse(
+                template.config
+            )
             return parsed.success
                 ? Effect.succeed({ kind: 'database', config: parsed.data })
                 : Effect.fail(configInvalid(template, parsed.error))
@@ -272,7 +274,9 @@ export class TemplateServiceImpl {
         return validateTemplateSemantic(input)
     }
 
-    validateSet(input: TemplateSetValidationInput): TemplateSetValidationResult {
+    validateSet(
+        input: TemplateSetValidationInput
+    ): TemplateSetValidationResult {
         const result = validateTemplateSet(
             input.templates,
             input.context?.strict ?? true
@@ -498,10 +502,11 @@ export class TemplateServiceImpl {
             const declared = yield* installConfig(template)
 
             if (input.projectId !== undefined) {
-                yield* access.assertProjectAccess(input.projectId, requesterId, [
-                    'owner',
-                    'maintainer',
-                ])
+                yield* access.assertProjectAccess(
+                    input.projectId,
+                    requesterId,
+                    ['owner', 'maintainer']
+                )
             }
 
             // The project is created first, outside the install transaction, because

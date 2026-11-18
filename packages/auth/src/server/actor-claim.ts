@@ -213,7 +213,7 @@ export function claimKeyPairFromPem(
 
 /** The SPKI PEM a verifier is provisioned with, when it is not deriving from the shared secret. */
 export function claimPublicKeyPem(key: ClaimKeyPair): string {
-    return key.publicKey.export({ type: 'spki', format: 'pem' }).toString()
+    return key.publicKey.export({ type: 'spki', format: 'pem' })
 }
 
 function signClaim(claim: Claim, key: ClaimKeyPair): string {

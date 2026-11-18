@@ -519,7 +519,7 @@ export class RosterGossip extends Context.Service<
         }
 
         join(address: string) {
-            const seed = this.seed
+            const seed = (target: string) => this.seed(target)
             return Effect.gen(function* () {
                 const seeds = yield* PendingSeeds
                 yield* seeds.add(address)

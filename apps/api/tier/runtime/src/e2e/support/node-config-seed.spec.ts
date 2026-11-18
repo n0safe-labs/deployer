@@ -31,7 +31,7 @@ describe('seedNodeConfigPlugin', () => {
             databaseUrl: 'postgres://unused',
             postgresContainer: {
                 getConnectionUri: () => 'postgres://unused',
-                stop: async () => undefined,
+                stop: () => Promise.resolve(undefined),
             },
             env: { NODE_LOCAL_DB_PATH: databasePath },
         })
@@ -69,7 +69,7 @@ describe('seedNodeConfigPlugin', () => {
             databaseUrl: 'postgres://unused',
             postgresContainer: {
                 getConnectionUri: () => 'postgres://unused',
-                stop: async () => undefined,
+                stop: () => Promise.resolve(undefined),
             },
             env: { NODE_LOCAL_DB_PATH: databasePath },
         })

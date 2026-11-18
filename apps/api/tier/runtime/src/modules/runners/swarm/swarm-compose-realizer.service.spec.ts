@@ -4,6 +4,10 @@ import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { DockerEngine, DockerNotFound } from '@deployer/docker'
 
 import { RuntimeInvalid } from '../../../core/runtime.errors'
+import {
+    RuntimeDatabasePort,
+    RuntimeDb,
+} from '../../../core/database/runtime-db'
 
 import { RegistryCredentials } from '../registry-credentials.service'
 
@@ -79,15 +83,16 @@ describe('SwarmComposeRealizer', () => {
     ) => Effect.runSync(realizer.realizeCompose(model, context))
     const execute = (plan: ReturnType<typeof realize>) =>
         Effect.runPromise(
-            realizer
-                .executeComposePlan(plan)
-                .pipe(
-                    Effect.provideService(DockerEngine, engine as never),
-                    Effect.provideService(RegistryCredentials, {
-                        list: () => Effect.succeed([]),
-                        authForImage: () => Effect.succeed(null),
-                    } as never)
-                )
+            realizer.executeComposePlan(plan).pipe(
+                Effect.provideService(DockerEngine, engine as never),
+                Effect.provideService(RegistryCredentials, {
+                    list: () => Effect.succeed([]),
+                    authForImage: () => Effect.succeed(null),
+                } as never),
+                // The credential service yields these when it runs; this fake does not read them.
+                Effect.provideService(RuntimeDb, {} as never),
+                Effect.provideService(RuntimeDatabasePort, {} as never)
+            )
         )
     const invalid = (yaml: string) => {
         const exit = Effect.runSyncExit(realizer.parseComposeYaml(yaml))

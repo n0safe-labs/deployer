@@ -286,6 +286,70 @@ export class ProvidersDelegationController {
             })
     }
 
+    @Implement(providersContract.code.github.listDeploymentRules)
+    code_github_listDeploymentRules() {
+        return procedure(providersContract.code.github.listDeploymentRules)
+            .use(
+                accessDelegated(
+                    'fleet decides this procedure; the BFF forwards the caller credentials'
+                )
+            )
+            .effect(function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('fleet', providersContract)
+                    .code.github.listDeploymentRules(input)
+            })
+    }
+
+    @Implement(providersContract.code.github.createDeploymentRule)
+    code_github_createDeploymentRule() {
+        return procedure(providersContract.code.github.createDeploymentRule)
+            .use(
+                accessDelegated(
+                    'fleet decides this procedure; the BFF forwards the caller credentials'
+                )
+            )
+            .effect(function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('fleet', providersContract)
+                    .code.github.createDeploymentRule(input)
+            })
+    }
+
+    @Implement(providersContract.code.github.updateDeploymentRule)
+    code_github_updateDeploymentRule() {
+        return procedure(providersContract.code.github.updateDeploymentRule)
+            .use(
+                accessDelegated(
+                    'fleet decides this procedure; the BFF forwards the caller credentials'
+                )
+            )
+            .effect(function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('fleet', providersContract)
+                    .code.github.updateDeploymentRule(input)
+            })
+    }
+
+    @Implement(providersContract.code.github.deleteDeploymentRule)
+    code_github_deleteDeploymentRule() {
+        return procedure(providersContract.code.github.deleteDeploymentRule)
+            .use(
+                accessDelegated(
+                    'fleet decides this procedure; the BFF forwards the caller credentials'
+                )
+            )
+            .effect(function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('fleet', providersContract)
+                    .code.github.deleteDeploymentRule(input)
+            })
+    }
+
     @Implement(providersContract.code.gitlab.list)
     code_gitlab_list() {
         return procedure(providersContract.code.gitlab.list)

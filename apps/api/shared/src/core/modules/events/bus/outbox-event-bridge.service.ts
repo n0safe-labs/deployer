@@ -33,13 +33,15 @@ export class OutboxEventBridge extends Context.Service<
                     Stream.runForEach((event) =>
                         // A failing consumer must not end the bridge for every later event: the row is durable, and the
                         // consumer is responsible for its own idempotency (same contract as the local dispatcher).
-                        this.consumers.publish(event).pipe(
-                            Effect.catchCause((cause) =>
-                                Effect.logWarning(
-                                    `Cross-replica consumer delivery failed for '${event.eventId}': ${String(cause)}`
+                        this.consumers
+                            .publish(event)
+                            .pipe(
+                                Effect.catchCause((cause) =>
+                                    Effect.logWarning(
+                                        `Cross-replica consumer delivery failed for '${event.eventId}': ${String(cause)}`
+                                    )
                                 )
                             )
-                        )
                     ),
                     Effect.catch((error) =>
                         Effect.logWarning(

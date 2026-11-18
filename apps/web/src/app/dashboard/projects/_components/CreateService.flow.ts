@@ -116,8 +116,6 @@ export function useCreateServiceFlow(projectId: string) {
 
             const request = planFirstDeployment({
                 serviceId,
-                providerId: created.providerId,
-                providerConfig: created.providerConfig,
             })
             if (!request) {
                 const copy = deployNotStartedCopy(created.name)
@@ -141,7 +139,8 @@ export function useCreateServiceFlow(projectId: string) {
             }
 
             toast.success('Deployment started', {
-                description: 'The service is building now — the live run is below.',
+                description:
+                    'The service is building now — the live run is below.',
             })
             router.push(
                 AuthDashboardProjectsProjectIdServicesServiceIdDeployments({

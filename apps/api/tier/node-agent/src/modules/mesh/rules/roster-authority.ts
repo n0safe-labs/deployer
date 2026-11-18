@@ -38,7 +38,9 @@ export const rosterAuthorityPolicySchema = z.object({
     capabilities: z
         .record(
             z.string().min(1).max(256),
-            z.array(z.string().min(1).max(MAX_CAPABILITY_LENGTH)).max(MAX_CAPABILITIES)
+            z
+                .array(z.string().min(1).max(MAX_CAPABILITY_LENGTH))
+                .max(MAX_CAPABILITIES)
         )
         .default({}),
     quorum: z
@@ -57,7 +59,9 @@ export type RosterAuthorityState =
     | { readonly kind: 'valid'; readonly policy: RosterAuthorityPolicy }
 
 /** The setting's value as a state. A malformed value is `invalid`, never `absent`: it must fail closed. */
-export function parseRosterAuthority(raw: string | undefined): RosterAuthorityState {
+export function parseRosterAuthority(
+    raw: string | undefined
+): RosterAuthorityState {
     if (raw === undefined) return { kind: 'absent' }
     let value: unknown
     try {
@@ -89,10 +93,7 @@ export function hasCapability(
     capability: string
 ): boolean {
     const capabilities = capabilitiesOf(state, nodeId)
-    return (
-        capabilities.includes('*') ||
-        capabilities.includes(capability)
-    )
+    return capabilities.includes('*') || capabilities.includes(capability)
 }
 
 /** The suffix of a setting, not the whole key: `node.doors` is guarded by `settings:node`. */
@@ -140,7 +141,10 @@ export function mayInitiateRevoke(
     if (state.kind === 'invalid') return false
     if (!hasCapability(state, actor, CAP_REVOKE)) return false
     // Only an admitter may cut off another admitter: a plain revoker cannot dismantle the set that admitted it.
-    return !isCatastrophic(state, subject) || hasCapability(state, actor, CAP_ADMIT)
+    return (
+        !isCatastrophic(state, subject) ||
+        hasCapability(state, actor, CAP_ADMIT)
+    )
 }
 
 /** Distinct members that must agree before `subject` is revoked. Legacy rosters need only the initiator. */
@@ -171,7 +175,10 @@ export function cosignVerdict(
         return { approve: false, reason: 'roster authority is unreadable' }
     }
     if (!hasCapability(state, approver, CAP_REVOKE)) {
-        return { approve: false, reason: `${approver} holds no revoke capability` }
+        return {
+            approve: false,
+            reason: `${approver} holds no revoke capability`,
+        }
     }
     if (!mayInitiateRevoke(state, actor, subject)) {
         return {

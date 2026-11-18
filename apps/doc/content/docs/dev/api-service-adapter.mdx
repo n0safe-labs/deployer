@@ -19,12 +19,12 @@ The API layer uses strict separation of concerns to prevent business logic drift
 - Adapter: entity → contract transformation
 
 <DocCallout title="Migrated" tone="info">
-    This page used to describe the "Service-Adapter pattern" with controllers that held
-    services and adapters in a constructor. The layering is unchanged; the form is not.
-    A controller has no constructor, and a service is a `Context.Service` tag whose
-    `static live` is its implementation class. See
-    [Services and `.live`](/docs/effect/services) and
-    [Effect Procedures](/docs/effect/procedures).
+    This page used to describe the "Service-Adapter pattern" with controllers
+    that held services and adapters in a constructor. The layering is unchanged;
+    the form is not. A controller has no constructor, and a service is a
+    `Context.Service` tag whose `static live` is its implementation class. See
+    [Services and `.live`](/docs/effect/services) and [Effect
+    Procedures](/docs/effect/procedures).
 </DocCallout>
 
 ## Mandatory rules
@@ -79,14 +79,14 @@ This avoids bypassing business invariants in domain B.
 Every controller and service satisfies the rule: none holds a `DatabaseService`
 handle. Canonical repositories:
 
-| Domain                       | Repository                                                                       |
-| ---------------------------- | -------------------------------------------------------------------------------- |
-| GitHub apps + webhook config | `apps/api/services/fleet/src/modules/providers/code/github/repositories/`          |
-| GitLab accounts              | `apps/api/services/fleet/src/modules/providers/code/gitlab/repositories/`          |
-| DNS provider apps            | `apps/api/services/fleet/src/modules/providers/dns/shared/repositories/`           |
-| Node network config (core)   | `apps/api/shared/src/core/modules/reachability/repositories/`                     |
-| Project access checks (core) | `apps/api/shared/src/core/modules/project/repositories/`                          |
-| Core event log (core)        | `apps/api/shared/src/core/modules/events/repositories/`                           |
+| Domain                       | Repository                                                                |
+| ---------------------------- | ------------------------------------------------------------------------- |
+| GitHub apps + webhook config | `apps/api/services/fleet/src/modules/providers/code/github/repositories/` |
+| GitLab accounts              | `apps/api/services/fleet/src/modules/providers/code/gitlab/repositories/` |
+| DNS provider apps            | `apps/api/services/fleet/src/modules/providers/dns/shared/repositories/`  |
+| Node network config (core)   | `apps/api/shared/src/core/modules/reachability/repositories/`             |
+| Project access checks (core) | `apps/api/shared/src/core/modules/project/repositories/`                  |
+| Core event log (core)        | `apps/api/shared/src/core/modules/events/repositories/`                   |
 
 Core repositories read the global Drizzle schema directly (never import product
 modules) to keep the core → product dependency direction intact. The BFF and every

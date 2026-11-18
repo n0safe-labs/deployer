@@ -54,12 +54,16 @@ function assertOperator(context: Parameters<typeof actorFromContext>[0]) {
 
 @Controller()
 export class TemplateController {
-
     @Implement(templateContract.list)
     list() {
         return procedure(templateContract.list)
             .use(requireAuth())
-            .use(accessSelf(SESSION_REASON, ({ context }) => context.auth.user.id))
+            .use(
+                accessSelf(
+                    SESSION_REASON,
+                    ({ context }) => context.auth.user.id
+                )
+            )
             .effect(function* ({ input }) {
                 const templates = yield* TemplateService
                 return yield* templates.listTemplates(input.query)
@@ -70,7 +74,12 @@ export class TemplateController {
     findById() {
         return procedure(templateContract.findById)
             .use(requireAuth())
-            .use(accessSelf(SESSION_REASON, ({ context }) => context.auth.user.id))
+            .use(
+                accessSelf(
+                    SESSION_REASON,
+                    ({ context }) => context.auth.user.id
+                )
+            )
             .effect(function* ({ input }) {
                 const templates = yield* TemplateService
                 return yield* templates.getTemplateById(input.params.id)
@@ -79,53 +88,64 @@ export class TemplateController {
 
     @Implement(templateContract.create)
     create() {
-        return procedure(templateContract.create)
-            .use(requireAuth())
-            // The catalogue writes are platform-admin work (`assertOperator`).
-            .use(accessRequired(Settings.can('manage')))
-            .effect(function* ({ input, context }) {
-                const actor = assertOperator(context)
-                const templates = yield* TemplateService
-                const created = yield* templates.createTemplate(
-                    input,
-                    actor.userId
-                )
-                return { status: 201 as const, body: created }
-            })
+        return (
+            procedure(templateContract.create)
+                .use(requireAuth())
+                // The catalogue writes are platform-admin work (`assertOperator`).
+                .use(accessRequired(Settings.can('manage')))
+                .effect(function* ({ input, context }) {
+                    const actor = assertOperator(context)
+                    const templates = yield* TemplateService
+                    const created = yield* templates.createTemplate(
+                        input,
+                        actor.userId
+                    )
+                    return { status: 201 as const, body: created }
+                })
+        )
     }
 
     @Implement(templateContract.update)
     update() {
-        return procedure(templateContract.update)
-            .use(requireAuth())
-            // The catalogue writes are platform-admin work (`assertOperator`).
-            .use(accessRequired(Settings.can('manage')))
-            .effect(function* ({ input, context }) {
-                assertOperator(context)
-                const templates = yield* TemplateService
-                return yield* templates.updateTemplate(input.id, input)
-            })
+        return (
+            procedure(templateContract.update)
+                .use(requireAuth())
+                // The catalogue writes are platform-admin work (`assertOperator`).
+                .use(accessRequired(Settings.can('manage')))
+                .effect(function* ({ input, context }) {
+                    assertOperator(context)
+                    const templates = yield* TemplateService
+                    return yield* templates.updateTemplate(input.id, input)
+                })
+        )
     }
 
     @Implement(templateContract.delete)
     delete() {
-        return procedure(templateContract.delete)
-            .use(requireAuth())
-            // The catalogue writes are platform-admin work (`assertOperator`).
-            .use(accessRequired(Settings.can('manage')))
-            .effect(function* ({ input, context }) {
-                assertOperator(context)
-                const templates = yield* TemplateService
-                yield* templates.deleteTemplate(input.params.id)
-                return { success: true, message: 'Template deleted' }
-            })
+        return (
+            procedure(templateContract.delete)
+                .use(requireAuth())
+                // The catalogue writes are platform-admin work (`assertOperator`).
+                .use(accessRequired(Settings.can('manage')))
+                .effect(function* ({ input, context }) {
+                    assertOperator(context)
+                    const templates = yield* TemplateService
+                    yield* templates.deleteTemplate(input.params.id)
+                    return { success: true, message: 'Template deleted' }
+                })
+        )
     }
 
     @Implement(templateContract.getCompatibilityMatrix)
     getCompatibilityMatrix() {
         return procedure(templateContract.getCompatibilityMatrix)
             .use(requireAuth())
-            .use(accessSelf(SESSION_REASON, ({ context }) => context.auth.user.id))
+            .use(
+                accessSelf(
+                    SESSION_REASON,
+                    ({ context }) => context.auth.user.id
+                )
+            )
             .effect(function* () {
                 const templates = yield* TemplateService
                 return yield* templates.getCompatibilityMatrix()
@@ -136,7 +156,12 @@ export class TemplateController {
     validateCompatibility() {
         return procedure(templateContract.validateCompatibility)
             .use(requireAuth())
-            .use(accessSelf(SESSION_REASON, ({ context }) => context.auth.user.id))
+            .use(
+                accessSelf(
+                    SESSION_REASON,
+                    ({ context }) => context.auth.user.id
+                )
+            )
             .effect(function* ({ input }) {
                 const templates = yield* TemplateService
                 return templates.validateCompatibility(input)
@@ -147,7 +172,12 @@ export class TemplateController {
     validate() {
         return procedure(templateContract.validate)
             .use(requireAuth())
-            .use(accessSelf(SESSION_REASON, ({ context }) => context.auth.user.id))
+            .use(
+                accessSelf(
+                    SESSION_REASON,
+                    ({ context }) => context.auth.user.id
+                )
+            )
             .effect(function* ({ input }) {
                 const templates = yield* TemplateService
                 return templates.validate(input.template)
@@ -158,7 +188,12 @@ export class TemplateController {
     validateStructural() {
         return procedure(templateContract.validateStructural)
             .use(requireAuth())
-            .use(accessSelf(SESSION_REASON, ({ context }) => context.auth.user.id))
+            .use(
+                accessSelf(
+                    SESSION_REASON,
+                    ({ context }) => context.auth.user.id
+                )
+            )
             .effect(function* ({ input }) {
                 const templates = yield* TemplateService
                 return templates.validateStructural(input.template)
@@ -169,7 +204,12 @@ export class TemplateController {
     validateSemantic() {
         return procedure(templateContract.validateSemantic)
             .use(requireAuth())
-            .use(accessSelf(SESSION_REASON, ({ context }) => context.auth.user.id))
+            .use(
+                accessSelf(
+                    SESSION_REASON,
+                    ({ context }) => context.auth.user.id
+                )
+            )
             .effect(function* ({ input }) {
                 const templates = yield* TemplateService
                 return templates.validateSemantic(input.template)
@@ -180,7 +220,12 @@ export class TemplateController {
     validateSet() {
         return procedure(templateContract.validateSet)
             .use(requireAuth())
-            .use(accessSelf(SESSION_REASON, ({ context }) => context.auth.user.id))
+            .use(
+                accessSelf(
+                    SESSION_REASON,
+                    ({ context }) => context.auth.user.id
+                )
+            )
             .effect(function* ({ input }) {
                 const templates = yield* TemplateService
                 return templates.validateSet(input)
@@ -191,7 +236,12 @@ export class TemplateController {
     resolve() {
         return procedure(templateContract.resolve)
             .use(requireAuth())
-            .use(accessSelf(SESSION_REASON, ({ context }) => context.auth.user.id))
+            .use(
+                accessSelf(
+                    SESSION_REASON,
+                    ({ context }) => context.auth.user.id
+                )
+            )
             .effect(function* ({ input }) {
                 const templates = yield* TemplateService
                 return yield* templates.resolve(input)
@@ -202,7 +252,12 @@ export class TemplateController {
     resolveSet() {
         return procedure(templateContract.resolveSet)
             .use(requireAuth())
-            .use(accessSelf(SESSION_REASON, ({ context }) => context.auth.user.id))
+            .use(
+                accessSelf(
+                    SESSION_REASON,
+                    ({ context }) => context.auth.user.id
+                )
+            )
             .effect(function* ({ input }) {
                 const templates = yield* TemplateService
                 return yield* templates.resolveSet(input)
@@ -213,7 +268,12 @@ export class TemplateController {
     listVersionMigrations() {
         return procedure(templateContract.listVersionMigrations)
             .use(requireAuth())
-            .use(accessSelf(SESSION_REASON, ({ context }) => context.auth.user.id))
+            .use(
+                accessSelf(
+                    SESSION_REASON,
+                    ({ context }) => context.auth.user.id
+                )
+            )
             .effect(function* ({ input }) {
                 const templates = yield* TemplateService
                 return templates.listVersionMigrations(input.query ?? {})
@@ -224,7 +284,12 @@ export class TemplateController {
     previewVersionMigration() {
         return procedure(templateContract.previewVersionMigration)
             .use(requireAuth())
-            .use(accessSelf(SESSION_REASON, ({ context }) => context.auth.user.id))
+            .use(
+                accessSelf(
+                    SESSION_REASON,
+                    ({ context }) => context.auth.user.id
+                )
+            )
             .effect(function* ({ input }) {
                 const templates = yield* TemplateService
                 return templates.previewVersionMigration(input)
@@ -233,35 +298,49 @@ export class TemplateController {
 
     @Implement(templateContract.applyVersionMigration)
     applyVersionMigration() {
-        return procedure(templateContract.applyVersionMigration)
-            .use(requireAuth())
-            // The catalogue writes are platform-admin work (`assertOperator`).
-            .use(accessRequired(Settings.can('manage')))
-            .effect(function* ({ input, context }) {
-                assertOperator(context)
-                const templates = yield* TemplateService
-                return yield* templates.applyVersionMigration(input)
-            })
+        return (
+            procedure(templateContract.applyVersionMigration)
+                .use(requireAuth())
+                // The catalogue writes are platform-admin work (`assertOperator`).
+                .use(accessRequired(Settings.can('manage')))
+                .effect(function* ({ input, context }) {
+                    assertOperator(context)
+                    const templates = yield* TemplateService
+                    return yield* templates.applyVersionMigration(input)
+                })
+        )
     }
 
     @Implement(templateContract.install)
     install() {
-        return procedure(templateContract.install)
-            .use(requireAuth())
-            // The target project is the scope, and only the service can resolve it.
-            .use(accessSelf(INSTALL_REASON, ({ context }) => context.auth.user.id))
-            .effect(function* ({ input, context }) {
-                const actor = actorFromContext(context)
-                const templates = yield* TemplateService
-                return yield* templates.install(input, actor.userId)
-            })
+        return (
+            procedure(templateContract.install)
+                .use(requireAuth())
+                // The target project is the scope, and only the service can resolve it.
+                .use(
+                    accessSelf(
+                        INSTALL_REASON,
+                        ({ context }) => context.auth.user.id
+                    )
+                )
+                .effect(function* ({ input, context }) {
+                    const actor = actorFromContext(context)
+                    const templates = yield* TemplateService
+                    return yield* templates.install(input, actor.userId)
+                })
+        )
     }
 
     @Implement(templateContract.listInstallations)
     listInstallations() {
         return procedure(templateContract.listInstallations)
             .use(requireAuth())
-            .use(accessSelf(SESSION_REASON, ({ context }) => context.auth.user.id))
+            .use(
+                accessSelf(
+                    SESSION_REASON,
+                    ({ context }) => context.auth.user.id
+                )
+            )
             .effect(function* ({ input }) {
                 const templates = yield* TemplateService
                 return yield* templates.listInstallations(input.query ?? {})

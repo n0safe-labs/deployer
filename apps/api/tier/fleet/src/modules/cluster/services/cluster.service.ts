@@ -48,11 +48,7 @@ import {
     type SwarmParticipationPorts,
 } from '@deployer/swarm'
 
-import {
-    attempt,
-    attemptSync,
-    describeFailure,
-} from '../../../core/effects'
+import { attempt, attemptSync, describeFailure } from '../../../core/effects'
 import {
     MeshMemberRevokePort,
     NodeEventPort,
@@ -738,7 +734,8 @@ export class ClusterService extends Context.Service<
                     .getLocalClusterSnapshot()
                     .pipe(Effect.provideContext(context))
                 // `pending` is a join in flight: it still owns engine state, so leaving must run.
-                if (snapshot.localNodeState === 'inactive') return { left: true }
+                if (snapshot.localNodeState === 'inactive')
+                    return { left: true }
                 yield* cluster
                     .leaveSwarm(force)
                     .pipe(Effect.provideContext(context))

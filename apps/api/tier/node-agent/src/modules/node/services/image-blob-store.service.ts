@@ -48,7 +48,11 @@ export type ImageBlobStoreShape = {
         digest: string,
         data: Uint8Array
     ) => Effect.Effect<
-        { readonly digest: string; readonly size: number; readonly stored: boolean },
+        {
+            readonly digest: string
+            readonly size: number
+            readonly stored: boolean
+        },
         ImageDigestInvalid | ImageDigestMismatch | ImageStoreUnavailable
     >
     readonly has: (digest: string) => Effect.Effect<boolean>
@@ -60,7 +64,8 @@ export type ImageBlobStoreShape = {
     readonly remove: (digest: string) => Effect.Effect<boolean>
 }
 
-const hexOf = (digest: string): string | null => DIGEST.exec(digest)?.[1] ?? null
+const hexOf = (digest: string): string | null =>
+    DIGEST.exec(digest)?.[1] ?? null
 
 export class ImageBlobStore extends Context.Service<
     ImageBlobStore,
@@ -129,9 +134,7 @@ export class ImageBlobStore extends Context.Service<
             })
         }
 
-        get(
-            digest: string
-        ): ReturnType<ImageBlobStoreShape['get']> {
+        get(digest: string): ReturnType<ImageBlobStoreShape['get']> {
             return Effect.gen({ self: this }, function* () {
                 const path = this.pathFor(digest)
                 if (path === null) return null

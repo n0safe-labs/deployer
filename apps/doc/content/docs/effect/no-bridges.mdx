@@ -5,8 +5,9 @@ order: 5
 ---
 
 <DocCallout title="The rule" tone="danger">
-    A **bridge** is code whose only job is to leave the Effect world and come back. Its fix is
-    never "wrap it better": convert the collaborator so the caller's own type is already right.
+    A **bridge** is code whose only job is to leave the Effect world and come
+    back. Its fix is never "wrap it better": convert the collaborator so the
+    caller's own type is already right.
 </DocCallout>
 
 ## The four shapes, in order of how often they appear
@@ -47,15 +48,15 @@ constraints and rejects any program needing a service), and capturing a context 
 
 A conversion at the outermost edge is what makes a bridge unnecessary deeper in:
 
-| Edge | Why it converts |
-|---|---|
+| Edge                                       | Why it converts                                                                                 |
+| ------------------------------------------ | ----------------------------------------------------------------------------------------------- |
 | `packages/nest/effect/src/requirements.ts` | oRPC validates a streaming output as an `AsyncIteratorObject`; the procedure returns a `Stream` |
-| `health.module.ts` (`@Sse`) | Nest's SSE transport speaks Observable and has no Effect runtime |
-| `packages/transport/orpc` observable | the browser has no Effect runtime |
-| mesh `effect/context` | the node router is served in-process, so the call carries the service's own context |
+| `health.module.ts` (`@Sse`)                | Nest's SSE transport speaks Observable and has no Effect runtime                                |
+| `packages/transport/orpc` observable       | the browser has no Effect runtime                                                               |
+| mesh `effect/context`                      | the node router is served in-process, so the call carries the service's own context             |
 
-Each has a comment saying so. A new one needs the same justification: *the consumer's type is the
-transport's, not ours*.
+Each has a comment saying so. A new one needs the same justification: _the consumer's type is the
+transport's, not ours_.
 
 ## No type lies
 

@@ -99,3 +99,12 @@ export {
     type ComputeOutputSchema,
     type QueryBuilderOptions,
 } from '@deployer/orpc-utils/operations/zod/utils/query-builder'
+
+// Filter-tree composition (screen -> service, scope -> caller filters)
+export {
+    mergeFilters,
+    mapScreenFilters,
+    type FilterNode,
+    type ScreenFilterMapping,
+    type ScreenFilterResult,
+} from '@deployer/orpc-utils/operations/base/utils/filter-tree'

@@ -1,8 +1,4 @@
-import {
-    Inject,
-    Injectable,
-    type OnApplicationBootstrap,
-} from '@nestjs/common'
+import { Inject, Injectable, type OnApplicationBootstrap } from '@nestjs/common'
 import { Effect } from 'effect'
 
 import { HttpRequest, systemRequest } from '@n0safe-labs/effect-core'

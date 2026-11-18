@@ -2,7 +2,7 @@
 // longer re-exports them, so the import must name the package that declares
 // them.
 import { ValidationError } from '@orpc/contract'
-import { onError, ORPCError } from '@orpc/server'
+import { onError, ORPCError, type DefaultInitialContext } from '@orpc/server'
 import zod from 'zod/v4'
 
 import { AppError } from '@n0safe-labs/errors'
@@ -12,6 +12,7 @@ import { MeshBaseDomainError } from '../../mesh/shared/domain/mesh-base-error'
 import type { InternalErrorInsightServiceShape } from '../../../middlewares/internal-error/internal-error-insight.service'
 import type { Logger } from '@nestjs/common'
 import type { ORPCErrorCode } from '@orpc/client'
+import type { StandardHandlerInterceptor } from '@orpc/server/standard'
 import type { Interceptor } from '@orpc/shared'
 
 /**
@@ -124,8 +125,8 @@ export function transformDomainErrorToOrpcError(): Interceptor<any, any> {
 export function logOrpcErrors(
     logger: Logger,
     internalErrorInsightService?: InternalErrorInsightServiceShape
-): Interceptor<any, any> {
-    return onError((error: unknown) => {
+): StandardHandlerInterceptor<DefaultInitialContext> {
+    const logError = (error: unknown): void => {
         if (error instanceof ORPCError) {
             const isInternalServerError = error.code === 'INTERNAL_SERVER_ERROR'
             const traceId = isInternalServerError
@@ -199,5 +200,14 @@ export function logOrpcErrors(
                 }
             )
         }
-    })
+    }
+
+    return async (options) => {
+        try {
+            return await options.next()
+        } catch (error: unknown) {
+            logError(error)
+            throw error
+        }
+    }
 }

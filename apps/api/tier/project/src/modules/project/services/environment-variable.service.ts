@@ -83,7 +83,7 @@ export class EnvironmentVariableServiceImpl {
 
             const environment =
                 yield* environments.findEnvironmentById(environmentId)
-            if (!environment || environment.projectId !== projectId) {
+            if (environment?.projectId !== projectId) {
                 return yield* Effect.fail(
                     new ResourceNotFound({
                         entity: 'Environment',
@@ -114,7 +114,7 @@ export class EnvironmentVariableServiceImpl {
 
             const environment =
                 yield* environments.findEnvironmentById(environmentId)
-            if (!environment || environment.projectId !== projectId) {
+            if (environment?.projectId !== projectId) {
                 return yield* Effect.fail(
                     new ResourceNotFound({
                         entity: 'Environment',
@@ -215,7 +215,7 @@ export class EnvironmentVariableServiceImpl {
             }
 
             const service = yield* refuse(variableStore.findService(serviceId))
-            if (!service || service.projectId !== projectId) {
+            if (service?.projectId !== projectId) {
                 return yield* Effect.fail(
                     new ResourceNotFound({ entity: 'Service', id: serviceId })
                 )
@@ -369,8 +369,9 @@ export class EnvironmentVariableServiceImpl {
                                 let dependencyEnvironmentId =
                                     targetEnvironmentId
                                 if (target.name !== null) {
-                                    const named =
-                                        environmentByName.get(target.name)
+                                    const named = environmentByName.get(
+                                        target.name
+                                    )
                                     if (!named) {
                                         return yield* Effect.fail(
                                             new ProjectInvalid({

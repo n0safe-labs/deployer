@@ -11,7 +11,7 @@ import {
     type PreviewDatabaseStrategy,
     type PreviewLinkedService,
 } from '@deployer/contracts-entities'
-import { ENV_NAMES, type EnvName } from '@deployer/contracts-common'
+import { ENV_NAMES } from '@deployer/contracts-common'
 import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
 import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import {
@@ -155,9 +155,7 @@ const databaseModeOf = (
     database: PreviewDatabaseStrategy | undefined
 ): DatabaseMode => database?.mode ?? 'empty'
 
-const seedKindOf = (
-    database: PreviewDatabaseStrategy | undefined
-): SeedKind =>
+const seedKindOf = (database: PreviewDatabaseStrategy | undefined): SeedKind =>
     database?.mode === 'seeded' ? database.seed.kind : 'schema'
 
 export function DashboardServiceConfigurationPreviewView() {
@@ -234,13 +232,12 @@ function PreviewForm({
         resolution?.mode === 'shared' ? (resolution.targetServiceId ?? '') : ''
     )
     // Free-form environment name (the contract no longer limits it to the four legacy names).
-    const [sharedTargetEnvironment, setSharedTargetEnvironment] = useState<
-        string
-    >(
-        resolution?.mode === 'shared'
-            ? (resolution.targetEnvironment ?? '')
-            : ''
-    )
+    const [sharedTargetEnvironment, setSharedTargetEnvironment] =
+        useState<string>(
+            resolution?.mode === 'shared'
+                ? (resolution.targetEnvironment ?? '')
+                : ''
+        )
     const [databaseMode, setDatabaseMode] = useState<DatabaseMode>(
         databaseModeOf(storedDatabase)
     )
@@ -272,10 +269,9 @@ function PreviewForm({
     const [subdomainTemplate, setSubdomainTemplate] = useState(
         service.preview?.subdomainTemplate ?? '{branch}-{service}'
     )
-    const [linkedServices, setLinkedServices] = useState<PreviewLinkedService[]>(
-        () =>
-            (service.preview?.linkedServices ?? []).map((l) => ({ ...l }))
-    )
+    const [linkedServices, setLinkedServices] = useState<
+        PreviewLinkedService[]
+    >(() => (service.preview?.linkedServices ?? []).map((l) => ({ ...l })))
     const [saving, setSaving] = useState(false)
 
     const buildResolution = (): PreviewBackendResolution => {
@@ -348,7 +344,9 @@ function PreviewForm({
                 return false
             }
             if (linked.mode === 'external' && !isUrl(linked.externalUrl)) {
-                toast.error(`Linked service ${label} needs a valid external URL`)
+                toast.error(
+                    `Linked service ${label} needs a valid external URL`
+                )
                 return false
             }
         }
@@ -438,7 +436,10 @@ function PreviewForm({
             next.externalUrl = current.externalUrl
         if (mode === 'external' && current.credentialRef)
             next.credentialRef = current.credentialRef
-        if (CREATES_DATABASE.includes(mode as ResolutionMode) && current.database)
+        if (
+            CREATES_DATABASE.includes(mode as ResolutionMode) &&
+            current.database
+        )
             next.database = current.database
         replaceLinked(index, next)
     }
@@ -454,292 +455,207 @@ function PreviewForm({
             {canUpdate ? null : <ProjectViewerNote />}
 
             <fieldset disabled={!canUpdate} className="min-w-0 space-y-6">
-
-            {/* ── 1. Contract ── */}
-            <Card>
-                <CardHeader className="flex flex-row items-center justify-between">
-                    <div>
-                        <CardTitle className="flex items-center gap-2 text-sm">
-                            <FileCheck className="text-muted-foreground size-4" />{' '}
-                            Contract
-                        </CardTitle>
-                        <CardDescription className="text-xs">
-                            The contract this service implements (DI semantics).
-                            A mock replacing this service must declare the same
-                            contractRef — the platform validates the swap.
-                        </CardDescription>
-                    </div>
-                    {contractRef.trim() ? (
-                        <Badge variant="outline" className="font-mono">
-                            {contractRef}
-                        </Badge>
-                    ) : null}
-                </CardHeader>
-                <CardContent className="grid gap-3 sm:grid-cols-2">
-                    <div className="space-y-1.5">
-                        <Label htmlFor="contractRef">Contract ref</Label>
-                        <Input
-                            id="contractRef"
-                            value={contractRef}
-                            onChange={(e) => {
-                                setContractRef(e.target.value)
-                            }}
-                            placeholder="api.oas3"
-                            className="font-mono"
-                        />
-                        <p className="text-muted-foreground text-xs">
-                            e.g. api.oas3, checkout.payment, user.events
-                        </p>
-                    </div>
-                    <div className="space-y-1.5">
-                        <Label>Compatibility</Label>
-                        <Select
-                            value={compatibility}
-                            onValueChange={(v) => {
-                                setCompatibility(v as Compatibility)
-                            }}
-                        >
-                            <SelectTrigger className="w-full">
-                                <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                                <SelectItem value="http">HTTP</SelectItem>
-                                <SelectItem value="grpc">gRPC</SelectItem>
-                                <SelectItem value="events">Events</SelectItem>
-                            </SelectContent>
-                        </Select>
-                    </div>
-                </CardContent>
-            </Card>
-
-            {/* ── 2. Backend resolution ── */}
-            <Card>
-                <CardHeader>
-                    <CardTitle className="flex items-center gap-2 text-sm">
-                        <Rocket className="text-muted-foreground size-4" />{' '}
-                        Preview backend resolution
-                    </CardTitle>
-                    <CardDescription className="text-xs">
-                        How a preview of THIS service resolves its backend
-                        dependency.
-                    </CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-4">
-                    <div className="space-y-1.5">
-                        <Label>Resolution mode</Label>
-                        <Select
-                            value={resolutionMode}
-                            onValueChange={(v) => {
-                                setResolutionMode(v as ResolutionMode)
-                            }}
-                        >
-                            <SelectTrigger className="w-full">
-                                <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                                {RESOLUTION_MODES.map((mode) => (
-                                    <SelectItem
-                                        key={mode.value}
-                                        value={mode.value}
-                                    >
-                                        {mode.label}
-                                    </SelectItem>
-                                ))}
-                            </SelectContent>
-                        </Select>
-                    </div>
-
-                    {resolutionMode === 'shared' && (
-                        <div className="grid gap-3 sm:grid-cols-2">
-                            <div className="space-y-1.5">
-                                <Label htmlFor="sharedTarget">
-                                    Reused service (optional)
-                                </Label>
-                                <Input
-                                    id="sharedTarget"
-                                    value={sharedTargetServiceId}
-                                    onChange={(e) => {
-                                        setSharedTargetServiceId(e.target.value)
-                                    }}
-                                    placeholder="defaults to the dependency"
-                                    className="font-mono"
-                                />
-                            </div>
-                            <div className="space-y-1.5">
-                                <Label>Reused environment (optional)</Label>
-                                <Select
-                                    value={sharedTargetEnvironment || 'default'}
-                                    onValueChange={(v) => {
-                                        setSharedTargetEnvironment(
-                                            v === 'default'
-                                                ? ''
-                                                : (v as EnvName)
-                                        )
-                                    }}
-                                >
-                                    <SelectTrigger className="w-full">
-                                        <SelectValue />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        <SelectItem value="default">
-                                            this preview&apos;s environment
-                                        </SelectItem>
-                                        {ENV_NAMES.map((env) => (
-                                            <SelectItem key={env} value={env}>
-                                                {env}
-                                            </SelectItem>
-                                        ))}
-                                    </SelectContent>
-                                </Select>
-                            </div>
+                {/* ── 1. Contract ── */}
+                <Card>
+                    <CardHeader className="flex flex-row items-center justify-between">
+                        <div>
+                            <CardTitle className="flex items-center gap-2 text-sm">
+                                <FileCheck className="text-muted-foreground size-4" />{' '}
+                                Contract
+                            </CardTitle>
+                            <CardDescription className="text-xs">
+                                The contract this service implements (DI
+                                semantics). A mock replacing this service must
+                                declare the same contractRef — the platform
+                                validates the swap.
+                            </CardDescription>
                         </div>
-                    )}
-
-                    {CREATES_DATABASE.includes(
-                        resolutionMode as ResolutionMode
-                    ) && (
+                        {contractRef.trim() ? (
+                            <Badge variant="outline" className="font-mono">
+                                {contractRef}
+                            </Badge>
+                        ) : null}
+                    </CardHeader>
+                    <CardContent className="grid gap-3 sm:grid-cols-2">
                         <div className="space-y-1.5">
-                            <Label>Database strategy</Label>
-                            <DatabaseStrategyFields
-                                idPrefix="backend"
-                                mode={databaseMode}
-                                seedKind={seedKind}
-                                onModeChange={setDatabaseMode}
-                                onSeedKindChange={setSeedKind}
+                            <Label htmlFor="contractRef">Contract ref</Label>
+                            <Input
+                                id="contractRef"
+                                value={contractRef}
+                                onChange={(e) => {
+                                    setContractRef(e.target.value)
+                                }}
+                                placeholder="api.oas3"
+                                className="font-mono"
                             />
+                            <p className="text-muted-foreground text-xs">
+                                e.g. api.oas3, checkout.payment, user.events
+                            </p>
                         </div>
-                    )}
-
-                    {resolutionMode === 'external' && (
-                        <div className="grid gap-3 sm:grid-cols-2">
-                            <div className="space-y-1.5">
-                                <Label htmlFor="externalUrl">External URL</Label>
-                                <Input
-                                    id="externalUrl"
-                                    value={externalUrl}
-                                    onChange={(e) => {
-                                        setExternalUrl(e.target.value)
-                                    }}
-                                    placeholder="https://api.example.com"
-                                    className="font-mono"
-                                />
-                            </div>
-                            <div className="space-y-1.5">
-                                <Label htmlFor="credentialRef">
-                                    Credential ref (optional)
-                                </Label>
-                                <Input
-                                    id="credentialRef"
-                                    value={credentialRef}
-                                    onChange={(e) => {
-                                        setCredentialRef(e.target.value)
-                                    }}
-                                    placeholder="never a plaintext secret"
-                                    className="font-mono"
-                                />
-                            </div>
-                        </div>
-                    )}
-
-                    {resolutionMode === 'fixed' && (
                         <div className="space-y-1.5">
-                            <Label>Target environment</Label>
+                            <Label>Compatibility</Label>
                             <Select
-                                value={fixedTarget}
+                                value={compatibility}
                                 onValueChange={(v) => {
-                                    setFixedTarget(v as EnvName)
+                                    setCompatibility(v as Compatibility)
                                 }}
                             >
                                 <SelectTrigger className="w-full">
                                     <SelectValue />
                                 </SelectTrigger>
                                 <SelectContent>
-                                    {ENV_NAMES.map((env) => (
+                                    <SelectItem value="http">HTTP</SelectItem>
+                                    <SelectItem value="grpc">gRPC</SelectItem>
+                                    <SelectItem value="events">
+                                        Events
+                                    </SelectItem>
+                                </SelectContent>
+                            </Select>
+                        </div>
+                    </CardContent>
+                </Card>
+
+                {/* ── 2. Backend resolution ── */}
+                <Card>
+                    <CardHeader>
+                        <CardTitle className="flex items-center gap-2 text-sm">
+                            <Rocket className="text-muted-foreground size-4" />{' '}
+                            Preview backend resolution
+                        </CardTitle>
+                        <CardDescription className="text-xs">
+                            How a preview of THIS service resolves its backend
+                            dependency.
+                        </CardDescription>
+                    </CardHeader>
+                    <CardContent className="space-y-4">
+                        <div className="space-y-1.5">
+                            <Label>Resolution mode</Label>
+                            <Select
+                                value={resolutionMode}
+                                onValueChange={(v) => {
+                                    setResolutionMode(v as ResolutionMode)
+                                }}
+                            >
+                                <SelectTrigger className="w-full">
+                                    <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    {RESOLUTION_MODES.map((mode) => (
                                         <SelectItem
-                                            key={env}
-                                            value={env}
-                                            className="capitalize"
+                                            key={mode.value}
+                                            value={mode.value}
                                         >
-                                            {env}
+                                            {mode.label}
                                         </SelectItem>
                                     ))}
                                 </SelectContent>
                             </Select>
                         </div>
-                    )}
 
-                    {resolutionMode === 'mock' && (
-                        <div className="grid gap-3 sm:grid-cols-2">
-                            <div className="space-y-1.5">
-                                <Label htmlFor="mockRef">Mock service ref</Label>
-                                <Input
-                                    id="mockRef"
-                                    value={mockRef}
-                                    onChange={(e) => {
-                                        setMockRef(e.target.value)
-                                    }}
-                                    placeholder="api-stub"
-                                    className="font-mono"
-                                />
-                                <p className="text-muted-foreground text-xs">
-                                    Service id or name of the mock (spec-driven
-                                    or DI-style code mock) implementing the same
-                                    contract.
-                                </p>
-                            </div>
-                            <div className="space-y-1.5">
-                                <Label>Mock engine (optional)</Label>
-                                <Select
-                                    value={mockEngine || 'none'}
-                                    onValueChange={(v) => {
-                                        setMockEngine(
-                                            v === 'none'
-                                                ? ''
-                                                : (v as MockEngine)
-                                        )
-                                    }}
-                                >
-                                    <SelectTrigger className="w-full">
-                                        <SelectValue />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        <SelectItem value="none">
-                                            not specified
-                                        </SelectItem>
-                                        {MOCK_ENGINES.map((engine) => (
-                                            <SelectItem
-                                                key={engine}
-                                                value={engine}
-                                            >
-                                                {engine}
+                        {resolutionMode === 'shared' && (
+                            <div className="grid gap-3 sm:grid-cols-2">
+                                <div className="space-y-1.5">
+                                    <Label htmlFor="sharedTarget">
+                                        Reused service (optional)
+                                    </Label>
+                                    <Input
+                                        id="sharedTarget"
+                                        value={sharedTargetServiceId}
+                                        onChange={(e) => {
+                                            setSharedTargetServiceId(
+                                                e.target.value
+                                            )
+                                        }}
+                                        placeholder="defaults to the dependency"
+                                        className="font-mono"
+                                    />
+                                </div>
+                                <div className="space-y-1.5">
+                                    <Label>Reused environment (optional)</Label>
+                                    <Select
+                                        value={
+                                            sharedTargetEnvironment || 'default'
+                                        }
+                                        onValueChange={(v) => {
+                                            setSharedTargetEnvironment(
+                                                v === 'default' ? '' : v
+                                            )
+                                        }}
+                                    >
+                                        <SelectTrigger className="w-full">
+                                            <SelectValue />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                            <SelectItem value="default">
+                                                this preview&apos;s environment
                                             </SelectItem>
-                                        ))}
-                                    </SelectContent>
-                                </Select>
+                                            {ENV_NAMES.map((env) => (
+                                                <SelectItem
+                                                    key={env}
+                                                    value={env}
+                                                >
+                                                    {env}
+                                                </SelectItem>
+                                            ))}
+                                        </SelectContent>
+                                    </Select>
+                                </div>
                             </div>
-                        </div>
-                    )}
+                        )}
 
-                    {resolutionMode === 'derive' && (
-                        <div className="grid gap-3 sm:grid-cols-2">
+                        {CREATES_DATABASE.includes(resolutionMode) && (
                             <div className="space-y-1.5">
-                                <Label htmlFor="deriveKey">Input key</Label>
-                                <Input
-                                    id="deriveKey"
-                                    value={deriveKey}
-                                    onChange={(e) => {
-                                        setDeriveKey(e.target.value)
-                                    }}
-                                    placeholder="pullRequestNumber"
-                                    className="font-mono"
+                                <Label>Database strategy</Label>
+                                <DatabaseStrategyFields
+                                    idPrefix="backend"
+                                    mode={databaseMode}
+                                    seedKind={seedKind}
+                                    onModeChange={setDatabaseMode}
+                                    onSeedKindChange={setSeedKind}
                                 />
                             </div>
+                        )}
+
+                        {resolutionMode === 'external' && (
+                            <div className="grid gap-3 sm:grid-cols-2">
+                                <div className="space-y-1.5">
+                                    <Label htmlFor="externalUrl">
+                                        External URL
+                                    </Label>
+                                    <Input
+                                        id="externalUrl"
+                                        value={externalUrl}
+                                        onChange={(e) => {
+                                            setExternalUrl(e.target.value)
+                                        }}
+                                        placeholder="https://api.example.com"
+                                        className="font-mono"
+                                    />
+                                </div>
+                                <div className="space-y-1.5">
+                                    <Label htmlFor="credentialRef">
+                                        Credential ref (optional)
+                                    </Label>
+                                    <Input
+                                        id="credentialRef"
+                                        value={credentialRef}
+                                        onChange={(e) => {
+                                            setCredentialRef(e.target.value)
+                                        }}
+                                        placeholder="never a plaintext secret"
+                                        className="font-mono"
+                                    />
+                                </div>
+                            </div>
+                        )}
+
+                        {resolutionMode === 'fixed' && (
                             <div className="space-y-1.5">
-                                <Label>Fallback environment</Label>
+                                <Label>Target environment</Label>
                                 <Select
-                                    value={deriveFallback}
+                                    value={fixedTarget}
                                     onValueChange={(v) => {
-                                        setDeriveFallback(v as EnvName)
+                                        setFixedTarget(v)
                                     }}
                                 >
                                     <SelectTrigger className="w-full">
@@ -758,105 +674,85 @@ function PreviewForm({
                                     </SelectContent>
                                 </Select>
                             </div>
-                        </div>
-                    )}
-                </CardContent>
-            </Card>
+                        )}
 
-            {/* ── 3. Linked services ── */}
-            <Card>
-                <CardHeader className="flex flex-row items-center justify-between">
-                    <div>
-                        <CardTitle className="flex items-center gap-2 text-sm">
-                            <Link2 className="text-muted-foreground size-4" />{' '}
-                            Linked services
-                        </CardTitle>
-                        <CardDescription className="text-xs">
-                            Services to spin up alongside this preview (Railway
-                            Focused-PR style). Each resolves independently.
-                        </CardDescription>
-                    </div>
-                    <Button
-                        size="sm"
-                        variant="outline"
-                        className="h-7 gap-1 text-xs"
-                        onClick={() => {
-                            setLinkedServices((prev) => [
-                                ...prev,
-                                { serviceId: '', mode: 'inherit' },
-                            ])
-                        }}
-                    >
-                        <Plus className="size-3" /> Add linked service
-                    </Button>
-                </CardHeader>
-                <CardContent className="space-y-2">
-                    {linkedServices.length === 0 ? (
-                        <p className="text-muted-foreground text-sm">
-                            No linked services. Add one to include a sibling
-                            service in this preview.
-                        </p>
-                    ) : (
-                        linkedServices.map((ls, idx) => (
-                            <div
-                                key={idx}
-                                className="bg-background/40 flex flex-wrap items-center gap-2 rounded-md border px-3 py-2"
-                            >
-                                <Input
-                                    value={ls.serviceId}
-                                    onChange={(e) => {
-                                        patchLinked(idx, {
-                                            serviceId: e.target.value,
-                                        })
-                                    }}
-                                    placeholder="service id or name"
-                                    className="h-8 w-52 font-mono"
-                                />
-                                <Select
-                                    value={ls.mode}
-                                    onValueChange={(v) => {
-                                        changeLinkedMode(
-                                            idx,
-                                            v as PreviewLinkedService['mode']
-                                        )
-                                    }}
-                                >
-                                    <SelectTrigger className="h-8 w-32">
-                                        <SelectValue />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        {LINKED_MODES.map((mode) => (
-                                            <SelectItem
-                                                key={mode.value}
-                                                value={mode.value}
-                                            >
-                                                {mode.label}
-                                            </SelectItem>
-                                        ))}
-                                    </SelectContent>
-                                </Select>
-                                {ls.mode === 'mock' && (
+                        {resolutionMode === 'mock' && (
+                            <div className="grid gap-3 sm:grid-cols-2">
+                                <div className="space-y-1.5">
+                                    <Label htmlFor="mockRef">
+                                        Mock service ref
+                                    </Label>
                                     <Input
-                                        value={ls.mockRef ?? ''}
+                                        id="mockRef"
+                                        value={mockRef}
                                         onChange={(e) => {
-                                            patchLinked(idx, {
-                                                mockRef: e.target.value,
-                                            })
+                                            setMockRef(e.target.value)
                                         }}
-                                        placeholder="mock ref"
-                                        className="h-8 w-44 font-mono"
+                                        placeholder="api-stub"
+                                        className="font-mono"
                                     />
-                                )}
-                                {ls.mode === 'fixed' && (
+                                    <p className="text-muted-foreground text-xs">
+                                        Service id or name of the mock
+                                        (spec-driven or DI-style code mock)
+                                        implementing the same contract.
+                                    </p>
+                                </div>
+                                <div className="space-y-1.5">
+                                    <Label>Mock engine (optional)</Label>
                                     <Select
-                                        value={ls.fixedEnvironment ?? 'staging'}
+                                        value={mockEngine || 'none'}
                                         onValueChange={(v) => {
-                                            patchLinked(idx, {
-                                                fixedEnvironment: v as EnvName,
-                                            })
+                                            setMockEngine(
+                                                v === 'none'
+                                                    ? ''
+                                                    : (v as MockEngine)
+                                            )
                                         }}
                                     >
-                                        <SelectTrigger className="h-8 w-32">
+                                        <SelectTrigger className="w-full">
+                                            <SelectValue />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                            <SelectItem value="none">
+                                                not specified
+                                            </SelectItem>
+                                            {MOCK_ENGINES.map((engine) => (
+                                                <SelectItem
+                                                    key={engine}
+                                                    value={engine}
+                                                >
+                                                    {engine}
+                                                </SelectItem>
+                                            ))}
+                                        </SelectContent>
+                                    </Select>
+                                </div>
+                            </div>
+                        )}
+
+                        {resolutionMode === 'derive' && (
+                            <div className="grid gap-3 sm:grid-cols-2">
+                                <div className="space-y-1.5">
+                                    <Label htmlFor="deriveKey">Input key</Label>
+                                    <Input
+                                        id="deriveKey"
+                                        value={deriveKey}
+                                        onChange={(e) => {
+                                            setDeriveKey(e.target.value)
+                                        }}
+                                        placeholder="pullRequestNumber"
+                                        className="font-mono"
+                                    />
+                                </div>
+                                <div className="space-y-1.5">
+                                    <Label>Fallback environment</Label>
+                                    <Select
+                                        value={deriveFallback}
+                                        onValueChange={(v) => {
+                                            setDeriveFallback(v)
+                                        }}
+                                    >
+                                        <SelectTrigger className="w-full">
                                             <SelectValue />
                                         </SelectTrigger>
                                         <SelectContent>
@@ -871,111 +767,230 @@ function PreviewForm({
                                             ))}
                                         </SelectContent>
                                     </Select>
-                                )}
-                                {ls.mode === 'external' && (
-                                    <>
-                                        <Input
-                                            value={ls.externalUrl ?? ''}
-                                            onChange={(e) => {
-                                                patchLinked(idx, {
-                                                    externalUrl:
-                                                        e.target.value,
-                                                })
-                                            }}
-                                            placeholder="https://api.example.com"
-                                            className="h-8 w-56 font-mono"
-                                        />
-                                        <Input
-                                            value={ls.credentialRef ?? ''}
-                                            onChange={(e) => {
-                                                patchLinked(idx, {
-                                                    credentialRef:
-                                                        e.target.value,
-                                                })
-                                            }}
-                                            placeholder="credential ref"
-                                            className="h-8 w-40 font-mono"
-                                        />
-                                    </>
-                                )}
-                                {CREATES_DATABASE.includes(
-                                    ls.mode as ResolutionMode
-                                ) && (
-                                    <DatabaseStrategyFields
-                                        idPrefix={`linked-${String(idx)}`}
-                                        mode={databaseModeOf(ls.database)}
-                                        seedKind={seedKindOf(ls.database)}
-                                        onModeChange={(mode) => {
-                                            patchLinked(idx, {
-                                                database: databaseOf(
-                                                    mode,
-                                                    seedKindOf(ls.database)
-                                                ),
-                                            })
-                                        }}
-                                        onSeedKindChange={(kind) => {
-                                            patchLinked(idx, {
-                                                database: databaseOf(
-                                                    databaseModeOf(ls.database),
-                                                    kind
-                                                ),
-                                            })
-                                        }}
-                                    />
-                                )}
-                                <Input
-                                    value={ls.envVar ?? ''}
-                                    onChange={(e) => {
-                                        patchLinked(idx, {
-                                            envVar: e.target.value || undefined,
-                                        })
-                                    }}
-                                    placeholder="ENV_VAR (optional)"
-                                    className="h-8 w-44 font-mono"
-                                />
-                                <Button
-                                    size="icon"
-                                    variant="ghost"
-                                    className="text-destructive hover:text-destructive ml-auto size-7 p-0"
-                                    aria-label={`Remove linked service ${ls.serviceId || String(idx + 1)}`}
-                                    onClick={() => {
-                                        setLinkedServices((prev) =>
-                                            prev.filter((_, i) => i !== idx)
-                                        )
-                                    }}
-                                >
-                                    <X className="size-3.5" />
-                                </Button>
+                                </div>
                             </div>
-                        ))
-                    )}
-                </CardContent>
-            </Card>
+                        )}
+                    </CardContent>
+                </Card>
 
-            {/* ── 4. Subdomain template ── */}
-            <Card>
-                <CardHeader>
-                    <CardTitle className="flex items-center gap-2 text-sm">
-                        <Link2 className="text-muted-foreground size-4" />{' '}
-                        Preview URL
-                    </CardTitle>
-                    <CardDescription className="text-xs">
-                        Subdomain template for this preview (GitLab review-app
-                        style).
-                    </CardDescription>
-                </CardHeader>
-                <CardContent>
-                    <Input
-                        value={subdomainTemplate}
-                        onChange={(e) => {
-                            setSubdomainTemplate(e.target.value)
-                        }}
-                        placeholder="{branch}-{service}"
-                        className="font-mono"
-                    />
-                </CardContent>
-            </Card>
+                {/* ── 3. Linked services ── */}
+                <Card>
+                    <CardHeader className="flex flex-row items-center justify-between">
+                        <div>
+                            <CardTitle className="flex items-center gap-2 text-sm">
+                                <Link2 className="text-muted-foreground size-4" />{' '}
+                                Linked services
+                            </CardTitle>
+                            <CardDescription className="text-xs">
+                                Services to spin up alongside this preview
+                                (Railway Focused-PR style). Each resolves
+                                independently.
+                            </CardDescription>
+                        </div>
+                        <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-7 gap-1 text-xs"
+                            onClick={() => {
+                                setLinkedServices((prev) => [
+                                    ...prev,
+                                    { serviceId: '', mode: 'inherit' },
+                                ])
+                            }}
+                        >
+                            <Plus className="size-3" /> Add linked service
+                        </Button>
+                    </CardHeader>
+                    <CardContent className="space-y-2">
+                        {linkedServices.length === 0 ? (
+                            <p className="text-muted-foreground text-sm">
+                                No linked services. Add one to include a sibling
+                                service in this preview.
+                            </p>
+                        ) : (
+                            linkedServices.map((ls, idx) => (
+                                <div
+                                    key={idx}
+                                    className="bg-background/40 flex flex-wrap items-center gap-2 rounded-md border px-3 py-2"
+                                >
+                                    <Input
+                                        value={ls.serviceId}
+                                        onChange={(e) => {
+                                            patchLinked(idx, {
+                                                serviceId: e.target.value,
+                                            })
+                                        }}
+                                        placeholder="service id or name"
+                                        className="h-8 w-52 font-mono"
+                                    />
+                                    <Select
+                                        value={ls.mode}
+                                        onValueChange={(v) => {
+                                            changeLinkedMode(
+                                                idx,
+                                                v as PreviewLinkedService['mode']
+                                            )
+                                        }}
+                                    >
+                                        <SelectTrigger className="h-8 w-32">
+                                            <SelectValue />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                            {LINKED_MODES.map((mode) => (
+                                                <SelectItem
+                                                    key={mode.value}
+                                                    value={mode.value}
+                                                >
+                                                    {mode.label}
+                                                </SelectItem>
+                                            ))}
+                                        </SelectContent>
+                                    </Select>
+                                    {ls.mode === 'mock' && (
+                                        <Input
+                                            value={ls.mockRef ?? ''}
+                                            onChange={(e) => {
+                                                patchLinked(idx, {
+                                                    mockRef: e.target.value,
+                                                })
+                                            }}
+                                            placeholder="mock ref"
+                                            className="h-8 w-44 font-mono"
+                                        />
+                                    )}
+                                    {ls.mode === 'fixed' && (
+                                        <Select
+                                            value={
+                                                ls.fixedEnvironment ?? 'staging'
+                                            }
+                                            onValueChange={(v) => {
+                                                patchLinked(idx, {
+                                                    fixedEnvironment: v,
+                                                })
+                                            }}
+                                        >
+                                            <SelectTrigger className="h-8 w-32">
+                                                <SelectValue />
+                                            </SelectTrigger>
+                                            <SelectContent>
+                                                {ENV_NAMES.map((env) => (
+                                                    <SelectItem
+                                                        key={env}
+                                                        value={env}
+                                                        className="capitalize"
+                                                    >
+                                                        {env}
+                                                    </SelectItem>
+                                                ))}
+                                            </SelectContent>
+                                        </Select>
+                                    )}
+                                    {ls.mode === 'external' && (
+                                        <>
+                                            <Input
+                                                value={ls.externalUrl ?? ''}
+                                                onChange={(e) => {
+                                                    patchLinked(idx, {
+                                                        externalUrl:
+                                                            e.target.value,
+                                                    })
+                                                }}
+                                                placeholder="https://api.example.com"
+                                                className="h-8 w-56 font-mono"
+                                            />
+                                            <Input
+                                                value={ls.credentialRef ?? ''}
+                                                onChange={(e) => {
+                                                    patchLinked(idx, {
+                                                        credentialRef:
+                                                            e.target.value,
+                                                    })
+                                                }}
+                                                placeholder="credential ref"
+                                                className="h-8 w-40 font-mono"
+                                            />
+                                        </>
+                                    )}
+                                    {CREATES_DATABASE.includes(
+                                        ls.mode as ResolutionMode
+                                    ) && (
+                                        <DatabaseStrategyFields
+                                            idPrefix={`linked-${String(idx)}`}
+                                            mode={databaseModeOf(ls.database)}
+                                            seedKind={seedKindOf(ls.database)}
+                                            onModeChange={(mode) => {
+                                                patchLinked(idx, {
+                                                    database: databaseOf(
+                                                        mode,
+                                                        seedKindOf(ls.database)
+                                                    ),
+                                                })
+                                            }}
+                                            onSeedKindChange={(kind) => {
+                                                patchLinked(idx, {
+                                                    database: databaseOf(
+                                                        databaseModeOf(
+                                                            ls.database
+                                                        ),
+                                                        kind
+                                                    ),
+                                                })
+                                            }}
+                                        />
+                                    )}
+                                    <Input
+                                        value={ls.envVar ?? ''}
+                                        onChange={(e) => {
+                                            patchLinked(idx, {
+                                                envVar:
+                                                    e.target.value || undefined,
+                                            })
+                                        }}
+                                        placeholder="ENV_VAR (optional)"
+                                        className="h-8 w-44 font-mono"
+                                    />
+                                    <Button
+                                        size="icon"
+                                        variant="ghost"
+                                        className="text-destructive hover:text-destructive ml-auto size-7 p-0"
+                                        aria-label={`Remove linked service ${ls.serviceId || String(idx + 1)}`}
+                                        onClick={() => {
+                                            setLinkedServices((prev) =>
+                                                prev.filter((_, i) => i !== idx)
+                                            )
+                                        }}
+                                    >
+                                        <X className="size-3.5" />
+                                    </Button>
+                                </div>
+                            ))
+                        )}
+                    </CardContent>
+                </Card>
 
+                {/* ── 4. Subdomain template ── */}
+                <Card>
+                    <CardHeader>
+                        <CardTitle className="flex items-center gap-2 text-sm">
+                            <Link2 className="text-muted-foreground size-4" />{' '}
+                            Preview URL
+                        </CardTitle>
+                        <CardDescription className="text-xs">
+                            Subdomain template for this preview (GitLab
+                            review-app style).
+                        </CardDescription>
+                    </CardHeader>
+                    <CardContent>
+                        <Input
+                            value={subdomainTemplate}
+                            onChange={(e) => {
+                                setSubdomainTemplate(e.target.value)
+                            }}
+                            placeholder="{branch}-{service}"
+                            className="font-mono"
+                        />
+                    </CardContent>
+                </Card>
             </fieldset>
 
             <Separator />

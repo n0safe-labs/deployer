@@ -50,7 +50,11 @@ import type {
 
 const AUTH_SECRET_OPTIONS = [
     { value: 'default', label: 'Default (built-in)', disabled: false },
-    { value: 'vault', label: 'HashiCorp Vault — not supported yet', disabled: true },
+    {
+        value: 'vault',
+        label: 'HashiCorp Vault — not supported yet',
+        disabled: true,
+    },
     {
         value: 'aws-secrets-manager',
         label: 'AWS Secrets Manager — not supported yet',

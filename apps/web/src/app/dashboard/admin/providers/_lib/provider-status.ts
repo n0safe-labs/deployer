@@ -6,12 +6,7 @@
 
 /** The status vocabulary understood by `StatusBadge` (see components/dashboard/status). */
 export type IntegrationStatusKey =
-    | 'connected'
-    | 'configured'
-    | 'degraded'
-    | 'error'
-    | 'inactive'
-    | 'unknown'
+    'connected' | 'configured' | 'degraded' | 'error' | 'inactive' | 'unknown'
 
 /** What the primary call to action should do for this state. */
 export type IntegrationCta = 'connect' | 'review' | 'fix' | 'manage' | 'details'
@@ -161,8 +156,7 @@ export function deriveStoredCredentialStatus(
             active === 1
                 ? '1 account configured'
                 : `${String(active)} accounts configured`,
-        detail:
-            'Credentials are stored. This provider has no live check, so they are exercised when a deployment uses them.',
+        detail: 'Credentials are stored. This provider has no live check, so they are exercised when a deployment uses them.',
         cta: 'manage',
     }
 }
@@ -197,8 +191,7 @@ export function deriveRegistryStatus(
             active === 1
                 ? '1 registry configured'
                 : `${String(active)} registries configured`,
-        detail:
-            'The credential is stored for private image pulls. Run Test to probe it against the registry.',
+        detail: 'The credential is stored for private image pulls. Run Test to probe it against the registry.',
         cta: 'manage',
     }
 }

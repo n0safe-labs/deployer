@@ -126,9 +126,9 @@ describe('WorkspaceScanner', () => {
         const { workspaces } = new WorkspaceScanner().scan(root)
 
         expect(workspaces.has('@n0safe-labs/config-eslint')).toBe(true)
-        expect(workspaces.has('@n0safe-labs/config-eslint-plugins-progress')).toBe(
-            true
-        )
+        expect(
+            workspaces.has('@n0safe-labs/config-eslint-plugins-progress')
+        ).toBe(true)
     })
 
     it('records internal dependency edges between discovered workspaces', () => {

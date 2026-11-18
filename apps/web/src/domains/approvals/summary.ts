@@ -32,15 +32,11 @@ export interface ApprovalFact {
 /** The action in a sentence a second person can consent to. */
 export function approvalAction(permission: string): string {
     const known = ACTIONS.find((entry) => permission.startsWith(entry.prefix))
-    return known === undefined
-        ? `use ${permission} on`
-        : known.verb
+    return known === undefined ? `use ${permission} on` : known.verb
 }
 
 /** Target facts, in a stable order, for the card body. */
-export function approvalFacts(
-    scope: Record<string, unknown>
-): ApprovalFact[] {
+export function approvalFacts(scope: Record<string, unknown>): ApprovalFact[] {
     const known = Object.entries(SCOPE_LABELS)
         .filter(([key]) => scope[key] !== undefined && scope[key] !== null)
         .map(([key, label]) => ({

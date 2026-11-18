@@ -59,7 +59,6 @@ export class ObservableLinkPlugin<
     constructor(private readonly appContract: unknown) {}
 
     init(options: StandardLinkOptions<T>): StandardLinkOptions<T> {
-        const plugin = this
         const existing = options.interceptors ?? []
 
         return {
@@ -78,7 +77,7 @@ export class ObservableLinkPlugin<
                     const { path, input, next } = interceptorOptions
 
                     // 1. Look up the procedure in the contract via the call path
-                    const procedure = get(plugin.appContract, path)
+                    const procedure = get(this.appContract, path)
                     if (!procedure || !isContractProcedure(procedure)) {
                         return next(
                             interceptorOptions as unknown as StandardLinkInterceptorOptions<T>

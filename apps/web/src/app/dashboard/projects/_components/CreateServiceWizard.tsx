@@ -175,6 +175,9 @@ function WizardDialog({
     const handleReset = () => {
         setStep(0)
         deployAfterCreate.current = true
+        // Cleared on reset, not before submit: a failed create must not wipe the
+        // form, and the flag only decides whether this submit resets it.
+        created.current = false
         form.reset()
     }
     const handleClose = () => {
@@ -182,7 +185,6 @@ function WizardDialog({
         handleReset()
     }
     const handleConfirm = async () => {
-        created.current = false
         await form.handleSubmit()
         if (created.current) handleReset()
     }
@@ -342,8 +344,7 @@ function WizardDialog({
                                                         creating || nextDisabled
                                                     }
                                                     onClick={() => {
-                                                        deployAfterCreate.current =
-                                                            false
+                                                        deployAfterCreate.current = false
                                                         void handleConfirm()
                                                     }}
                                                 >
@@ -356,8 +357,7 @@ function WizardDialog({
                                                         creating || nextDisabled
                                                     }
                                                     onClick={() => {
-                                                        deployAfterCreate.current =
-                                                            true
+                                                        deployAfterCreate.current = true
                                                     }}
                                                 >
                                                     {creating

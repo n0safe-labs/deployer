@@ -100,7 +100,7 @@ vi.mock('@/routes', () => ({
                         )
                             .then(setResult)
                             .catch(setError)
-                    }, [])
+                    }, [props.searchParams])
                     if (error) throw error
                     return <>{result}</>
                 }

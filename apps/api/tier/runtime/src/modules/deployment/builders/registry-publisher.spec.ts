@@ -20,12 +20,20 @@ const credentials = [
     { host: 'ghcr.io', username: 'robot', password: 'secret' },
 ] as const
 
+const LOCAL_ID = `sha256:${'c'.repeat(64)}`
+
 const engine = (overrides?: {
     tag?: ReturnType<typeof vi.fn>
     push?: ReturnType<typeof vi.fn>
+    inspect?: ReturnType<typeof vi.fn>
 }) => ({
     images: {
         tag: overrides?.tag ?? vi.fn(() => Effect.void),
+        // A locally built image has no repo digest until it is pushed, so the engine answers with
+        // its image id — still a pin on exactly these bytes.
+        inspect:
+            overrides?.inspect ??
+            vi.fn(() => Effect.succeed({ Id: LOCAL_ID, RepoDigests: [] })),
         push:
             overrides?.push ??
             vi.fn(() =>
@@ -42,7 +50,7 @@ const recorder = (): ReleaseArtifactRecorder => ({
 })
 
 describe('RegistryPublisher', () => {
-    it('with no registry configured keeps the local tag and records nothing', async () => {
+    it('with no registry configured keeps the local tag and records the local image digest', async () => {
         const tag = vi.fn(() => Effect.void)
         const push = vi.fn(() => Effect.void)
         const record = recorder()
@@ -63,7 +71,13 @@ describe('RegistryPublisher', () => {
 
         expect(image).toBe('deployer/svc:dep-1-dockerfile')
         expect(push).not.toHaveBeenCalled()
-        expect(record.recordReleaseArtifact).not.toHaveBeenCalled()
+        // DEPLOY-005: a single-node build is still pinned — the digest is the engine's own answer
+        // for that image, so the row has one without a registry.
+        expect(record.recordReleaseArtifact).toHaveBeenCalledWith('dep-1', {
+            image: 'deployer/svc:dep-1-dockerfile',
+            digest: LOCAL_ID,
+            recordedAt: expect.any(String),
+        })
         // The cache tag is still seeded: a single-node redeploy reuses layers.
         expect(tag).toHaveBeenCalledWith('deployer/svc:dep-1-dockerfile', {
             repository: 'deployer/svc',
@@ -94,9 +108,7 @@ describe('RegistryPublisher', () => {
             })
         )
 
-        expect(image).toBe(
-            `ghcr.io/acme/deployer/svc@sha256:${'b'.repeat(64)}`
-        )
+        expect(image).toBe(`ghcr.io/acme/deployer/svc@sha256:${'b'.repeat(64)}`)
         expect(tag).toHaveBeenCalledWith('deployer/svc:dep-1-dockerfile', {
             repository: 'ghcr.io/acme/deployer/svc',
             tag: 'dep-1-dockerfile',
@@ -123,9 +135,7 @@ describe('RegistryPublisher', () => {
 
     it('a failed push is an error, never a silent fallback to the local tag', async () => {
         const push = vi.fn(() =>
-            Effect.fail(
-                new DockerUnavailable({ reason: 'registry refused' })
-            )
+            Effect.fail(new DockerUnavailable({ reason: 'registry refused' }))
         )
         const record = recorder()
         const publisher = new RegistryPublisher(

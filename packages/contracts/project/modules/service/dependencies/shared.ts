@@ -64,14 +64,14 @@ export const serviceDependencyTargetConfigSchema = z
     .superRefine((config, ctx) => {
         if (config.mode === 'staging' && !config.environment) {
             ctx.addIssue({
-                code: z.ZodIssueCode.custom,
+                code: 'custom',
                 path: ['environment'],
                 message: "mode 'staging' requires the environment to reuse",
             })
         }
         if (config.mode === 'external' && config.lifecycle === 'destroy') {
             ctx.addIssue({
-                code: z.ZodIssueCode.custom,
+                code: 'custom',
                 path: ['lifecycle'],
                 message:
                     "mode 'external' cannot own teardown: set lifecycle 'keep'",
@@ -83,7 +83,7 @@ export const serviceDependencyTargetConfigSchema = z
             config.mode !== 'ephemeral'
         ) {
             ctx.addIssue({
-                code: z.ZodIssueCode.custom,
+                code: 'custom',
                 path: ['seed'],
                 message: `seed applies only to targets a run creates (isolated/ephemeral); '${config.mode}' is reused or linked as-is`,
             })

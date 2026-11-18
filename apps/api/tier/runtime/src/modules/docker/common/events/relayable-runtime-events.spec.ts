@@ -21,9 +21,9 @@ describe('relayableRuntimeEvents', () => {
         ].map((source) => ({ source }) as never)
         const relayed: { source: string }[] = [
             ...(await Effect.runPromise(
-                relayableRuntimeEvents(
-                    Stream.fromIterable(events)
-                ).pipe(Stream.runCollect)
+                relayableRuntimeEvents(Stream.fromIterable(events)).pipe(
+                    Stream.runCollect
+                )
             )),
         ]
         expect(relayed.map((event) => event.source)).toEqual([

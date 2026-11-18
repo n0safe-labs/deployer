@@ -26,7 +26,10 @@ import { NodeAgents } from '../services/node-agents.service'
 import { NodeIdentity } from '../services/node-identity.service'
 import { PlatformSecretOps } from '../services/platform-secret-ops.service'
 import { RosterAuthority } from '../services/roster-authority.service'
-import { AdvertisedAddress, RosterGossip } from '../services/roster-gossip.service'
+import {
+    AdvertisedAddress,
+    RosterGossip,
+} from '../services/roster-gossip.service'
 import { RosterQuorum } from '../services/roster-quorum.service'
 
 const roster = nodeAgentContract.roster
@@ -339,9 +342,7 @@ export class RosterController extends MeshController {
                     // IDEA-004: when a policy exists, the node that writes a setting must hold its prefix capability.
                     const self = yield* NodeIdentity
                     const authority = yield* RosterAuthority
-                    if (
-                        !(yield* authority.mayWrite(self.nodeId, input.key))
-                    ) {
+                    if (!(yield* authority.mayWrite(self.nodeId, input.key))) {
                         return yield* Effect.fail(
                             new MeshNotAuthorized({
                                 action: 'write setting',
@@ -459,9 +460,7 @@ export class RosterController extends MeshController {
                             })
                         )
                     }
-                    const required = yield* authority.revokeQuorum(
-                        input.nodeId
-                    )
+                    const required = yield* authority.revokeQuorum(input.nodeId)
                     if (required > 1) {
                         const outcome = yield* (yield* RosterQuorum).collect(
                             self.nodeId,

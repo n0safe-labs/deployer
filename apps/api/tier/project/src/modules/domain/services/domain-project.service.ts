@@ -159,7 +159,10 @@ export class DomainProjectServiceImpl {
 
             // One source of truth: the verifier generates the instructions the dialog and the DNS form render.
             const verificationInstructions =
-                verification.getVerificationInstructions(domain, verificationToken)
+                verification.getVerificationInstructions(
+                    domain,
+                    verificationToken
+                )
 
             // Check immediately; a miss is retried by the sweep, so the operator never has to click Verify.
             yield* verification
@@ -324,10 +327,7 @@ export class DomainProjectServiceImpl {
                 )
             }
             if (updated.isPrimary)
-                yield* this.clearOtherPrimaries(
-                    updated.projectId,
-                    updated.id
-                )
+                yield* this.clearOtherPrimaries(updated.projectId, updated.id)
 
             // A domain-wide edit is a routing change for every service mapped to it.
             yield* resyncProjectDomainRoutes(updated)

@@ -1,34 +1,9 @@
 {
-    "$comment": "OPS-024 ratchet: tasks already red when the gate was added (captured and shrunk 2026-11-17; @deployer/setup is NOT here — it is green). New failures exit 1; entries that turn green are reported. Regenerate with `bun scripts/check-quality-ratchet.ts --write` ONLY after shrinking the list.",
+    "$comment": "OPS-024 ratchet: tasks that were already red when the gate was added. Regenerate with `bun scripts/check-quality-ratchet.ts --write` ONLY after shrinking it.",
     "tasks": [
-        "@deployer/auth#lint",
-        "@deployer/bff#lint",
-        "@deployer/bff#type-check",
-        "@deployer/doc#lint",
-        "@deployer/docker#lint",
-        "@deployer/mesh-client#lint",
-        "@deployer/mesh-service#lint",
-        "@deployer/nest-effect#lint",
-        "@deployer/nest-mesh#lint",
-        "@deployer/nest-schema#lint",
-        "@deployer/node-state#lint",
-        "@deployer/orpc-utils#lint",
-        "@deployer/platform-supervisors#lint",
-        "@deployer/project-contracts#lint",
-        "@deployer/runtime-contracts#lint",
-        "@deployer/shared#lint",
-        "@deployer/shared#type-check",
         "@deployer/svc-fleet#lint",
-        "@deployer/svc-fleet#type-check",
         "@deployer/svc-identity#lint",
-        "@deployer/svc-identity#type-check",
-        "@deployer/svc-node-agent#lint",
         "@deployer/svc-project#lint",
-        "@deployer/svc-project#type-check",
-        "@deployer/svc-runtime#lint",
-        "@deployer/svc-runtime#type-check",
-        "@deployer/ui#lint",
-        "@deployer/web#lint",
-        "@deployer/web#type-check"
+        "@deployer/svc-runtime#lint"
     ]
 }

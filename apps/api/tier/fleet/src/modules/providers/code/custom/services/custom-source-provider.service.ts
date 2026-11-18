@@ -84,7 +84,7 @@ export class CustomSourceProviderService extends Context.Service<
         > {
             return Effect.gen(function* () {
                 const source = input.source
-                if (!source || source.sourceType !== 'custom') return null
+                if (source?.sourceType !== 'custom') return null
 
                 const parsed = customSourceContextSchema.safeParse(source)
                 if (!parsed.success) {

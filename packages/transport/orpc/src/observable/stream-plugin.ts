@@ -1,8 +1,8 @@
-import { Stream } from 'effect'
 import { getAsyncIteratorObjectSchemasDetails } from '@orpc/contract'
+import { Stream } from 'effect'
 
-import { STREAM_DETAILS_SYMBOL, streamFromAsyncIterable } from './stream'
 import { contractPlugin, type ContractTransform } from './contract-plugin'
+import { STREAM_DETAILS_SYMBOL, streamFromAsyncIterable } from './stream'
 
 import type { AnySchema } from '@orpc/contract'
 

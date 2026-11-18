@@ -91,7 +91,7 @@ export class UploadSourceProviderService extends Context.Service<
         > {
             return Effect.gen(function* () {
                 const source = input.source
-                if (!source || source.sourceType !== 'upload') return null
+                if (source?.sourceType !== 'upload') return null
 
                 const parsed = uploadSourceContextSchema.safeParse(source)
                 if (!parsed.success) {

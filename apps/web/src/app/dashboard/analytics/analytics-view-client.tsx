@@ -276,9 +276,7 @@ export function AnalyticsViewClient() {
                         description="Request counts, latency percentiles, throughput and error rate."
                         willAppear="request counts, p50/p95/p99 latency, throughput and error rate appear for the range."
                         dataSource={applicationMetrics.data?.dataSource}
-                        pointCount={
-                            applicationMetrics.data?.data.length ?? 0
-                        }
+                        pointCount={applicationMetrics.data?.data.length ?? 0}
                         loading={isFirstLoad(applicationMetrics)}
                         error={applicationMetrics.isError}
                         onRetry={() => {

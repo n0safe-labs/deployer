@@ -44,19 +44,13 @@ test.describe('custom domain @J3 @pr', () => {
         ).toBeVisible()
     })
 
-    test.fixme(
-        'verifies within the polling window once the TXT record exists',
-        async () => {
-            // Needs NET-103: scriptable authoritative DNS so the test can publish the TXT record.
-        }
-    )
+    test.fixme('verifies within the polling window once the TXT record exists', async () => {
+        // Needs NET-103: scriptable authoritative DNS so the test can publish the TXT record.
+    })
 
-    test.fixme(
-        'issues a certificate and serves the domain over HTTPS',
-        async () => {
-            // Needs NET-103: Pebble plus host-resolver rules so DOMAIN resolves to the stack.
-        }
-    )
+    test.fixme('issues a certificate and serves the domain over HTTPS', async () => {
+        // Needs NET-103: Pebble plus host-resolver rules so DOMAIN resolves to the stack.
+    })
 
     test.fixme('redirects plain HTTP to HTTPS', async () => {
         // Needs NET-103 (Pebble) and the public lane on a real entrypoint.
@@ -81,12 +75,9 @@ test.describe('custom domain @J3 @pr', () => {
         // Needs NET-103 (Pebble + DNS) so serving is observable before removal.
     })
 
-    test.fixme(
-        'the provider variant creates the records for the operator',
-        async () => {
-            // Needs NET-103 (mock-cloudflare) and NET-017 DNS automation.
-        }
-    )
+    test.fixme('the provider variant creates the records for the operator', async () => {
+        // Needs NET-103 (mock-cloudflare) and NET-017 DNS automation.
+    })
 
     test.fixme('a viewer cannot change domains', async () => {
         // Needs a seeded viewer account and the JRN-001 stack fixture (sign-in per role).

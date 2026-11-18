@@ -9,7 +9,6 @@ import { ProvisioningService } from '../provisioning/provisioning.service'
 import { OrchestratorService } from './orchestrator.service'
 import { SetupCompletionService } from './setup-completion.service'
 
-
 /** The boot surface, served exactly like every other tier service. */
 @Controller()
 export class OrchestratorController {
@@ -53,9 +52,7 @@ export class OrchestratorController {
             // `collecting`. A node with no row fails typed and does not advance.
             yield* completion.markDone()
 
-            return yield* orchestrator.handover(
-                input.setupState
-            )
+            return yield* orchestrator.handover(input.setupState)
         })
     }
 
@@ -75,10 +72,7 @@ export class OrchestratorController {
             input,
         }) {
             const orchestrator = yield* OrchestratorService
-            return yield* orchestrator.advance(
-                input.phase,
-                input.detail
-            )
+            return yield* orchestrator.advance(input.phase, input.detail)
         })
     }
 }

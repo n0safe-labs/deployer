@@ -122,7 +122,7 @@ export type ZodVoid = z.ZodUndefined
  * schema (e.g. `z.custom<WebhookEvent>()`) is NOT optional.
  */
 export type ZodShouldBeOptional<T extends AnySchema> =
-    T extends z.ZodOptional<any>
+    T extends z.ZodOptional<z.ZodType>
         ? true
         : T extends z.ZodNullable<infer I extends z.ZodType>
           ? ZodShouldBeOptional<I>
@@ -146,7 +146,7 @@ export type ZodShouldBeOptional<T extends AnySchema> =
 
 /** True when every field of a ZodObject shape is itself optional. */
 type ZodAllFieldsOptional<S extends Record<string, z.ZodType>> = false extends {
-    [K in keyof S]: S[K] extends z.ZodOptional<any> ? true : false
+    [K in keyof S]: S[K] extends z.ZodOptional<z.ZodType> ? true : false
 }[keyof S]
     ? false
     : true
@@ -159,7 +159,7 @@ type ZodAllFieldsOptional<S extends Record<string, z.ZodType>> = false extends {
  */
 export type ZodEnvelopeField<T extends AnySchema> =
     ZodShouldBeOptional<T> extends true
-        ? T extends z.ZodOptional<any>
+        ? T extends z.ZodOptional<z.ZodType>
             ? ZodShapeField<ZodField<T>>
             : z.ZodOptional<ZodShapeField<ZodField<T>>>
         : ZodShapeField<ZodField<T>>

@@ -148,9 +148,7 @@ describe('ComposeRuntimeRunner', () => {
         }
         realizer = {
             parseComposeYaml: vi.fn(() => Effect.succeed(composeModel)),
-            validateCompatibility: vi.fn(() =>
-                Effect.succeed({ issues: [] })
-            ),
+            validateCompatibility: vi.fn(() => Effect.succeed({ issues: [] })),
             realizeCompose: vi.fn((model: ComposeModel) =>
                 Effect.succeed(planFor(model))
             ),
@@ -176,9 +174,7 @@ describe('ComposeRuntimeRunner', () => {
     })
 
     function writeComposeContext(): string {
-        const parent = mkdtempSync(
-            path.join('/tmp', 'deployer-compose-ws-')
-        )
+        const parent = mkdtempSync(path.join('/tmp', 'deployer-compose-ws-'))
         const context = path.join(parent, 'deployment-0123456789abcdef')
         mkdirSync(context, { recursive: true })
         writeFileSync(
@@ -200,9 +196,7 @@ describe('ComposeRuntimeRunner', () => {
             expect(realizer.executeComposePlan).toHaveBeenCalledOnce()
             const appliedPlan = realizer.executeComposePlan.mock
                 .calls[0]?.[0] as ComposeRealizationPlan
-            const images = appliedPlan.services.map(
-                (entry) => entry.spec.image
-            )
+            const images = appliedPlan.services.map((entry) => entry.spec.image)
             expect(images).toEqual([
                 'ghcr.io/acme/web:1',
                 'deployer-0123456789ab-worker',

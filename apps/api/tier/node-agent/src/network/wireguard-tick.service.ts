@@ -215,10 +215,7 @@ export class WireguardTick extends Context.Service<
                     if (relay !== null) {
                         relayed.set(
                             agent.nodeId,
-                            relayedEndpoint(
-                                relay,
-                                agent.overlay.wireguardKey
-                            )
+                            relayedEndpoint(relay, agent.overlay.wireguardKey)
                         )
                     }
                 }

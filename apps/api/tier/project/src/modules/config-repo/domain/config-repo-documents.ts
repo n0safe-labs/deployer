@@ -41,9 +41,7 @@ export type ComposedRepository = {
 export function configRepoFileKind(
     path: string
 ): ConfigRepoDocument['kind'] | null {
-    const entry = CONFIG_REPO_LAYOUT.find((layout) =>
-        layout.pattern.test(path)
-    )
+    const entry = CONFIG_REPO_LAYOUT.find((layout) => layout.pattern.test(path))
     return entry ? entry.kind : null
 }
 
@@ -132,7 +130,10 @@ export function composeConfigRepository(
 
     const projectDocuments = new Map<
         string,
-        { path: string; document: Extract<ConfigRepoDocument, { kind: 'Project' }> }
+        {
+            path: string
+            document: Extract<ConfigRepoDocument, { kind: 'Project' }>
+        }
     >()
     for (const entry of documents) {
         if (entry.document.kind !== 'Project') continue

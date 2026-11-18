@@ -5,7 +5,7 @@
  */
 import type { DockerEngineShape } from '@deployer/docker'
 
-import { PubSub, Stream } from 'effect'
+import { PubSub } from 'effect'
 
 import type { ExecShape } from '@deployer/docker'
 import { runPromiseUnwrapped } from '@n0safe-labs/effect-core'

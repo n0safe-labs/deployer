@@ -521,7 +521,7 @@ http:
             )
             expect(
                 compiled.http?.services?.['var-service']?.loadBalancer
-                    ?.servers?.[0]?.url
+                    ?.servers[0]?.url
             ).toBe('http://web-app:8080')
         })
 

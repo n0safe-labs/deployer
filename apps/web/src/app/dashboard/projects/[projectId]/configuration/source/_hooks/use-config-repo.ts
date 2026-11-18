@@ -46,9 +46,7 @@ export function useConfigRepoManaged() {
 }
 
 export function useApplyConfigCommit() {
-    return useMutation(
-        configRepoEndpoints.configRepo.apply.mutationOptions({})
-    )
+    return useMutation(configRepoEndpoints.configRepo.apply.mutationOptions({}))
 }
 
 export function useRollbackConfigCommit() {

@@ -9,9 +9,9 @@ import {
 // Create standard operations builder for projects
 const projectOps = standard.zod(projectSchema, 'project')
 
-// Build the list declaration ONCE: the contract, the input types and the
-// persistence spec are all views of this same builder.
-export const projectListQuery = createFilterConfig(projectOps)
+// Build the list declaration ONCE: the contract and the input type derive from
+// this same builder.
+const projectListQuery = createFilterConfig(projectOps)
     .withPagination({
         defaultLimit: 20,
         maxLimit: 100,
@@ -22,12 +22,18 @@ export const projectListQuery = createFilterConfig(projectOps)
         defaultDirection: 'desc',
     })
     .withFiltering({
-        id: projectSchema.shape.id,
+        id: {
+            schema: projectSchema.shape.id,
+            operators: ['eq', 'ne', 'in', 'notIn'] as const,
+        },
         name: {
             schema: projectSchema.shape.name,
             operators: ['eq', 'like', 'ilike'] as const,
         },
-        ownerId: projectSchema.shape.ownerId,
+        ownerId: {
+            schema: projectSchema.shape.ownerId,
+            operators: ['eq', 'ne', 'in', 'notIn'] as const,
+        },
         /**
          * Membership filter: projects the user OWNS or COLLABORATES on.
          *
@@ -46,9 +52,6 @@ export const projectListQuery = createFilterConfig(projectOps)
 
 // Reusable query configuration schemas
 export const projectListConfigSchemas = projectListQuery.buildConfig()
-
-// The DB side consumes this SAME spec (see ProjectStoreImpl.findMany).
-export const projectListSpec = projectListQuery.buildSpec()
 
 // Build the list contract
 export const projectListContract = projectOps

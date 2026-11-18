@@ -48,7 +48,6 @@ import {
     cancelDialogCopy,
     rollbackToastCopy,
 } from '../../../../_utils/deploy-action-copy'
-import { buildTriggerSource } from '../../../../_utils/trigger-source'
 import { formatDuration } from '../../../../_utils/workload'
 import {
     cancellableDeployment,
@@ -67,15 +66,11 @@ import {
 export function ServiceActions({
     projectId,
     serviceId,
-    providerId,
-    providerConfig,
     deployments,
     selectedEnv,
 }: {
     projectId: string
     serviceId: string
-    providerId?: string | null
-    providerConfig?: Record<string, unknown> | null
     deployments: readonly HeaderDeployment[]
     /** The environment switcher selection; `all` means no single target. */
     selectedEnv: string
@@ -106,7 +101,6 @@ export function ServiceActions({
             await trigger.mutateAsync({
                 serviceId,
                 environment: targetEnvironment,
-                source: buildTriggerSource(providerId, providerConfig),
             })
             toast.success(`Deployment queued for ${targetEnvironment}`)
         } catch (err) {

@@ -43,11 +43,11 @@ never produces a red build for the wrong reason.
 
 ## Tags and CI grouping
 
-| Tag | Journeys | Tier |
-| --- | --- | --- |
-| `@pr` | J2 deploy/ship, J3 domains, J4 debugging, J6 team, `@web` a11y | pull request |
-| `@nightly` | J1 install, J5 node lifecycle | nightly (VM or Docker-in-Docker) |
-| `@smoke` | harness/app smoke | pull request |
+| Tag        | Journeys                                                       | Tier                             |
+| ---------- | -------------------------------------------------------------- | -------------------------------- |
+| `@pr`      | J2 deploy/ship, J3 domains, J4 debugging, J6 team, `@web` a11y | pull request                     |
+| `@nightly` | J1 install, J5 node lifecycle                                  | nightly (VM or Docker-in-Docker) |
+| `@smoke`   | harness/app smoke                                              | pull request                     |
 
 CI runs the projects by name (`--project j2 --project j3 ...`), which is also how
 `JRN-002` gates deploy on the `@pr` set.
@@ -63,15 +63,15 @@ CI runs the projects by name (`--project j2 --project j3 ...`), which is also ho
 
 ## Blockers
 
-| Fixture / journey | Needs |
-| --- | --- |
+| Fixture / journey                      | Needs                                                                          |
+| -------------------------------------- | ------------------------------------------------------------------------------ |
 | `stack` (boot + setup through the API) | installer (`OPS-006`), published images (`OPS-004`), claim token (`SETUP-003`) |
-| J1 `first-run.pw.ts` | installer; clean VM or DinD |
-| J2 `deploy-and-ship.pw.ts` | Gitea, webhook HMAC fix, real rollback/previews/env encryption |
-| J3 `custom-domain.pw.ts` | Pebble + challenge server, scriptable DNS, `mock-cloudflare` |
-| J4 `debug-failing-service.pw.ts` | real logs, status model, webhook sink, six-node mesh compose |
-| J5 `node-lifecycle.pw.ts` | Add-node dialog, drain/remove contracts, `mesh-6` compose |
-| J6 `team-collaboration.pw.ts` | invites + mail transport (Mailpit), membership scoping, approvals |
+| J1 `first-run.pw.ts`                   | installer; clean VM or DinD                                                    |
+| J2 `deploy-and-ship.pw.ts`             | Gitea, webhook HMAC fix, real rollback/previews/env encryption                 |
+| J3 `custom-domain.pw.ts`               | Pebble + challenge server, scriptable DNS, `mock-cloudflare`                   |
+| J4 `debug-failing-service.pw.ts`       | real logs, status model, webhook sink, six-node mesh compose                   |
+| J5 `node-lifecycle.pw.ts`              | Add-node dialog, drain/remove contracts, `mesh-6` compose                      |
+| J6 `team-collaboration.pw.ts`          | invites + mail transport (Mailpit), membership scoping, approvals              |
 
 Each spec lists its hard blockers in its header before it moves from
 `test.fixme`/skip to a required check (`JRN-009`).

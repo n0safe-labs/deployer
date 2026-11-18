@@ -34,7 +34,6 @@ import { attempt, refuse } from '@/modules/project/project-effects'
 import { ProjectStore } from '@/modules/project/repositories/project.repository'
 import { assertProjectAccess } from '@/modules/project/services/project-access'
 
-
 import { DnsProvider } from '@project/core/ports/dns-provider.port'
 
 import { ServiceStore } from '../repositories/service.repository'
@@ -103,7 +102,9 @@ type ProvisionedRecord = ServiceNetworkConfig['dnsRecords'][number]
  * matched. Any other failure is verified against the zone instead of assumed: still there
  * means an orphan, returned to the caller so it can be reported rather than swallowed.
  */
-export function deleteProvisionedRecords(records: readonly ProvisionedRecord[]) {
+export function deleteProvisionedRecords(
+    records: readonly ProvisionedRecord[]
+) {
     return Effect.gen(function* () {
         const dns = yield* DnsProvider
         const auth = yield* forwardedAuthHeaders()
@@ -152,7 +153,9 @@ export function orphanedRecordReason(
     orphans: readonly ProvisionedRecord[]
 ): string {
     const named = orphans
-        .map((record) => `"${record.name}" (${record.id}, zone ${record.zoneId})`)
+        .map(
+            (record) => `"${record.name}" (${record.id}, zone ${record.zoneId})`
+        )
         .join(', ')
     return `DNS provider refused to delete ${named}; remove ${orphans.length > 1 ? 'these records' : 'it'} in the provider and retry`
 }

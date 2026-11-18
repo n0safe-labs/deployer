@@ -115,9 +115,7 @@ export function VitalsPanel({ vitals }: { vitals: Vitals }) {
                 label: 'Container CPU',
                 value: `${vitals.system.cpu.toFixed(0)}%`,
                 className:
-                    vitals.system.cpu > 80
-                        ? 'text-status-pending'
-                        : undefined,
+                    vitals.system.cpu > 80 ? 'text-status-pending' : undefined,
                 help: 'Average CPU of containers on the node serving this console. Not fleet-wide.',
             },
             {

@@ -55,7 +55,10 @@ export class RegistriesController {
             .use(requirePlatformRole(REGISTRY_OPERATOR_ROLES))
             .effect(function* ({ input }) {
                 const registries = yield* RegistriesService
-                return yield* registries.update(input.params.id, input.body ?? {})
+                return yield* registries.update(
+                    input.params.id,
+                    input.body ?? {}
+                )
             })
     }
 

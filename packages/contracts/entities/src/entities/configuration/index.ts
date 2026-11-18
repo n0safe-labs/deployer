@@ -59,7 +59,6 @@ export {
     serviceContractRegistryMapSchema,
 } from './contract-registry.schema'
 
-
 export type {
     ServiceContractRegistry,
     ServiceContractRegistryMap,

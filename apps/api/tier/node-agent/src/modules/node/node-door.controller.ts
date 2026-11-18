@@ -146,10 +146,12 @@ export class NodeDoorController extends MeshController {
         })
     }
 
-
     /** The sealed secret as this node can read it (NET-077). Admin door only: the value never rides the peer door. */
     sealedSecret() {
-        return procedure(node.sealedSecret).effect(function* ({ input, context }) {
+        return procedure(node.sealedSecret).effect(function* ({
+            input,
+            context,
+        }) {
             return yield* serveMeshPeer(context)(
                 Effect.gen(function* () {
                     yield* requireNodeDoor(context)
@@ -191,7 +193,6 @@ export class NodeDoorController extends MeshController {
             )
         })
     }
-
 
     /** Fetches an image digest from a peer, verifying it before storing (NET-079). Admin door only. */
     pullImage() {

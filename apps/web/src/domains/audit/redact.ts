@@ -30,9 +30,7 @@ function renderValue(value: unknown): string {
 }
 
 /** One level of keys is what the producers write; a nested object is summarised, never dumped. */
-export function redactDetail(
-    detail: Record<string, unknown>
-): RedactedEntry[] {
+export function redactDetail(detail: Record<string, unknown>): RedactedEntry[] {
     return Object.entries(detail).map(([key, value]) =>
         SENSITIVE.test(key)
             ? { key, value: null, redacted: true }

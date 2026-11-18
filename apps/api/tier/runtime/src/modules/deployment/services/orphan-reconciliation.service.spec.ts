@@ -24,8 +24,16 @@ function setup() {
         containers: {
             list: vi.fn(() =>
                 Effect.succeed([
-                    { Id: 'c1', Names: ['/deployer-known'], Labels: labels('known') },
-                    { Id: 'c2', Names: ['/deployer-gone'], Labels: labels('gone') },
+                    {
+                        Id: 'c1',
+                        Names: ['/deployer-known'],
+                        Labels: labels('known'),
+                    },
+                    {
+                        Id: 'c2',
+                        Names: ['/deployer-gone'],
+                        Labels: labels('gone'),
+                    },
                 ])
             ),
             removeIfExists,

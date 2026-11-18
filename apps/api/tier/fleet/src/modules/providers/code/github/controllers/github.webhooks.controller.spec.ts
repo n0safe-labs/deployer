@@ -25,6 +25,15 @@ import {
     type TriggerRelayResult,
 } from '../services/deployment-trigger.gateway'
 import {
+    GithubDeploymentRuleService,
+    type GithubDeploymentRuleServiceShape,
+    type GithubRuleEvaluationResult,
+} from '../services/github-deployment-rule.service'
+import {
+    GithubPreviewReporter,
+    type GithubPreviewReporterShape,
+} from '../services/github-preview-reporter.service'
+import {
     GithubWebhookDispatchService,
     type GithubWebhookDispatchServiceShape,
 } from '../services/github-webhook-dispatch.service'
@@ -53,9 +62,8 @@ const makeDispatch = () => ({
 const makeIdempotency = () => ({
     isDuplicate: vi.fn((_deliveryId: string) => Effect.succeed(false)),
     markSeen: vi.fn((_deliveryId: string) => Effect.void),
-    claim: vi.fn(
-        (_deliveryId: string, _event: string, _payload: unknown) =>
-            Effect.succeed(true)
+    claim: vi.fn((_deliveryId: string, _event: string, _payload: unknown) =>
+        Effect.succeed(true)
     ),
 })
 
@@ -66,10 +74,20 @@ const makeStore = () => ({
     getWebhookSecret: vi.fn((): Effect.Effect<string | null> =>
         Effect.succeed(SECRET)
     ),
-    findServiceBySourceUrl: vi.fn(
-        (_url: string): Effect.Effect<{ id: string } | null> =>
-            Effect.succeed({ id: 'svc-1' })
+    findServicesBySourceUrl: vi.fn(
+        (_url: string): Effect.Effect<{ id: string; projectId: string }[]> =>
+            Effect.succeed([{ id: 'svc-1', projectId: 'proj-1' }])
     ),
+})
+
+const makeRules = () => ({
+    resolveAction: vi.fn((): Effect.Effect<GithubRuleEvaluationResult> =>
+        Effect.succeed({ action: 'deploy', reason: 'no_rule_matched' })
+    ),
+})
+
+const makeReporter = () => ({
+    report: vi.fn(() => Effect.succeed({ reported: true })),
 })
 
 const makeGateway = () => ({
@@ -96,6 +114,27 @@ const prPayload = {
     },
 }
 
+const reportablePrPayload = {
+    ...prPayload,
+    pull_request: { ...prPayload.pull_request, title: 'feat: add preview' },
+    repository: {
+        full_name: 'org/repo',
+        name: 'repo',
+        owner: { login: 'org' },
+        html_url: 'https://github.com/org/repo',
+    },
+}
+
+const pushPayload = (message: string) => ({
+    ref: 'refs/heads/main',
+    head_commit: { message },
+    commits: [{ added: ['src/a.ts'], modified: [], removed: [] }],
+    repository: {
+        full_name: 'org/repo',
+        html_url: 'https://github.com/org/repo',
+    },
+})
+
 const sign = (body: unknown, secret = SECRET) =>
     `sha256=${createHmac('sha256', secret).update(JSON.stringify(body)).digest('hex')}`
 
@@ -116,6 +155,8 @@ describe('GithubWebhooksController', () => {
     let idempotency: ReturnType<typeof makeIdempotency>
     let store: ReturnType<typeof makeStore>
     let gateway: ReturnType<typeof makeGateway>
+    let rules: ReturnType<typeof makeRules>
+    let reporter: ReturnType<typeof makeReporter>
     let call: <
         T = {
             received: true
@@ -132,6 +173,8 @@ describe('GithubWebhooksController', () => {
         idempotency = makeIdempotency()
         store = makeStore()
         gateway = makeGateway()
+        rules = makeRules()
+        reporter = makeReporter()
         const context = {
             ...effectContext(
                 Context.make(
@@ -149,6 +192,14 @@ describe('GithubWebhooksController', () => {
                     Context.add(
                         DeploymentTriggerGateway,
                         gateway as unknown as DeploymentTriggerGatewayShape
+                    ),
+                    Context.add(
+                        GithubDeploymentRuleService,
+                        rules as unknown as GithubDeploymentRuleServiceShape
+                    ),
+                    Context.add(
+                        GithubPreviewReporter,
+                        reporter as unknown as GithubPreviewReporterShape
                     )
                 )
             ),
@@ -197,16 +248,43 @@ describe('GithubWebhooksController', () => {
 
     it('dispatches a pull_request with the service the repository is linked to, not its name', async () => {
         await call(delivery('pull_request', 'delivery-pr', prPayload))
-        expect(store.findServiceBySourceUrl).toHaveBeenCalledWith(
+        expect(store.findServicesBySourceUrl).toHaveBeenCalledWith(
             'https://github.com/org/repo'
         )
         expect(dispatch.dispatchPrEvent).toHaveBeenCalledWith(
-            expect.objectContaining({ serviceId: 'svc-1' })
+            expect.objectContaining({
+                serviceId: 'svc-1',
+                // DEPLOY-094: the link's project reaches rule evaluation.
+                projectId: 'proj-1',
+            })
         )
     })
 
+    it('dispatches ONE pull_request per linked service, each scoped to its project', async () => {
+        store.findServicesBySourceUrl.mockReturnValue(
+            Effect.succeed([
+                { id: 'svc-api', projectId: 'proj-1' },
+                { id: 'svc-web', projectId: 'proj-1' },
+            ])
+        )
+
+        const result = await call(
+            delivery('pull_request', 'delivery-multi', prPayload)
+        )
+
+        expect(dispatch.dispatchPrEvent).toHaveBeenCalledTimes(2)
+        expect(dispatch.dispatchPrEvent).toHaveBeenNthCalledWith(
+            2,
+            expect.objectContaining({
+                serviceId: 'svc-web',
+                projectId: 'proj-1',
+            })
+        )
+        expect(result.reason).toContain('pr_opened')
+    })
+
     it('ignores a pull_request on a repository no service is linked to', async () => {
-        store.findServiceBySourceUrl.mockReturnValue(Effect.succeed(null))
+        store.findServicesBySourceUrl.mockReturnValue(Effect.succeed([]))
         const result = await call(
             delivery('pull_request', 'delivery-pr-2', prPayload)
         )
@@ -315,6 +393,86 @@ describe('GithubWebhooksController', () => {
         expect(result.reason).toBe('installation:app_not_found')
     })
 
+    it('DEPLOY-098: a [skip deploy] PR title skips the preview and says why', async () => {
+        const body = {
+            ...reportablePrPayload,
+            pull_request: {
+                ...reportablePrPayload.pull_request,
+                title: 'docs: tweak [skip deploy]',
+            },
+        }
+
+        const result = await call(
+            delivery('pull_request', 'delivery-marker', body)
+        )
+
+        expect(result.action).toBe('skipped')
+        expect(result.reason).toBe('marker:[skip deploy]')
+        expect(dispatch.dispatchPrEvent).not.toHaveBeenCalled()
+        expect(reporter.report).toHaveBeenCalledWith(
+            expect.objectContaining({
+                state: 'success',
+                description: 'Skipped: [skip deploy]',
+            })
+        )
+    })
+
+    it('DEPLOY-099: reports the preview URL and gate result on the PR', async () => {
+        await call(
+            delivery('pull_request', 'delivery-report', reportablePrPayload)
+        )
+
+        expect(reporter.report).toHaveBeenCalledWith(
+            expect.objectContaining({
+                owner: 'org',
+                repo: 'repo',
+                commitSha: 'abc1234',
+                prNumber: 1,
+                state: 'pending',
+                previewUrl: 'https://pr-1.preview.local',
+            })
+        )
+    })
+
+    it('DEPLOY-098: a [skip ci] commit message gates a push before the registry', async () => {
+        const result = await call(
+            delivery(
+                'push',
+                'delivery-push-skip',
+                pushPayload('chore: bump [skip ci]')
+            )
+        )
+
+        expect(result.action).toBe('skipped')
+        expect(result.reason).toBe('marker:[skip ci]')
+        expect(gateway.relay).not.toHaveBeenCalled()
+    })
+
+    it('DEPLOY-097: a project rule gates a push with its changed files', async () => {
+        rules.resolveAction.mockReturnValue(
+            Effect.succeed<GithubRuleEvaluationResult>({
+                action: 'skip',
+                reason: 'rule:docs only',
+            })
+        )
+
+        const result = await call(
+            delivery('push', 'delivery-push-rule', pushPayload('docs: update'))
+        )
+
+        expect(rules.resolveAction).toHaveBeenCalledWith(
+            expect.objectContaining({
+                projectId: 'proj-1',
+                event: 'push',
+                branch: 'main',
+                changedFiles: ['src/a.ts'],
+            })
+        )
+        expect(result.action).toBe('skipped')
+        expect(result.reason).toBe('rule:docs only')
+        expect(gateway.relay).not.toHaveBeenCalled()
+    })
+
     it('refuses an unsigned delivery with UNAUTHORIZED, before anything is dispatched', async () => {
         await expect(
             call({
@@ -341,10 +499,7 @@ describe('guardGithubWebhook', () => {
     })
 
     const guard = (input: unknown, rawBody?: Buffer) =>
-        guardGithubWebhook(
-            input as GithubWebhookInput,
-            rawBody
-        ).pipe(
+        guardGithubWebhook(input as GithubWebhookInput, rawBody).pipe(
             Effect.provideService(
                 GithubAppsStore,
                 store as unknown as GithubAppsStoreShape

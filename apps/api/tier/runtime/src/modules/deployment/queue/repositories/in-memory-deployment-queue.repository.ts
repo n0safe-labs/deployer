@@ -309,6 +309,28 @@ export class InMemoryDeploymentQueueRepository implements DeploymentQueueReposit
         })
     }
 
+    pruneTerminal(
+        cutoff: Date,
+        limit: number
+    ): ReturnType<DeploymentQueueRepositoryShape['pruneTerminal']> {
+        return Effect.sync(() => {
+            const terminal = (job: DeploymentQueueJob) =>
+                job.status === 'succeeded' ||
+                job.status === 'failed' ||
+                job.status === 'cancelled'
+            let removed = 0
+            for (const job of this.jobs.values()) {
+                if (removed >= limit) break
+                if (!terminal(job)) continue
+                if (new Date(job.createdAt).getTime() >= cutoff.getTime())
+                    continue
+                this.jobs.delete(job.id)
+                removed += 1
+            }
+            return removed
+        })
+    }
+
     findById(
         jobId: string
     ): ReturnType<DeploymentQueueRepositoryShape['findById']> {

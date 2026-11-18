@@ -88,7 +88,7 @@ function loadState(projectId: string, actor: Actor, environment: string) {
                     dependsOn: edges.dependencies.map((dependency) => ({
                         id: dependency.id,
                         name:
-                            dependency.dependsOnService?.name ??
+                            dependency.dependsOnService.name ??
                             dependency.dependsOnServiceId,
                         targetConfig:
                             (dependency.targetConfig as ManifestState['services'][number]['dependsOn'][number]['targetConfig']) ??
@@ -101,8 +101,7 @@ function loadState(projectId: string, actor: Actor, environment: string) {
         if (page.meta && 'total' in page.meta && page.meta.total > 100) {
             return yield* Effect.fail(
                 new ProjectInvalid({
-                    reason:
-                        'Manifest plan/apply supports up to 100 services per project; split the project before adopting it as a file.',
+                    reason: 'Manifest plan/apply supports up to 100 services per project; split the project before adopting it as a file.',
                 })
             )
         }
@@ -137,8 +136,7 @@ function settingsEnv(
     const scoped = settings[`${environment}EnvironmentVariables`]
     return {
         ...((settings.defaultEnvironmentVariables as
-            | Record<string, string>
-            | undefined) ?? {}),
+            Record<string, string> | undefined) ?? {}),
         ...((scoped as Record<string, string> | undefined) ?? {}),
     }
 }
@@ -155,11 +153,7 @@ export class ManifestServiceImpl {
     plan(projectId: string, actor: Actor, input: ManifestPlanInput) {
         return Effect.gen(function* () {
             const manifest = deployerManifestSchema.parse(input.manifest)
-            const state = yield* loadState(
-                projectId,
-                actor,
-                input.environment
-            )
+            const state = yield* loadState(projectId, actor, input.environment)
             return diffManifest(state, manifest, {
                 projectId,
                 environment: input.environment,
@@ -174,11 +168,7 @@ export class ManifestServiceImpl {
     apply(projectId: string, actor: Actor, input: ManifestApplyInput) {
         return Effect.gen(function* () {
             const manifest = deployerManifestSchema.parse(input.manifest)
-            const state = yield* loadState(
-                projectId,
-                actor,
-                input.environment
-            )
+            const state = yield* loadState(projectId, actor, input.environment)
             const diff = diffManifest(state, manifest, {
                 projectId,
                 environment: input.environment,
@@ -203,8 +193,7 @@ export class ManifestServiceImpl {
             ) {
                 return yield* Effect.fail(
                     new ProjectConflict({
-                        reason:
-                            'The plan changed since it was approved (expectedPlanHash mismatch). Re-run plan and approve the new diff.',
+                        reason: 'The plan changed since it was approved (expectedPlanHash mismatch). Re-run plan and approve the new diff.',
                     })
                 )
             }

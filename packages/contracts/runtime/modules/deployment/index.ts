@@ -15,11 +15,13 @@ import {
     deploymentCancelContract,
     deploymentRollbackContract,
     deploymentGetLogsContract,
+    deploymentDownloadLogsContract,
     deploymentRetryContract,
     deploymentGetRollbackHistoryContract,
     deploymentReconcileOrphansContract,
     deploymentScaleContract,
 } from './crud'
+import { deploymentDeployHookContract } from './deploy-hook'
 import {
     deploymentCancelExecutionContract,
     deploymentGetExecutionCheckpointByRunContract,
@@ -93,12 +95,14 @@ export const deploymentContract = oc
         // the controller declares it BEFORE `trigger` so the param route cannot capture it.
         reconcileOrphans: deploymentReconcileOrphansContract,
         scale: deploymentScaleContract,
+        deployHook: deploymentDeployHookContract,
         trigger: deploymentTriggerContract,
         triggerFromEvent: deploymentTriggerFromEventContract,
         uploadBundle: deploymentUploadBundleContract,
         cancel: deploymentCancelContract,
         rollback: deploymentRollbackContract,
         getLogs: deploymentGetLogsContract,
+        downloadLogs: deploymentDownloadLogsContract,
         delete: deploymentDeleteContract,
         stream: deploymentStreamContract,
         streamService: serviceDeploymentsStreamContract,
@@ -160,3 +164,4 @@ export * from './retry-policy'
 export * from './execution'
 export * from './lifecycle-events'
 export * from './state-machine'
+export * from './deploy-hook'

@@ -98,7 +98,9 @@ function parseMemoryMb(value: string | null | undefined): number | undefined {
     }
 
     const normalized = value.trim().toLowerCase()
-    const match = new RegExp(/^(\d+(?:\.\d+)?)(kb|mb|gb|tb)?$/).exec(normalized)
+    const match = new RegExp(/^(\d+(?:\.\d+)?)\s*([kmgt])?i?b?$/).exec(
+        normalized
+    )
     if (!match) {
         return undefined
     }
@@ -147,6 +149,21 @@ function toProjectRuntimeConfig(
             ? source.deploymentStrategy
             : undefined
 
+    // DEPLOY-061: the project's declared default limits were stored and ignored.
+    // They are the project-wide ceiling AND the fallback for a service that sets
+    // none (the resolver enforces the ceiling as a constraint).
+    const resourceSettings = isRecord(source.resources)
+        ? source.resources
+        : null
+    const defaultCpuLimit = resourceSettings?.defaultCpuLimit
+    const defaultMemoryLimit = resourceSettings?.defaultMemoryLimit
+    const cpuMillicores = parseCpuMillicores(
+        typeof defaultCpuLimit === 'string' ? defaultCpuLimit : undefined
+    )
+    const memoryMb = parseMemoryMb(
+        typeof defaultMemoryLimit === 'string' ? defaultMemoryLimit : undefined
+    )
+
     return {
         settings: {
             autoDeployEnabled:
@@ -168,6 +185,14 @@ function toProjectRuntimeConfig(
                     : undefined,
             defaultEnvironmentVariables,
         },
+        ...(cpuMillicores !== undefined || memoryMb !== undefined
+            ? {
+                  limits: {
+                      ...(cpuMillicores !== undefined ? { cpuMillicores } : {}),
+                      ...(memoryMb !== undefined ? { memoryMb } : {}),
+                  },
+              }
+            : {}),
         ...(deploymentStateMachine
             ? {
                   metadata: {
@@ -258,9 +283,58 @@ function toServiceRuntimeConfig(input: {
     }
 }
 
+/**
+ * DEPLOY-060: the per-environment replica RULES the project saved
+ * (`settings.environments.<env>.replicas`). They are bounds, not a count: `min`
+ * is the floor the env tolerates and `max` the project-wide ceiling for it.
+ */
+function toReplicaBounds(
+    settings: Record<string, unknown> | null | undefined,
+    environment: RequestedEnvironment
+): { min?: number; max?: number } | undefined {
+    const environments = isRecord(settings) ? settings.environments : undefined
+    const rule = isRecord(environments) ? environments[environment] : undefined
+    const replicas =
+        isRecord(rule) && isRecord(rule.replicas) ? rule.replicas : undefined
+    if (!replicas) return undefined
+
+    const count = (value: unknown): number | undefined =>
+        typeof value === 'number' && Number.isFinite(value) && value >= 0
+            ? Math.trunc(value)
+            : undefined
+    const min = count(replicas.min)
+    const max = count(replicas.max)
+    return min === undefined && max === undefined ? undefined : { min, max }
+}
+
+/**
+ * Merge the saved per-service count with the environment's bounds. A saved count
+ * that predates the rule is CLAMPED into the bounds rather than refused: the
+ * bound is the newer statement of intent, and the resolver's
+ * `replicasWithinLimits` still refuses a count no bound can satisfy.
+ */
+function toReplicas(
+    bounds: { min?: number; max?: number } | undefined,
+    saved: number | undefined
+): { min?: number; desired?: number; max?: number } | undefined {
+    if (!bounds && saved === undefined) return undefined
+
+    const min = bounds?.min
+    const max = bounds?.max
+    const requested = saved ?? Math.max(min ?? 1, 1)
+
+    return {
+        ...(min !== undefined ? { min } : {}),
+        desired: max !== undefined ? Math.min(requested, max) : requested,
+        ...(max !== undefined ? { max } : {}),
+    }
+}
+
 type ServiceRecordInput = {
     providerId?: string | null
     builderId?: string | null
+    /** Saved runner config: carries the wizard's `replicas` for a scheduler-based runner. */
+    builderConfig?: Record<string, unknown> | null
     customDomains?: string[] | null
     environmentVariables?: Record<string, string> | null
     metadata?: Record<string, unknown> | null
@@ -333,6 +407,18 @@ export class RuntimeConfigurationAccessorService extends Context.Service<
             projectSettings?: Record<string, unknown> | null
             serviceRecord?: ServiceRecordInput
         }): Resolution {
+            const builderConfig = input.serviceRecord?.builderConfig
+            const savedReplicas =
+                typeof builderConfig?.replicas === 'number' &&
+                Number.isFinite(builderConfig.replicas) &&
+                builderConfig.replicas >= 0
+                    ? Math.trunc(builderConfig.replicas)
+                    : undefined
+            const replicas = toReplicas(
+                toReplicaBounds(input.projectSettings, input.environment),
+                savedReplicas
+            )
+
             return this.resolver.resolveStrict({
                 scope: 'service',
                 context: {
@@ -357,7 +443,10 @@ export class RuntimeConfigurationAccessorService extends Context.Service<
                     ),
                 },
                 project: toProjectRuntimeConfig(input.projectSettings),
-                service: toServiceRuntimeConfig(input.serviceRecord ?? {}),
+                service: {
+                    ...toServiceRuntimeConfig(input.serviceRecord ?? {}),
+                    ...(replicas ? { replicas } : {}),
+                },
             })
         }
 

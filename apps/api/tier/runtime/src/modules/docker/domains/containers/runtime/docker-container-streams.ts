@@ -72,7 +72,11 @@ export function containerStreamsOver(): DockerContainerStreamsShape {
             unknown,
             ContainerAccessServices
         >
-    ): Stream.Stream<A, unknown, ContainerAccessServices | DockerContainerAccess> =>
+    ): Stream.Stream<
+        A,
+        unknown,
+        ContainerAccessServices | DockerContainerAccess
+    > =>
         // The result's `R` honestly includes `DockerContainerAccess`: the access is resolved
         // per subscription, so the stream needs it when it RUNS. Naming it here is what lets
         // the procedure provide it, instead of a cast hiding the requirement.

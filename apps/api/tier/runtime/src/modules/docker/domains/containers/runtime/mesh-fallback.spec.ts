@@ -44,7 +44,7 @@ describe('mesh fallback', () => {
     })
 
     it('uses the local value without asking the mesh', async () => {
-        const mesh = vi.fn(async () => 'remote')
+        const mesh = vi.fn(() => Promise.resolve('remote'))
         await expect(
             Effect.runPromise(
                 withMeshFallback(
@@ -63,7 +63,7 @@ describe('mesh fallback', () => {
             Effect.runPromise(
                 withMeshFallback(
                     missing,
-                    async () => 'remote',
+                    () => Promise.resolve('remote'),
                     isContainerNotFoundLikeError
                 )
             )
@@ -72,7 +72,7 @@ describe('mesh fallback', () => {
             Effect.runPromise(
                 withMeshFallback(
                     missing,
-                    async () => null,
+                    () => Promise.resolve(null),
                     isContainerNotFoundLikeError
                 )
             )
@@ -80,7 +80,7 @@ describe('mesh fallback', () => {
     })
 
     it('does not ask the mesh for an unrelated failure', async () => {
-        const mesh = vi.fn(async () => 'remote')
+        const mesh = vi.fn(() => Promise.resolve('remote'))
         await expect(
             Effect.runPromise(
                 withMeshFallback(
@@ -110,7 +110,7 @@ describe('mesh fallback', () => {
         // the poll, so the test does not have to race an interval.
         const out = await Effect.runPromise(
             streamMeshLogs(
-                async () => batches[Math.min(call++, 1)]!,
+                () => Promise.resolve(batches[Math.min(call++, 1)]!),
                 5
             ).pipe(Stream.take(2), Stream.runCollect)
         )
@@ -121,15 +121,15 @@ describe('mesh fallback', () => {
     it('emits mesh terminal events in order after the last sequence and completes when closed', async () => {
         const after: number[] = []
         const stream = streamMeshTerminalEvents(
-            async (afterSequence) => {
+            (afterSequence) => {
                 after.push(afterSequence)
-                return {
+                return Promise.resolve({
                     closed: true,
                     events: [
                         { sequence: 2, data: 'second' },
                         { sequence: 1, data: 'first' },
                     ],
-                }
+                })
             },
             (event) => event.data
         )

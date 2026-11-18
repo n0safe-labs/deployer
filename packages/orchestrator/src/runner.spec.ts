@@ -49,9 +49,9 @@ describe('nextPhaseFromHealth', () => {
     })
 
     it('stays in ready while one service is not healthy', () => {
-        expect(nextPhaseFromHealth(signal('ready', health({ fleet: false })))).toBe(
-            'ready'
-        )
+        expect(
+            nextPhaseFromHealth(signal('ready', health({ fleet: false })))
+        ).toBe('ready')
     })
 
     it('never auto-advances launching on service health', () => {
@@ -123,7 +123,8 @@ describe('probeServices', () => {
     })
 
     it('turns an unreachable service into false, not a rejected probe', async () => {
-        const fetchImpl: FetchLike = () => Promise.reject(new Error('ENOTFOUND'))
+        const fetchImpl: FetchLike = () =>
+            Promise.reject(new Error('ENOTFOUND'))
 
         await expect(probeServices(fetchImpl)).resolves.toEqual({
             health: false,

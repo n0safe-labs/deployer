@@ -9,11 +9,7 @@ import { githubDeploymentStrategySchema } from '@deployer/contracts-common'
  * abstraction and also carries GitLab-shaped rows); the contract keeps the
  * provider-neutral name the UI uses.
  */
-export const deploymentRuleEventSchema = z.enum([
-    'push',
-    'pull_request',
-    'tag',
-])
+export const deploymentRuleEventSchema = z.enum(['push', 'pull_request', 'tag'])
 
 export const deploymentRuleActionSchema = z.enum(['deploy', 'preview', 'skip'])
 

@@ -95,7 +95,9 @@ export class ControlPlaneLeaderService extends Context.Service<
                     if (alive) return true
                     const dead = this.holder
                     this.holder = null
-                    yield* Effect.sync(() => dead.release())
+                    yield* Effect.sync(() => {
+                        dead.release()
+                    })
                 }
 
                 const client = yield* Effect.tryPromise({

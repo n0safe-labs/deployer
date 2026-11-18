@@ -7,58 +7,25 @@ import {
 } from '../create-and-deploy'
 
 describe('planFirstDeployment', () => {
-    it('builds a deploy request for a git provider', () => {
-        expect(
-            planFirstDeployment({
-                serviceId: 'svc-1',
-                providerId: 'github',
-                providerConfig: {
-                    sourceUrl: 'https://github.com/a/b',
-                    branch: 'dev',
-                },
-            })
-        ).toEqual({
+    it('sends only the saved-service identity and environment', () => {
+        // DEPLOY-110: the server resolves source/builder/runner from the service
+        // row, so the web must not ship an inline source any more.
+        expect(planFirstDeployment({ serviceId: 'svc-1' })).toEqual({
             serviceId: 'svc-1',
             environment: FIRST_DEPLOY_ENVIRONMENT,
-            source: {
-                sourceType: 'github',
-                repositoryUrl: 'https://github.com/a/b',
-                branch: 'dev',
-            },
-        })
-    })
-
-    it('falls back to a custom source for other providers', () => {
-        expect(
-            planFirstDeployment({
-                serviceId: 'svc-2',
-                providerId: 'manual',
-                providerConfig: { image: 'nginx:alpine' },
-            })
-        ).toEqual({
-            serviceId: 'svc-2',
-            environment: 'production',
-            source: {
-                sourceType: 'custom',
-                customData: { image: 'nginx:alpine' },
-            },
         })
     })
 
     it('returns null when the create call returned no service id', () => {
-        expect(
-            planFirstDeployment({ serviceId: null, providerId: 'github' })
-        ).toBeNull()
-        expect(planFirstDeployment({ providerId: 'github' })).toBeNull()
+        expect(planFirstDeployment({ serviceId: null })).toBeNull()
+        expect(planFirstDeployment({})).toBeNull()
     })
 
     it('honours an explicit environment', () => {
         expect(
             planFirstDeployment({
                 serviceId: 'svc-3',
-                providerId: 'gitlab',
                 environment: 'staging',
-                providerConfig: { repositoryUrl: 'https://gitlab.com/a/b' },
             })?.environment
         ).toBe('staging')
     })

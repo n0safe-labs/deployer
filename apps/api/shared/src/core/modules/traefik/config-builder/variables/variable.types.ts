@@ -24,7 +24,10 @@ export class Variable<T = unknown> {
     private _required = false
     private _defaultValue?: T
     private _description?: string
-    private _transformers: ((value: T) => T)[] = []
+    // Transformers only ever run on a value the schema above already parsed, so the
+    // parameter is `unknown` here. That keeps `Variable<T>` covariant in `T`, which is
+    // what lets the registry hold every variable as `Variable` (i.e. `Variable<unknown>`).
+    private _transformers: ((value: unknown) => T)[] = []
 
     constructor(
         public readonly name: string,
@@ -134,7 +137,7 @@ export class Variable<T = unknown> {
      * Add transformation function
      */
     transform(transformer: (value: T) => T): this {
-        this._transformers.push(transformer)
+        this._transformers.push((value) => transformer(value as T))
         return this
     }
 

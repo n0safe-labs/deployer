@@ -83,7 +83,7 @@ function blockedIpv6(address: string): boolean {
     // fc00::/7 unique-local, fe80::/10 link-local, ff00::/8 multicast.
     if (/^f[cd]/.test(value)) return true
     if (/^fe[89ab]/.test(value)) return true
-    if (value.startsWith("ff")) return true
+    if (value.startsWith('ff')) return true
     return false
 }
 

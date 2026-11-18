@@ -78,10 +78,8 @@ const rollbackStatusSchema = z.enum([
     'failed',
     'cancelled',
 ])
-type RollbackStatus = z.infer<typeof rollbackStatusSchema>
 
 const previewOperationSchema = z.enum(['create', 'cleanup'])
-type PreviewOperation = z.infer<typeof previewOperationSchema>
 
 const deploymentStateMachinePolicySchema = z.object({
     deployment: z

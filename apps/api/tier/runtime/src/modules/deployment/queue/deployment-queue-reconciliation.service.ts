@@ -1,7 +1,8 @@
-import { Cause, Context, Effect } from 'effect'
+import { Cause, Context, Effect, Schedule } from 'effect'
 
 import { DockerEngine } from '@deployer/docker'
 import type { ServiceLifecycleShape } from '@deployer/nest-effect'
+import type { GitServiceShape } from '@deployer/shared/core/modules/git/git/services/git.service'
 import type { SwarmClusterShape } from '@deployer/swarm'
 
 import { attempt } from '../../../core/effects'
@@ -13,6 +14,11 @@ import type { DeploymentRow } from '../repositories/deployment.repository'
 const RECONCILE_START_DELAY = '3 seconds'
 const ORPHAN_SCAN_LIMIT = 500
 const HEALTH_PROBE_TIMEOUT_MS = 5_000
+
+/** DEPLOY-078: how stale a non-terminal row must be before the periodic sweep settles it. */
+const ZOMBIE_DEPLOYMENT_DEADLINE_MS = 30 * 60 * 1000
+/** DEPLOY-078: how often that sweep runs. */
+const ZOMBIE_SWEEP_INTERVAL_MS = 5 * 60 * 1000
 
 /**
  * DEPLOY-016: every status a restarted process can strand. `success`/`failed`/`cancelled` are terminal and are
@@ -37,8 +43,8 @@ const NON_TERMINAL_STATUSES = [
  *
  * Re-execution is NOT attempted: the deployment row does not persist the queue-job payload on its own, so a
  * `queued` row with no job has no plan left to re-enqueue. Failing truthfully beats a silently degraded rerun;
- * the operator resumes through `retryDeployment`, which now copies the original job's persisted plan and env
- * configuration (DEPLOY-004).
+ * the operator resumes through `retryDeployment`, which now copies the original job's persisted plan
+ * (DEPLOY-004; environment values are resolved when the workload starts, DEPLOY-023).
  */
 // The reconciliation asks the swarm whether a deployment's service survived, and the swarm shape
 // yields `DockerEngine`, so the lifecycle and the public member both carry it.
@@ -46,13 +52,13 @@ export type DeploymentQueueReconciliationShape =
     ServiceLifecycleShape<DockerEngine> & {
         /**
          * Settle every orphaned non-terminal deployment row (failed, or adopted when its Swarm service is alive
-         * and healthy). Resolves to the ids of reconciled deployments; fails with whatever the repository refused.
+         * and healthy). `olderThanMs` narrows the scan to rows whose last transition is at least that old — the
+         * periodic zombie sweep uses it, the boot pass does not. Resolves to the ids of reconciled deployments;
+         * fails with whatever the repository refused.
          */
-        readonly reconcileOrphanedInFlightDeployments: () => Effect.Effect<
-            string[],
-            unknown,
-            DockerEngine
-        >
+        readonly reconcileOrphanedInFlightDeployments: (options?: {
+            olderThanMs?: number
+        }) => Effect.Effect<string[], unknown, DockerEngine>
     }
 
 /** The health gate: a 2xx answer, an empty URL (nothing recorded to probe) counts as healthy. */
@@ -93,8 +99,30 @@ export class DeploymentQueueReconciliationImpl implements DeploymentQueueReconci
                   SwarmClusterShape,
                   'assertClusterReady' | 'listSwarmServicesForDeployment'
               >
-            | undefined
+            | undefined,
+        /**
+         * DEPLOY-040: a crash or a timeout leaves the checkout on disk, and the reconciler is the only thing
+         * that settles those rows. Absent only in specs.
+         */
+        private readonly git?:
+            Pick<GitServiceShape, 'cleanupDeployment'> | undefined
     ) {}
+
+    /** DEPLOY-040: remove the settled deployment's checkout; a failure is logged, never raised. */
+    private cleanupWorkspace(deploymentId: string): Effect.Effect<void> {
+        const git = this.git
+        return git === undefined
+            ? Effect.void
+            : git
+                  .cleanupDeployment(deploymentId)
+                  .pipe(
+                      Effect.catchCause((cause) =>
+                          Effect.logWarning(
+                              `Workspace cleanup failed for reconciled deployment '${deploymentId}': ${Cause.pretty(cause)}`
+                          )
+                      )
+                  )
+    }
 
     /**
      * True when a live Swarm service carries the `deployer.deployment_id` label for the given deployment.
@@ -136,13 +164,28 @@ export class DeploymentQueueReconciliationImpl implements DeploymentQueueReconci
         })
     }
 
-    reconcileOrphanedInFlightDeployments(): ReturnType<
+    reconcileOrphanedInFlightDeployments(
+        options: { olderThanMs?: number } = {}
+    ): ReturnType<
         DeploymentQueueReconciliationShape['reconcileOrphanedInFlightDeployments']
     > {
         return Effect.gen({ self: this }, function* () {
             const reconciled: string[] = []
+            const staleBefore =
+                options.olderThanMs === undefined
+                    ? null
+                    : Date.now() - options.olderThanMs
 
             for (const deployment of yield* this.findNonTerminal()) {
+                // DEPLOY-078: the periodic sweep only touches rows stuck past the
+                // deadline, so a build that just moved a phase is never raced.
+                if (
+                    staleBefore !== null &&
+                    new Date(deployment.updatedAt).getTime() >= staleBefore
+                ) {
+                    continue
+                }
+
                 // Skip if a queue job for this deployment is somehow still alive
                 // (e.g. test harnesses or a sibling process) — only reconcile rows
                 // with NO live queue job, so we never fail an actively-running build.
@@ -188,6 +231,7 @@ export class DeploymentQueueReconciliationImpl implements DeploymentQueueReconci
                         yield* Effect.logInfo(
                             `Reconciled orphaned deployment '${deployment.id}' (status ${deployment.status} → success, swarm service alive and healthy)`
                         )
+                        yield* this.cleanupWorkspace(deployment.id)
                         reconciled.push(deployment.id)
                         continue
                     }
@@ -221,6 +265,7 @@ export class DeploymentQueueReconciliationImpl implements DeploymentQueueReconci
                     yield* Effect.logWarning(
                         `Reconciled orphaned deployment '${deployment.id}' (status ${deployment.status} → failed, swarm service alive but unhealthy)`
                     )
+                    yield* this.cleanupWorkspace(deployment.id)
                     reconciled.push(deployment.id)
                     continue
                 }
@@ -262,6 +307,7 @@ export class DeploymentQueueReconciliationImpl implements DeploymentQueueReconci
                 yield* Effect.logWarning(
                     `Reconciled orphaned deployment '${deployment.id}' (status ${deployment.status} → failed after crash)`
                 )
+                yield* this.cleanupWorkspace(deployment.id)
                 reconciled.push(deployment.id)
             }
 
@@ -275,13 +321,33 @@ export class DeploymentQueueReconciliationImpl implements DeploymentQueueReconci
         })
     }
 
-    // One pass shortly after boot, once the queue's own sweep has had the chance to announce live jobs.
+    // One pass shortly after boot, once the queue's own sweep has had the chance to announce live jobs, then a
+    // periodic DEPLOY-078 sweep limited to rows stuck past the deadline: a row whose worker died while the process
+    // stayed up (lost fiber, killed container, dropped job) never reaches a restart and would otherwise sit
+    // non-terminal forever. Each pass swallows its own failure so one bad scan does not end the loop.
     run(): Effect.Effect<void, unknown, DockerEngine> {
-        return Effect.sleep(RECONCILE_START_DELAY).pipe(
-            Effect.andThen(this.reconcileOrphanedInFlightDeployments()),
+        const settleStale = this.reconcileOrphanedInFlightDeployments({
+            olderThanMs: ZOMBIE_DEPLOYMENT_DEADLINE_MS,
+        }).pipe(
+            Effect.catchCause((cause) =>
+                Effect.logWarning(
+                    `Zombie deployment sweep failed: ${Cause.pretty(cause)}`
+                )
+            )
+        )
+        const bootPass = this.reconcileOrphanedInFlightDeployments().pipe(
             Effect.catchCause((cause) =>
                 Effect.logError(
                     `Failed to reconcile orphaned deployments: ${Cause.pretty(cause)}`
+                )
+            )
+        )
+
+        return Effect.sleep(RECONCILE_START_DELAY).pipe(
+            Effect.andThen(bootPass),
+            Effect.andThen(
+                settleStale.pipe(
+                    Effect.repeat(Schedule.spaced(ZOMBIE_SWEEP_INTERVAL_MS))
                 )
             ),
             Effect.asVoid

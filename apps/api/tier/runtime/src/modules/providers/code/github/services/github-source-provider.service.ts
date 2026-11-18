@@ -11,6 +11,7 @@ import {
     matchesSourceType,
     type CodeProviderShape,
 } from '../../shared/code-provider.interface'
+import { GithubCredentials } from './github-credentials.service'
 
 const githubSourceContextSchema = z.object({
     repositoryUrl: z.string().min(1),
@@ -19,11 +20,9 @@ const githubSourceContextSchema = z.object({
     pullRequestNumber: z.number().int().positive().optional(),
 })
 
-/** The github provider over its git port. */
+/** The github provider over its git port and the App/PAT credential stored for the service. */
 export class GithubSourceProviderImpl implements CodeProviderShape {
     readonly sourceType = 'github'
-
-    constructor(private readonly git: SourceGitPort['Service']) {}
 
     resolveSourceCheckout(
         input: DeploymentTriggerInput
@@ -51,19 +50,31 @@ export class GithubSourceProviderImpl implements CodeProviderShape {
 
             const { repositoryUrl, branch, commitSha, pullRequestNumber } =
                 parsed.data
+
+            // DEPLOY-028: a private repository cannot answer an anonymous `ls-remote`, so the probe
+            // runs WITH the service's App installation token / PAT when it has one. The same call
+            // detects the default branch (DEPLOY-029), so no ref is ever guessed as "main".
+            const credentials = yield* GithubCredentials
+            const git = yield* SourceGitPort
+            const credential = yield* credentials.forService(input.serviceId)
+            const defaultBranch = yield* git.resolveDefaultBranch(
+                repositoryUrl,
+                credential ?? undefined
+            )
+            if (defaultBranch === null) {
+                return yield* new RuntimeInvalid({
+                    reason:
+                        credential === null
+                            ? `GitHub repository '${repositoryUrl}' is not accessible. If it is private, connect a GitHub App (or a PAT) and select it on the service.`
+                            : `GitHub repository '${repositoryUrl}' is not accessible with the selected GitHub App credential`,
+                })
+            }
+
             const resolvedBranch =
                 branch ??
                 (pullRequestNumber
                     ? `refs/pull/${String(pullRequestNumber)}/head`
-                    : 'main')
-
-            const isValidRepository =
-                yield* this.git.validateRepository(repositoryUrl)
-            if (!isValidRepository) {
-                return yield* new RuntimeInvalid({
-                    reason: `GitHub repository '${repositoryUrl}' is not accessible`,
-                })
-            }
+                    : defaultBranch)
 
             return githubSourceCheckoutContextSchema.parse({
                 provider: 'github',

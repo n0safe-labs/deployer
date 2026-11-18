@@ -56,16 +56,14 @@ export class RoleCatalogueRefresher extends Context.Service<
                 )
             }
             const read = (): Promise<PermissionCatalogue> => {
-                const current = store.snapshot
+                if (store.snapshot === undefined) {
+                    return Promise.reject(
+                        new Error('the PermissionStore has no snapshot source')
+                    )
+                }
                 // Call through the store: detaching the method loses `this`
                 // (`this.database` in PermissionStoreService).
-                return current === undefined
-                    ? Promise.reject(
-                          new Error(
-                              'the PermissionStore has no snapshot source'
-                          )
-                      )
-                    : store.snapshot!()
+                return store.snapshot()
             }
             return Effect.tryPromise<PermissionCatalogue, unknown>({
                 try: read,

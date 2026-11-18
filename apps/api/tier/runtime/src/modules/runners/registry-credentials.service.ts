@@ -6,17 +6,12 @@ import {
     toRegistryAuthConfig,
     type RegistryCredential,
 } from '@deployer/docker'
-import type { DbShape } from '@deployer/effect-infra'
 import {
     registries,
     type RegistryRow,
 } from '@deployer/nest-schema/global/fleet/registries'
-import type {
-    GlobalDatabase,
-    GlobalDatabaseServiceShape,
-} from '@deployer/shared/core/modules/database/services/global-database.service'
 
-import { runtimeDbOver } from '../../core/database/runtime-db'
+import { RuntimeDatabasePort, RuntimeDb } from '../../core/database/runtime-db'
 import { RuntimeInvalid } from '../../core/runtime.errors'
 import { registryPushConfig } from '../deployment/builders/registry-config'
 
@@ -28,9 +23,16 @@ import { registryPushConfig } from '../deployment/builders/registry-config'
  * read and the payloads this service returns are engine `authconfig` values — never logged, never part
  * of a result, only handed to dockerode.
  */
+/** What the service reads from the Effect context while a method runs. */
+export type RegistryCredentialsRequirements = RuntimeDb | RuntimeDatabasePort
+
 export type RegistryCredentialsShape = {
     /** Every usable credential, for a build's `registryconfig` (the engine resolves one per base image). */
-    readonly list: () => Effect.Effect<RegistryCredential[], RuntimeInvalid>
+    readonly list: () => Effect.Effect<
+        RegistryCredential[],
+        RuntimeInvalid,
+        RegistryCredentialsRequirements
+    >
     /**
      * The auth payload for `image`, or null for a public image.
      *
@@ -41,37 +43,35 @@ export type RegistryCredentialsShape = {
         image: string
     ) => Effect.Effect<
         ReturnType<typeof toRegistryAuthConfig> | null,
-        RuntimeInvalid
+        RuntimeInvalid,
+        RegistryCredentialsRequirements
     >
 }
 
 class RegistryCredentialsImpl implements RegistryCredentialsShape {
-    /**
-     * The shared DB service, exactly like `DeploymentRepository`: the handle is
-     * derived with `runtimeDbOver` so no caller has to thread the lazy Db through.
-     */
-    constructor(
-        databaseService: GlobalDatabaseServiceShape,
-        /** Test seam: a spec passes its own statement runner. */
-        private readonly database: Pick<DbShape<GlobalDatabase>, 'use'> =
-            runtimeDbOver(databaseService)
-    ) {}
-
-    private rows(): Effect.Effect<RegistryRow[], RuntimeInvalid> {
-        return this.database.use(async (db) => db.select().from(registries))
-            .pipe(
-                Effect.catch((cause) =>
-                    Effect.fail(
-                        new RuntimeInvalid({
-                            reason: `Could not read the registry credentials: ${
-                                cause instanceof Error
-                                    ? cause.message
-                                    : String(cause)
-                            }`,
-                        })
-                    )
+    private rows(): Effect.Effect<
+        RegistryRow[],
+        RuntimeInvalid,
+        RegistryCredentialsRequirements
+    > {
+        return Effect.gen(function* () {
+            const database = yield* RuntimeDb
+            return yield* database.use(async (db) =>
+                db.select().from(registries)
+            )
+        }).pipe(
+            Effect.catch((cause) =>
+                Effect.fail(
+                    new RuntimeInvalid({
+                        reason: `Could not read the registry credentials: ${
+                            cause instanceof Error
+                                ? cause.message
+                                : String(cause)
+                        }`,
+                    })
                 )
             )
+        )
     }
 
     list(): ReturnType<RegistryCredentialsShape['list']> {
@@ -93,9 +93,7 @@ class RegistryCredentialsImpl implements RegistryCredentialsShape {
         return Effect.gen({ self: this }, function* () {
             const host = imageRegistryHost(image)
             const rows = yield* this.rows()
-            const row = rows.find((entry) =>
-                sameRegistryHost(entry.host, host)
-            )
+            const row = rows.find((entry) => sameRegistryHost(entry.host, host))
             if (row === undefined) {
                 // A host the platform itself pushes to is private by construction: without the
                 // credential the task would pull anonymously and fail at the node, not here.
@@ -136,9 +134,9 @@ class RegistryCredentialsImpl implements RegistryCredentialsShape {
 }
 
 /**
- * `live` takes the shared global database (the module injects it), so methods stay requirement-free:
- * a runner, the compose realizer and the artifact builder consume the tag without dragging `RuntimeDb`
- * through every intermediate type.
+ * `live` yields the global database when a method runs, so methods stay requirement-free for their
+ * callers apart from the two database tags: a runner, the compose realizer and the artifact builder
+ * consume the tag without dragging a constructed handle through every intermediate type.
  */
 export class RegistryCredentials extends Context.Service<
     RegistryCredentials,

@@ -41,8 +41,8 @@ import type { ColumnDef } from '@tanstack/react-table'
 
 const DEPLOYMENT_LIST_INPUT = {
     query: {
-    limit: 100,
-    offset: 0,
+        limit: 100,
+        offset: 0,
     },
 } as const
 
@@ -66,9 +66,7 @@ export function ImagesView() {
     const [listQuery, setListQuery] = useSafeQueryParamStatesFromZod(
         IMAGE_LIST_QUERY_SCHEMA
     )
-    const [inspectImageId, setInspectImageId] = useState<string | null>(
-        null
-    )
+    const [inspectImageId, setInspectImageId] = useState<string | null>(null)
     const deploymentQuery = useDockerDeploymentList(DEPLOYMENT_LIST_INPUT)
     const imageQuery = useDockerImageListSuspense(DEPLOYMENT_LIST_INPUT)
     const sse = useDockerRuntimeSseState()
@@ -87,17 +85,9 @@ export function ImagesView() {
         () => deploymentQuery.data?.data ?? [],
         [deploymentQuery.data]
     )
-    const imageEntities = useMemo(
-        () => imageQuery.data.data,
-        [imageQuery.data]
-    )
+    const imageEntities = useMemo(() => imageQuery.data.data, [imageQuery.data])
 
-    const {
-        q: searchTerm,
-        view: savedView,
-        sortBy,
-        sortDirection,
-    } = listQuery
+    const { q: searchTerm, view: savedView, sortBy, sortDirection } = listQuery
     const imageGroups = useMemo<ImageGroupRow[]>(
         () => buildImageGroupRows(deployments, imageEntities),
         [deployments, imageEntities]
@@ -128,7 +118,8 @@ export function ImagesView() {
 
     // The UI package types getSubRowColumns with the PARENT row type, while the
     // renderer passes the sub-row; this assertion keeps the call site working.
-    const subRowColumns = imageSubRowColumns as unknown as ColumnDef<ImageGroupRow>[]
+    const subRowColumns =
+        imageSubRowColumns as unknown as ColumnDef<ImageGroupRow>[]
 
     const failedImages = filteredGroups.filter(
         (group) => group.failed > 0
@@ -267,8 +258,7 @@ export function ImagesView() {
                                     enableKeyboardNavigation: true,
                                     defaultSortBy: tableSortBy,
                                     defaultSortOrder: sortDirection,
-                                    searchPlaceholder:
-                                        'Search images or tags…',
+                                    searchPlaceholder: 'Search images or tags…',
                                     columnResizingTableId:
                                         'docker-images-enhanced-table',
                                     size: 'sm',
@@ -301,10 +291,9 @@ export function ImagesView() {
                         />
                     </StatStrip>
                     <p className="text-muted-foreground mt-2 text-xs">
-                        Removing and pruning images is not available from
-                        the dashboard yet; use the node&apos;s Docker CLI.
-                        {sse.status === 'error' ||
-                        sse.status === 'disconnected'
+                        Removing and pruning images is not available from the
+                        dashboard yet; use the node&apos;s Docker CLI.
+                        {sse.status === 'error' || sse.status === 'disconnected'
                             ? ' Live updates are paused; use Refresh.'
                             : ''}
                     </p>

@@ -19,7 +19,10 @@ import {
 import { prepareDockerfileExecutionInput } from './dockerfile/dockerfile-runtime-runner.service'
 import { prepareNixpacksExecutionInput } from './nixpacks/nixpacks-runtime-runner.service'
 import { prepareRailpackExecutionInput } from './railpack/railpack-runtime-runner.service'
-import { RegistryCredentials } from './registry-credentials.service'
+import {
+    RegistryCredentials,
+    type RegistryCredentialsRequirements,
+} from './registry-credentials.service'
 import { RunnerEnvPort } from './runners.ports'
 import { prepareStaticSiteExecutionInput } from './static/static-runtime-runner.service'
 import { SwarmComposeRealizer } from './swarm/swarm-compose-realizer.service'
@@ -59,6 +62,7 @@ export type RunnerRegistryServices =
     | TraefikService
     | SwarmCluster
     | RegistryCredentials
+    | RegistryCredentialsRequirements
     | RunnerEnvPort
 
 export class RuntimeRunnerRegistry extends Context.Service<
@@ -146,13 +150,11 @@ const resolveRunnerKind = (
     return Effect.gen(function* () {
         const engine = yield* DockerEngine
         const cluster = yield* SwarmCluster
-        const active = yield* cluster
-            .assertClusterReady()
-            .pipe(
-                Effect.provideService(DockerEngine, engine),
-                Effect.as(true),
-                Effect.catch(() => Effect.succeed(false))
-            )
+        const active = yield* cluster.assertClusterReady().pipe(
+            Effect.provideService(DockerEngine, engine),
+            Effect.as(true),
+            Effect.catch(() => Effect.succeed(false))
+        )
         yield* Effect.logDebug(
             `No explicit runner kind; defaulting to '${active ? 'swarm' : 'docker'}' (swarm active=${String(active)})`
         )

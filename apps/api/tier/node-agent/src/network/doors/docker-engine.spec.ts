@@ -165,6 +165,7 @@ describe('SocketDockerEngine', () => {
         docker.client.pull.mockImplementationOnce(
             (
                 _image: string,
+                _options: unknown,
                 callback: (error: null, stream: unknown) => void
             ) => {
                 callback(null, events(['{"status":"Pulling"}\n']))
@@ -175,12 +176,14 @@ describe('SocketDockerEngine', () => {
         ).resolves.toBeUndefined()
         expect(docker.client.pull).toHaveBeenCalledWith(
             'nginx:alpine',
+            {},
             expect.any(Function)
         )
 
         docker.client.pull.mockImplementationOnce(
             (
                 _image: string,
+                _options: unknown,
                 callback: (error: null, stream: unknown) => void
             ) => {
                 callback(null, events(['{"error":"manifest unknown"}\n']))

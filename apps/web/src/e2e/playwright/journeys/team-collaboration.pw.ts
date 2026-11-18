@@ -39,7 +39,7 @@ import {
     clearSink,
 } from '../fixtures/support'
 
-const stamp = (): string => `${String(Date.now())}`
+const stamp = (): string => String(Date.now())
 const password = 'e2e-password-123'
 
 test.describe('J6 team collaboration @J6 @pr', () => {
@@ -78,10 +78,16 @@ test.describe('J6 team collaboration @J6 @pr', () => {
         await inviteCollaborator(admin, project.id, email, 'deployer')
         const members = await listCollaborators(admin, project.id)
         const granted = members.find((member) => member.role === 'deployer')
-        expect(granted, 'the project grant must be visible on the members list').toBeTruthy()
+        expect(
+            granted,
+            'the project grant must be visible on the members list'
+        ).toBeTruthy()
 
         // PROJ-001/002: a grant is not a global read.
-        expect(await findProject(dev, project.id), 'the granted project is readable').not.toBeNull()
+        expect(
+            await findProject(dev, project.id),
+            'the granted project is readable'
+        ).not.toBeNull()
         expect(
             await findProject(dev, other.id),
             'an ungranted project must not be readable by the invited user'
@@ -126,10 +132,9 @@ test.describe('J6 team collaboration @J6 @pr', () => {
             params: { id: service.id },
             body: { name: 'renamed-by-member' },
         })
-        expect(
-            memberEdit.status,
-            'a member must not mutate a service'
-        ).toBe(403)
+        expect(memberEdit.status, 'a member must not mutate a service').toBe(
+            403
+        )
 
         // The deployer holds the deploy capability: its refusal for an unknown
         // service is a not-found, not a permission error.
@@ -176,7 +181,9 @@ test.describe('J6 team collaboration @J6 @pr', () => {
             after.length,
             'the invite must add exactly one audit row (OBS-071)'
         ).toBe(before.length + 1)
-        const row = after.find((entry) => !before.some((old) => old.id === entry.id))
+        const row = after.find(
+            (entry) => !before.some((old) => old.id === entry.id)
+        )
         expect(row?.action).toBeTruthy()
 
         const csv = await auditCsv(admin)
@@ -219,14 +226,14 @@ test.describe('J6 team collaboration @J6 @pr', () => {
         expect(pending.some((entry) => entry.id === request.body.id)).toBe(true)
     })
 
-    test('a production deploy is gated on approval when the project asks for it', async () => {
+    test('a production deploy is gated on approval when the project asks for it', () => {
         test.skip(
             true,
             'Blocked by DEPLOY-009: no “require approval for production” setting exists on the project configuration contract, so a deploy cannot become awaiting_approval. The generic approval ledger above is real and proven; the deploy gate is not built.'
         )
     })
 
-    test('demoting a user terminates their access without a re-login', async () => {
+    test('demoting a user terminates their access without a re-login', () => {
         test.skip(
             true,
             'Blocked by AUTH-013/WEB-016: the role-change procedure exists, but nothing revokes live sessions and no test can observe the 5 s window until session revocation lands'
@@ -238,6 +245,8 @@ test.describe('J6 support sanity @J6 @smoke', () => {
     test.skip(!isAdminConfigured(), 'No stack configured')
     test('the webhook sink is empty after a cleared run', async () => {
         await clearSink()
-        expect(await (await fetch('http://127.0.0.1:9099/deliveries')).json()).toEqual([])
+        expect(
+            await (await fetch('http://127.0.0.1:9099/deliveries')).json()
+        ).toEqual([])
     })
 })

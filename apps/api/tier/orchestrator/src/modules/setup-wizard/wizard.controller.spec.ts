@@ -32,7 +32,10 @@ vi.mock('@orpc/server', async (importOriginal) => ({
 }))
 
 interface Mocks {
-    upstream: { forward: ReturnType<typeof vi.fn>; urlFor: ReturnType<typeof vi.fn> }
+    upstream: {
+        forward: ReturnType<typeof vi.fn>
+        urlFor: ReturnType<typeof vi.fn>
+    }
     gate: { open: ReturnType<typeof vi.fn> }
     state: { getNodeStatus: ReturnType<typeof vi.fn> }
 }

@@ -1,6 +1,6 @@
 import { PageFrame } from '@/components/dashboard'
 import { roleEndpoints } from '@/domains/role/endpoints'
-import { userEndpoints } from '@/domains/user/endpoints'
+import { bffEndpoints } from '@/domains/bff/endpoints'
 import { hydrateCached } from '@/lib/server/cache'
 import { page } from '@/lib/server/loader'
 import { prefetch } from '@/lib/server/query'
@@ -47,7 +47,7 @@ export default AuthDashboardSettingsUsers.Route(
                     // Caller-scoped: per request, never shared.
                     prefetch(
                         queryClient,
-                        userEndpoints.list.queryOptions({
+                        bffEndpoints.listUsers.queryOptions({
                             input: { query: { limit: 20, offset: 0 } },
                         })
                     ),

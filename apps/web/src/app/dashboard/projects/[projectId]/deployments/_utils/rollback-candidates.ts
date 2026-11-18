@@ -23,7 +23,9 @@ export function rollbackCandidatesFor<T extends RollbackCandidate>(
     currentId: string | null
 ): T[] {
     if (currentId === null) return []
-    const current = deployments.find((deployment) => deployment.id === currentId)
+    const current = deployments.find(
+        (deployment) => deployment.id === currentId
+    )
     if (current === undefined) return []
 
     const currentAt = at(current.createdAt)

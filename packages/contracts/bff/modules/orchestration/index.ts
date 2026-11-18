@@ -41,6 +41,14 @@ import {
 } from '@deployer/identity-contracts'
 import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 
+import {
+    bffProjectDirectoryContract,
+    projectOverviewSchema,
+} from '../projects-directory'
+import { bffServiceDirectoryContract } from '../services-directory'
+import { bffDeploymentDirectoryContract } from '../deployments-directory'
+import { bffUserDirectoryContract } from '../users-directory'
+
 /**
  * The BFF's SCREEN contract — how the front asks for a screen's worth of data.
  *
@@ -115,16 +123,6 @@ const serviceWithStatusSchema = z.object({
     primaryDomain: z.string().nullable(),
 })
 
-/** A project plus its roll-up — which no single service holds. */
-const projectOverviewSchema = z.object({
-    project: projectSchema,
-    serviceCount: z.number(),
-    deploymentCount: z.number(),
-    lastDeployedAt: z.string().nullable(),
-    /** Share of services whose latest deployment succeeded, 0-1, null when none. */
-    healthRatio: z.number().nullable(),
-})
-
 const projectDetailSchema = z.object({
     project: projectSchema,
     services: z.array(serviceWithStatusSchema),
@@ -160,12 +158,6 @@ const dashboardOverviewSchema = z.object({
     }),
     sections: z.array(sectionSchema),
     generatedAt: z.string(),
-})
-
-const projectOverviewListSchema = z.object({
-    items: z.array(projectOverviewSchema),
-    total: z.number(),
-    hasMore: z.boolean(),
 })
 
 // Declared AFTER the schemas they name, because each `standard.zod` call needs the
@@ -213,10 +205,6 @@ const dashboardOps = standard.zod(
     dashboardOverviewSchema,
     'bffDashboardOverview'
 )
-const projectListOps = standard.zod(
-    projectOverviewListSchema,
-    'bffProjectOverviewList'
-)
 const projectDetailOps = standard.zod(projectDetailSchema, 'bffProjectDetail')
 const serviceDetailOps = standard.zod(serviceDetailSchema, 'bffServiceDetail')
 const analyticsOps = standard.zod(
@@ -238,36 +226,6 @@ export const bffDashboardOverviewContract = dashboardOps
     .path('/dashboard/overview')
     .input((b) => b.query(z.object({}).optional()))
     .output(dashboardOverviewSchema)
-    .errors((e) => [...standardDomainErrorContracts(e)])
-    .build()
-
-/**
- * The projects list with each project's roll-up.
- *
- * Pagination applies to PROJECTS, and the roll-up is read for that page only —
- * joining first and paginating after would read every project's services to
- * render one page.
- */
-export const bffListProjectOverviewsContract = projectListOps
-    .list()
-    .path('/projects')
-    .input((b) =>
-        b.query(
-            z
-                .object({
-                    limit: z.coerce
-                        .number()
-                        .int()
-                        .positive()
-                        .max(100)
-                        .default(20),
-                    offset: z.coerce.number().int().nonnegative().default(0),
-                    search: z.string().optional(),
-                })
-                .optional()
-        )
-    )
-    .output(projectOverviewListSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
@@ -338,7 +296,10 @@ export const bffOrchestrationContract = oc
     .meta(openapi({ tags: ['BFF'], prefix: '/bff' }))
     .router({
         dashboardOverview: bffDashboardOverviewContract,
-        listProjectOverviews: bffListProjectOverviewsContract,
+        listProjectOverviews: bffProjectDirectoryContract,
+        listServices: bffServiceDirectoryContract,
+        listDeployments: bffDeploymentDirectoryContract,
+        listUsers: bffUserDirectoryContract,
         projectDetail: bffProjectDetailContract,
         serviceDetail: bffServiceDetailContract,
         analyticsOverview: bffAnalyticsOverviewContract,

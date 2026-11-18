@@ -15,9 +15,7 @@ import type {
  * the same `resourceId`. That is why the in-memory fake is enough to write the preview race test —
  * the fake is not the point, the rule is.
  */
-export class InMemoryDeploymentRunRepository
-    implements DeploymentRunRepositoryShape
-{
+export class InMemoryDeploymentRunRepository implements DeploymentRunRepositoryShape {
     private readonly runs = new Map<string, DeploymentRun>()
     private readonly resources: DeploymentRunResource[] = []
 

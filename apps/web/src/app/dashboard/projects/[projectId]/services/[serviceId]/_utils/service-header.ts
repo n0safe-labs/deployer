@@ -1,7 +1,4 @@
-import {
-    DEPLOYMENT_ENVIRONMENT_VALUES,
-    type DeploymentEnvironment,
-} from '@deployer/contracts-common'
+import type { DeploymentEnvironment } from '@deployer/contracts-common'
 
 /**
  * Service-header evidence.
@@ -83,6 +80,21 @@ export function latestSuccessful<T extends HeaderDeployment>(
 }
 
 /**
+ * The newest run failed but an older success still serves traffic. `null` when
+ * the newest run did not fail, or when no earlier success exists to fall back to.
+ */
+export function failedButServing<T extends HeaderDeployment>(
+    rows: readonly T[]
+): { failed: T; serving: T } | null {
+    const newest = newestDeployment(rows)
+    if (newest?.status !== 'failed') return null
+    const serving = latestSuccessful(
+        rows.filter((row) => at(row.createdAt) < at(newest.createdAt))
+    )
+    return serving === null ? null : { failed: newest, serving }
+}
+
+/**
  * What the header rollback would do: replace the newest successful run with the
  * successful run immediately before it. `null` means there is nothing to restore.
  */
@@ -127,6 +139,17 @@ export function commitLabel(row: HeaderDeployment | null): string | null {
     return typeof sha === 'string' && sha.length > 0 ? sha.slice(0, 7) : null
 }
 
+/**
+ * The header chip while a run is in flight: the commit, its environment and who
+ * started it. `null` when nothing is running, so the chip never claims progress.
+ */
+export function deployingChip(row: HeaderDeployment | null): string | null {
+    if (row === null || !isRunningDeployment(row)) return null
+    const commit = commitLabel(row) ?? row.id.slice(0, 8)
+    const actor = row.triggeredBy ? `by ${row.triggeredBy}` : 'by system'
+    return `Deploying ${commit} (${row.environment ?? 'unknown'}, ${actor})`
+}
+
 export interface ReplicaInput {
     health?: string | null
     status?: string | null
@@ -159,13 +182,20 @@ export function summarizeReplicas(
 
 /** Enabled environment names for one service, in link order. */
 export function enabledServiceEnvironments(
-    links: readonly { serviceId?: string; environmentName?: string; isEnabled?: boolean }[],
+    links: readonly {
+        serviceId?: string
+        environmentName?: string
+        isEnabled?: boolean
+    }[],
     serviceId: string
 ): string[] {
     const names = links
         .filter((link) => link.serviceId === serviceId && link.isEnabled)
         .map((link) => link.environmentName)
-        .filter((name): name is string => typeof name === 'string' && name.length > 0)
+        .filter(
+            (name): name is string =>
+                typeof name === 'string' && name.length > 0
+        )
     return [...new Set(names)]
 }
 
@@ -179,9 +209,10 @@ export interface DeployTarget {
 /**
  * Resolve the environment switcher value into a trigger target.
  *
- * `all` is not an environment and free-form project names (`qa`, `feature-x`)
- * are not in the deployment contract's enum, so neither can be silently mapped
- * to a legacy name. Both return no target plus an explanation.
+ * DEPLOY-007: any project environment name (`qa`, `feature-x`, …) is a valid
+ * trigger target — the API resolves it against the project and refuses an
+ * unknown one with a typed error. `all` is not an environment, so it returns no
+ * target instead of silently picking one.
  */
 export function resolveDeployTarget(selectedEnv: string): DeployTarget {
     const name = selectedEnv.trim()
@@ -191,14 +222,8 @@ export function resolveDeployTarget(selectedEnv: string): DeployTarget {
             blockedReason: 'Select one environment to deploy to.',
         }
     }
-    if ((DEPLOYMENT_ENVIRONMENT_VALUES as readonly string[]).includes(name)) {
-        return {
-            environment: name as DeploymentEnvironment,
-            blockedReason: null,
-        }
-    }
     return {
-        environment: null,
-        blockedReason: `Deployments cannot target “${name}” yet: the API contract only accepts ${DEPLOYMENT_ENVIRONMENT_VALUES.join(', ')}.`,
+        environment: name,
+        blockedReason: null,
     }
 }

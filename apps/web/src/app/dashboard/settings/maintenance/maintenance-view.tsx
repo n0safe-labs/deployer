@@ -41,9 +41,7 @@ import {
 import { useServiceList } from '@/domains/service/hooks'
 import { useCan } from '@/lib/access/permissions'
 import { getErrorMessage, isDefinedORPCError } from '@/lib/orpc/typed-errors'
-import {
-    AuthDashboardProjectsProjectIdServicesServiceIdConfigurationGeneral,
-} from '@/routes'
+import { AuthDashboardProjectsProjectIdServicesServiceIdConfigurationGeneral } from '@/routes'
 
 import { QueryError } from '../_components/query-error'
 import {
@@ -172,9 +170,7 @@ function DiskUsageCard() {
                         }}
                     >
                         <Trash2 className="mr-2 size-4" />
-                        {prune.isPending
-                            ? 'Pruning…'
-                            : 'Prune dangling images'}
+                        {prune.isPending ? 'Pruning…' : 'Prune dangling images'}
                     </Button>
                 ) : null}
             </CardContent>

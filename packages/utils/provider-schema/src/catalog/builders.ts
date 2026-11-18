@@ -17,7 +17,7 @@ import type { BuilderMetadata } from '@deployer/provider-schema/domain/index'
  *
  * A catalog that disagrees with the registry is exactly how inert options accumulate. The
  * ids below are the members of `deploymentBuilderKindSchema`, and
- * `catalog/__tests__/builders.spec.ts` asserts that so it cannot drift again.
+ * `src/__tests__/catalog-integrity.spec.ts` asserts that so it cannot drift again.
  */
 export const buildersCatalog: BuilderMetadata[] = [
     {
@@ -26,7 +26,7 @@ export const buildersCatalog: BuilderMetadata[] = [
         description: 'Build and run from a Dockerfile in the repository',
         icon: 'container',
         category: 'container',
-        compatibleProviders: ['github', 'upload'],
+        compatibleProviders: ['github', 'gitlab', 'upload'],
         tags: ['docker', 'container'],
     },
     {
@@ -36,36 +36,37 @@ export const buildersCatalog: BuilderMetadata[] = [
             'Build from a compose file; services are realised by the orchestrator',
         icon: 'layers',
         category: 'container',
-        compatibleProviders: ['github', 'upload'],
+        compatibleProviders: ['github', 'gitlab', 'upload'],
         tags: ['docker', 'compose', 'multi-service'],
     },
     {
         id: 'nixpacks',
         name: 'Nixpacks',
         description:
-            'Auto-detect the runtime and generate a build (requires build/run commands)',
+            'Auto-detect the runtime and generate a build with the nixpacks CLI (the node must have nixpacks installed)',
         icon: 'package',
         category: 'container',
-        compatibleProviders: ['github', 'upload'],
+        compatibleProviders: ['github', 'gitlab', 'upload'],
         tags: ['buildpack', 'autodetect', 'node', 'python', 'go', 'rust'],
     },
     {
         id: 'buildpack',
         name: 'Buildpacks',
         description:
-            'CNCF buildpacks via a custom builder (requires build/run commands)',
+            'CNCF buildpacks via the pack CLI (the node must have pack installed)',
         icon: 'boxes',
         category: 'container',
-        compatibleProviders: ['github', 'upload'],
+        compatibleProviders: ['github', 'gitlab', 'upload'],
         tags: ['buildpack', 'cnb'],
     },
     {
         id: 'railpack',
         name: 'Railpack',
-        description: 'Railpack-generated build (requires build/run commands)',
+        description:
+            'Railpack-generated build with the railpack CLI (the node must have railpack installed)',
         icon: 'train-front',
         category: 'container',
-        compatibleProviders: ['github', 'upload'],
+        compatibleProviders: ['github', 'gitlab', 'upload'],
         tags: ['buildpack', 'autodetect'],
     },
     {

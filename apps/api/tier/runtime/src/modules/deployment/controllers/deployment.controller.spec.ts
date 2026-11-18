@@ -19,7 +19,7 @@ function procedureHandler(procedure: unknown): (...args: unknown[]) => unknown {
         handler?: unknown
         '~orpc'?: { handler?: unknown }
     }
-    const handler = p?.handler ?? p?.['~orpc']?.handler
+    const handler = p.handler ?? p['~orpc']?.handler
     if (typeof handler !== 'function') {
         throw new TypeError('procedure does not expose a handler')
     }
@@ -40,7 +40,9 @@ function createImplementMock() {
 // oRPC v2 split these across packages: the `Implement` DECORATOR stays
 // in `@orpc/nest`, lowercase `implement` lives in `@orpc/server`.
 vi.mock('@orpc/nest', () => ({
-    Implement: vi.fn(() => () => {}),
+    Implement: vi.fn(() => () => {
+        /* empty */
+    }),
 }))
 vi.mock('@orpc/server', async (importOriginal) => ({
     // Spread the REAL module: these specs also import `ORPCError` from
@@ -174,6 +176,7 @@ describe('DeploymentController', () => {
                         limit: 100,
                         offset: 20,
                         includeRetrySummary: true,
+                        tail: true,
                         level: 'info',
                         phase: 'deploying',
                         step: 'convergence_policy',
@@ -204,7 +207,7 @@ describe('DeploymentController', () => {
                 phase: 'deploying',
                 step: 'convergence_policy',
             },
-            { includeRetrySummary: true }
+            { includeRetrySummary: true, tail: true }
         )
         expect(result).toEqual(expected)
     })

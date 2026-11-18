@@ -430,7 +430,8 @@ export function DashboardServiceOverviewView() {
                             description={
                                 hasAnyRun
                                     ? 'Switch the environment above, or deploy this service to it.'
-                                    : DEPLOYMENT_COPY.nothingDeployed.description
+                                    : DEPLOYMENT_COPY.nothingDeployed
+                                          .description
                             }
                             action={
                                 hasAnyRun

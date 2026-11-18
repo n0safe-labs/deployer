@@ -5,10 +5,7 @@ import { getTableConfig } from 'drizzle-orm/pg-core'
 import { describe, expect, it } from 'vitest'
 
 import { GLOBAL_MIGRATIONS_DIR } from '../migrations'
-import {
-    deploymentLogs,
-    deployments,
-} from '../global/runtime/deployment'
+import { deploymentLogs, deployments } from '../global/runtime/deployment'
 import { deploymentQueueJobs } from '../global/runtime/deployment-queue'
 
 /**
@@ -36,24 +33,26 @@ const indexColumns = (
 describe('deployment read indexes', () => {
     it('indexes the status scan the boot reconciliation runs', () => {
         const indexes = indexColumns(deployments)
-        expect(indexes['deployments_status_created_idx']?.[0]).toBe('status')
-        expect(
-            indexes['deployments_status_created_idx']?.slice(0, 2)
-        ).toEqual(['status', 'created_at'])
+        expect(indexes.deployments_status_created_idx?.[0]).toBe('status')
+        expect(indexes.deployments_status_created_idx?.slice(0, 2)).toEqual([
+            'status',
+            'created_at',
+        ])
     })
 
     it('indexes the per-service recent rows and the createdAt sweep', () => {
         const indexes = indexColumns(deployments)
-        expect(indexes['deployments_service_created_idx']?.slice(0, 2)).toEqual(
-            ['service_id', 'created_at']
-        )
-        expect(indexes['deployments_created_idx']).toEqual(['created_at'])
+        expect(indexes.deployments_service_created_idx?.slice(0, 2)).toEqual([
+            'service_id',
+            'created_at',
+        ])
+        expect(indexes.deployments_created_idx).toEqual(['created_at'])
     })
 
     it('indexes the build-output/log read by deployment then time', () => {
         const indexes = indexColumns(deploymentLogs)
         expect(
-            indexes['deployment_logs_deployment_timestamp_idx']?.slice(0, 2)
+            indexes.deployment_logs_deployment_timestamp_idx?.slice(0, 2)
         ).toEqual(['deployment_id', 'timestamp'])
     })
 
@@ -62,12 +61,13 @@ describe('deployment read indexes', () => {
         // claim(): WHERE status = 'queued' AND available_at <= now()
         //          ORDER BY available_at, created_at
         expect(
-            indexes['deployment_queue_jobs_claim_order_idx']?.slice(0, 3)
+            indexes.deployment_queue_jobs_claim_order_idx?.slice(0, 3)
         ).toEqual(['status', 'available_at', 'created_at'])
         // reap(): WHERE status IN (...) AND lease_expires_at <= now()
-        expect(
-            indexes['deployment_queue_jobs_lease_idx']?.slice(0, 2)
-        ).toEqual(['status', 'lease_expires_at'])
+        expect(indexes.deployment_queue_jobs_lease_idx?.slice(0, 2)).toEqual([
+            'status',
+            'lease_expires_at',
+        ])
     })
 
     it('ships a migration that creates every one of them', () => {

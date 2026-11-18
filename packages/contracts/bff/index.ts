@@ -15,6 +15,10 @@ export * from './modules/template'
 // The BFF's screen contract: the composed, screen-shaped procedures the FRONT
 // calls. Distinct from the three above, which are procedures the BFF implements
 // itself (setup/test/template) rather than composing from services.
+export * from './modules/projects-directory'
+export * from './modules/deployments-directory'
+export * from './modules/users-directory'
+export * from './modules/services-directory'
 export * from './modules/orchestration'
 
 // NOTE: the SERVICE SURFACE is deliberately NOT exported from this package.

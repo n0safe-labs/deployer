@@ -89,7 +89,9 @@ export async function verifySwarmRouteAgainstTraefik(
         options.retryDelayMs ?? DEFAULT_RETRY_DELAY_MS
     )
     const probe =
-        options.probe ?? ((url: string) => fetch(url).then((r) => r.json()))
+        options.probe ??
+        ((url: string) =>
+            fetch(url).then(async (r) => (await r.json()) as unknown))
     const url = `${baseUrl.replace(/\/+$/, '')}/api/http/routers`
 
     let lastError: string | null = null

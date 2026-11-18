@@ -86,17 +86,15 @@ export class BaseTriggerService<
 
     /** Shared state keyed by bridgeKey. */
     private get sharedState(): {
-        value: unknown | null
+        value: unknown
         resolve: ((v: unknown) => void) | null
     } {
         const key = this.bridgeKey
-        if (!BaseTriggerService.sharedStates.has(key)) {
-            BaseTriggerService.sharedStates.set(key, {
-                value: null,
-                resolve: null,
-            })
-        }
-        return BaseTriggerService.sharedStates.get(key)!
+        const existing = BaseTriggerService.sharedStates.get(key)
+        if (existing !== undefined) return existing
+        const state = { value: null, resolve: null }
+        BaseTriggerService.sharedStates.set(key, state)
+        return state
     }
 
     /** Whether this trigger has been completed. */
@@ -117,16 +115,11 @@ export class BaseTriggerService<
     async waitFor(): Promise<z.output<TSchema>> {
         const st = this.sharedState
         if (st.value !== null) return st.value as z.output<TSchema>
-        if (!st.resolve) {
-            return new Promise<z.output<TSchema>>((resolve) => {
-                st.resolve = resolve as (v: unknown) => void
-            })
-        }
-        // If resolve already exists, chain onto it
+        // Chain onto a resolution that already exists instead of replacing it.
+        const pending = st.resolve
         return new Promise<z.output<TSchema>>((resolve) => {
-            const origResolve = st.resolve!
             st.resolve = (v: unknown) => {
-                origResolve(v)
+                pending?.(v)
                 resolve(v as z.output<TSchema>)
             }
         })
@@ -219,7 +212,9 @@ export class BaseTriggerService<
     onValue(next: (value: z.output<TSchema>) => void): Fiber.Fiber<void> {
         return Effect.runFork(
             Stream.runForEach(this.subscribe$('emit', {}), (value) =>
-                Effect.sync(() => next(value))
+                Effect.sync(() => {
+                    next(value)
+                })
             )
         )
     }

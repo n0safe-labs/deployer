@@ -7,14 +7,15 @@
  */
 
 import { createModuleContext, effectHostProvider } from '@deployer/nest-effect'
-import type { GlobalDatabaseServiceShape } from '@deployer/shared/core/modules/database/services/global-database.service'
-import { GlobalDatabaseService } from '@deployer/shared/core/modules/database/services/global-database.service'
 import { EnvModule, EnvService } from '@deployer/shared/config/env/env.module'
 import { ConfigurationCoreModule } from '@deployer/shared/core/modules/configuration/configuration-core.module'
 import { CoreDockerModule } from '@deployer/shared/core/modules/docker/docker.module'
 import { DatabaseModule } from '@deployer/shared/core/modules/database/database.module'
 import { SwarmCoreModule } from '@deployer/shared/core/modules/swarm/swarm.module'
 import { TraefikCoreModule } from '@deployer/shared/core/modules/traefik/traefik.module'
+
+import { RuntimeDb } from '../../core/database/runtime-db'
+import { RuntimeDatabaseModule } from '../../core/database/database.module'
 
 import { RegistryCredentials } from './registry-credentials.service'
 import { DockerRuntimeRunner } from './docker/docker-runtime-runner.service'
@@ -37,8 +38,8 @@ export class RunnersDomainModule extends createModuleContext({
         ConfigurationCoreModule,
         SwarmCoreModule,
         EnvModule,
-        // `RegistryCredentials` reads the global `registries` table; the module
-        // supplies the runtime's Db handle it is built over.
+        // `RegistryCredentials` yields the runtime's Db handle when a method runs.
+        RuntimeDatabaseModule,
         DatabaseModule,
     ],
     providers: [
@@ -56,14 +57,11 @@ export class RunnersDomainModule extends createModuleContext({
             provide: RuntimeRunnerRegistry,
             useClass: RuntimeRunnerRegistry.live,
         },
+        // The Effect view of the global database, yielded by the credential service when it runs.
+        { provide: RuntimeDb, useValue: RuntimeDb.live },
         // Build/pull auth (CLUSTER-050): the runners and the artifact builder yield
         // this tag, so the module that declares them must provide it.
-        {
-            provide: RegistryCredentials,
-            useFactory: (database: GlobalDatabaseServiceShape) =>
-                new RegistryCredentials.live(database),
-            inject: [GlobalDatabaseService],
-        },
+        { provide: RegistryCredentials, useClass: RegistryCredentials.live },
     ],
     exports: [RuntimeRunnerRegistry, RegistryCredentials],
 }) {}

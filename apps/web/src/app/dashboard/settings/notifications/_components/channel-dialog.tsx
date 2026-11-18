@@ -114,11 +114,14 @@ export function ChannelDialog({
             <DialogContent>
                 <DialogHeader>
                     <DialogTitle>
-                        {editing ? 'Edit channel' : 'Add a notification channel'}
+                        {editing
+                            ? 'Edit channel'
+                            : 'Add a notification channel'}
                     </DialogTitle>
                     <DialogDescription>
-                        Platform channels see every project. The target is stored
-                        encrypted and never read back; the list shows a mask only.
+                        Platform channels see every project. The target is
+                        stored encrypted and never read back; the list shows a
+                        mask only.
                     </DialogDescription>
                 </DialogHeader>
                 <div className="space-y-4">

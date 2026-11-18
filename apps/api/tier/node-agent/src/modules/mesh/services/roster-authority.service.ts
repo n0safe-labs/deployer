@@ -13,11 +13,7 @@ import {
 
 export type RosterAuthorityShape = {
     /** The policy on this node. A store that cannot be read is `invalid`, so a write is refused rather than guessed. */
-    readonly state: () => Effect.Effect<
-        RosterAuthorityState,
-        never,
-        AgentStore
-    >
+    readonly state: () => Effect.Effect<RosterAuthorityState, never, AgentStore>
     /** Whether `nodeId` may write the replicated setting `key`. */
     readonly mayWrite: (
         nodeId: string,
@@ -37,7 +33,11 @@ export type RosterAuthorityShape = {
         approver: string,
         actor: string,
         subject: string
-    ) => Effect.Effect<{ approve: boolean; reason: string | null }, never, AgentStore>
+    ) => Effect.Effect<
+        { approve: boolean; reason: string | null },
+        never,
+        AgentStore
+    >
 }
 
 /**

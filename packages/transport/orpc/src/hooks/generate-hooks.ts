@@ -7,8 +7,6 @@
  * - This file orchestrates generation and preserves the public API surface
  */
 
-import type { QueryKey } from '@tanstack/react-query'
-
 import {
     createLiveQueryHook,
     createMutationHook,
@@ -21,6 +19,9 @@ import {
     detectOperationType,
     inferInvalidations,
 } from '@deployer/orpc-utils/hooks/core/operation-detection'
+
+import type { QueryKey } from '@tanstack/react-query'
+
 import type {} from '@deployer/orpc-utils/hooks/types/index'
 import type {
     InvalidationConfig,
@@ -28,6 +29,7 @@ import type {
     RouterHooks,
     RouterHooksOptions,
 } from '@deployer/orpc-utils/hooks/types/index'
+
 import { isObjectLike } from '@n0safe-labs/type-guards'
 
 // Re-export runtime helpers/types for stable public API

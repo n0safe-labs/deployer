@@ -22,6 +22,10 @@ export const projectPreviewSchema = z.object({
     expiresAt: z.string().nullable(),
     deploymentId: z.string(),
     deploymentStatus: z.string(),
+    /** Provisioning state of the preview itself (DNS + route + row). */
+    provisioningStatus: z.enum(['provisioning', 'ready', 'failed']),
+    /** Why provisioning failed, when it did. */
+    provisioningError: z.string().nullable(),
     /** Resource chip: the runner resource behind the preview. */
     containerName: z.string().nullable(),
     containerImage: z.string().nullable(),
@@ -36,14 +40,13 @@ export const listProjectPreviewsOutputSchema = z.object({
     previews: z.array(projectPreviewSchema),
 })
 
-const listOps = standard.zod(
-    listProjectPreviewsOutputSchema,
-    'projectPreviews'
-)
+const listOps = standard.zod(listProjectPreviewsOutputSchema, 'projectPreviews')
 
 export const listProjectPreviewsContract = listOps
     .list()
-    .input((b) => b.params((p) => p`/previews/project/${p('projectId', z.uuid())}`))
+    .input((b) =>
+        b.params((p) => p`/previews/project/${p('projectId', z.uuid())}`)
+    )
     .output(listProjectPreviewsOutputSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
@@ -67,7 +70,11 @@ export const extendPreviewContract = extendOps
             .params((p) => p`/previews/${p('previewId', z.uuid())}/extend`)
             .body(
                 z.object({
-                    hours: z.int().min(1).max(24 * 90).default(24),
+                    hours: z
+                        .int()
+                        .min(1)
+                        .max(24 * 90)
+                        .default(24),
                 })
             )
     )

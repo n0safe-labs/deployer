@@ -190,7 +190,11 @@ export class OrchestratorService extends Context.Service<
             } catch {
                 // A corrupt state file means "unconfigured", never a crash loop.
             }
-            return { phase: 'inactive', setupState: 'not_started', detail: null }
+            return {
+                phase: 'inactive',
+                setupState: 'not_started',
+                detail: null,
+            }
         }
 
         private persist(): void {

@@ -3,7 +3,10 @@ import { randomUUID } from 'node:crypto'
 import { Effect } from 'effect'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
-import { useDescribeSharedApiRuntime, withDeploymentQueueWorkerDisabled } from '@/e2e/runtime'
+import {
+    useDescribeSharedApiRuntime,
+    withDeploymentQueueWorkerDisabled,
+} from '@/e2e/runtime'
 
 import {
     removeServiceContainers,
@@ -144,7 +147,7 @@ describe('deployment recovery e2e', () => {
             harness.docker.containers.list({ all: true })
         )
         const restored = containers.find((container) =>
-            container.Names?.some((name) => name.includes(targetName))
+            container.Names.some((name) => name.includes(targetName))
         )
         expect(restored?.Image).toBe(targetImage)
     })

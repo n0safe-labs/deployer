@@ -336,10 +336,13 @@ export function FleetWorkloadsPanel() {
                 </CardHeader>
                 <CardContent>
                     {tasksError ? (
-                        <p role="status" className="text-status-pending text-sm">
-                            The task list could not be read, so task placement is
-                            unknown — not empty. The services above still come
-                            from their own read.
+                        <p
+                            role="status"
+                            className="text-status-pending text-sm"
+                        >
+                            The task list could not be read, so task placement
+                            is unknown — not empty. The services above still
+                            come from their own read.
                         </p>
                     ) : tasksLoading ? (
                         <Skeleton aria-busy="true" className="h-40 w-full" />

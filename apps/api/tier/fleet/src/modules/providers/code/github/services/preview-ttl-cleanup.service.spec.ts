@@ -32,6 +32,14 @@ const provisioning = {
         (_id: string, _serviceId: string, _previewName: string) =>
             Effect.succeed({})
     ),
+    findOrphanedPreviews: vi.fn(
+        (): ReturnType<
+            PreviewProvisioningServiceShape['findOrphanedPreviews']
+        > => Effect.succeed([])
+    ),
+    destroyPreview: vi.fn((_id: string, _reason?: string) =>
+        Effect.succeed({})
+    ),
 }
 // The fake needs nothing from the context beyond what is provided here.
 const service = provideTo(
@@ -143,6 +151,51 @@ describe('PreviewTtlCleanupService', () => {
     })
 })
 
+describe('PreviewTtlCleanupService orphan GC', () => {
+    beforeEach(() => {
+        vi.clearAllMocks()
+        provisioning.findOrphanedPreviews.mockReturnValue(
+            Effect.succeed([expired('3'), expired('4')])
+        )
+        provisioning.destroyPreview.mockImplementation(() => Effect.succeed({}))
+    })
+
+    it('destroys every preview nothing serves any more', async () => {
+        await Effect.runPromise(service.runOrphanGc())
+
+        expect(provisioning.destroyPreview).toHaveBeenCalledTimes(2)
+        expect(provisioning.destroyPreview).toHaveBeenCalledWith(
+            '3',
+            'orphan_gc'
+        )
+        expect(provisioning.destroyPreview).toHaveBeenCalledWith(
+            '4',
+            'orphan_gc'
+        )
+        // Expiry is a different sweep: an orphan is already past serving, not past its TTL.
+        expect(provisioning.expirePreview).not.toHaveBeenCalled()
+    })
+
+    it('carries on with the next orphan when one fails, and never fails its caller', async () => {
+        provisioning.destroyPreview.mockImplementationOnce(
+            () => Effect.fail(new Error('route gone')) as never
+        )
+
+        await expect(
+            Effect.runPromise(service.runOrphanGc())
+        ).resolves.toBeUndefined()
+        expect(provisioning.destroyPreview).toHaveBeenCalledTimes(2)
+    })
+
+    it('does nothing when there are no orphans', async () => {
+        provisioning.findOrphanedPreviews.mockReturnValue(Effect.succeed([]))
+
+        await Effect.runPromise(service.runOrphanGc())
+
+        expect(provisioning.destroyPreview).not.toHaveBeenCalled()
+    })
+})
+
 describe('startPreviewTtlCleanup', () => {
     beforeEach(() => {
         vi.clearAllMocks()
@@ -152,16 +205,17 @@ describe('startPreviewTtlCleanup', () => {
         provisioning.expirePreview.mockImplementation(() => Effect.succeed({}))
     })
 
-    it('forks one labelled program on the host and stops it when the module is destroyed', async () => {
+    it('forks one labelled program per sweep on the host and stops them when the module is destroyed', async () => {
         const { host, forks, stop } = fakeHost()
         const handle = startPreviewTtlCleanup(host, 1_000)
 
         expect(forks.map((fork) => fork.label)).toEqual([
             'fleet/preview-ttl-cleanup',
+            'fleet/preview-orphan-gc',
         ])
 
         await handle.onModuleDestroy()
-        expect(stop).toHaveBeenCalledTimes(1)
+        expect(stop).toHaveBeenCalledTimes(2)
     })
 
     it('runs the cleanup on every tick until the fiber is interrupted', async () => {
@@ -176,6 +230,25 @@ describe('startPreviewTtlCleanup', () => {
         expect(
             provisioning.findExpiredPreviews.mock.calls.length
         ).toBeGreaterThan(1)
+    })
+
+    it('collects orphans from the second fiber, independently of the TTL cadence', async () => {
+        provisioning.findOrphanedPreviews.mockReturnValue(
+            Effect.succeed([expired('9')])
+        )
+        const { host, forks } = fakeHost()
+        startPreviewTtlCleanup(host, 5, 0)
+
+        await runUntil(
+            forks[1]?.effect,
+            () => provisioning.findOrphanedPreviews.mock.calls.length > 0
+        )
+
+        expect(provisioning.findOrphanedPreviews).toHaveBeenCalledTimes(1)
+        expect(provisioning.destroyPreview).toHaveBeenCalledWith(
+            '9',
+            'orphan_gc'
+        )
     })
 
     it('survives a run that fails, and tries again on the next tick', async () => {

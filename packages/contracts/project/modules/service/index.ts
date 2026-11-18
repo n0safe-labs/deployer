@@ -18,6 +18,15 @@ import {
     type ServiceUpdateInput,
 } from './crud'
 import {
+    serviceCreateDeployHookContract,
+    serviceDeployHookContract,
+    serviceDeployHookRouter,
+    serviceDeployHookStatusSchema,
+    serviceRevokeDeployHookContract,
+    type ServiceCreateDeployHookOutput,
+    type ServiceDeployHookStatus,
+} from './deploy-hook'
+import {
     serviceDependenciesContract,
     serviceGetDependenciesContract,
     serviceDependencyGraphContract,
@@ -69,6 +78,8 @@ export const serviceContract = oc
         dependencies: serviceDependenciesContract,
         streams: serviceStreamsContract,
         network: serviceNetworkContract,
+        // DEPLOY-081: status (GET), create/rotate (POST) and revoke (DELETE) on one path.
+        deployHook: serviceDeployHookRouter,
     })
 
 export type ServiceContract = typeof serviceContract
@@ -126,6 +137,16 @@ export {
     serviceUpdateNetworkContract,
     serviceProvisionDnsRecordContract,
 }
+
+export {
+    serviceCreateDeployHookContract,
+    serviceDeployHookContract,
+    serviceDeployHookRouter,
+    serviceDeployHookStatusSchema,
+    serviceRevokeDeployHookContract,
+}
+
+export type { ServiceCreateDeployHookOutput, ServiceDeployHookStatus }
 
 export type {
     ResolvedPreviewNode,

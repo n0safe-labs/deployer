@@ -95,7 +95,9 @@ describe('ServicesTierProvisioner', () => {
             'svc-runtime',
             'svc-bff',
         ])
-        expect(created[0]?.TaskTemplate.ContainerSpec.Image).toBe('svc-health:t')
+        expect(created[0]?.TaskTemplate.ContainerSpec.Image).toBe(
+            'svc-health:t'
+        )
         expect(created.at(-1)?.TaskTemplate.ContainerSpec.Image).toBe(
             'svc-bff:t'
         )

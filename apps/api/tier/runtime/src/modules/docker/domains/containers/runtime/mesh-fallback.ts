@@ -97,9 +97,7 @@ export function streamMeshLogs(
                         )
                     )
                 ).pipe(
-                    Stream.flatMap((entries) =>
-                        Stream.fromIterable(entries)
-                    )
+                    Stream.flatMap((entries) => Stream.fromIterable(entries))
                 )
             )
         )
@@ -179,9 +177,7 @@ export function streamMeshTerminalEvents<E extends { sequence: number }, O>(
                 Stream.takeUntil((batch) => batch.closed, {
                     excludeLast: false,
                 }),
-                Stream.flatMap((batch) =>
-                    Stream.fromIterable(batch.events)
-                )
+                Stream.flatMap((batch) => Stream.fromIterable(batch.events))
             )
         })
     )

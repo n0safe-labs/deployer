@@ -117,10 +117,7 @@ export function permissionSnapshotReader(
                 }
                 // A node selector is not a scope id: it needs the node plugin to match labels (`SEC-056`).
                 if (row.scopeType === 'node_selector') continue
-                if (
-                    row.notBefore !== null &&
-                    row.notBefore.getTime() > now
-                ) {
+                if (row.notBefore !== null && row.notBefore.getTime() > now) {
                     continue
                 }
 

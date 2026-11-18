@@ -67,7 +67,7 @@ describe('DeploymentEventTriggerService', () => {
     it('queues the deployment the matched source produced, as the system', async () => {
         const input = { serviceId: 'svc-1', environment: 'production' }
         registry.toTriggerInput.mockReturnValue(
-            Effect.succeed({ sourceId: 'github-push', input })
+            Effect.succeed({ sourceId: 'github-push', inputs: [input] })
         )
         deploymentService.triggerDeploymentAsSystem.mockReturnValue(
             Effect.succeed({ id: 'dep-1' })
@@ -83,6 +83,33 @@ describe('DeploymentEventTriggerService', () => {
             sourceId: 'github-push',
             deploymentId: 'dep-1',
             reason: null,
+        })
+    })
+
+    it('queues one deployment per input, so a monorepo push deploys every linked service', async () => {
+        const inputs = [
+            { serviceId: 'svc-a', environment: 'production' },
+            { serviceId: 'svc-b', environment: 'production' },
+        ]
+        registry.toTriggerInput.mockReturnValue(
+            Effect.succeed({ sourceId: 'github-push', inputs })
+        )
+        deploymentService.triggerDeploymentAsSystem
+            .mockReturnValueOnce(Effect.succeed({ id: 'dep-a' }))
+            .mockReturnValueOnce(Effect.succeed({ id: 'dep-b' }))
+
+        const result = await runWith(service.trigger(event, 'd-1'))
+
+        expect(
+            deploymentService.triggerDeploymentAsSystem
+        ).toHaveBeenCalledTimes(2)
+        expect(
+            deploymentService.triggerDeploymentAsSystem
+        ).toHaveBeenNthCalledWith(2, inputs[1], 'github-push')
+        expect(result).toMatchObject({
+            dispatched: true,
+            sourceId: 'github-push',
+            deploymentId: 'dep-a',
         })
     })
 
@@ -103,7 +130,7 @@ describe('DeploymentEventTriggerService', () => {
 
     it('reports a matched source that declined to produce input', async () => {
         registry.toTriggerInput.mockReturnValue(
-            Effect.succeed({ sourceId: 'github-push', input: null })
+            Effect.succeed({ sourceId: 'github-push', inputs: [] })
         )
 
         const result = await runWith(service.trigger(event, 'd-1'))
@@ -120,7 +147,10 @@ describe('DeploymentEventTriggerService', () => {
 
     it('lets a deployment failure propagate, unchanged', async () => {
         registry.toTriggerInput.mockReturnValue(
-            Effect.succeed({ sourceId: 'api', input: { serviceId: 'svc-1' } })
+            Effect.succeed({
+                sourceId: 'api',
+                inputs: [{ serviceId: 'svc-1' }],
+            })
         )
         deploymentService.triggerDeploymentAsSystem.mockReturnValue(
             Effect.fail(new Error('boom'))

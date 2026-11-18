@@ -410,9 +410,12 @@ export class ProjectController {
                 // PROJ-164: the preview engine's hops are the only source for how a
                 // preview resolves its dependencies; without them the matrix falls
                 // back to the edge's release policy for every environment.
-                const preview = yield* topology.resolve(input.params.serviceId, {
-                    environment: 'preview',
-                })
+                const preview = yield* topology.resolve(
+                    input.params.serviceId,
+                    {
+                        environment: 'preview',
+                    }
+                )
                 const previewNodes = new Map(
                     preview.nodes
                         // `root` is the service itself, not a dependency.

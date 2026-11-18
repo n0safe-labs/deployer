@@ -97,7 +97,10 @@ function isExecutable(file: string): boolean {
     }
 }
 
-function findOnPath(binary: string, searchPath: string | undefined): string | null {
+function findOnPath(
+    binary: string,
+    searchPath: string | undefined
+): string | null {
     if (searchPath === undefined) {
         return null
     }

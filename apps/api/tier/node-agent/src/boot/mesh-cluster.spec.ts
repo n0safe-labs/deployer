@@ -5,17 +5,12 @@ import { Effect } from 'effect'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import {
-    agentLink,
-    createMeshClient,
     openWebSocketConnection,
     pooledLink,
     relayLink,
 } from '@deployer/mesh-client'
 import { attachMeshWebSocket, type MeshWebSocket } from '@deployer/mesh-server'
-import {
-    MESH_WEBSOCKET_PATH,
-    type nodeAgentContract,
-} from '@deployer/node-agent-contracts'
+import { MESH_WEBSOCKET_PATH } from '@deployer/node-agent-contracts'
 
 import {
     adminClient,
@@ -26,7 +21,6 @@ import {
 } from './boot-agent'
 
 import type { ClientContext } from '@orpc/client'
-import type { ContractRouterClient } from '@orpc/contract'
 import type { AddressInfo } from 'node:net'
 
 const SECRET = 'mesh-cluster-spec-secret-of-at-least-32-chars'
@@ -51,12 +45,6 @@ const linkTo = (agent: Agent) =>
                 })
             ),
     })
-
-/** The node's own door: the only one a join is allowed on. */
-const local = (agent: Agent) =>
-    createMeshClient<ContractRouterClient<typeof nodeAgentContract>>(
-        agentLink(agent.transport.localSocketPath)
-    )
 
 /**
  * A mesh of two real agents and one real replica, all on real sockets.

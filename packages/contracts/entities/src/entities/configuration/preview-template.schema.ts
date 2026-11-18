@@ -143,7 +143,10 @@ export const previewLinkedServiceSchema = z
          */
         envVar: z
             .string()
-            .regex(/^[A-Z][A-Z0-9_]*$/, 'envVar must be an UPPER_SNAKE_CASE key')
+            .regex(
+                /^[A-Z][A-Z0-9_]*$/,
+                'envVar must be an UPPER_SNAKE_CASE key'
+            )
             .optional(),
         /** How the linked dependency's data is provisioned. */
         database: previewDatabaseStrategySchema.optional(),

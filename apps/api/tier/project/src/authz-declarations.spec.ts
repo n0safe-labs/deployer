@@ -11,7 +11,6 @@ import {
     requiredPermissions,
 } from '@deployer/shared/core/authz/declaration-rules'
 
-
 import { ConfigRepoController } from './modules/config-repo/controllers/config-repo.controller'
 import { ProjectController } from './modules/project/controllers/project.controller'
 import { ProjectDomainController } from './modules/domain/controllers/project-domain.controller'
@@ -60,9 +59,7 @@ const audited = new Map<string, AccessAudit>([
 describe('project authz declarations', () => {
     it('declares access on every procedure it mounts', () => {
         expect(
-            [...audited.values(), template].flatMap(
-                (audit) => audit.undeclared
-            )
+            [...audited.values(), template].flatMap((audit) => audit.undeclared)
         ).toEqual([])
     })
 
@@ -80,7 +77,7 @@ describe('project authz declarations', () => {
             ['domain', 13],
             ['manifest', 4],
             ['project', 47],
-            ['service', 19],
+            ['service', 22],
         ])
     })
 

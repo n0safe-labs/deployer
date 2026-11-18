@@ -14,7 +14,7 @@ import type { PreviewTemplateConfig } from '@deployer/contracts-entities'
 export type PreviewEnvOverlayStrategy =
     PreviewTemplateConfig['envOverlayStrategy']
 
-export type PreviewEnvOverlayShape = {
+export type PreviewEnvOverlayServiceShape = {
     readonly applyOverlay: (
         baseEnv: Record<string, string>,
         overlayEnv: Record<string, string>,
@@ -24,14 +24,14 @@ export type PreviewEnvOverlayShape = {
 
 export class PreviewEnvOverlayService extends Context.Service<
     PreviewEnvOverlayService,
-    PreviewEnvOverlayShape
+    PreviewEnvOverlayServiceShape
 >()('shared/PreviewEnvOverlayService') {
-    static readonly live = class PreviewEnvOverlayServiceImpl implements PreviewEnvOverlayShape {
+    static readonly live = class PreviewEnvOverlayServiceImpl implements PreviewEnvOverlayServiceShape {
         applyOverlay(
             baseEnv: Record<string, string>,
             overlayEnv: Record<string, string>,
             strategy: PreviewEnvOverlayStrategy
-        ): ReturnType<PreviewEnvOverlayShape['applyOverlay']> {
+        ): ReturnType<PreviewEnvOverlayServiceShape['applyOverlay']> {
             return Effect.sync(() => {
                 switch (strategy) {
                     case 'inherit':

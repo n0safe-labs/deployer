@@ -13,13 +13,15 @@ import { DomainRouteSync } from '@deployer/shared/core/modules/traefik/ports/dom
 export function resyncServiceRoutes(serviceId: string, domain: string) {
     return Effect.gen(function* () {
         const routes = yield* DomainRouteSync
-        yield* routes.syncServiceRoutes(serviceId).pipe(
-            Effect.catch((error) =>
-                Effect.logWarning(
-                    `Domain route re-sync failed for ${domain} (service ${serviceId}): ${error.message}`
+        yield* routes
+            .syncServiceRoutes(serviceId)
+            .pipe(
+                Effect.catch((error) =>
+                    Effect.logWarning(
+                        `Domain route re-sync failed for ${domain} (service ${serviceId}): ${error.message}`
+                    )
                 )
             )
-        )
     })
 }
 

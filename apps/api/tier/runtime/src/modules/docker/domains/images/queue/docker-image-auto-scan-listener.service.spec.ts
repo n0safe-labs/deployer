@@ -69,7 +69,7 @@ function createServiceHarness(options?: {
     }
 
     const dockerImagesApplicationService = {
-        ensureImageSecurityScan: vi.fn(async (input: { imageId: string }) => ({
+        ensureImageSecurityScan: vi.fn((input: { imageId: string }) => ({
             started: true,
             reason: 'started' as const,
             imageId: input.imageId,
@@ -85,9 +85,9 @@ function createServiceHarness(options?: {
         }),
     }
     const dockerImageSecurityRepository = {
-        recordAutoScanAttempt: vi.fn(async () => undefined),
-        reconcileImageLifecycleWithActiveSet: vi.fn(async () => undefined),
-        ensureImageAutoScanEligibility: vi.fn(async () => ({
+        recordAutoScanAttempt: vi.fn(() => undefined),
+        reconcileImageLifecycleWithActiveSet: vi.fn(() => undefined),
+        ensureImageAutoScanEligibility: vi.fn(() => ({
             shouldScan: true,
         })),
     }
@@ -121,7 +121,8 @@ describe('DockerImageAutoScanListenerService', () => {
         await Effect.runPromise(service.onModuleInit())
         await flushAsyncWork()
 
-        PubSub.publishUnsafe<DockerRuntimeEvent>(dockerContainerRuntimeEventSchema.parse({
+        PubSub.publishUnsafe<DockerRuntimeEvent>(
+            dockerContainerRuntimeEventSchema.parse({
                 type: 'docker_event',
                 source: 'container',
                 action: 'start',
@@ -179,18 +180,19 @@ describe('DockerImageAutoScanListenerService', () => {
         }
 
         const dockerImageSecurityRepository = {
-            recordAutoScanAttempt: vi.fn(async () => undefined),
+            recordAutoScanAttempt: vi.fn(() => undefined),
         }
         const envService = { get: vi.fn(() => false) }
 
-        const serviceWithCustomStream = new DockerImageAutoScanListenerService.live(
-            { selfNodeId: vi.fn(() => 'node-local') },
-            dockerRuntimeEventsStreamService as never,
-            { relayRuntimeEvent: vi.fn() },
-            dockerImagesApplicationService as never,
-            dockerImageSecurityRepository as never,
-            envService as never
-        )
+        const serviceWithCustomStream =
+            new DockerImageAutoScanListenerService.live(
+                { selfNodeId: vi.fn(() => 'node-local') },
+                dockerRuntimeEventsStreamService as never,
+                { relayRuntimeEvent: vi.fn() },
+                dockerImagesApplicationService as never,
+                dockerImageSecurityRepository as never,
+                envService as never
+            )
 
         await Effect.runPromise(serviceWithCustomStream.onModuleInit())
         await flushAsyncWork()
@@ -220,7 +222,8 @@ describe('DockerImageAutoScanListenerService', () => {
             })
         )(runtimeEvents$)
 
-        PubSub.publishUnsafe<DockerRuntimeEvent>(dockerContainerRuntimeEventSchema.parse({
+        PubSub.publishUnsafe<DockerRuntimeEvent>(
+            dockerContainerRuntimeEventSchema.parse({
                 type: 'docker_event',
                 source: 'container',
                 action: 'start',
@@ -262,7 +265,8 @@ describe('DockerImageAutoScanListenerService', () => {
         await Effect.runPromise(service.onModuleInit())
         await flushAsyncWork()
 
-        PubSub.publishUnsafe<DockerRuntimeEvent>(dockerContainerRuntimeEventSchema.parse({
+        PubSub.publishUnsafe<DockerRuntimeEvent>(
+            dockerContainerRuntimeEventSchema.parse({
                 type: 'docker_event',
                 source: 'container',
                 action: 'start',
@@ -299,19 +303,20 @@ describe('DockerImageAutoScanListenerService', () => {
     it('queues startup scans for unique local container images', async () => {
         const { service, dockerImagesApplicationService } =
             createServiceHarness({
-                listImagesImpl: async () => ({
-                    data: [
-                        { id: 'sha256:image-a' },
-                        { id: 'sha256:image-a' },
-                        { id: 'repo/worker:latest' },
-                    ],
-                    meta: {
-                        total: 3,
-                        limit: 500,
-                        offset: 0,
-                        hasMore: false,
-                    },
-                }),
+                listImagesImpl: () =>
+                    Promise.resolve({
+                        data: [
+                            { id: 'sha256:image-a' },
+                            { id: 'sha256:image-a' },
+                            { id: 'repo/worker:latest' },
+                        ],
+                        meta: {
+                            total: 3,
+                            limit: 500,
+                            offset: 0,
+                            hasMore: false,
+                        },
+                    }),
             })
 
         await Effect.runPromise(service.onModuleInit())
@@ -370,15 +375,16 @@ describe('DockerImageAutoScanListenerService', () => {
 
         const { service, dockerImagesApplicationService } =
             createServiceHarness({
-                listImagesImpl: async () => ({
-                    data: [{ id: 'sha256:first' }, { id: 'sha256:second' }],
-                    meta: {
-                        total: 2,
-                        limit: 500,
-                        offset: 0,
-                        hasMore: false,
-                    },
-                }),
+                listImagesImpl: () =>
+                    Promise.resolve({
+                        data: [{ id: 'sha256:first' }, { id: 'sha256:second' }],
+                        meta: {
+                            total: 2,
+                            limit: 500,
+                            offset: 0,
+                            hasMore: false,
+                        },
+                    }),
             })
 
         // Vitest's generic mockImplementationOnce collapses heterogeneous
@@ -406,7 +412,7 @@ describe('DockerImageAutoScanListenerService', () => {
                         }
                     })
             )
-            .mockImplementationOnce(async () => ({
+            .mockImplementationOnce(() => ({
                 started: true,
                 reason: 'started' as const,
                 imageId: 'sha256:second',
@@ -458,15 +464,16 @@ describe('DockerImageAutoScanListenerService', () => {
     it('keeps scanning later images when one scan and its error report both throw', async () => {
         const { service, runtimeEvents$, dockerImagesApplicationService } =
             createServiceHarness({
-                listImagesImpl: async () => ({
-                    data: [{ id: 'sha256:broken' }, { id: 'sha256:good' }],
-                    meta: {
-                        total: 2,
-                        limit: 500,
-                        offset: 0,
-                        hasMore: false,
-                    },
-                }),
+                listImagesImpl: () =>
+                    Promise.resolve({
+                        data: [{ id: 'sha256:broken' }, { id: 'sha256:good' }],
+                        meta: {
+                            total: 2,
+                            limit: 500,
+                            offset: 0,
+                            hasMore: false,
+                        },
+                    }),
                 // The failure path's own reporter fails too: the queue must not reject.
                 relayRuntimeEvent: (event) => {
                     if (event.action === 'scan_error') {
@@ -545,15 +552,16 @@ describe('DockerImageAutoScanListenerService', () => {
         const { service, dockerImagesApplicationService } =
             createServiceHarness({
                 scanTimeoutMs: 20,
-                listImagesImpl: async () => ({
-                    data: [{ id: 'sha256:stuck' }, { id: 'sha256:next' }],
-                    meta: {
-                        total: 2,
-                        limit: 500,
-                        offset: 0,
-                        hasMore: false,
-                    },
-                }),
+                listImagesImpl: () =>
+                    Promise.resolve({
+                        data: [{ id: 'sha256:stuck' }, { id: 'sha256:next' }],
+                        meta: {
+                            total: 2,
+                            limit: 500,
+                            offset: 0,
+                            hasMore: false,
+                        },
+                    }),
             })
 
         ;(

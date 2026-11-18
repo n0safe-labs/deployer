@@ -111,12 +111,8 @@ describe('AnalyticsController.getReportContent', () => {
         expect(file.name).toBe('report-rep-csv.csv')
         expect(file.type).toContain('text/csv')
         const [header, row] = (await file.text()).trim().split(/\r?\n/)
-        expect(header).toBe(
-            'section,timestamp,deploymentsCount,successRate'
-        )
-        expect(row).toBe(
-            'deploymentAnalytics,2026-10-27T12:00:00.000Z,2,50'
-        )
+        expect(header).toBe('section,timestamp,deploymentsCount,successRate')
+        expect(row).toBe('deploymentAnalytics,2026-10-27T12:00:00.000Z,2,50')
     })
 
     it('serves an empty object when a completed report has no content', async () => {

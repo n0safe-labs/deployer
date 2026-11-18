@@ -34,9 +34,16 @@ async function ask(
     return new Promise<Mapped>((resolve, reject) => {
         const timer = setTimeout(() => {
             socket.off('message', onMessage)
-            reject(new Error(`${server} did not answer within ${String(timeoutMs)} ms`))
+            reject(
+                new Error(
+                    `${server} did not answer within ${String(timeoutMs)} ms`
+                )
+            )
         }, timeoutMs)
-        const onMessage = (message: Buffer, rinfo: { address: string; port: number }) => {
+        const onMessage = (
+            message: Buffer,
+            rinfo: { address: string; port: number }
+        ) => {
             if (rinfo.address !== address || rinfo.port !== port) return
             const mapped = decodeBindingResponse(message, transactionId)
             if (mapped === null) return
@@ -45,13 +52,18 @@ async function ask(
             resolve(mapped)
         }
         socket.on('message', onMessage)
-        socket.send(encodeBindingRequest(transactionId), port, address, (error) => {
-            if (error) {
-                clearTimeout(timer)
-                socket.off('message', onMessage)
-                reject(error)
+        socket.send(
+            encodeBindingRequest(transactionId),
+            port,
+            address,
+            (error) => {
+                if (error) {
+                    clearTimeout(timer)
+                    socket.off('message', onMessage)
+                    reject(error)
+                }
             }
-        })
+        )
     })
 }
 

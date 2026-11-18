@@ -6,12 +6,7 @@ import { quorumInfo } from '../../cluster/_utils/node-change-guard'
  */
 
 export type NodeLifecycleAction =
-    | 'drain'
-    | 'pause'
-    | 'activate'
-    | 'promote'
-    | 'demote'
-    | 'remove'
+    'drain' | 'pause' | 'activate' | 'promote' | 'demote' | 'remove'
 
 export interface LifecycleNode {
     nodeId: string

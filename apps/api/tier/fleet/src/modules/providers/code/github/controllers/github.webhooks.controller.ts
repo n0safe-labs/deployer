@@ -15,21 +15,37 @@ import { Effect } from 'effect'
 import {
     isPullRequestWebhook,
     isInstallationWebhook,
+    isPushWebhook,
     providersContract,
 } from '@deployer/fleet-contracts'
 import {
     type PullRequestEvent,
     type InstallationEvent,
     type InstallationRepositoriesEvent,
+    type PushEvent,
 } from '@deployer/fleet-contracts'
 import { accessPublic, procedure } from '@deployer/nest-effect'
 
+import { describeFailure, recover } from '@/core/effects'
 import { FleetInvalid } from '@/core/fleet.errors'
 import { guardGithubWebhook } from '@/modules/providers/middleware/github-webhook-auth.middleware'
 
 import { GithubAppsStore } from '../repositories/github-apps.repository'
 import { DeploymentTriggerGateway } from '../services/deployment-trigger.gateway'
-import { GithubWebhookDispatchService } from '../services/github-webhook-dispatch.service'
+import {
+    changedFilesFromPush,
+    shortRef,
+    skipMarker,
+} from '../services/deployment-gate'
+import { GithubDeploymentRuleService } from '../services/github-deployment-rule.service'
+import {
+    GithubPreviewReporter,
+    type PreviewReportState,
+} from '../services/github-preview-reporter.service'
+import {
+    GithubWebhookDispatchService,
+    type PreviewDispatchResult,
+} from '../services/github-webhook-dispatch.service'
 
 type WebhookAck = {
     received: true
@@ -37,6 +53,70 @@ type WebhookAck = {
     action?: string
     reason?: string
 }
+
+/** The URL GitHub should show for a preview, with the scheme the URL pattern omits. */
+function previewUrl(resolved: string | undefined): string | null {
+    if (!resolved) return null
+    return /^https?:\/\//.test(resolved) ? resolved : `https://${resolved}`
+}
+
+/**
+ * DEPLOY-099: report the outcome on the PR (commit status + one comment). A GitHub
+ * failure is logged and swallowed: the webhook already did its work.
+ */
+const reportPreview = Effect.fn('GithubWebhooksController.reportPreview')(
+    function* (input: {
+        owner: string
+        repo: string
+        commitSha: string
+        prNumber: number
+        state: PreviewReportState
+        description: string
+        previewUrl: string | null
+    }) {
+        const reporter = yield* GithubPreviewReporter
+        yield* recover(reporter.report(input), (error) =>
+            Effect.logWarning(
+                `GitHub report failed for PR #${String(input.prNumber)}: ${describeFailure(error)}`
+            )
+        )
+    }
+)
+
+/**
+ * DEPLOY-098/097: is a push worth dispatching? A skip marker in the head commit
+ * skips every linked service; otherwise the projects' rules decide, and the event
+ * is skipped only when every linked service's rule says so.
+ */
+const pushSkipReason = Effect.fn('GithubWebhooksController.pushSkipReason')(
+    function* (payload: PushEvent) {
+        const marker = skipMarker(payload.head_commit?.message)
+        if (marker) return `marker:${marker}`
+
+        const apps = yield* GithubAppsStore
+        const linked = yield* apps.findServicesBySourceUrl(
+            payload.repository.html_url
+        )
+        if (linked.length === 0) return null
+
+        const rules = yield* GithubDeploymentRuleService
+        const decisions = yield* Effect.forEach(
+            linked,
+            (service) =>
+                rules.resolveAction({
+                    projectId: service.projectId,
+                    event: 'push',
+                    branch: shortRef(payload.ref),
+                    changedFiles: changedFilesFromPush(payload),
+                }),
+            { concurrency: 1 }
+        )
+        const skipped = decisions.filter((d) => d.action === 'skip')
+        return skipped.length === decisions.length
+            ? (skipped[0]?.reason ?? 'rule:skip')
+            : null
+    }
+)
 
 /**
  * Handle GitHub `installation` / `installation_repositories` webhooks.
@@ -131,16 +211,22 @@ const handlePullRequest = Effect.fn(
     const branchName = head.ref
     const commitSha = head.sha
 
-    // Resolve the service the repository is linked to. Without a link there is nothing to
+    // Resolve the service(s) the repository is linked to. Without a link there is nothing to
     // provision a preview for: say so rather than pass the repository name as a service id.
-    const repositoryUrl = payload.repository?.html_url
+    const repository = payload.repository as Partial<{
+        owner: { login?: string }
+        name: string
+        full_name: string
+        html_url: string
+    }>
+    const repositoryUrl = repository.html_url
     const linked =
         typeof repositoryUrl === 'string'
-            ? yield* apps.findServiceBySourceUrl(repositoryUrl)
-            : null
-    if (!linked) {
+            ? yield* apps.findServicesBySourceUrl(repositoryUrl)
+            : []
+    if (linked.length === 0) {
         yield* Effect.logWarning(
-            `pull_request ${action} on ${payload.repository?.full_name ?? 'unknown repository'} ignored: no service is linked to it`
+            `pull_request ${action} on ${repository.full_name ?? 'unknown repository'} ignored: no service is linked to it`
         )
         return {
             received: true,
@@ -149,30 +235,107 @@ const handlePullRequest = Effect.fn(
             reason: 'pull_request:no_linked_service',
         } satisfies WebhookAck
     }
-    const serviceId = linked.id
 
-    const result = yield* dispatch.dispatchPrEvent({
-        // Narrowed by the equality checks above to GithubPrAction.
-        action,
-        prNumber,
-        branchName,
-        commitSha,
-        merged: Boolean(merged),
-        serviceId,
-        deliveryId,
-        // PROJ-164: the verified body, so the single-service fallback can be relayed when the
-        // stored graph cannot produce a preview run plan.
-        payload,
-    })
+    // One repository can be linked to several services; each PR preview (and its project's
+    // `github_deployment_rules`) is per service, so dispatch once per link with its projectId.
+    // A relayed or fixture payload may omit owner/name; the report is optional.
+    const owner = repository.owner?.login ?? ''
+    const repositoryName = repository.name ?? ''
+
+    // DEPLOY-098: a `[skip deploy]` / `[skip ci]` marker in the PR title asks for no
+    // preview. GitHub still gets the answer, so the PR does not look stuck.
+    const marker = skipMarker(
+        payload.pull_request.title,
+        payload.pull_request.body
+    )
+    if (marker) {
+        if (owner && repositoryName) {
+            yield* reportPreview({
+                owner,
+                repo: repositoryName,
+                commitSha,
+                prNumber,
+                state: 'success',
+                description: `Skipped: ${marker}`,
+                previewUrl: null,
+            })
+        }
+        return {
+            received: true,
+            deliveryId,
+            action: 'skipped',
+            reason: `marker:${marker}`,
+        } satisfies WebhookAck
+    }
+
+    const outcomes: PreviewDispatchResult[] = []
+    for (const service of linked) {
+        outcomes.push(
+            yield* dispatch.dispatchPrEvent({
+                // Narrowed by the equality checks above to GithubPrAction.
+                action,
+                prNumber,
+                branchName,
+                commitSha,
+                merged: Boolean(merged),
+                serviceId: service.id,
+                projectId: service.projectId,
+                deliveryId,
+                // PROJ-164: the verified body, so the single-service fallback can be relayed when the
+                // stored graph cannot produce a preview run plan.
+                payload,
+            })
+        )
+    }
+
+    const first = outcomes[0]
+    if (!first) {
+        return {
+            received: true,
+            deliveryId,
+            action: 'skipped',
+            reason: 'pull_request:no_outcome',
+        } satisfies WebhookAck
+    }
+    // DEPLOY-099: one PR comment / one check for the PR, so the FIRST linked service
+    // is the one reported (its preview is the one the developer opens).
+    if (owner && repositoryName) {
+        const skipped = first.action === 'skipped'
+        yield* reportPreview({
+            owner,
+            repo: repositoryName,
+            commitSha,
+            prNumber,
+            state: skipped
+                ? 'success'
+                : first.runId === undefined && first.action !== 'cleaned'
+                  ? 'pending'
+                  : 'success',
+            description: skipped
+                ? `Skipped: ${first.reason}`
+                : first.action === 'cleaned'
+                  ? `Preview removed (${first.reason})`
+                  : first.runId === undefined
+                    ? `Deploy triggered (${first.reason})`
+                    : `Preview ready (${first.reason})`,
+            previewUrl:
+                first.action === 'cleaned'
+                    ? null
+                    : previewUrl(first.resolvedUrl),
+        })
+    }
 
     return {
         received: true,
         deliveryId,
-        action: result.action,
-        reason:
-            result.runId === undefined
-                ? result.reason
-                : `${result.reason}:run:${result.runId}`,
+        action: first.action,
+        reason: outcomes
+            .map((outcome) =>
+                outcome.runId === undefined
+                    ? outcome.reason
+                    : `${outcome.reason}:run:${outcome.runId}`
+            )
+            .join(','),
     } satisfies WebhookAck
 })
 
@@ -239,6 +402,23 @@ export class GithubWebhooksController {
                             deliveryId,
                             eventType
                         )
+                    }
+
+                    // DEPLOY-098: a `[skip deploy]` / `[skip ci]` marker or a project rule can
+                    // gate a push before it reaches the trigger registry.
+                    if (
+                        eventType === 'push' &&
+                        isPushWebhook(eventType, payload)
+                    ) {
+                        const skip = yield* pushSkipReason(payload)
+                        if (skip) {
+                            return {
+                                received: true,
+                                deliveryId,
+                                action: 'skipped',
+                                reason: skip,
+                            } satisfies WebhookAck
+                        }
                     }
 
                     // Everything else is offered to runtime's trigger registry: a `push` that

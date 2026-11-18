@@ -138,12 +138,13 @@ export function skipped(
     dependency: PreflightDependency,
     detail: string
 ): PreflightCheck {
-    return async (): Promise<CheckResult> => ({
-        dependency,
-        outcome: 'skipped',
-        detail,
-        durationMs: 0,
-    })
+    return (): Promise<CheckResult> =>
+        Promise.resolve({
+            dependency,
+            outcome: 'skipped',
+            detail,
+            durationMs: 0,
+        })
 }
 
 /** `redis://[:password@]host:port[/db]` → host + port. */

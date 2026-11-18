@@ -14,7 +14,10 @@ import {
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
 
-import { Button, buttonVariants } from '@n0safe-labs/ui/components/shadcn/button'
+import {
+    Button,
+    buttonVariants,
+} from '@n0safe-labs/ui/components/shadcn/button'
 import { Card, CardContent } from '@n0safe-labs/ui/components/shadcn/card'
 import { Skeleton } from '@n0safe-labs/ui/components/shadcn/skeleton'
 
@@ -287,21 +290,14 @@ export function IntegrationList({ group }: { group: IntegrationGroup }) {
                 : null,
             // While the read is in flight, claim nothing: `data` can already be
             // an empty list, and "no credential yet" is a fact only after it settles.
-            'docker-hub':
-                registries.data && !registries.isLoading
-                    ? deriveRegistryStatus(registries.data.registries)
-                    : null,
+            'docker-hub': registries.data
+                ? deriveRegistryStatus(registries.data.registries)
+                : null,
             cloudflare: dnsStatus('cloudflare'),
             route53: ROUTE53_STATUS,
             'google-dns': GOOGLE_DNS_STATUS,
         }
-    }, [
-        github.data,
-        gitlab.data,
-        dns.data,
-        registries.data,
-        registries.isLoading,
-    ])
+    }, [github.data, gitlab.data, dns.data, registries.data])
 
     const failure =
         group === 'code'
@@ -346,8 +342,7 @@ export function IntegrationList({ group }: { group: IntegrationGroup }) {
                     status={anyLoading ? null : (statuses[def.id] ?? null)}
                     loading={anyLoading || loadingOf(def.id)}
                     onVerify={
-                        def.id === 'cloudflare' &&
-                        cloudflareAccounts.length > 0
+                        def.id === 'cloudflare' && cloudflareAccounts.length > 0
                             ? () => void verifyCloudflare()
                             : undefined
                     }
@@ -409,10 +404,7 @@ export function useIntegrationSummary(): {
                 dns.isLoading ||
                 registries.isLoading,
             failed: Boolean(
-                github.error ??
-                    gitlab.error ??
-                    dns.error ??
-                    registries.error
+                github.error ?? gitlab.error ?? dns.error ?? registries.error
             ),
         }
     }, [

@@ -39,6 +39,7 @@ export {
     githubWebhookHeadersSchema,
     isPullRequestWebhook,
     isInstallationWebhook,
+    isPushWebhook,
     runnerDetectionHintsSchema,
 } from './code/github/contracts'
 export type { GithubWebhookInput } from './code/github/contracts'

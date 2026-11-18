@@ -168,7 +168,9 @@ export function routeNameFromHost(host: string): string {
  * characters. Null means "the whole host" (empty or `/`), or a path unsafe to interpolate — the host still routes,
  * just without a prefix.
  */
-export function normalizeBasePath(raw: string | null | undefined): string | null {
+export function normalizeBasePath(
+    raw: string | null | undefined
+): string | null {
     if (raw === null || raw === undefined) return null
     const trimmed = raw.trim()
     if (trimmed === '' || trimmed === '/') return null

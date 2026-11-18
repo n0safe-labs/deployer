@@ -1096,7 +1096,6 @@ function runFlow(
                     }),
                 'Connecting to the database and applying every Drizzle migration one statement at a time.'
             )
-
         } else {
             yield* Effect.logInfo(
                 '⏭️  Database already initialized — migrations skipped'
@@ -1258,13 +1257,11 @@ function runFlow(
 export function resolveSetupDatabaseUrl(source: {
     readonly explicitUrl?: string
     readonly managedUrl: string
-    readonly nodeConfig:
-        | {
-              setupState?: string | null
-              databaseUrl?: string | null
-              databaseProvisioning?: string | null
-          }
-        | null
+    readonly nodeConfig: {
+        setupState?: string | null
+        databaseUrl?: string | null
+        databaseProvisioning?: string | null
+    } | null
 }): string {
     const managed = source.managedUrl.trim()
     const explicit = source.explicitUrl?.trim() ?? ''

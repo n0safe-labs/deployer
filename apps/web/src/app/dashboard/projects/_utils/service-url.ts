@@ -35,8 +35,7 @@ export interface ServiceUrlInput {
 export type ServiceUrlSource = 'deployment' | 'public' | 'private' | 'local'
 
 export type ServiceUrlState =
-    | { url: string; source: ServiceUrlSource }
-    | { url: null; reason: string }
+    { url: string; source: ServiceUrlSource } | { url: null; reason: string }
 
 export const NO_PUBLIC_URL = 'No public URL yet'
 
@@ -54,14 +53,18 @@ export function laneLabel(...parts: string[]): string {
 
 function usable(value: string | null | undefined): string | null {
     const trimmed = value?.trim()
-    return trimmed ? trimmed : null
+    return trimmed ?? null
 }
 
 /** The lane a service is reachable on, most exposed first for its visibility. */
 function pickLane(
     visibility: 'private' | 'public',
     lanes: LaneDomains
-): { domain: string; scheme: 'http' | 'https'; source: ServiceUrlSource } | null {
+): {
+    domain: string
+    scheme: 'http' | 'https'
+    source: ServiceUrlSource
+} | null {
     const publicDomain = usable(lanes.public)
     if (visibility === 'public' && publicDomain) {
         return { domain: publicDomain, scheme: 'https', source: 'public' }

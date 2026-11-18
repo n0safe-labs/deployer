@@ -9,7 +9,6 @@ import {
     projects,
     services,
 } from '@deployer/nest-schema/global/project/deployment'
-import { deployments } from '@deployer/nest-schema/global/runtime/deployment'
 
 export const projectSelectSchema = createSelectSchema(projects)
 

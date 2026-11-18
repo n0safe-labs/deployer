@@ -71,7 +71,10 @@ function run(
     const domains = {
         findById: vi.fn(() =>
             Effect.succeed(
-                domain(options.verified ?? true, options.allowedSubdomains ?? [])
+                domain(
+                    options.verified ?? true,
+                    options.allowedSubdomains ?? []
+                )
             )
         ),
     }
@@ -132,9 +135,7 @@ describe('DomainServiceService.addServiceDomain', () => {
 
     it("refuses a subdomain outside the domain's allow-list", async () => {
         const t = run({ allowedSubdomains: ['www'] })
-        await expect(Effect.runPromise(t.effect)).rejects.toThrow(
-            /not allowed/
-        )
+        await expect(Effect.runPromise(t.effect)).rejects.toThrow(/not allowed/)
         expect(t.mappings.create).not.toHaveBeenCalled()
     })
 

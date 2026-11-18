@@ -38,7 +38,10 @@ export function apiURL(): string {
     return trimSlash(E2E_API_URL)
 }
 
-export async function signIn(email: string, password: string): Promise<Session> {
+export async function signIn(
+    email: string,
+    password: string
+): Promise<Session> {
     const response = await fetch(`${apiURL()}/api/auth/sign-in/email`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', origin: apiURL() },
@@ -109,18 +112,24 @@ export async function endpoint(
 ): Promise<Endpoint> {
     const all = await endpoints()
     const matches = all.filter(
-        (entry) => entry.method === method.toUpperCase() && pattern.test(entry.path)
+        (entry) =>
+            entry.method === method.toUpperCase() && pattern.test(entry.path)
     )
-    if (matches.length === 1) return matches[0]!
+    const [match, ...rest] = matches
+    if (match !== undefined && rest.length === 0) return match
     if (matches.length > 1) {
         throw new Error(
             `${method} ${String(pattern)} is ambiguous: ${matches.map((entry) => entry.path).join(', ')}`
         )
     }
-    const sameMethod = all.filter((entry) => entry.method === method.toUpperCase())
+    const sameMethod = all.filter(
+        (entry) => entry.method === method.toUpperCase()
+    )
     throw new Error(
         `No ${method} route matching ${String(pattern)}. ${String(sameMethod.length)} ${method.toUpperCase()} routes are mounted:\n` +
-            sameMethod.map((entry) => `  ${entry.path}  (${entry.operationId})`).join('\n')
+            sameMethod
+                .map((entry) => `  ${entry.path}  (${entry.operationId})`)
+                .join('\n')
     )
 }
 
@@ -139,7 +148,10 @@ export interface CallResult<T = unknown> {
     body: T
 }
 
-function fillPath(path: string, params: Record<string, string | number>): string {
+function fillPath(
+    path: string,
+    params: Record<string, string | number>
+): string {
     return path.replaceAll(/\{([^}]+)\}/g, (_, key: string) => {
         const value = params[key]
         if (value === undefined) {
@@ -172,7 +184,10 @@ export async function call<T = unknown>(
     const response = await fetch(url, {
         method: route.method,
         headers,
-        body: options.body === undefined ? undefined : JSON.stringify(options.body),
+        body:
+            options.body === undefined
+                ? undefined
+                : JSON.stringify(options.body),
     })
     const text = await response.text()
     const body = text.length > 0 ? (JSON.parse(text) as T) : (undefined as T)

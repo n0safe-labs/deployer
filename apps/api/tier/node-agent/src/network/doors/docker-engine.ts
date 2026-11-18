@@ -167,30 +167,54 @@ export const SocketDockerEngine = {
                 attempt(
                     () =>
                         new Promise<void>((resolve, reject) => {
-                            void client.pull(image, (error, stream) => {
-                                if (error !== null) {
-                                    reject(error)
-                                    return
+                            void client.pull(
+                                image,
+                                {},
+                                (
+                                    error: Error | null,
+                                    stream?: NodeJS.ReadableStream
+                                ) => {
+                                    if (error !== null) {
+                                        reject(error)
+                                        return
+                                    }
+                                    if (stream === undefined) {
+                                        reject(
+                                            new Error(
+                                                `pull ${image}: the engine opened no stream`
+                                            )
+                                        )
+                                        return
+                                    }
+                                    // The engine streams progress; the pull is only finished when the stream is, and a failed layer
+                                    // arrives as a `{"error":…}` line on that same stream.
+                                    stream.on('data', (chunk: Buffer) => {
+                                        const line = chunk.toString('utf8')
+                                        if (!line.includes('"error"')) return
+                                        // The engine reports a failed layer as a line on the progress stream, not as an HTTP status.
+                                        const failure = new Error(
+                                            `pull ${image}: ${line.trim()}`
+                                        ) as Error & { statusCode: number }
+                                        failure.statusCode = 500
+                                        reject(failure)
+                                    })
+                                    stream.on('end', () => {
+                                        resolve()
+                                    })
+                                    stream.on(
+                                        'error',
+                                        (streamError: unknown) => {
+                                            reject(
+                                                streamError instanceof Error
+                                                    ? streamError
+                                                    : new Error(
+                                                          String(streamError)
+                                                      )
+                                            )
+                                        }
+                                    )
                                 }
-                                // The engine streams progress; the pull is only finished when the stream is, and a failed layer
-                                // arrives as a `{"error":…}` line on that same stream.
-                                stream.on('data', (chunk: Buffer) => {
-                                    const line = chunk.toString('utf8')
-                                    if (!line.includes('"error"')) return
-                                    // The engine reports a failed layer as a line on the progress stream, not as an HTTP status.
-                                    const failure = new Error(
-                                        `pull ${image}: ${line.trim()}`
-                                    ) as Error & { statusCode: number }
-                                    failure.statusCode = 500
-                                    reject(failure)
-                                })
-                                stream.on('end', () => {
-                                    resolve()
-                                })
-                                stream.on('error', (streamError: unknown) => {
-                                    reject(streamError)
-                                })
-                            })
+                            )
                         })
                 ),
 

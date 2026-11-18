@@ -11,7 +11,7 @@ const run = <A, E>(effect: Effect.Effect<A, E, AgentStore>, over = store()) =>
     Effect.runPromise(effect.pipe(Effect.provideService(AgentStore, over)))
 
 describe('SwarmCredential verify', () => {
-    it('accepts the current secret and nothing else', async () => {
+    it('accepts the current secret and nothing else', () => {
         const credential = swarmCredentialFrom({
             secret: 'current-secret',
             swarmId: 'swarm-1',

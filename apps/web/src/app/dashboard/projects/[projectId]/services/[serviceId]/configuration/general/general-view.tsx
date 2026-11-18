@@ -211,266 +211,273 @@ function GeneralForm({
                 the same, so repeating it per card only asked which one to press.
                 A disabled fieldset is the native way to make every input read-only. */}
             <fieldset disabled={!canUpdate} className="min-w-0 space-y-6">
+                {/* ── Identity ── */}
+                <Card className="border-border/60 bg-card/40 backdrop-blur-xl">
+                    <CardHeader className="flex flex-row items-center justify-between">
+                        <div>
+                            <CardTitle className="flex items-center gap-2 text-sm">
+                                <Hash className="text-muted-foreground size-4" />{' '}
+                                Identity
+                            </CardTitle>
+                            <CardDescription className="text-xs">
+                                Name, description and service type.
+                            </CardDescription>
+                        </div>
+                    </CardHeader>
+                    <CardContent className="space-y-4">
+                        <div className="space-y-1.5">
+                            <Label>Name</Label>
+                            <Input
+                                value={name}
+                                onChange={(e) => {
+                                    setName(e.target.value)
+                                }}
+                                placeholder="my-service"
+                            />
+                        </div>
+                        <div className="space-y-1.5">
+                            <Label>Description</Label>
+                            <Textarea
+                                value={description}
+                                onChange={(e) => {
+                                    setDescription(e.target.value)
+                                }}
+                                placeholder="What does this service do?"
+                                className="min-h-20 resize-y"
+                            />
+                        </div>
+                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                            <div className="space-y-1.5">
+                                <Label>Type</Label>
+                                <AutocompleteField
+                                    value={type}
+                                    onChange={setType}
+                                    options={SERVICE_TYPES}
+                                    placeholder="application"
+                                />
+                                <p className="text-muted-foreground text-xs">
+                                    How this service is deployed (application /
+                                    compose / sub-services / …).
+                                </p>
+                            </div>
+                            <div className="space-y-1.5">
+                                <Label>Container port</Label>
+                                <Input
+                                    type="number"
+                                    value={port}
+                                    onChange={(e) => {
+                                        setPort(e.target.value)
+                                    }}
+                                    placeholder="3000"
+                                />
+                            </div>
+                        </div>
+                    </CardContent>
+                </Card>
 
-            {/* ── Identity ── */}
-            <Card className="border-border/60 bg-card/40 backdrop-blur-xl">
-                <CardHeader className="flex flex-row items-center justify-between">
-                    <div>
+                {/* ── Resources ── */}
+                <Card className="border-border/60 bg-card/40 backdrop-blur-xl">
+                    <CardHeader>
                         <CardTitle className="flex items-center gap-2 text-sm">
-                            <Hash className="text-muted-foreground size-4" />{' '}
-                            Identity
+                            <Boxes className="text-muted-foreground size-4" />{' '}
+                            Resources
                         </CardTitle>
                         <CardDescription className="text-xs">
-                            Name, description and service type.
+                            CPU, memory and storage limits. Stored on the
+                            service; no runner applies them to the container
+                            yet.
                         </CardDescription>
-                    </div>
-                </CardHeader>
-                <CardContent className="space-y-4">
-                    <div className="space-y-1.5">
-                        <Label>Name</Label>
-                        <Input
-                            value={name}
-                            onChange={(e) => {
-                                setName(e.target.value)
-                            }}
-                            placeholder="my-service"
-                        />
-                    </div>
-                    <div className="space-y-1.5">
-                        <Label>Description</Label>
-                        <Textarea
-                            value={description}
-                            onChange={(e) => {
-                                setDescription(e.target.value)
-                            }}
-                            placeholder="What does this service do?"
-                            className="min-h-20 resize-y"
-                        />
-                    </div>
-                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                        <div className="space-y-1.5">
-                            <Label>Type</Label>
-                            <AutocompleteField
-                                value={type}
-                                onChange={setType}
-                                options={SERVICE_TYPES}
-                                placeholder="application"
-                            />
-                            <p className="text-muted-foreground text-xs">
-                                How this service is deployed (application /
-                                compose / sub-services / …).
-                            </p>
+                    </CardHeader>
+                    <CardContent>
+                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                            <div className="space-y-1.5">
+                                <Label className="flex items-center justify-between gap-2">
+                                    Memory
+                                    <EnforcementBadge field="memory" />
+                                </Label>
+                                <AutocompleteField
+                                    value={memory}
+                                    onChange={setMemory}
+                                    options={[
+                                        '128m',
+                                        '256m',
+                                        '512m',
+                                        '1g',
+                                        '2g',
+                                        '4g',
+                                        '8g',
+                                    ]}
+                                    placeholder="No limit"
+                                />
+                            </div>
+                            <div className="space-y-1.5">
+                                <Label className="flex items-center justify-between gap-2">
+                                    CPU
+                                    <EnforcementBadge field="cpu" />
+                                </Label>
+                                <AutocompleteField
+                                    value={cpu}
+                                    onChange={setCpu}
+                                    options={[
+                                        '0.25',
+                                        '0.5',
+                                        '1',
+                                        '2',
+                                        '4',
+                                        '8',
+                                    ]}
+                                    placeholder="No limit"
+                                />
+                            </div>
+                            <div className="space-y-1.5">
+                                <Label className="flex items-center justify-between gap-2">
+                                    Storage
+                                    <EnforcementBadge field="storage" />
+                                </Label>
+                                <AutocompleteField
+                                    value={storage}
+                                    onChange={setStorage}
+                                    options={['1g', '5g', '10g', '20g', '50g']}
+                                    placeholder="No limit"
+                                />
+                            </div>
                         </div>
-                        <div className="space-y-1.5">
-                            <Label>Container port</Label>
-                            <Input
-                                type="number"
-                                value={port}
-                                onChange={(e) => {
-                                    setPort(e.target.value)
-                                }}
-                                placeholder="3000"
-                            />
-                        </div>
-                    </div>
-                </CardContent>
-            </Card>
+                    </CardContent>
+                </Card>
 
-            {/* ── Resources ── */}
-            <Card className="border-border/60 bg-card/40 backdrop-blur-xl">
-                <CardHeader>
-                    <CardTitle className="flex items-center gap-2 text-sm">
-                        <Boxes className="text-muted-foreground size-4" />{' '}
-                        Resources
-                    </CardTitle>
-                    <CardDescription className="text-xs">
-                        CPU, memory and storage limits. Stored on the service;
-                        no runner applies them to the container yet.
-                    </CardDescription>
-                </CardHeader>
-                <CardContent>
-                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-                        <div className="space-y-1.5">
-                            <Label className="flex items-center justify-between gap-2">
-                                Memory
-                                <EnforcementBadge field="memory" />
-                            </Label>
-                            <AutocompleteField
-                                value={memory}
-                                onChange={setMemory}
-                                options={[
-                                    '128m',
-                                    '256m',
-                                    '512m',
-                                    '1g',
-                                    '2g',
-                                    '4g',
-                                    '8g',
-                                ]}
-                                placeholder="No limit"
-                            />
-                        </div>
-                        <div className="space-y-1.5">
-                            <Label className="flex items-center justify-between gap-2">
-                                CPU
-                                <EnforcementBadge field="cpu" />
-                            </Label>
-                            <AutocompleteField
-                                value={cpu}
-                                onChange={setCpu}
-                                options={['0.25', '0.5', '1', '2', '4', '8']}
-                                placeholder="No limit"
-                            />
-                        </div>
-                        <div className="space-y-1.5">
-                            <Label className="flex items-center justify-between gap-2">
-                                Storage
-                                <EnforcementBadge field="storage" />
-                            </Label>
-                            <AutocompleteField
-                                value={storage}
-                                onChange={setStorage}
-                                options={['1g', '5g', '10g', '20g', '50g']}
-                                placeholder="No limit"
-                            />
-                        </div>
-                    </div>
-                </CardContent>
-            </Card>
-
-            {/* ── Health check ── */}
-            <Card className="border-border/60 bg-card/40 backdrop-blur-xl">
-                <CardHeader>
-                    <CardTitle className="flex items-center gap-2 text-sm">
-                        <HeartPulse className="text-muted-foreground size-4" />{' '}
-                        Health check
-                    </CardTitle>
-                    <CardDescription className="text-xs">
-                        Path and probe timings stored on the service. The
-                        deployment page reports the probe URL the run recorded,
-                        not these values.
-                    </CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-4">
-                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                        <div className="space-y-1.5">
-                            <Label className="flex items-center justify-between gap-2">
-                                Path
-                                <EnforcementBadge field="healthCheckPath" />
-                            </Label>
-                            <Input
-                                value={healthCheckPath}
-                                onChange={(e) => {
-                                    setHealthCheckPath(e.target.value)
-                                }}
-                                placeholder="/health"
-                            />
-                            <p className="text-muted-foreground text-xs">
-                                Relative to the container port.
-                            </p>
-                        </div>
-                        <div className="space-y-1.5">
-                            <Label className="flex items-center justify-between gap-2">
-                                Interval (seconds)
-                                <EnforcementBadge field="healthCheckInterval" />
-                            </Label>
-                            <Input
-                                type="number"
-                                min={1}
-                                value={healthCheckInterval}
-                                onChange={(e) => {
-                                    setHealthCheckInterval(e.target.value)
-                                }}
-                                placeholder="30"
-                            />
-                        </div>
-                        <div className="space-y-1.5">
-                            <Label className="flex items-center justify-between gap-2">
-                                Timeout (seconds)
-                                <EnforcementBadge field="healthCheckTimeout" />
-                            </Label>
-                            <Input
-                                type="number"
-                                min={1}
-                                value={healthCheckTimeout}
-                                onChange={(e) => {
-                                    setHealthCheckTimeout(e.target.value)
-                                }}
-                                placeholder="10"
-                            />
-                        </div>
-                        <div className="space-y-1.5">
-                            <Label className="flex items-center justify-between gap-2">
-                                Retries
-                                <EnforcementBadge field="healthCheckRetries" />
-                            </Label>
-                            <Input
-                                type="number"
-                                min={0}
-                                value={healthCheckRetries}
-                                onChange={(e) => {
-                                    setHealthCheckRetries(e.target.value)
-                                }}
-                                placeholder="3"
-                            />
-                        </div>
-                    </div>
-                </CardContent>
-            </Card>
-
-            {/* ── Retention ── */}
-            <Card className="border-border/60 bg-card/40 backdrop-blur-xl">
-                <CardHeader>
-                    <CardTitle className="flex items-center gap-2 text-sm">
-                        <CalendarClock className="text-muted-foreground size-4" />{' '}
-                        Deployment retention
-                    </CardTitle>
-                    <CardDescription className="text-xs">
-                        Deployments to keep and auto-cleanup.
-                    </CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-4">
-                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-                        <div className="space-y-1.5">
-                            <Label>Max successful deployments</Label>
-                            <AutocompleteField
-                                value={maxDeployments}
-                                onChange={setMaxDeployments}
-                                options={['1', '3', '5', '10', '20', '50']}
-                                placeholder="Not set"
-                            />
-                        </div>
-                        <div className="flex items-center justify-between rounded-lg border p-3">
-                            <div>
-                                <p className="text-sm font-medium">
-                                    Keep artifacts
-                                </p>
+                {/* ── Health check ── */}
+                <Card className="border-border/60 bg-card/40 backdrop-blur-xl">
+                    <CardHeader>
+                        <CardTitle className="flex items-center gap-2 text-sm">
+                            <HeartPulse className="text-muted-foreground size-4" />{' '}
+                            Health check
+                        </CardTitle>
+                        <CardDescription className="text-xs">
+                            Path and probe timings stored on the service. The
+                            deployment page reports the probe URL the run
+                            recorded, not these values.
+                        </CardDescription>
+                    </CardHeader>
+                    <CardContent className="space-y-4">
+                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                            <div className="space-y-1.5">
+                                <Label className="flex items-center justify-between gap-2">
+                                    Path
+                                    <EnforcementBadge field="healthCheckPath" />
+                                </Label>
+                                <Input
+                                    value={healthCheckPath}
+                                    onChange={(e) => {
+                                        setHealthCheckPath(e.target.value)
+                                    }}
+                                    placeholder="/health"
+                                />
                                 <p className="text-muted-foreground text-xs">
-                                    Keep Docker images + build artifacts.
+                                    Relative to the container port.
                                 </p>
                             </div>
-                            <Switch
-                                checked={keepArtifacts}
-                                onCheckedChange={setKeepArtifacts}
-                            />
-                        </div>
-                        <div className="flex items-center justify-between rounded-lg border p-3">
-                            <div>
-                                <p className="text-sm font-medium">
-                                    Auto cleanup
-                                </p>
-                                <p className="text-muted-foreground text-xs">
-                                    Automatically clean old deployments.
-                                </p>
+                            <div className="space-y-1.5">
+                                <Label className="flex items-center justify-between gap-2">
+                                    Interval (seconds)
+                                    <EnforcementBadge field="healthCheckInterval" />
+                                </Label>
+                                <Input
+                                    type="number"
+                                    min={1}
+                                    value={healthCheckInterval}
+                                    onChange={(e) => {
+                                        setHealthCheckInterval(e.target.value)
+                                    }}
+                                    placeholder="30"
+                                />
                             </div>
-                            <Switch
-                                checked={autoCleanup}
-                                onCheckedChange={setAutoCleanup}
-                            />
+                            <div className="space-y-1.5">
+                                <Label className="flex items-center justify-between gap-2">
+                                    Timeout (seconds)
+                                    <EnforcementBadge field="healthCheckTimeout" />
+                                </Label>
+                                <Input
+                                    type="number"
+                                    min={1}
+                                    value={healthCheckTimeout}
+                                    onChange={(e) => {
+                                        setHealthCheckTimeout(e.target.value)
+                                    }}
+                                    placeholder="10"
+                                />
+                            </div>
+                            <div className="space-y-1.5">
+                                <Label className="flex items-center justify-between gap-2">
+                                    Retries
+                                    <EnforcementBadge field="healthCheckRetries" />
+                                </Label>
+                                <Input
+                                    type="number"
+                                    min={0}
+                                    value={healthCheckRetries}
+                                    onChange={(e) => {
+                                        setHealthCheckRetries(e.target.value)
+                                    }}
+                                    placeholder="3"
+                                />
+                            </div>
                         </div>
-                    </div>
-                </CardContent>
-            </Card>
+                    </CardContent>
+                </Card>
+
+                {/* ── Retention ── */}
+                <Card className="border-border/60 bg-card/40 backdrop-blur-xl">
+                    <CardHeader>
+                        <CardTitle className="flex items-center gap-2 text-sm">
+                            <CalendarClock className="text-muted-foreground size-4" />{' '}
+                            Deployment retention
+                        </CardTitle>
+                        <CardDescription className="text-xs">
+                            Deployments to keep and auto-cleanup.
+                        </CardDescription>
+                    </CardHeader>
+                    <CardContent className="space-y-4">
+                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                            <div className="space-y-1.5">
+                                <Label>Max successful deployments</Label>
+                                <AutocompleteField
+                                    value={maxDeployments}
+                                    onChange={setMaxDeployments}
+                                    options={['1', '3', '5', '10', '20', '50']}
+                                    placeholder="Not set"
+                                />
+                            </div>
+                            <div className="flex items-center justify-between rounded-lg border p-3">
+                                <div>
+                                    <p className="text-sm font-medium">
+                                        Keep artifacts
+                                    </p>
+                                    <p className="text-muted-foreground text-xs">
+                                        Keep Docker images + build artifacts.
+                                    </p>
+                                </div>
+                                <Switch
+                                    checked={keepArtifacts}
+                                    onCheckedChange={setKeepArtifacts}
+                                />
+                            </div>
+                            <div className="flex items-center justify-between rounded-lg border p-3">
+                                <div>
+                                    <p className="text-sm font-medium">
+                                        Auto cleanup
+                                    </p>
+                                    <p className="text-muted-foreground text-xs">
+                                        Automatically clean old deployments.
+                                    </p>
+                                </div>
+                                <Switch
+                                    checked={autoCleanup}
+                                    onCheckedChange={setAutoCleanup}
+                                />
+                            </div>
+                        </div>
+                    </CardContent>
+                </Card>
             </fieldset>
 
             <div className="bg-background/80 supports-[backdrop-filter]:bg-background/60 sticky bottom-4 z-10 flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3 backdrop-blur">

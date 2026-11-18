@@ -49,7 +49,8 @@ const memoryBinder = () => {
 const run = <A, E>(
     effect: Effect.Effect<A, E, RelayMetrics>,
     metrics: RelayMetrics['Service']
-) => Effect.runPromise(effect.pipe(Effect.provideService(RelayMetrics, metrics)))
+) =>
+    Effect.runPromise(effect.pipe(Effect.provideService(RelayMetrics, metrics)))
 
 describe('RelayForwarder (NET-073)', () => {
     it('binds the derived port on the overlay address and forwards each client to the target', async () => {

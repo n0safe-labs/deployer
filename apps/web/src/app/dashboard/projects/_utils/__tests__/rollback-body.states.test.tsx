@@ -19,7 +19,6 @@ import {
 
 import { ProjectDeploymentsView } from '../../[projectId]/deployments/deployments-view'
 
-
 const NEW_ID = '0190d000-0000-7000-8000-0000000000f1'
 const OLD_ID = '0190d000-0000-7000-8000-0000000000f0'
 

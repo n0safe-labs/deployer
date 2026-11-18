@@ -37,7 +37,6 @@ export {
     createListConfig,
     createFilterConfig,
     type BuilderFilterField,
-    type ListQuerySpec,
 } from '@deployer/orpc-utils/operations/zod/list-builder'
 
 // Re-export query config factories (pagination + sorting) used by list/search ops.

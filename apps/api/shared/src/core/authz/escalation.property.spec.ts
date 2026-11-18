@@ -201,7 +201,7 @@ describe('P-ESC: the platform rank rule agrees with capability containment (SEC-
 
             const actor = held(actorRole)
             const outside = [...held(grantedRole)].filter(
-                (permission) => !actor.has(permission as Permission)
+                (permission) => !actor.has(permission)
             )
             if (outside.length > 0) {
                 violations.push(
@@ -262,7 +262,7 @@ describe('P-ESC: the platform rank rule agrees with capability containment (SEC-
                 if (!weakened(actorRole, grantedRole)) return false
                 const actor = held(actorRole)
                 return [...held(grantedRole)].some(
-                    (permission) => !actor.has(permission as Permission)
+                    (permission) => !actor.has(permission)
                 )
             })
         )

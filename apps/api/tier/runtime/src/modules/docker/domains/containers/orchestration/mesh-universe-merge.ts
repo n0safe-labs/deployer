@@ -679,10 +679,7 @@ export function resolveComparableValue(
 
 /** The keyset options a container list pages with, over the same sort the list was sorted by. */
 export function containerKeyset(
-    input: Pick<
-        DockerContainerListInput,
-        'sortBy' | 'sortDirection' | 'cursor'
-    >
+    input: Pick<DockerContainerListInput, 'sortBy' | 'sortDirection' | 'cursor'>
 ): KeysetPageOptions<DockerContainer> {
     return keysetPageOptions<DockerContainer>(
         input,

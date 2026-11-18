@@ -26,7 +26,7 @@ import {
 
 import type { EnvironmentVariableEntry } from '@deployer/project-contracts'
 
-type Row = {
+interface Row {
     /** Stable React key; the variable key itself may be edited. */
     id: number
     key: string
@@ -118,9 +118,9 @@ export function EnvironmentVariablesCard({
                 </CardTitle>
                 <CardDescription className="text-xs">
                     Values set here apply to this environment only. Precedence:
-                    project default → dependency link → <strong>this
-                    environment</strong> → service → preview. Secrets are
-                    write-only: the API never returns their value.
+                    project default → dependency link →{' '}
+                    <strong>this environment</strong> → service → preview.
+                    Secrets are write-only: the API never returns their value.
                 </CardDescription>
             </CardHeader>
             <CardContent className="space-y-3">
@@ -134,7 +134,10 @@ export function EnvironmentVariablesCard({
                     {rows.map((row) => {
                         const isRevealed = revealed.has(row.id)
                         return (
-                            <div key={row.id} className="flex items-center gap-1.5">
+                            <div
+                                key={row.id}
+                                className="flex items-center gap-1.5"
+                            >
                                 <Input
                                     value={row.key}
                                     onChange={(event) => {
@@ -150,7 +153,9 @@ export function EnvironmentVariablesCard({
                                 <Button
                                     type="button"
                                     size="sm"
-                                    variant={row.isSecret ? 'default' : 'outline'}
+                                    variant={
+                                        row.isSecret ? 'default' : 'outline'
+                                    }
                                     className="h-8 shrink-0 text-xs"
                                     onClick={() => {
                                         updateRow(row.id, {
@@ -190,13 +195,16 @@ export function EnvironmentVariablesCard({
                                     onClick={() => {
                                         setRevealed((current) => {
                                             const nextSet = new Set(current)
-                                            if (isRevealed) nextSet.delete(row.id)
+                                            if (isRevealed)
+                                                nextSet.delete(row.id)
                                             else nextSet.add(row.id)
                                             return nextSet
                                         })
                                     }}
                                     aria-label={
-                                        isRevealed ? 'Hide value' : 'Reveal value'
+                                        isRevealed
+                                            ? 'Hide value'
+                                            : 'Reveal value'
                                     }
                                 >
                                     {isRevealed ? (

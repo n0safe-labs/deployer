@@ -34,7 +34,7 @@ describe('peerInfoRouter', () => {
         const client = clientOf({
             service: 'project',
             replicaId: 'project-host-a',
-            keys: async () => held,
+            keys: () => Promise.resolve(held),
             env: { NODE_AGENT_SOCKET: '/nowhere/agent.sock' },
         })
 

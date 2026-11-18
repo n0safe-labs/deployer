@@ -12,8 +12,8 @@ describe('ContextFilterLogger', () => {
     })
 
     afterEach(() => {
-        delete process.env[FILTER_ENV]
-        delete process.env[FALLBACK_ENV]
+        Reflect.deleteProperty(process.env, FILTER_ENV)
+        Reflect.deleteProperty(process.env, FALLBACK_ENV)
         vi.restoreAllMocks()
     })
 

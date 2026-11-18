@@ -35,35 +35,35 @@ Both are expected and intentionally different.
 
 ## High-value package examples
 
-| Import name                     | Physical path                  |
-| ------------------------------- | ------------------------------ |
-| `@deployer/shared`              | `apps/api/shared`              |
-| `@deployer/bff-contracts`       | `packages/contracts/bff`       |
-| `@deployer/contracts-entities`  | `packages/contracts/entities`  |
-| `@deployer/contracts-common`    | `packages/contracts/common`    |
-| `@deployer/auth`                | `packages/auth`                |
-| `@deployer/orpc-utils`          | `packages/transport/orpc`      |
-| `@deployer/declarative-routing` | `packages/routing/declarative` |
-| `@deployer/env`                 | `packages/config/env`          |
-| `@deployer/ui`                  | `packages/ui`                  |
-| `@deployer/environment`         | `packages/environment`         |
-| `@deployer/database`            | `packages/database`            |
-| `@deployer/docker`              | `packages/docker`              |
-| `@deployer/node-state`          | `packages/node-state`          |
-| `@deployer/swarm`               | `packages/swarm`               |
-| `@deployer/events`              | `packages/events`              |
-| `@deployer/supervision`         | `packages/supervision`         |
+| Import name                      | Physical path                   |
+| -------------------------------- | ------------------------------- |
+| `@deployer/shared`               | `apps/api/shared`               |
+| `@deployer/bff-contracts`        | `packages/contracts/bff`        |
+| `@deployer/contracts-entities`   | `packages/contracts/entities`   |
+| `@deployer/contracts-common`     | `packages/contracts/common`     |
+| `@deployer/auth`                 | `packages/auth`                 |
+| `@deployer/orpc-utils`           | `packages/transport/orpc`       |
+| `@deployer/declarative-routing`  | `packages/routing/declarative`  |
+| `@deployer/env`                  | `packages/config/env`           |
+| `@deployer/ui`                   | `packages/ui`                   |
+| `@deployer/environment`          | `packages/environment`          |
+| `@deployer/database`             | `packages/database`             |
+| `@deployer/docker`               | `packages/docker`               |
+| `@deployer/node-state`           | `packages/node-state`           |
+| `@deployer/swarm`                | `packages/swarm`                |
+| `@deployer/events`               | `packages/events`               |
+| `@deployer/supervision`          | `packages/supervision`          |
 | `@deployer/platform-supervisors` | `packages/platform-supervisors` |
-| `@deployer/service-client`      | `packages/service-client`      |
-| `@deployer/system-metrics`      | `packages/system-metrics`      |
-| `@deployer/rate-limit`          | `packages/rate-limit`          |
-| `@deployer/effect-orpc`         | `packages/effect/orpc`         |
-| `@deployer/mesh-client`         | `packages/mesh/client`         |
-| `@deployer/mesh-server`         | `packages/mesh/server`         |
-| `@deployer/mesh-service`        | `packages/mesh/service`        |
-| `@deployer/nest-effect`         | `packages/nest/effect`         |
-| `@deployer/nest-mesh`           | `packages/nest/mesh`           |
-| `@deployer/nest-schema`         | `packages/nest/schema`         |
+| `@deployer/service-client`       | `packages/service-client`       |
+| `@deployer/system-metrics`       | `packages/system-metrics`       |
+| `@deployer/rate-limit`           | `packages/rate-limit`           |
+| `@deployer/effect-orpc`          | `packages/effect/orpc`          |
+| `@deployer/mesh-client`          | `packages/mesh/client`          |
+| `@deployer/mesh-server`          | `packages/mesh/server`          |
+| `@deployer/mesh-service`         | `packages/mesh/service`         |
+| `@deployer/nest-effect`          | `packages/nest/effect`          |
+| `@deployer/nest-mesh`            | `packages/nest/mesh`            |
+| `@deployer/nest-schema`          | `packages/nest/schema`          |
 
 Each service's contract package follows the same rule: `@deployer/<service>-contracts`
 lives in `packages/contracts/<service>`, and a service imports only its own.
@@ -77,17 +77,17 @@ what makes it reusable:
 
 **The package owns the MECHANISM. The app owns the POLICY.**
 
-| Package                      | Ships                                                                                | The app supplies                                              |
-| ---------------------------- | ------------------------------------------------------------------------------------ | ------------------------------------------------------------- |
-| `@deployer/environment`      | the validated environment (Effect)                                                   | —                                                             |
-| `@deployer/nest-schema`      | drizzle table definitions + the codec registry                                       | the encryption/sealing keys (via `configureSchemaCodecs`)     |
-| `@deployer/database`         | `DatabaseHandle` over a Postgres pool                                                | the pool and its lifecycle                                    |
-| `@deployer/docker`           | the engine client, container lifecycle, provisioning, scanning, swarm-spec mapping   | connection + scanner + Postgres-identity CONFIG as data       |
-| `@deployer/node-state`       | node/cluster repositories + node labels                                              | —                                                             |
-| `@deployer/swarm`            | bootstrap, join, placement, election, fleet membership                               | the topology it joins                                         |
-| `@deployer/events`           | event contracts, the journal, storage                                                | —                                                             |
-| `@deployer/supervision`      | supervisor base classes, orchestration schemas, the event bus                        | each supervisor's `buildSwarmSpec()`                          |
-| `@deployer/nest-effect`      | `procedure`, `effectMiddleware`, `createModuleContext`, `serviceLifecycle`           | the module metadata                                           |
+| Package                 | Ships                                                                              | The app supplies                                          |
+| ----------------------- | ---------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| `@deployer/environment` | the validated environment (Effect)                                                 | —                                                         |
+| `@deployer/nest-schema` | drizzle table definitions + the codec registry                                     | the encryption/sealing keys (via `configureSchemaCodecs`) |
+| `@deployer/database`    | `DatabaseHandle` over a Postgres pool                                              | the pool and its lifecycle                                |
+| `@deployer/docker`      | the engine client, container lifecycle, provisioning, scanning, swarm-spec mapping | connection + scanner + Postgres-identity CONFIG as data   |
+| `@deployer/node-state`  | node/cluster repositories + node labels                                            | —                                                         |
+| `@deployer/swarm`       | bootstrap, join, placement, election, fleet membership                             | the topology it joins                                     |
+| `@deployer/events`      | event contracts, the journal, storage                                              | —                                                         |
+| `@deployer/supervision` | supervisor base classes, orchestration schemas, the event bus                      | each supervisor's `buildSwarmSpec()`                      |
+| `@deployer/nest-effect` | `procedure`, `effectMiddleware`, `createModuleContext`, `serviceLifecycle`         | the module metadata                                       |
 
 Two consequences worth knowing before you add code:
 

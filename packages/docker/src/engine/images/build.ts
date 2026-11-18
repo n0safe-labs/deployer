@@ -20,7 +20,18 @@ import type Docker from 'dockerode'
 export type BuildImageOptions = {
     /** Default `Dockerfile`. */
     readonly dockerfileName?: string
+    /**
+     * Build-time variables (`ARG`). They are visible in the image history by design, so a secret
+     * must never travel here — use `secrets` instead.
+     */
     readonly buildArgs?: Record<string, string>
+    /**
+     * BuildKit secrets, name → value, consumed by `RUN --mount=type=secret,id=<name>`. They are
+     * sent as the Engine's `secrets` parameter (which is what `docker build --secret` does), so a
+     * value never becomes a layer, a build arg or a progress line. Presence of a secret switches
+     * the request to the BuildKit builder (`version=2`).
+     */
+    readonly secrets?: Readonly<Record<string, string>>
     readonly onProgressLine?: (line: string) => void
     /**
      * Credentials for the build's base-image pulls, sent as the engine's `X-Registry-Config`. A
@@ -31,8 +42,19 @@ export type BuildImageOptions = {
      * Images whose layers seed the build cache, in priority order (the Engine API's `cachefrom`).
      * Reusing the service's previous image tag is what makes a redeploy of a small change rebuild
      * only the changed layers instead of all of them.
+     *
+     * A BuildKit exporter descriptor also fits here (`type=registry,ref=…`), which is how a cache
+     * written by another node or by an earlier run of a pruned image is imported.
      */
     readonly cacheFrom?: readonly string[]
+    /**
+     * BuildKit cache export targets (the Engine API's `cacheto`), e.g.
+     * `type=registry,ref=registry.example/deployer/<service>:buildcache-main,mode=max`.
+     *
+     * Without one the cache lives only in this daemon's local store: a new node rebuilds every
+     * layer, and pruning the image throws the cache away with it.
+     */
+    readonly cacheTo?: readonly string[]
 }
 
 export type BuildComposeOptions = {
@@ -65,6 +87,31 @@ const exists = (file: string) =>
         () => true,
         () => false
     )
+
+/**
+ * The Engine's `secrets` parameter: a JSON map of secret id → base64 content, matching the
+ * daemon's `map[string][]byte`. `null` when there is nothing to mount.
+ */
+export function encodeBuildSecrets(
+    secrets: Readonly<Record<string, string>> | undefined
+): string | null {
+    if (!secrets) return null
+    const entries = Object.entries(secrets)
+    if (entries.length === 0) return null
+    return JSON.stringify(
+        Object.fromEntries(
+            entries.map(([id, value]) => [
+                id,
+                Buffer.from(value, 'utf8').toString('base64'),
+            ])
+        )
+    )
+}
+
+/** `secrets` is a real Engine API field that dockerode forwards verbatim; its typings predate it. */
+type EngineBuildOptions = Docker.ImageBuildOptions & {
+    readonly secrets?: string
+}
 
 /** Runs the docker CLI without a shell; resolves with its stderr, rejects when it exits non-zero. */
 function runDockerCli(
@@ -125,23 +172,35 @@ class BuildImpl implements BuildShape {
                 )
             }
             yield* engineCall(`build image ${imageTag}`, async (signal) => {
+                const secrets = encodeBuildSecrets(options.secrets)
+                const engineOptions: EngineBuildOptions = {
+                    t: imageTag,
+                    dockerfile: dockerfileName,
+                    ...(options.buildArgs
+                        ? { buildargs: options.buildArgs }
+                        : {}),
+                    ...(options.cacheFrom && options.cacheFrom.length > 0
+                        ? { cachefrom: JSON.stringify(options.cacheFrom) }
+                        : {}),
+                    // Registry-backed cache: a peer node (or a pruned local image) seeds the next
+                    // build from the exporter, so the cache is not tied to this daemon's disk.
+                    ...(options.cacheTo && options.cacheTo.length > 0
+                        ? { cacheto: JSON.stringify(options.cacheTo) }
+                        : {}),
+                    ...(options.registryConfig &&
+                    Object.keys(options.registryConfig).length > 0
+                        ? { registryconfig: options.registryConfig }
+                        : {}),
+                    // Secret mounts need BuildKit, so the builder version is stated only when
+                    // one is used: every other build keeps the engine's default.
+                    ...(secrets !== null
+                        ? { secrets, version: '2' as const }
+                        : {}),
+                    abortSignal: signal,
+                }
                 const stream = await client.buildImage(
                     { context: sourcePath, src: ['.'] },
-                    {
-                        t: imageTag,
-                        dockerfile: dockerfileName,
-                        ...(options.buildArgs
-                            ? { buildargs: options.buildArgs }
-                            : {}),
-                        ...(options.cacheFrom && options.cacheFrom.length > 0
-                            ? { cachefrom: JSON.stringify(options.cacheFrom) }
-                            : {}),
-                        ...(options.registryConfig &&
-                        Object.keys(options.registryConfig).length > 0
-                            ? { registryconfig: options.registryConfig }
-                            : {}),
-                        abortSignal: signal,
-                    }
+                    engineOptions
                 )
                 await followProgress(client, stream, options.onProgressLine)
             })

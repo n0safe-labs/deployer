@@ -67,8 +67,8 @@ function resolveEnrichment(
     const environment = resolveEnvironment(labels, name)
 
     const isManagedByDeployment = !!(
-        deploymentId ||
-        serviceIdLabel ||
+        deploymentId ??
+        serviceIdLabel ??
         projectIdLabel
     )
 

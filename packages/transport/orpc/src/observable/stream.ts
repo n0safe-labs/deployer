@@ -1,5 +1,5 @@
-import { Stream } from 'effect'
 import { eventIterator } from '@orpc/contract'
+import { Stream } from 'effect'
 
 import type { Schema } from '@orpc/contract'
 

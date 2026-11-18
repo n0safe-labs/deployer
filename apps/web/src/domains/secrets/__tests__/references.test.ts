@@ -20,9 +20,9 @@ describe('referenceOf', () => {
         expect(referenceOf(service('s-1', 'api'))).toBe('default')
         expect(referenceOf(service('s-1', 'api', null))).toBe('default')
         expect(referenceOf(service('s-1', 'api', '  '))).toBe('default')
-        expect(referenceOf(service('s-1', 'api', 'secret://github/token'))).toBe(
-            'secret://github/token'
-        )
+        expect(
+            referenceOf(service('s-1', 'api', 'secret://github/token'))
+        ).toBe('secret://github/token')
     })
 })
 

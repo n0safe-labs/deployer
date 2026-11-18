@@ -15,14 +15,14 @@ process cannot derive because the state does not exist yet:
 
 Everything else is NOT an environment variable:
 
-| Value | Owner |
-| --- | --- |
-| Database URL, platform/auth secrets, node identity | `node_config` (local SQLite), written by setup |
-| Mesh/cluster tuning (sync cadence, trust thresholds, quorum, heartbeats) | `node_mesh_config` (local SQLite) |
-| GitHub OAuth / webhook / mail relay credentials | `app_config` (global Postgres) |
-| Service URLs, Redis URL, trusted origins, WebAuthn relying party | derived from the public identity + service catalog |
-| Pool sizes, worker/scanner concurrency, timeouts | constants where the work happens |
-| Container images | release artifacts (compose builds them, setup passes the tags on) |
+| Value                                                                    | Owner                                                             |
+| ------------------------------------------------------------------------ | ----------------------------------------------------------------- |
+| Database URL, platform/auth secrets, node identity                       | `node_config` (local SQLite), written by setup                    |
+| Mesh/cluster tuning (sync cadence, trust thresholds, quorum, heartbeats) | `node_mesh_config` (local SQLite)                                 |
+| GitHub OAuth / webhook / mail relay credentials                          | `app_config` (global Postgres)                                    |
+| Service URLs, Redis URL, trusted origins, WebAuthn relying party         | derived from the public identity + service catalog                |
+| Pool sizes, worker/scanner concurrency, timeouts                         | constants where the work happens                                  |
+| Container images                                                         | release artifacts (compose builds them, setup passes the tags on) |
 
 The rule of thumb: if changing the value changes BEHAVIOR a restart could
 recompute, it does not belong in env.
@@ -75,6 +75,7 @@ const env = validateDocEnv(process.env)
 ### `apiEnvSchema` (NestJS API)
 
 Bootstrap:
+
 - `SETUP_DATABASE_URL` (optional): first-boot database URL, persisted to `node_config`.
 - `SETUP_AUTO` (default: false): whether the first boot may configure the database unattended.
 - `ADMIN_BOOTSTRAP`, `DEFAULT_ADMIN_EMAIL`, `DEFAULT_ADMIN_PASSWORD`: first-admin bootstrap.
@@ -85,9 +86,11 @@ Bootstrap:
 - `MESH_NODE_ID`, `MESH_BOOTSTRAP_PEERS`, `GITHUB_*`, `MAIL_WEBHOOK_URL`, `AUTH_SECRET`: pre-DB bootstrap secrets.
 
 Development:
+
 - `NODE_ENV`, `DEV_AUTH_KEY`, `ENABLE_MASTER_TOKEN`, `DISABLE_AUTO_SCAN`, `AUTHZ_MODE`, `APP_DEBUG_CONTEXT_FILTER`.
 
 Removed from env (and why):
+
 - `TRUSTED_ORIGINS`, `PASSKEY_RPID`, `PASSKEY_ORIGIN` — derived from `AUTH_BASE_DOMAIN` and the app URLs.
 - `DEPLOYER_REDIS_URL` — derived from the managed/supervised Redis config.
 - `GLOBAL_DB_POOL_*`, `SWARM_*`, `MESH_*` tuning, `DEPLOYMENT_WORKER_CONCURRENCY`, `SCANNER_*`, `APP_DOCKER_IMAGE_SCAN_*` — constants.

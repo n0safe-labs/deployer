@@ -197,7 +197,8 @@ export function DashboardOverviewView() {
     )
 
     const failedRollouts = useMemo(
-        () => latestPerService(allDeployments).filter((d) => isFailed(d.status)),
+        () =>
+            latestPerService(allDeployments).filter((d) => isFailed(d.status)),
         [allDeployments]
     )
 

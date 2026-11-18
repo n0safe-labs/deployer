@@ -7,11 +7,7 @@
  * data.
  */
 export type NodeEngineState =
-    | 'active'
-    | 'drained'
-    | 'paused'
-    | 'down'
-    | 'unknown'
+    'active' | 'drained' | 'paused' | 'down' | 'unknown'
 
 export interface EngineNodeFacts {
     state?: 'active' | 'down'

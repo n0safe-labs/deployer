@@ -36,15 +36,21 @@ describe('runtime authz declarations', () => {
             [...audited].map(([name, audit]) => [name, audit.declared.length])
         ).toEqual([
             ['database', 13],
-            ['deployment', 55],
+            ['deployment', 57],
             ['docker', 35],
             ['dockerSwarmData', 6],
         ])
     })
 
-    it('gates nothing public', () => {
-        expect(
-            [...audited.values()].flatMap((audit) => audit.publicSurface)
-        ).toEqual([])
+    it('keeps exactly one public route: the deploy hook, whose token is its gate', () => {
+        const publicSurface = [...audited.values()].flatMap(
+            (audit) => audit.publicSurface
+        )
+        expect(publicSurface.map((entry) => entry.path)).toEqual([
+            'deployment.deployHook',
+        ])
+        for (const entry of publicSurface) {
+            expect(entry.reason.trim()).not.toBe('')
+        }
     })
 })

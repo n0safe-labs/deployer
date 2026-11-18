@@ -35,7 +35,9 @@ export class DockerRuntimeMeshRelayService {
      * stream can then be BUILT from, instead of a Subject being converted back into a
      * stream by the consumer that needs one.
      */
-    private readonly pushed = Effect.runSync(PubSub.unbounded<DockerRuntimeEvent>())
+    private readonly pushed = Effect.runSync(
+        PubSub.unbounded<DockerRuntimeEvent>()
+    )
 
     /**
      * This node's events: the engine's, merged with the hand-announced ones.

@@ -262,4 +262,3 @@ export function NodeDetailView() {
         </div>
     )
 }
-

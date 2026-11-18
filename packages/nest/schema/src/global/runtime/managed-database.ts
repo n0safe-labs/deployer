@@ -11,7 +11,10 @@ import {
     uuid,
 } from 'drizzle-orm/pg-core'
 
-import { projects, services } from '@deployer/nest-schema/global/project/deployment'
+import {
+    projects,
+    services,
+} from '@deployer/nest-schema/global/project/deployment'
 
 import { encryptedText } from '../../codecs/codec-registry'
 

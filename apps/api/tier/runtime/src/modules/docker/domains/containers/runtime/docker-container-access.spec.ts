@@ -59,7 +59,7 @@ describe('DockerContainerAccess', () => {
     it('reads a file from the node that owns the container when this one does not', async () => {
         const snapshot = { content: 'remote' }
         const mesh = {
-            readContainerFileSnapshotAcrossInstances: vi.fn(async () => ({
+            readContainerFileSnapshotAcrossInstances: vi.fn(() => ({
                 responses: [{ snapshot }],
             })),
         }
@@ -82,7 +82,7 @@ describe('DockerContainerAccess', () => {
 
     it('reports the local error when no node has the container', async () => {
         const mesh = {
-            deleteContainerPathAcrossInstances: vi.fn(async () => ({
+            deleteContainerPathAcrossInstances: vi.fn(() => ({
                 responses: [],
             })),
         }
@@ -100,7 +100,7 @@ describe('DockerContainerAccess', () => {
     it('forwards terminal input to the owning node when the session is not here', async () => {
         const ack = { ok: true }
         const mesh = {
-            sendContainerTerminalInputAcrossInstances: vi.fn(async () => ({
+            sendContainerTerminalInputAcrossInstances: vi.fn(() => ({
                 responses: [{ ack }],
             })),
         }
@@ -121,7 +121,7 @@ describe('DockerContainerAccess', () => {
 
     it('treats closing a session nobody has as a success', async () => {
         const mesh = {
-            closeContainerTerminalSessionAcrossInstances: vi.fn(async () => ({
+            closeContainerTerminalSessionAcrossInstances: vi.fn(() => ({
                 responses: [],
             })),
         }

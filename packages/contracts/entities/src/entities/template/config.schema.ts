@@ -119,10 +119,7 @@ export const appTemplateConfigSchema = z.object({
      * The plaintext is created once at install and written to the service env.
      */
     generatedSecrets: z
-        .record(
-            z.string(),
-            z.enum(['password', 'hex32', 'uuid'])
-        )
+        .record(z.string(), z.enum(['password', 'hex32', 'uuid']))
         .default({}),
     mounts: z
         .array(

@@ -7,9 +7,14 @@ import type {
     ManagedDatabaseCreateInput,
 } from '@deployer/contracts-entities'
 import { MANAGED_DATABASE_DEFAULTS } from '@deployer/contracts-entities'
+import type { DatabaseListInput } from '@deployer/runtime-contracts'
 import { DockerEngine } from '@deployer/docker'
 
-import { RuntimeConflict, RuntimeInvalid, RuntimeNotFound } from '../../../core/runtime.errors'
+import {
+    RuntimeConflict,
+    RuntimeInvalid,
+    RuntimeNotFound,
+} from '../../../core/runtime.errors'
 import {
     MANAGED_DATABASE_OVERLAY,
     buildManagedDatabaseSpec,
@@ -18,7 +23,6 @@ import {
     managedDatabaseVolumeName,
 } from '../managed-database.rules'
 import { ManagedDatabaseStore } from '../repositories/managed-database.repository'
-
 
 export type ManagedDatabaseServiceShape = ManagedDatabaseServiceImpl
 
@@ -48,16 +52,7 @@ function activePublicPort(
  * written once at create and only ever returned by `connectionString`.
  */
 export class ManagedDatabaseServiceImpl {
-    list(input: {
-        limit?: number
-        offset?: number
-        filter?: {
-            projectId?: string
-            engine?: ManagedDatabase['engine']
-            status?: ManagedDatabase['status']
-            name?: string
-        }
-    }) {
+    list(input: DatabaseListInput) {
         return Effect.gen(function* () {
             const store = yield* ManagedDatabaseStore
             return yield* store.list(input)
@@ -162,21 +157,19 @@ export class ManagedDatabaseServiceImpl {
 
             return yield* provision.pipe(
                 Effect.catch((cause) =>
-                    store
-                        .updateStatus(created.id, 'failed')
-                        .pipe(
-                            Effect.andThen(
-                                Effect.fail(
-                                    new RuntimeInvalid({
-                                        reason: `The database service was not scheduled: ${
-                                            cause instanceof Error
-                                                ? cause.message
-                                                : String(cause)
-                                        }`,
-                                    })
-                                )
+                    store.updateStatus(created.id, 'failed').pipe(
+                        Effect.andThen(
+                            Effect.fail(
+                                new RuntimeInvalid({
+                                    reason: `The database service was not scheduled: ${
+                                        cause instanceof Error
+                                            ? cause.message
+                                            : String(cause)
+                                    }`,
+                                })
                             )
                         )
+                    )
                 ),
                 Effect.andThen(store.updateStatus(created.id, 'running'))
             )
@@ -216,22 +209,20 @@ export class ManagedDatabaseServiceImpl {
                 )
             const port = activePublicPort(row)
             const name = managedDatabaseServiceName(row.projectId, row.name)
-            yield* docker.swarmServices
-                .scale(name, replicas)
-                .pipe(
-                    Effect.mapError(
-                        (cause) =>
-                            new RuntimeInvalid({
-                                reason: `The database service could not be ${
-                                    replicas === 0 ? 'stopped' : 'started'
-                                }: ${
-                                    cause instanceof Error
-                                        ? cause.message
-                                        : String(cause)
-                                }`,
-                            })
-                    )
+            yield* docker.swarmServices.scale(name, replicas).pipe(
+                Effect.mapError(
+                    (cause) =>
+                        new RuntimeInvalid({
+                            reason: `The database service could not be ${
+                                replicas === 0 ? 'stopped' : 'started'
+                            }: ${
+                                cause instanceof Error
+                                    ? cause.message
+                                    : String(cause)
+                            }`,
+                        })
                 )
+            )
             const updated = yield* store.updateStatus(id, status, {
                 port,
                 expiresAt: port === null ? null : row.publicPortExpiresAt,

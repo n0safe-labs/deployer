@@ -1,7 +1,7 @@
 'use client'
 
 import { Ban, Eye, ShieldCheck, UserX, RefreshCw } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { toast } from 'sonner'
 
 import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
@@ -36,7 +36,7 @@ import type { PlatformRole } from '@deployer/auth'
 import { PageHeader, PageErrorState } from '@/components/dashboard'
 import { useAdminActions } from '@/domains/admin/hooks'
 import { usePlatformRoles } from '@/domains/role/hooks'
-import { useUserList } from '@/domains/user/hooks'
+import { useUserDirectory } from '@/domains/bff/hooks'
 import { useCan } from '@/lib/access/permissions'
 import { isPlatformRole } from '@/lib/access/platform-role.rules'
 import { useSession } from '@/lib/auth'
@@ -124,43 +124,21 @@ function SettingsUsersPage() {
 
     const pageSize = 20
 
-    const listInput = useMemo(() => {
-        const filter =
-            search === ''
-                ? undefined
-                : {
-                      // The contract filters `name` and `email` but has no single "q" field; `_or` is the contract's
-                      // logical composition. Both fields are indexed free-text, so searching either is server-side.
-                      _or: [
-                          {
-                              name: {
-                                  operator: 'ilike' as const,
-                                  value: `%${search}%`,
-                              },
-                          },
-                          {
-                              email: {
-                                  operator: 'ilike' as const,
-                                  value: `%${search}%`,
-                              },
-                          },
-                      ],
-                  }
-        return {
-            query: {
-                limit: pageSize,
-                offset: page * pageSize,
-                ...(filter === undefined ? {} : { filter }),
-            },
-        }
-    }, [page, search])
-
     const {
         data: usersPage,
         isLoading,
         error: usersError,
         refetch,
-    } = useUserList(listInput, { enabled: canReadUsers })
+    } = useUserDirectory(
+        {
+            limit: pageSize,
+            offset: page * pageSize,
+            search,
+            role: roleFilter === 'all' ? undefined : roleFilter,
+            status: statusFilter,
+        },
+        { enabled: canReadUsers }
+    )
 
     const {
         banUserAsync,
@@ -275,15 +253,6 @@ function SettingsUsersPage() {
     const total = usersPage?.meta.total ?? 0
     const hasNextPage = page * pageSize + users.length < total
 
-    const filteredUsers = users.filter((user) => {
-        const matchesRole = roleFilter === 'all' || user.role === roleFilter
-        const matchesStatus =
-            statusFilter === 'all' ||
-            (statusFilter === 'active' ? !user.banned : user.banned)
-
-        return matchesRole && matchesStatus
-    })
-
     const surfaceCardClass = 'border-border/60 bg-card/40 backdrop-blur-xl'
 
     if (!canReadUsers) {
@@ -344,7 +313,7 @@ function SettingsUsersPage() {
                                 : `${String(total)} matching “${search}”`}
                         </Badge>
                         <Badge variant="outline">
-                            {filteredUsers.length} on this page
+                            {users.length} on this page
                         </Badge>
                     </>
                 }
@@ -452,10 +421,7 @@ function SettingsUsersPage() {
                                     value={statusFilter}
                                     onValueChange={(value) => {
                                         setStatusFilter(
-                                            value as
-                                                | 'all'
-                                                | 'active'
-                                                | 'banned'
+                                            value as 'all' | 'active' | 'banned'
                                         )
                                     }}
                                 >
@@ -496,21 +462,22 @@ function SettingsUsersPage() {
                             </TableRow>
                         </TableHeader>
                         <TableBody>
-                            {filteredUsers.length === 0 ? (
+                            {users.length === 0 ? (
                                 <TableRow>
                                     <TableCell
                                         colSpan={5}
                                         className="text-muted-foreground py-8 text-center"
                                     >
-                                        {users.length === 0
-                                            ? search === ''
-                                                ? 'No users yet.'
-                                                : `No users match “${search}”.`
-                                            : 'No users on this page match the role or status filter.'}
+                                        {search !== ''
+                                            ? `No users match “${search}”.`
+                                            : roleFilter === 'all' &&
+                                                statusFilter === 'all'
+                                              ? 'No users yet.'
+                                              : 'No users on this page match the role or status filter.'}
                                     </TableCell>
                                 </TableRow>
                             ) : (
-                                filteredUsers.map((user) => (
+                                users.map((user) => (
                                     <TableRow key={user.id}>
                                         <TableCell className="font-medium">
                                             {user.name}
@@ -539,7 +506,8 @@ function SettingsUsersPage() {
                                                 <SelectTrigger
                                                     className="w-36"
                                                     title={
-                                                        user.id === currentUserId
+                                                        user.id ===
+                                                        currentUserId
                                                             ? 'You cannot change your own role.'
                                                             : undefined
                                                     }

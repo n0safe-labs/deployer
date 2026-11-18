@@ -7,19 +7,22 @@
  *  1. Resolve the preview host from the service's PRIMARY domain mapping
  *     (e.g. `pr-123.example.com` where `example.com` is a provider-owned org
  *     domain). Fully data-driven — no `.local` placeholder, no env vars.
- *  2. If a DNS provider account covers the host's zone, create the DNS record
- *     (CNAME → tunnel hostname, or A → public IP) from the node network config.
- *  3. Add a temporary Traefik route for the preview host (stable mappings
+ *  2. Record the preview in `preview_environments` when a matching deployment
+ *     exists (the FK requires a deploymentId), in state `provisioning`.
+ *  3. Create the DNS record (CNAME → tunnel hostname, or A → public IP) when a
+ *     DNS provider account covers the host's zone.
+ *  4. Add a temporary Traefik route for the preview host (stable mappings
  *     untouched).
- *  4. Record the preview in `preview_environments` when a matching deployment
- *     exists (the FK requires a deploymentId).
+ *
+ * DEPLOY-107: the webhook QUEUES this work (bounded concurrency) instead of
+ * detaching an unobserved fiber, and each step is retried a bounded number of
+ * times. Whatever happens, the row settles to `ready` or `failed` with the
+ * reason, which is what the preview list reads.
  *
  * Cleanup deactivates the route, removes the DNS record, and marks the row
  * inactive.
- *
- * The DNS, route and row steps are best effort: one failing is logged and the others still run.
  */
-import { Context, Effect } from 'effect'
+import { Context, Effect, Schedule, Semaphore } from 'effect'
 
 import { isIP } from 'node:net'
 
@@ -46,6 +49,7 @@ import type {
 import {
     PreviewEnvironmentStore,
     type PreviewEnvironmentStoreShape,
+    type PreviewProvisioningStatus,
     type ProjectPreviewRow,
 } from '../repositories/preview-environment.repository'
 
@@ -101,6 +105,32 @@ type StoreRequirements =
 type TeardownRequirements =
     DeploymentTriggerGateway | RequirementsOf<DeploymentTriggerGatewayShape>
 
+/** Everything provisioning a preview reads, end to end. */
+type ProvisioningRequirements =
+    | RoutingRequirements
+    | AccessPointRequirements
+    | DnsRequirements
+    | StoreRequirements
+
+/** DEPLOY-108: whether the project's preview quota admits this preview, and why not. */
+export type PreviewAdmission = {
+    allowed: boolean
+    reason: string
+}
+
+/** DEPLOY-107: whether the provisioning job was queued, and why not. */
+export type PreviewEnqueueResult = {
+    accepted: boolean
+    reason: string
+}
+
+/** Admission plus the deployment and TTL the provisioning steps need, read once. */
+type PreviewPlan = {
+    admission: PreviewAdmission
+    deploymentId: string | null
+    ttlHours: number
+}
+
 /** Extend/destroy answer for the preview list endpoints. */
 export type PreviewMutationResult = {
     previewId: string
@@ -114,7 +144,7 @@ export type PreviewMutationResult = {
     alreadyGone: boolean
 }
 
-/** An expired preview as the TTL scheduler sees it. */
+/** An expired or orphaned preview as a sweep sees it. */
 export type ExpiredPreview = {
     id: string
     serviceId: string
@@ -131,12 +161,31 @@ const skipped = (): PreviewProvisionResult => ({
     recorded: false,
 })
 
+/**
+ * DEPLOY-107: how many previews may provision at once. A burst of PR webhooks
+ * queues behind this instead of stampeding DNS and Traefik.
+ */
+const PROVISION_CONCURRENCY = 4
+
+/** DEPLOY-107: a provisioning step gets three attempts before its failure lands on the row. */
+const retryProvisioningStep = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    effect.pipe(
+        Effect.retry({ schedule: Schedule.spaced('200 millis'), times: 2 })
+    )
+
 /** Tag and implementation together: the tag is the contract, `live` the one implementation. */
 export class PreviewProvisioningService extends Context.Service<
     PreviewProvisioningService,
     PreviewProvisioningServiceShape
 >()('fleet/PreviewProvisioningService') {
     static readonly live = class PreviewProvisioningServiceImpl implements PreviewProvisioningServiceShape {
+        /** The bounded provisioning queue; the module wires the default. */
+        private readonly slots: Semaphore.Semaphore
+
+        constructor(concurrency = PROVISION_CONCURRENCY) {
+            this.slots = Semaphore.makeUnsafe(concurrency)
+        }
+
         /** The preview host under the service's primary domain, or null when the service has no domain mapping. */
         private resolveHost(
             serviceId: string,
@@ -197,6 +246,20 @@ export class PreviewProvisioningService extends Context.Service<
                 if (!provider) return null
                 const zone = yield* dns.findZoneForHostname(provider, host)
                 if (!zone) return null
+                // Idempotent: a bounded retry after a partially-applied call must not
+                // leave a second record for the same host behind.
+                const existing: DnsProviderRecord[] = yield* dns.listRecords(
+                    provider,
+                    zone.zoneId
+                )
+                const found = existing.find((record) => record.name === host)
+                if (found !== undefined) {
+                    return {
+                        name: found.name,
+                        type: found.type,
+                        content: found.content,
+                    }
+                }
                 const target = yield* this.resolveDnsTarget()
                 if (!target) return null
                 const created = yield* dns.createRecord(provider, {
@@ -256,38 +319,43 @@ export class PreviewProvisioningService extends Context.Service<
         }
 
         /**
-         * Record the preview row when the pull request has a deployment to attach
-         * it to. The TTL comes from the project (`autoCleanupDays`) and the
-         * project's preview cap is enforced here: refreshing an existing preview
-         * is always allowed, creating a new one above the cap is skipped.
+         * DEPLOY-108: decide admission and read what provisioning needs, once.
+         *
+         * The project's `maxPreviewEnvironments` cap is checked BEFORE any route
+         * or DNS record exists: refreshing an existing preview is always
+         * allowed, a new one above the cap is refused, so the quota leaves
+         * nothing half-created behind. The TTL comes from the project's
+         * `autoCleanupDays`.
          */
-        private recordPreviewRow(
-            input: PreviewProvisionInput,
-            host: string
-        ): Effect.Effect<boolean, unknown, StoreRequirements> {
+        private assess(
+            input: PreviewProvisionInput
+        ): Effect.Effect<PreviewPlan, unknown, StoreRequirements> {
             return Effect.gen(function* () {
+                const store = yield* PreviewEnvironmentStore
+                const policy = yield* store.findPolicyForService(
+                    input.serviceId
+                )
                 if (input.prNumber == null) {
-                    return false
+                    return {
+                        admission: {
+                            allowed: true,
+                            reason: 'not_a_pull_request',
+                        },
+                        deploymentId: null,
+                        ttlHours: policy.ttlHours,
+                    } satisfies PreviewPlan
                 }
 
-                // Find a deployment for this service whose source config matches the PR. A preview
-                // RUN names its ROOT deployment: attach to that one, never to whichever service
-                // (a dependency of the run) deployed most recently.
-                const store = yield* PreviewEnvironmentStore
+                // A preview RUN names its ROOT deployment: attach to that one, never to
+                // whichever service (a dependency of the run) deployed most recently.
                 const latest =
                     input.deploymentId === undefined
                         ? yield* store.findLatestDeploymentByService(
                               input.serviceId
                           )
                         : null
-                const deploymentId = input.deploymentId ?? latest?.id
-                if (deploymentId === undefined) {
-                    return false
-                }
+                const deploymentId = input.deploymentId ?? latest?.id ?? null
 
-                const policy = yield* store.findPolicyForService(
-                    input.serviceId
-                )
                 const existing = yield* store.findActiveBySubdomain(
                     input.previewName
                 )
@@ -296,24 +364,61 @@ export class PreviewProvisioningService extends Context.Service<
                         input.serviceId
                     )
                     if (active >= policy.maxPreviews) {
-                        yield* Effect.logWarning(
-                            `Preview ${input.previewName} not recorded: ${String(active)} active previews already reach the project cap of ${String(policy.maxPreviews)}`
-                        )
-                        return false
+                        return {
+                            admission: {
+                                allowed: false,
+                                reason: 'preview_cap_reached',
+                            },
+                            deploymentId,
+                            ttlHours: policy.ttlHours,
+                        } satisfies PreviewPlan
                     }
                 }
 
-                yield* store.upsertPreview({
+                return {
+                    admission: { allowed: true, reason: 'admitted' },
                     deploymentId,
-                    subdomain: input.previewName,
-                    fullDomain: host,
-                    branchName: input.branchName ?? undefined,
-                    pullRequestUrl: input.pullRequestUrl ?? undefined,
                     ttlHours: policy.ttlHours,
-                    ...(input.runId === undefined ? {} : { runId: input.runId }),
-                })
+                } satisfies PreviewPlan
+            })
+        }
 
-                return true
+        /**
+         * DEPLOY-107: run one provisioning step with bounded retries. Its failure
+         * is collected and answered with the fallback — the other steps still run,
+         * and the row carries the reason.
+         */
+        private step<A, R>(
+            label: string,
+            run: () => Effect.Effect<A, unknown, R>,
+            fallback: A,
+            failures: string[]
+        ): Effect.Effect<A, never, R> {
+            return recover(retryProvisioningStep(run()), (error) => {
+                failures.push(`${label}: ${describeFailure(error)}`)
+                return Effect.logWarning(
+                    `Preview ${label} step failed: ${describeFailure(error)}`
+                ).pipe(Effect.as(fallback))
+            })
+        }
+
+        /** DEPLOY-107: settle the row's provisioning state; a failed write never fails the preview. */
+        private settleStatus(
+            subdomain: string,
+            status: PreviewProvisioningStatus,
+            error?: string
+        ): Effect.Effect<void, never, StoreRequirements> {
+            return Effect.gen(function* () {
+                const store = yield* PreviewEnvironmentStore
+                yield* recover(
+                    store
+                        .markProvisioningStatus(subdomain, status, error)
+                        .pipe(Effect.asVoid),
+                    (cause) =>
+                        Effect.logWarning(
+                            `Preview ${subdomain} status not written (${status}): ${describeFailure(cause)}`
+                        )
+                )
             })
         }
 
@@ -355,9 +460,7 @@ export class PreviewProvisioningService extends Context.Service<
                     gateway
                         .teardownPreviewRun(runId)
                         .pipe(
-                            Effect.map(
-                                (result) => result.released.length > 0
-                            )
+                            Effect.map((result) => result.released.length > 0)
                         ),
                     (error) =>
                         Effect.logWarning(
@@ -367,9 +470,77 @@ export class PreviewProvisioningService extends Context.Service<
             })
         }
 
+        /**
+         * DEPLOY-108: whether the project's preview quota admits this preview.
+         * The webhook asks BEFORE deploying the preview run, so a refused
+         * preview leaves no container, route or DNS record behind.
+         */
+        canProvisionPreview(
+            input: PreviewProvisionInput
+        ): ReturnType<PreviewProvisioningServiceShape['canProvisionPreview']> {
+            return this.assess(input).pipe(Effect.map((plan) => plan.admission))
+        }
+
+        /**
+         * DEPLOY-107: queue the provisioning and answer now. The queue is
+         * bounded (`PROVISION_CONCURRENCY` at once) and the job settles the
+         * preview row, so a failure is visible instead of sitting in a log.
+         */
+        enqueuePreview(
+            input: PreviewProvisionInput
+        ): ReturnType<PreviewProvisioningServiceShape['enqueuePreview']> {
+            return Effect.gen({ self: this }, function* () {
+                const plan = yield* this.assess(input)
+                if (!plan.admission.allowed) {
+                    yield* Effect.logWarning(
+                        `Preview ${input.previewName} not queued: ${plan.admission.reason}`
+                    )
+                    return {
+                        accepted: false,
+                        reason: plan.admission.reason,
+                    } satisfies PreviewEnqueueResult
+                }
+
+                yield* this.slots
+                    .withPermits(1)(this.provisionWithPlan(input, plan))
+                    .pipe(Effect.forkDetach, Effect.asVoid)
+
+                return {
+                    accepted: true,
+                    reason: 'preview_provisioning_queued',
+                } satisfies PreviewEnqueueResult
+            })
+        }
+
         provisionPreview(
             input: PreviewProvisionInput
         ): ReturnType<PreviewProvisioningServiceShape['provisionPreview']> {
+            return Effect.gen({ self: this }, function* () {
+                const plan = yield* this.assess(input)
+                if (!plan.admission.allowed) {
+                    yield* Effect.logWarning(
+                        `Preview ${input.previewName} not provisioned: ${plan.admission.reason}`
+                    )
+                    return { ...skipped(), reason: plan.admission.reason }
+                }
+                return yield* this.provisionWithPlan(input, plan)
+            })
+        }
+
+        /**
+         * The provisioning steps themselves. The row is written FIRST (state
+         * `provisioning`), so a step failure has somewhere to be surfaced; the
+         * steps are best effort and retried in a bounded way, and the row
+         * settles to `ready` or `failed` with the reason.
+         */
+        private provisionWithPlan(
+            input: PreviewProvisionInput,
+            plan: PreviewPlan
+        ): Effect.Effect<
+            PreviewProvisionResult,
+            unknown,
+            ProvisioningRequirements
+        > {
             return Effect.gen({ self: this }, function* () {
                 // 1. Resolve the preview host from the service's primary domain mapping.
                 const host = yield* this.resolveHost(
@@ -378,38 +549,74 @@ export class PreviewProvisioningService extends Context.Service<
                 )
                 if (host === null) return skipped()
 
-                // 2. DNS record (only when a provider covers the host's zone).
-                const dnsRecord = yield* recover(
-                    this.createPreviewRecord(host),
-                    (error) =>
-                        Effect.logWarning(
-                            `Preview DNS provisioning skipped for ${host}: ${describeFailure(error)}`
-                        ).pipe(Effect.as(null))
+                // 2. Record the row before the steps run (the FK needs a deployment).
+                const store = yield* PreviewEnvironmentStore
+                const recorded =
+                    plan.deploymentId === null
+                        ? false
+                        : yield* recover(
+                              retryProvisioningStep(
+                                  store.upsertPreview({
+                                      deploymentId: plan.deploymentId,
+                                      subdomain: input.previewName,
+                                      fullDomain: host,
+                                      branchName: input.branchName ?? undefined,
+                                      pullRequestUrl:
+                                          input.pullRequestUrl ?? undefined,
+                                      ttlHours: plan.ttlHours,
+                                      provisioningStatus: 'provisioning',
+                                      ...(input.runId === undefined
+                                          ? {}
+                                          : { runId: input.runId }),
+                                  })
+                              ).pipe(Effect.as(true)),
+                              (error) =>
+                                  Effect.logWarning(
+                                      `Preview row not written for ${host}: ${describeFailure(error)}`
+                                  ).pipe(Effect.as(false))
+                          )
+
+                const failures: string[] = []
+
+                // 3. DNS record (only when a provider covers the host's zone).
+                const dnsRecord = yield* this.step(
+                    'dns',
+                    () => this.createPreviewRecord(host),
+                    null,
+                    failures
                 )
 
-                // 3. Temporary Traefik route.
+                // 4. Temporary Traefik route.
                 const routing = yield* DomainRouting
-                const routeApplied = yield* recover(
-                    routing
-                        .addPreviewRoute(input.serviceId, host, {
-                            sslEnabled: true,
-                        })
-                        .pipe(Effect.map((route) => route !== null)),
-                    (error) =>
-                        Effect.logWarning(
-                            `Preview route provisioning skipped for ${host}: ${describeFailure(error)}`
-                        ).pipe(Effect.as(false))
+                const routeApplied = yield* this.step(
+                    'route',
+                    () =>
+                        routing
+                            .addPreviewRoute(input.serviceId, host, {
+                                sslEnabled: true,
+                            })
+                            .pipe(Effect.map((route) => route !== null)),
+                    false,
+                    failures
                 )
 
-                // 4. Record the preview row when a matching deployment exists.
-                const recorded = yield* this.recordPreviewRow(input, host)
+                if (recorded) {
+                    yield* this.settleStatus(
+                        input.previewName,
+                        failures.length === 0 ? 'ready' : 'failed',
+                        failures.length === 0 ? undefined : failures.join('; ')
+                    )
+                }
 
                 yield* Effect.logInfo(
-                    `Preview provisioned: ${host} (dns=${dnsRecord ? 'yes' : 'no'}, route=${String(routeApplied)}, recorded=${String(recorded)})`
+                    `Preview provisioned: ${host} (dns=${dnsRecord ? 'yes' : 'no'}, route=${String(routeApplied)}, recorded=${String(recorded)}, failures=${String(failures.length)})`
                 )
                 return {
                     action: 'provisioned',
-                    reason: 'preview_provisioned',
+                    reason:
+                        failures.length === 0
+                            ? 'preview_provisioned'
+                            : 'preview_provisioning_failed',
                     host,
                     dnsRecord,
                     routeApplied,
@@ -648,6 +855,26 @@ export class PreviewProvisioningService extends Context.Service<
             })
         }
 
+        /**
+         * DEPLOY-104: active previews nothing serves any more (the deployment behind
+         * them failed or was cancelled, or the row has no expiry at all). The daily
+         * orphan sweep destroys them through `destroyPreview`, exactly like a PR close.
+         */
+        findOrphanedPreviews(): ReturnType<
+            PreviewProvisioningServiceShape['findOrphanedPreviews']
+        > {
+            return Effect.gen(function* () {
+                const store = yield* PreviewEnvironmentStore
+                const rows = yield* store.findOrphaned()
+                return rows.map((r): ExpiredPreview => ({
+                    id: r.id,
+                    serviceId: r.serviceId,
+                    previewName: r.subdomain,
+                    fullDomain: r.fullDomain,
+                }))
+            })
+        }
+
         /** The project's previews with TTL, PR link and resource facts (WEB-048). */
         listProjectPreviews(
             projectId: string
@@ -670,11 +897,16 @@ export type PreviewProvisioningServiceShape = {
     ) => Effect.Effect<
         PreviewProvisionResult,
         unknown,
-        | RoutingRequirements
-        | AccessPointRequirements
-        | DnsRequirements
-        | StoreRequirements
+        ProvisioningRequirements
     >
+    /** DEPLOY-108: quota admission, asked before a preview run is deployed. */
+    readonly canProvisionPreview: (
+        input: PreviewProvisionInput
+    ) => Effect.Effect<PreviewAdmission, unknown, StoreRequirements>
+    /** DEPLOY-107: queue the bounded provisioning job and answer immediately. */
+    readonly enqueuePreview: (
+        input: PreviewProvisionInput
+    ) => Effect.Effect<PreviewEnqueueResult, unknown, ProvisioningRequirements>
     readonly cleanupPreview: (
         input: PreviewProvisionInput
     ) => Effect.Effect<
@@ -718,4 +950,9 @@ export type PreviewProvisioningServiceShape = {
     readonly findExpiredPreviews: (
         now?: Date
     ) => Effect.Effect<ExpiredPreview[], unknown, StoreRequirements>
+    readonly findOrphanedPreviews: () => Effect.Effect<
+        ExpiredPreview[],
+        unknown,
+        StoreRequirements
+    >
 }

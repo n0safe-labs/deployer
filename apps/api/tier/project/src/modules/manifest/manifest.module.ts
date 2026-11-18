@@ -1,7 +1,4 @@
-import {
-    createModuleContext,
-    effectHostProvider,
-} from '@deployer/nest-effect'
+import { createModuleContext, effectHostProvider } from '@deployer/nest-effect'
 import { DatabaseModule } from '@deployer/shared/core/modules/database/database.module'
 import { ProjectCoreModule } from '@deployer/shared/core/modules/project/project-core.module'
 

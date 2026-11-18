@@ -4,6 +4,9 @@ This guide introduces additional patterns to make the model-defined architecture
 
 > **Status**: Forward-looking feature design for new modules.  
 > **Scope**: Extend current v3 architecture — do **not** replace existing service/repository/controller rules.
+>
+> **Reference implementation (three filter layers, screen → service → SQL):**
+> `apps/api/tier/bff/src/modules/projects-directory/README.md`.
 
 ---
 

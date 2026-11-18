@@ -653,9 +653,7 @@ export class AnalyticsRepository extends Context.Service<
 
         latestHealthCheckPerService(
             serviceIds: string[]
-        ): ReturnType<
-            AnalyticsRepositoryShape['latestHealthCheckPerService']
-        > {
+        ): ReturnType<AnalyticsRepositoryShape['latestHealthCheckPerService']> {
             return Effect.gen(function* () {
                 const database = yield* DatabasePort
                 return yield* attempt(() =>

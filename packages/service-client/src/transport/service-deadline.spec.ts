@@ -6,11 +6,17 @@ import { withServiceDeadline } from './service-deadline'
 
 import type { ClientContext, ClientLink } from '@orpc/client'
 
-const options = { service: 'project', origin: 'http://project:3002', timeoutMs: 20 }
+const options = {
+    service: 'project',
+    origin: 'http://project:3002',
+    timeoutMs: 20,
+}
 
-const hanging = (seen?: { signal?: AbortSignal }): ClientLink<ClientContext> => ({
+const hanging = (seen?: {
+    signal?: AbortSignal
+}): ClientLink<ClientContext> => ({
     call: (_path, _input, callOptions) => {
-        if (seen) seen.signal = callOptions?.signal ?? undefined
+        if (seen) seen.signal = callOptions.signal
         return new Promise(() => undefined)
     },
 })

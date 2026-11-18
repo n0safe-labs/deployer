@@ -44,7 +44,7 @@ test.describe('J1 first run @J1 @nightly', () => {
 
     test('the wizard is locked without a claim token and after completion', async () => {
         const state = await call('GET', /\/setup\/state$/, {}).catch(
-            (error: Error) => error
+            (error: unknown) => error
         )
         if (E2E_CLAIM_TOKEN === undefined) {
             expect(
@@ -71,7 +71,7 @@ test.describe('J1 first run @J1 @nightly', () => {
         expect(response.status).toBe(200)
     })
 
-    test('a restart leaves exactly one admin', async () => {
+    test('a restart leaves exactly one admin', () => {
         test.skip(
             true,
             'Needs Docker access to the install under test and the read-only SQL that counts `user` rows; the same invariant is asserted by scripts/e2e/prod-handover.sh (SETUP-001) which owns this check'

@@ -64,8 +64,7 @@ export function ManualDomainForm({
                     method: created.verificationMethod,
                     token: created.verificationToken,
                     status: created.verificationStatus,
-                    instructions:
-                        created.verificationInstructions?.instructions,
+                    instructions: created.verificationInstructions.instructions,
                     verifiedAt: created.verifiedAt,
                 })
             } catch (err) {

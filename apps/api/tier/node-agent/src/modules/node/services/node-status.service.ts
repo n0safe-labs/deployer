@@ -87,8 +87,9 @@ export class NodeStatus extends Context.Service<NodeStatus, NodeStatusShape>()(
                         chooseRelay({
                             selfId: identity.nodeId,
                             targetId: agent.nodeId,
-                            targetUnreachable:
-                                yield* agents.isUnreachable(agent.nodeId),
+                            targetUnreachable: yield* agents.isUnreachable(
+                                agent.nodeId
+                            ),
                             candidates,
                         }) !== null
                     ) {

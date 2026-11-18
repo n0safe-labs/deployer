@@ -222,8 +222,7 @@ export const NAV_GROUPS: NavGroup[] = [
                 url: AuthDashboardNetworkCertificates(),
                 icon: ShieldCheck,
                 hint: 'Issuer, expiry & alerts',
-                keywords:
-                    'certificates tls ssl expiry issuer acme renewal',
+                keywords: 'certificates tls ssl expiry issuer acme renewal',
             },
         ],
     },

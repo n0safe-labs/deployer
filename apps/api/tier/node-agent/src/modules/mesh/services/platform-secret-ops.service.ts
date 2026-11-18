@@ -56,9 +56,7 @@ export class PlatformSecretOps extends Context.Service<
                 const settings = yield* GossipSettings
 
                 const picture = yield* fleet.collect()
-                const platform = picture.adoption.find(
-                    (entry) => entry.id === 'platform'
-                )
+                const platform = picture.adoption[0]
                 const current = platform?.currentGeneration ?? null
                 const behind = (platform?.nodes ?? []).filter(
                     (node) =>

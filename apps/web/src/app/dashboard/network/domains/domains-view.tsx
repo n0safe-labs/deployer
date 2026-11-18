@@ -36,10 +36,7 @@ import {
     getErrorMessage,
     UNKNOWN_ORPC_ERROR_MESSAGE,
 } from '@/lib/orpc/typed-errors'
-import {
-    AuthDashboardNetworkIngress,
-    AuthDashboardProjects,
-} from '@/routes'
+import { AuthDashboardNetworkIngress, AuthDashboardProjects } from '@/routes'
 import { usePush } from '@/routes/hooks'
 
 import { AddDomainDialog } from './_components/add-domain-dialog'
@@ -142,18 +139,14 @@ export function DomainsView() {
         projectsLoading || domainResults.some((result) => result.isLoading)
     const domainsError =
         domainResults.find((result) => result.error !== null)?.error ?? null
-    const bindingsUnavailable = mappingResults.some(
-        (result) => result.isError
-    )
+    const bindingsUnavailable = mappingResults.some((result) => result.isError)
 
     const shown =
         projectFilter === 'all'
             ? rows
             : rows.filter((row) => row.projectId === projectFilter)
     const addProjectId =
-        projectFilter !== 'all'
-            ? projectFilter
-            : (projects[0]?.id ?? '')
+        projectFilter !== 'all' ? projectFilter : (projects[0]?.id ?? '')
     const canAdd = useProjectCan(addProjectId, 'domain:write')
 
     const refetchAll = async () => {
@@ -346,8 +339,8 @@ export function DomainsView() {
 
             {!canAdd ? (
                 <p className="text-muted-foreground text-sm">
-                    Your role does not allow adding domains to this project.
-                    Ask a project owner for a write role.
+                    Your role does not allow adding domains to this project. Ask
+                    a project owner for a write role.
                 </p>
             ) : null}
 
@@ -371,9 +364,9 @@ export function DomainsView() {
                     <CircleAlert className="size-4" />
                     <AlertTitle>Bindings could not be listed</AlertTitle>
                     <AlertDescription>
-                        The domains loaded, but the service-binding query failed,
-                        so the Bindings column is incomplete. Reachability and
-                        verification below are unaffected.
+                        The domains loaded, but the service-binding query
+                        failed, so the Bindings column is incomplete.
+                        Reachability and verification below are unaffected.
                     </AlertDescription>
                 </Alert>
             ) : null}

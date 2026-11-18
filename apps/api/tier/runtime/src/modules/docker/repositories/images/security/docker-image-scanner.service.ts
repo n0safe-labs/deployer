@@ -3,14 +3,7 @@ import { createHash } from 'node:crypto'
 import { Logger } from '@nestjs/common'
 import { Cause, Effect, Exit } from 'effect'
 
-import type {
-    DockerImageInspectDetail,
-    DockerImageScannerResult,
-    DockerImageLayerEfficiency,
-    DockerImageSecurityScanEvent,
-    DockerImageSecurityScanSummary,
-    DockerVulnerabilityEntry,
-} from '@deployer/contracts-entities'
+import type { DockerImageScannerResult } from '@deployer/contracts-entities'
 import {
     type DockerEngineShape,
     type DockerHostShape,
@@ -36,8 +29,6 @@ import {
 
 import type {
     ResolvedImageSecurityScan,
-    DockerImageLifecycleRecord,
-    DockerImageLifecycleUpsertResult,
     RawImageSecurityScan,
     ScannerRunResult,
     ScannerRunProgressOptions,

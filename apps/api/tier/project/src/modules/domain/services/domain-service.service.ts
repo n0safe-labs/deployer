@@ -415,10 +415,7 @@ export class DomainServiceServiceImpl {
             }
 
             if (input.isPrimary === true)
-                yield* this.clearOtherPrimaries(
-                    mapping.serviceId,
-                    mapping.id
-                )
+                yield* this.clearOtherPrimaries(mapping.serviceId, mapping.id)
 
             const updated = yield* refuse(
                 mappings.update(input.mappingId, {
@@ -641,14 +638,11 @@ export class DomainServiceServiceImpl {
             const host = mapping.subdomain
                 ? `${mapping.subdomain}.${projectDomain.domain}`
                 : projectDomain.domain
-            const sameHostRemains = (
-                yield* refuse(
-                    mappings.findByProjectDomainId(mapping.projectDomainId)
-                )
-            ).some(
+            const sameHostRemains = (yield* refuse(
+                mappings.findByProjectDomainId(mapping.projectDomainId)
+            )).some(
                 (row) =>
-                    row.id !== mapping.id &&
-                    row.subdomain === mapping.subdomain
+                    row.id !== mapping.id && row.subdomain === mapping.subdomain
             )
             const orphans = sameHostRemains
                 ? []

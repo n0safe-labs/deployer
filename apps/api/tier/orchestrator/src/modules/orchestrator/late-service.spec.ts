@@ -22,7 +22,9 @@ describe('lateService', () => {
     })
 
     it('answers with the installed implementation afterwards', () => {
-        const late = run(lateService<{ ping: () => string }>('database', 'later'))
+        const late = run(
+            lateService<{ ping: () => string }>('database', 'later')
+        )
         run(late.install({ ping: () => 'pong' }))
 
         expect(run(late.isInstalled())).toBe(true)

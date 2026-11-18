@@ -75,9 +75,7 @@ export const previewTeardownContract = previewTeardownOps
     .create()
     .input((b) =>
         b
-            .params(
-                (p) => p`/previews/teardown/${p('deploymentId', z.uuid())}`
-            )
+            .params((p) => p`/previews/teardown/${p('deploymentId', z.uuid())}`)
             // Nothing to send: the deployment id is the whole request. Declared
             // explicitly so the builder does not default the body to the output.
             .body(z.object({}))
@@ -207,7 +205,19 @@ const previewRunOps = standard.zod(deployPreviewRunOutputSchema, 'previewRun')
 export const deployPreviewRunContract = previewRunOps
     .create()
     .path('/previews/run')
-    .input((b) => b.body(z.object({ plan: previewRunPlanSchema })))
+    .input((b) =>
+        b.body(
+            z.object({
+                plan: previewRunPlanSchema,
+                /**
+                 * DEPLOY-106: the pull request's head lives in a fork. Fleet reads it
+                 * from the verified webhook; a fork run builds only when the project
+                 * opted in and never receives the service's environment.
+                 */
+                isFork: z.boolean().default(false),
+            })
+        )
+    )
     .output(deployPreviewRunOutputSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()

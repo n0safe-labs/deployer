@@ -10,9 +10,6 @@ import {
 import {} from '@deployer/contracts-common'
 import { cacheStrategyEnum } from '@deployer/nest-schema/global/platform/github-provider'
 import { projects } from '@deployer/nest-schema/global/project/deployment'
-import { zodEnumToPgEnumValues } from '@deployer/nest-schema/global/utils/zod-enum'
-
-import { encryptedText } from '../../codecs/codec-registry'
 
 // Deployment Cache Table
 export const deploymentCache = pgTable(

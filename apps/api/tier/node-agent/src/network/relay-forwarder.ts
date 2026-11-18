@@ -82,7 +82,9 @@ export type RelayForwarderShape = {
      * Serve `targetKey` on its derived port, re-sending each client's datagrams to the target and the target's replies
      * back to that client. Idempotent: the same target and endpoint keep the socket they already had.
      */
-    readonly ensure: (target: RelayTarget) => Effect.Effect<void, never, RelayMetrics>
+    readonly ensure: (
+        target: RelayTarget
+    ) => Effect.Effect<void, never, RelayMetrics>
     /** Close every socket. Called on shutdown (and by a spec between cases). */
     readonly stop: () => Effect.Effect<void>
 }

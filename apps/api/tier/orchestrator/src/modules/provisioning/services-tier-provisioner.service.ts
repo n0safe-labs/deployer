@@ -173,7 +173,9 @@ class ServicesTierProvisionerImpl {
      * CONVERGED instead: the spec is compared and only updated when it actually
      * differs, so a no-op re-run stays a no-op.
      */
-    async ensureTier(managedWeb: boolean | null = null): Promise<ScheduledApp[]> {
+    async ensureTier(
+        managedWeb: boolean | null = null
+    ): Promise<ScheduledApp[]> {
         if (!this.bootstrapped) {
             await this.bootstrap()
             this.bootstrapped = true
@@ -198,9 +200,7 @@ class ServicesTierProvisionerImpl {
             )
         }
 
-        scheduled.push(
-            await this.ensureApp(overlay, this.bffApp(), managedWeb)
-        )
+        scheduled.push(await this.ensureApp(overlay, this.bffApp(), managedWeb))
 
         this.logger.log(
             `Microservices tier scheduled: ${scheduled.map((a) => a.name).join(', ')}`

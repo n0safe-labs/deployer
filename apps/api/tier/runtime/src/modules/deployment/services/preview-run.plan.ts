@@ -21,18 +21,17 @@ import { RuntimeInvalid } from '../../../core/runtime.errors'
  * the deployment code imports the plan from.
  */
 
-export type {
-    PreviewDependencyMode,
-    PreviewRunDependency,
-    PreviewRunPlan,
-}
+export type { PreviewDependencyMode, PreviewRunDependency, PreviewRunPlan }
 
 export function parsePreviewRunPlan(value: unknown): PreviewRunPlan {
     const parsed = previewRunPlanSchema.safeParse(value)
     if (!parsed.success) {
         throw new RuntimeInvalid({
             reason: `Invalid preview run plan: ${parsed.error.issues
-                .map((issue) => `${issue.path.join('.') || '(root)'}: ${issue.message}`)
+                .map(
+                    (issue) =>
+                        `${issue.path.join('.') || '(root)'}: ${issue.message}`
+                )
                 .join('; ')}`,
         })
     }

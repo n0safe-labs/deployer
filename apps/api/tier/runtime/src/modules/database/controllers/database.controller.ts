@@ -45,7 +45,7 @@ function eqValue<T>(entry: unknown): T | undefined {
         typeof entry === 'object' &&
         entry !== null &&
         'operator' in entry &&
-        (entry).operator === 'eq'
+        entry.operator === 'eq'
     ) {
         return (entry as { value?: T }).value
     }
@@ -121,16 +121,7 @@ export class DatabaseController {
                 const projectId = eqValue<string>(filter?.projectId)
                 yield* assertDatabaseListAccess(projectId, context, READ_ROLES)
                 const databases = yield* ManagedDatabaseService
-                return yield* databases.list({
-                    limit: input.query.limit,
-                    offset: input.query.offset,
-                    filter: {
-                        projectId,
-                        engine: eqValue(filter?.engine),
-                        status: eqValue(filter?.status),
-                        name: eqValue(filter?.name),
-                    },
-                })
+                return yield* databases.list(input.query)
             })
     }
 
@@ -161,11 +152,9 @@ export class DatabaseController {
                 const databases = yield* ManagedDatabaseService
                 const access = yield* ProjectAccessService
                 const database = yield* databases.findById(input.params.id)
-                yield* access.assertProjectAccess(
-                    database.projectId,
-                    userId,
-                    [...READ_ROLES]
-                )
+                yield* access.assertProjectAccess(database.projectId, userId, [
+                    ...READ_ROLES,
+                ])
                 return database
             })
     }

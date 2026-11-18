@@ -54,14 +54,14 @@ export function makeManagedWebRegistration({
                     ? MANAGED_WEB_CONTAINER_BASE_NAME
                     : `${MANAGED_WEB_CONTAINER_BASE_NAME}-${prefix}`
             },
-            prefix: () => env.get('DEPLOYER_PREFIX') ?? '',
+            prefix: () => env.get('DEPLOYER_PREFIX'),
             image: () => env.get('MANAGED_WEB_APP_IMAGE'),
             authSecret: () => env.get('AUTH_SECRET'),
             apiPort: () => env.get('API_PORT'),
             ingressHost: () =>
                 platformTraefikContainerName(env.get('DEPLOYER_PREFIX')),
             runtimeOverride: () => process.env.SUPERVISOR_RUNTIME,
-            external: () => Boolean(env.get('MANAGED_WEB_APP_EXTERNAL')),
+            external: () => env.get('MANAGED_WEB_APP_EXTERNAL'),
             hostnames: {
                 webHostname: () => hostnameService.webHostname(),
                 webOrigin: () => hostnameService.webOrigin(),

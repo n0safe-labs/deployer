@@ -112,7 +112,16 @@ const ProfilePage: React.FC = () => {
     }, [session?.user])
 
     React.useEffect(() => {
-        void loadSessions()
+        // `loadSessions` flips its loading flag before the first await; run it in
+        // a microtask so the mount effect does not setState synchronously
+        // (react-hooks/set-state-in-effect).
+        let active = true
+        queueMicrotask(() => {
+            if (active) void loadSessions()
+        })
+        return () => {
+            active = false
+        }
     }, [loadSessions])
 
     const handleRevokeSession = async () => {

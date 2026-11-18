@@ -32,9 +32,7 @@ export class MigrationsHealthIndicator extends Context.Service<
 
     static readonly live = class MigrationsHealthIndicatorImpl implements HealthIndicatorShape {
         /** The raw `pg.Pool`, NOT `GLOBAL_DATABASE_CONNECTION` (the drizzle handle): `check()` runs a bare statement. */
-        constructor(
-            private readonly pool: Pool | null | undefined = undefined
-        ) {}
+        constructor(private readonly pool?: Pool | null | undefined) {}
 
         check(): Effect.Effect<IndicatorResult> {
             const name = MigrationsHealthIndicator.NAME
@@ -81,12 +79,8 @@ export class MigrationsHealthIndicator extends Context.Service<
 
                 const row = outcome.success.rows[0]
 
-                // A driver may return the count as a string; coerce rather than assume,
-                // because "0" is truthy and would report an unmigrated database as fine.
-                const applied =
-                    typeof row?.applied === 'number'
-                        ? row.applied
-                        : Number(row?.applied ?? 0)
+                // `count(*)::int` keeps this a number; 0 means nothing has been applied.
+                const applied = row?.applied ?? 0
                 const latencyMs = Date.now() - started
 
                 if (!Number.isFinite(applied) || applied === 0) {

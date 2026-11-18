@@ -4,7 +4,10 @@ import { describe, expect, it, vi } from 'vitest'
 import { DatabasePort } from '@/core/database/database.port'
 import { FleetDb } from '@/core/database/fleet-db'
 
-import { RegistriesStore, type RegistriesStoreShape } from '../repositories/registries.repository'
+import {
+    RegistriesStore,
+    type RegistriesStoreShape,
+} from '../repositories/registries.repository'
 import { normalizeRegistryHost, RegistriesService } from './registries.service'
 
 type Row = {
@@ -152,19 +155,16 @@ describe('RegistriesService', () => {
 
     it('fails instead of silently pulling anonymously from a disabled credential', async () => {
         const exit = await Effect.runPromiseExit(
-            service
-                .authForImage('ghcr.io/org/app:1')
-                .pipe(
-                    Effect.provideService(
-                        RegistriesStore,
-                        store({
-                            list: () =>
-                                Effect.succeed([row({ isActive: false })]),
-                        })
-                    ),
-                    Effect.provideService(FleetDb, {} as never),
-                    Effect.provideService(DatabasePort, {} as never)
-                )
+            service.authForImage('ghcr.io/org/app:1').pipe(
+                Effect.provideService(
+                    RegistriesStore,
+                    store({
+                        list: () => Effect.succeed([row({ isActive: false })]),
+                    })
+                ),
+                Effect.provideService(FleetDb, {} as never),
+                Effect.provideService(DatabasePort, {} as never)
+            )
         )
         expect(Exit.isFailure(exit)).toBe(true)
         if (Exit.isFailure(exit)) {
@@ -175,25 +175,29 @@ describe('RegistriesService', () => {
     it('authenticates the probe through the Bearer challenge', async () => {
         const fetchSpy = vi
             .spyOn(globalThis, 'fetch')
-            .mockImplementation(async (input, init) => {
+            .mockImplementation((input, init) => {
                 const url = String(input)
                 const authorization =
                     new Headers(init?.headers).get('authorization') ?? ''
                 if (url.includes('/token')) {
-                    return new Response(JSON.stringify({ token: 't' }), {
-                        status: 200,
-                    })
+                    return Promise.resolve(
+                        new Response(JSON.stringify({ token: 't' }), {
+                            status: 200,
+                        })
+                    )
                 }
                 if (authorization.startsWith('Bearer ')) {
-                    return new Response(null, { status: 200 })
+                    return Promise.resolve(new Response(null, { status: 200 }))
                 }
-                return new Response(null, {
-                    status: 401,
-                    headers: {
-                        'www-authenticate':
-                            'Bearer realm="https://ghcr.io/token",service="ghcr.io"',
-                    },
-                })
+                return Promise.resolve(
+                    new Response(null, {
+                        status: 401,
+                        headers: {
+                            'www-authenticate':
+                                'Bearer realm="https://ghcr.io/token",service="ghcr.io"',
+                        },
+                    })
+                )
             })
         try {
             const result = await run(service.checkConnection('r1'), store())

@@ -138,6 +138,64 @@ export class ServiceController {
             })
     }
 
+    // ========================================
+    // DEPLOY HOOK (DEPLOY-081)
+    // ========================================
+
+    @Implement(serviceContract.deployHook.create)
+    createDeployHook() {
+        return procedure(serviceContract.deployHook.create)
+            .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    Service.can('update').on(input.params.serviceId)
+                )
+            )
+            .effect(function* ({ input, context }) {
+                const services = yield* ServiceService
+                return yield* services.createDeployHook(
+                    input.params.serviceId,
+                    actorFromContext(context).userId
+                )
+            })
+    }
+
+    @Implement(serviceContract.deployHook.status)
+    deployHookStatus() {
+        return procedure(serviceContract.deployHook.status)
+            .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    Service.can('read').on(input.params.serviceId)
+                )
+            )
+            .effect(function* ({ input, context }) {
+                const services = yield* ServiceService
+                return yield* services.getDeployHookStatus(
+                    input.params.serviceId,
+                    actorFromContext(context).userId
+                )
+            })
+    }
+
+    @Implement(serviceContract.deployHook.revoke)
+    revokeDeployHook() {
+        return procedure(serviceContract.deployHook.revoke)
+            .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    Service.can('update').on(input.params.serviceId)
+                )
+            )
+            .effect(function* ({ input, context }) {
+                const services = yield* ServiceService
+                return yield* services.revokeDeployHook(
+                    input.params.serviceId,
+                    actorFromContext(context).userId
+                )
+            })
+    }
+
     @Implement(serviceContract.crud.children)
     children() {
         return procedure(serviceContract.crud.children)
@@ -199,22 +257,24 @@ export class ServiceController {
 
     @Implement(serviceContract.lifecycle.deletionImpact)
     deletionImpact() {
-        return procedure(serviceContract.lifecycle.deletionImpact)
-            .use(requireAuth())
-            // An IMPACT REPORT, not a deletion: it reads what removing the service would touch. Requiring the
-            // destructive capability to preview a destructive action gates a read behind a write.
-            .use(
-                accessRequired(({ input }) =>
-                    Service.can('read').on(input.params.id)
+        return (
+            procedure(serviceContract.lifecycle.deletionImpact)
+                .use(requireAuth())
+                // An IMPACT REPORT, not a deletion: it reads what removing the service would touch. Requiring the
+                // destructive capability to preview a destructive action gates a read behind a write.
+                .use(
+                    accessRequired(({ input }) =>
+                        Service.can('read').on(input.params.id)
+                    )
                 )
-            )
-            .effect(function* ({ input, context }) {
-                const services = yield* ServiceService
-                return yield* services.getDeletionImpact(
-                    input.params.id,
-                    actorFromContext(context).userId
-                )
-            })
+                .effect(function* ({ input, context }) {
+                    const services = yield* ServiceService
+                    return yield* services.getDeletionImpact(
+                        input.params.id,
+                        actorFromContext(context).userId
+                    )
+                })
+        )
     }
 
     // ========================================

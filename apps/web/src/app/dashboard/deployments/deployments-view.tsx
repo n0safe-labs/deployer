@@ -660,7 +660,9 @@ export function DeploymentsView() {
                     >
                         <DialogContent>
                             <DialogHeader>
-                                <DialogTitle>Cancel this deployment?</DialogTitle>
+                                <DialogTitle>
+                                    Cancel this deployment?
+                                </DialogTitle>
                                 <DialogDescription>
                                     {cancelRow === null
                                         ? 'This run is no longer in the loaded window.'
@@ -695,7 +697,9 @@ export function DeploymentsView() {
                     >
                         <DialogContent>
                             <DialogHeader>
-                                <DialogTitle>Roll back this deployment?</DialogTitle>
+                                <DialogTitle>
+                                    Roll back this deployment?
+                                </DialogTitle>
                                 <DialogDescription>
                                     {rollbackTarget === null
                                         ? ROLLBACK_NO_TARGET

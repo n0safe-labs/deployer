@@ -158,6 +158,22 @@ export class DeploymentDelegationController {
             })
     }
 
+    @Implement(deploymentContract.deployHook)
+    deployHook() {
+        return procedure(deploymentContract.deployHook)
+            .use(
+                accessDelegated(
+                    'runtime decides this procedure; the BFF forwards the caller credentials'
+                )
+            )
+            .effect(function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('runtime', deploymentContract)
+                    .deployHook(input)
+            })
+    }
+
     @Implement(deploymentContract.trigger)
     trigger() {
         return procedure(deploymentContract.trigger)
@@ -251,6 +267,22 @@ export class DeploymentDelegationController {
                 return yield* clients
                     .effectFor('runtime', deploymentContract)
                     .getLogs(input)
+            })
+    }
+
+    @Implement(deploymentContract.downloadLogs)
+    downloadLogs() {
+        return procedure(deploymentContract.downloadLogs)
+            .use(
+                accessDelegated(
+                    'runtime decides this procedure; the BFF forwards the caller credentials'
+                )
+            )
+            .effect(function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('runtime', deploymentContract)
+                    .downloadLogs(input)
             })
     }
 

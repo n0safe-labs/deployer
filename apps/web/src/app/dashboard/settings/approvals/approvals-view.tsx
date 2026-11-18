@@ -101,7 +101,9 @@ function SettingsApprovalsPage() {
                 eyebrow="Settings"
                 title="Approvals"
                 description="Actions somebody could not do alone, waiting for a second person. An approval is bound to the exact action shown; it is single-use and expires on its own."
-                badge={<Badge variant="secondary">{queue.length} pending</Badge>}
+                badge={
+                    <Badge variant="secondary">{queue.length} pending</Badge>
+                }
                 actions={
                     <Button
                         variant="outline"
@@ -142,12 +144,15 @@ function SettingsApprovalsPage() {
                         <CardContent className="space-y-3">
                             {query.isLoading ? (
                                 Array.from({ length: 3 }, (_, index) => (
-                                    <Skeleton key={index} className="h-24 w-full" />
+                                    <Skeleton
+                                        key={index}
+                                        className="h-24 w-full"
+                                    />
                                 ))
                             ) : queue.length === 0 ? (
                                 <p className="text-muted-foreground py-6 text-center text-sm">
-                                    Nothing is waiting on you. Requests you filed
-                                    yourself are listed below.
+                                    Nothing is waiting on you. Requests you
+                                    filed yourself are listed below.
                                 </p>
                             ) : (
                                 queue.map((request) => (
@@ -169,8 +174,8 @@ function SettingsApprovalsPage() {
                             <CardHeader>
                                 <CardTitle>Your requests</CardTitle>
                                 <CardDescription>
-                                    Waiting for another approver. An approval you
-                                    filed cannot be granted by you.
+                                    Waiting for another approver. An approval
+                                    you filed cannot be granted by you.
                                 </CardDescription>
                             </CardHeader>
                             <CardContent className="space-y-3">
@@ -192,9 +197,11 @@ function SettingsApprovalsPage() {
 
             <p className="text-muted-foreground text-xs">
                 A gated deploy is refused by the API today, not queued as an
-                awaiting-approval deployment, so this inbox is the only way to see
-                a request. The service-header banner is exported from{' '}
-                <code>@/domains/approvals/components/awaiting-approval-banner</code>{' '}
+                awaiting-approval deployment, so this inbox is the only way to
+                see a request. The service-header banner is exported from{' '}
+                <code>
+                    @/domains/approvals/components/awaiting-approval-banner
+                </code>{' '}
                 for the projects owner to mount.
             </p>
         </div>

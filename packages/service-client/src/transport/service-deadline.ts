@@ -26,7 +26,9 @@ export const withServiceDeadline = <C extends ClientContext>(
     call: (path, input, callOptions) => {
         const controller = new AbortController()
         const caller = (callOptions as ClientOptions<C> | undefined)?.signal
-        const forwardAbort = (): void => controller.abort(caller?.reason)
+        const forwardAbort = (): void => {
+            controller.abort(caller?.reason)
+        }
         if (caller?.aborted === true) forwardAbort()
         else caller?.addEventListener('abort', forwardAbort, { once: true })
 
@@ -38,7 +40,7 @@ export const withServiceDeadline = <C extends ClientContext>(
 
         const call = Promise.resolve().then(() =>
             link.call(path, input, {
-                ...(callOptions ?? ({} as ClientOptions<C>)),
+                ...callOptions,
                 signal: controller.signal,
             })
         )

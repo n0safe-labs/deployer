@@ -98,7 +98,9 @@ export function DomainVerificationSteps({
                             </dd>
                         </div>
                         <div className="flex flex-wrap items-center gap-2">
-                            <dt className="text-muted-foreground w-14">Value</dt>
+                            <dt className="text-muted-foreground w-14">
+                                Value
+                            </dt>
                             <dd>
                                 <CopyableMono
                                     value={record.value}

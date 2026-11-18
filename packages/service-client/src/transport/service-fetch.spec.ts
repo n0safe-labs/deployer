@@ -49,7 +49,10 @@ describe('callService', () => {
 
     it('fails with a ServiceTimeout when the service never answers', async () => {
         // Ignores the abort signal, like a wedged peer: only the deadline can end this call.
-        vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(() => undefined)))
+        vi.stubGlobal(
+            'fetch',
+            vi.fn(() => new Promise<Response>(() => undefined))
+        )
         const exit = await Effect.runPromiseExit(
             callService({ ...options(), timeoutMs: 20 }, 'http://x/y')
         )
@@ -80,7 +83,9 @@ describe('callService', () => {
     })
 
     it('never retries a POST whose connection failed', async () => {
-        const fetchMock = vi.fn().mockRejectedValue(new TypeError('ECONNREFUSED'))
+        const fetchMock = vi
+            .fn()
+            .mockRejectedValue(new TypeError('ECONNREFUSED'))
         vi.stubGlobal('fetch', fetchMock)
 
         const exit = await Effect.runPromiseExit(
@@ -93,19 +98,20 @@ describe('callService', () => {
 
     it('re-mints the credential and replays a 401 once, for any method', async () => {
         let token = 'expired'
-        const fetchMock = vi.fn(
-            (_request: unknown, init?: RequestInit) => {
-                const authorization = (init?.headers as Record<string, string>)
-                    .authorization
-                if (authorization === 'expired') token = 'fresh'
-                return Promise.resolve(
-                    new Response(authorization === 'fresh' ? '{}' : 'Unauthorized', {
+        const fetchMock = vi.fn((_request: unknown, init?: RequestInit) => {
+            const authorization = (init?.headers as Record<string, string>)
+                .authorization
+            if (authorization === 'expired') token = 'fresh'
+            return Promise.resolve(
+                new Response(
+                    authorization === 'fresh' ? '{}' : 'Unauthorized',
+                    {
                         status: authorization === 'fresh' ? 200 : 401,
                         headers: { 'content-type': 'application/json' },
-                    })
+                    }
                 )
-            }
-        )
+            )
+        })
         vi.stubGlobal('fetch', fetchMock)
 
         await Effect.runPromise(

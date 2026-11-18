@@ -11,9 +11,7 @@ import {
 } from '@deployer/shared/core/modules/git/github/repositories/github-deployment-rules.repository'
 
 type DeploymentRuleRow = NonNullable<
-    Effect.Success<
-        ReturnType<GithubDeploymentRulesRepositoryShape['findById']>
-    >
+    Effect.Success<ReturnType<GithubDeploymentRulesRepositoryShape['findById']>>
 >
 
 function transformDeploymentRule(row: DeploymentRuleRow): DeploymentRule {
@@ -96,11 +94,7 @@ export class DeploymentRuleStoreImpl {
         })
     }
 
-    update(
-        projectId: string,
-        ruleId: string,
-        data: DeploymentRuleUpdateInput
-    ) {
+    update(projectId: string, ruleId: string, data: DeploymentRuleUpdateInput) {
         return Effect.gen(function* () {
             const rules = yield* GithubDeploymentRulesRepository
             const existing = yield* rules.findById(ruleId)

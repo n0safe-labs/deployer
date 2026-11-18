@@ -23,6 +23,31 @@ export type RetentionCandidate = {
 
 const TERMINAL = new Set(['success', 'failed', 'cancelled'])
 
+/** Logs older than this go when the project did not configure `autoCleanupDays`. */
+export const DEFAULT_LOG_RETENTION_DAYS = 30
+
+/**
+ * DEPLOY-055: the age cutoff for deployment LOGS.
+ *
+ * Logs are not a deployment: keeping a successful run for rollback and audit (FEAT-050) does not
+ * mean keeping every line it ever printed. `autoCleanupDays` is the project's one retention knob,
+ * so the same number bounds previews and log history; an unset or unusable value falls back to 30
+ * days rather than to "keep forever".
+ */
+export function logRetentionCutoff(
+    projectSettings: { readonly autoCleanupDays?: unknown } | null | undefined,
+    now: Date = new Date()
+): Date {
+    const configured = projectSettings?.autoCleanupDays
+    const days =
+        typeof configured === 'number' &&
+        Number.isFinite(configured) &&
+        configured > 0
+            ? Math.floor(configured)
+            : DEFAULT_LOG_RETENTION_DAYS
+    return new Date(now.getTime() - days * 24 * 60 * 60 * 1000)
+}
+
 /** Runs kept by the policy, or 0 when the service opted out / configured nothing usable. */
 export function retentionLimit(
     config: DeploymentRetentionConfig | null | undefined

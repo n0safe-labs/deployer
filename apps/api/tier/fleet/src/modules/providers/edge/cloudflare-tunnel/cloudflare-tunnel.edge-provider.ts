@@ -291,8 +291,7 @@ export class CloudflareTunnelEdge extends Context.Service<
                 )
                 // Only the wildcard the tunnel ACTUALLY routes may be published: a lane that was written
                 // without a successful provision would otherwise get a CNAME the tunnel does not answer.
-                if (current === null || current.wildcard !== `*.${ctx.lane.domain}`)
-                    return []
+                if (current?.wildcard !== `*.${ctx.lane.domain}`) return []
                 return [
                     {
                         name: `*.${ctx.lane.domain}`,

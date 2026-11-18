@@ -102,8 +102,33 @@ export type BuilderStrategyContext = {
      * Local images whose layers seed the build cache, most useful first. The caller
      * passes the service's own previous/cache tag, so a redeploy of a small change
      * reuses every unchanged layer instead of rebuilding from scratch.
+     *
+     * BuildKit exporter descriptors (`type=registry,ref=…`) belong here too: they import a
+     * cache this daemon does not hold (DEPLOY-050).
      */
     readonly cacheFrom?: readonly string[] | undefined
+    /**
+     * BuildKit cache exporters (`cacheto`), e.g.
+     * `type=registry,ref=registry/<service>:buildcache-<branch>,mode=max`. Empty for a
+     * single-node install, where `cacheFrom` is the whole cache.
+     */
+    readonly cacheTo?: readonly string[] | undefined
+    /**
+     * The tag a successful build leaves so a repeat build of the same commit, builder and
+     * custom commands can be skipped. The publisher applies it after a successful build.
+     */
+    readonly commitTag?: string | undefined
+    /**
+     * Build-time variables (`ARG`). Present only when the operator declared them for the
+     * service; they land in the image history, so a secret must never be among them.
+     */
+    readonly buildArgs?: Readonly<Record<string, string>> | undefined
+    /**
+     * BuildKit secrets, name → value, consumed by `RUN --mount=type=secret,id=<name>`.
+     * Only a Dockerfile build can mount them; a toolchain build must refuse rather than
+     * silently drop a secret the Dockerfile expects.
+     */
+    readonly buildSecrets?: Readonly<Record<string, string>> | undefined
     /**
      * Static-site inputs: the strategy builds `buildCommand` and serves `outputDir`
      * through nginx. Present only for the `static` builder, which produces an nginx

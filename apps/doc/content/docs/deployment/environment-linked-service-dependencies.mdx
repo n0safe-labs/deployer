@@ -28,7 +28,7 @@ Two layers answer "what does a preview dependency do", and only one of them exec
   `external`) that apply writes to `service_dependencies.target_config`, plus the per-service `preview` template the
   topology read-model reads. A pull request's run plan is assembled from that stored `target_config`; see
   [Preview dependency strategies](#preview-dependency-strategies-the-executed-vocabulary) below.
-</DocCallout>
+      </DocCallout>
 
 ## Entity contracts (source of truth)
 
@@ -97,13 +97,13 @@ same five modes; the decision library is
 `apps/api/shared/src/core/modules/deployment/preview/dependency-plan.ts:315` and the planner a pull request actually
 runs is `buildPreviewRunPlan` (fleet), described below.
 
-| Mode | What actually happens | Owned by the run |
-|---|---|---|
-| `shared` | **reuse** a long-lived instance: `targetServiceId` (defaults to the dependency) in `targetEnvironment` (defaults to the consumer's environment). A reused instance already owned by another run is refused (`resource_conflict`). | no |
-| `staging` | **reuse** the dependency's `staging` instance, or the environment named by `fixed`/`fixedEnvironment`. | no |
-| `isolated` | **create** one resource per preview; teardown with the preview. | yes |
-| `ephemeral` | **create** one resource per run; teardown with the deployment. | yes |
-| `external` | **link** an external `url` + `credentialRef`; nothing is created or torn down, and the schema requires `lifecycle: keep`. Read-model/UI only today: a PR preview run refuses an external hop (see caveat). | no |
+| Mode        | What actually happens                                                                                                                                                                                                             | Owned by the run |
+| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- |
+| `shared`    | **reuse** a long-lived instance: `targetServiceId` (defaults to the dependency) in `targetEnvironment` (defaults to the consumer's environment). A reused instance already owned by another run is refused (`resource_conflict`). | no               |
+| `staging`   | **reuse** the dependency's `staging` instance, or the environment named by `fixed`/`fixedEnvironment`.                                                                                                                            | no               |
+| `isolated`  | **create** one resource per preview; teardown with the preview.                                                                                                                                                                   | yes              |
+| `ephemeral` | **create** one resource per run; teardown with the deployment.                                                                                                                                                                    | yes              |
+| `external`  | **link** an external `url` + `credentialRef`; nothing is created or torn down, and the schema requires `lifecycle: keep`. Read-model/UI only today: a PR preview run refuses an external hop (see caveat).                        | no               |
 
 Legacy modes still resolve (`dependency-plan.ts:197-217`): `linked-preview` → `isolated`, `fixed`/`derive` → `staging`
 (a derived mode reads `pullRequestNumber` or `branch`, falling back to its declared environment), `mock` → `shared`
@@ -119,12 +119,12 @@ preview run.
 `seed !== 'none'`, whatever the kind (`preview-database.ts:122-130`). The library's `staging`/`empty`/`seeded`
 strategy becomes one of four branch strategies, each with a quota cost (`db-branching.ts:53-60`, `:229-330`):
 
-| Strategy | Source | Quota | Fails when |
-|---|---|---|---|
-| `reuse-staging` | the staging database | 0 | — |
-| `create-empty` | a new empty database | 1 | — |
-| `create-seeded` | a schema/init-script **ref** | 2 | no schema ref is provided (`no_schema`) |
-| `restore-latest-backup` | newest **succeeded** backup with a stored artifact | 3 | no completed backup, or the newest has no artifact (`no_backup` / `backup_not_restorable`) |
+| Strategy                | Source                                             | Quota | Fails when                                                                                 |
+| ----------------------- | -------------------------------------------------- | ----- | ------------------------------------------------------------------------------------------ |
+| `reuse-staging`         | the staging database                               | 0     | —                                                                                          |
+| `create-empty`          | a new empty database                               | 1     | —                                                                                          |
+| `create-seeded`         | a schema/init-script **ref**                       | 2     | no schema ref is provided (`no_schema`)                                                    |
+| `restore-latest-backup` | newest **succeeded** backup with a stored artifact | 3     | no completed backup, or the newest has no artifact (`no_backup` / `backup_not_restorable`) |
 
 A created database gets a deterministic name, `pv_<slug>_<sha256(runId:dependencyId)>`, so the same run and dependency
 reattach instead of creating another (`db-branching.ts:141-153`). A new run gets a new name, so a second PR push creates
@@ -247,6 +247,6 @@ The schema layer guarantees:
 - no-match behavior is explicit and defaults to provisioning a new instance,
 - incompatible combinations are rejected at validation time.
 
-That means the *policy* is typed and validated, not guessed at runtime. It does not mean the policy is executed: see the
+That means the _policy_ is typed and validated, not guessed at runtime. It does not mean the policy is executed: see the
 two-layer warning at the top of this page. The executed dependency decisions are the manifest/topology modes in
 [Preview dependency strategies](#preview-dependency-strategies-the-executed-vocabulary).

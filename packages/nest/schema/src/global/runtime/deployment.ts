@@ -11,16 +11,12 @@ import {
     type AnyPgColumn,
 } from 'drizzle-orm/pg-core'
 
-import { PROJECT_ROLES } from '@deployer/auth'
 import {
-    deploymentEnvironmentSchema,
     deploymentPhaseSchema,
     deploymentStatusSchema,
     logLevelSchema,
     rollbackStatusSchema,
 } from '@deployer/contracts-common'
-import type { NetworkDnsRecordType } from '@deployer/contracts-entities'
-import { previewEnvironments } from '@deployer/nest-schema/global/fleet/deployment'
 import { user } from '@deployer/nest-schema/global/identity/auth'
 import { sourceTypeEnum } from '@deployer/nest-schema/global/platform/deployment'
 import {
@@ -28,11 +24,9 @@ import {
     services,
 } from '@deployer/nest-schema/global/project/deployment'
 import { environments } from '@deployer/nest-schema/global/project/environment'
-import { environmentVariables } from '@deployer/nest-schema/global/project/environment'
 import { zodEnumToPgEnumValues } from '@deployer/nest-schema/global/utils/zod-enum'
 
-import { encryptedJson, encryptedText } from '../../codecs/codec-registry'
-import { traefikConfigBuilder } from '../../codecs/codec-registry'
+import { encryptedJson } from '../../codecs/codec-registry'
 
 export const deploymentStatusEnum = pgEnum('deployment_status', [
     ...zodEnumToPgEnumValues(deploymentStatusSchema),
@@ -40,10 +34,6 @@ export const deploymentStatusEnum = pgEnum('deployment_status', [
 
 export const deploymentPhaseEnum = pgEnum('deployment_phase', [
     ...zodEnumToPgEnumValues(deploymentPhaseSchema),
-])
-
-export const deploymentEnvironmentEnum = pgEnum('deployment_environment', [
-    ...zodEnumToPgEnumValues(deploymentEnvironmentSchema),
 ])
 
 export const logLevelEnum = pgEnum('log_level', [
@@ -62,9 +52,12 @@ export const deployments = pgTable(
             onDelete: 'set null',
         }), // Can be null for webhook triggers
         status: deploymentStatusEnum('status').default('pending').notNull(),
-        environment: deploymentEnvironmentEnum('environment')
-            .default('production')
-            .notNull(),
+        /**
+         * DEPLOY-007: the target environment's NAME — free-form (`qa`,
+         * `feature-x`, `production`, …). Was a 4-value pg enum, which made every
+         * custom environment undeployable. `environmentId` points at the row.
+         */
+        environment: text('environment').default('production').notNull(),
         /** The environment this deployment was created FROM (its rules were active). */
         environmentId: uuid('environment_id').references(
             (): AnyPgColumn => environments.id,
@@ -104,6 +97,13 @@ export const deployments = pgTable(
         deployCompletedAt: timestamp('deploy_completed_at'),
         containerName: text('container_name'), // Docker container name
         containerImage: text('container_image'), // Docker image tag
+        /**
+         * DEPLOY-005: the immutable digest of the image this deployment runs —
+         * `sha256:…` from the registry push (or a digest-pinned prebuilt pull), the local
+         * image id for a single-node build. The tag alone cannot name the bytes that ran,
+         * so rollback replay, CVE mapping and image GC pin on this.
+         */
+        imageDigest: text('image_digest'),
         domainUrl: text('domain_url'), // Full domain URL for the deployment
         healthCheckUrl: text('health_check_url'), // Full URL for health checks
         errorMessage: text('error_message'), // Error details if deployment fails
@@ -125,7 +125,7 @@ export const deployments = pgTable(
             buildLogs?: string
             buildDuration?: number
             deployDuration?: number
-            resourceUsage?: Record<string, any>
+            resourceUsage?: Record<string, unknown>
             // Additional fields for deployment controller
             stage?: string
             progress?: number
@@ -216,7 +216,8 @@ export const deploymentStreams = pgTable('deployment_streams', {
         onDelete: 'cascade',
     }),
     statusFilter: deploymentStatusEnum('status_filter'),
-    environmentFilter: deploymentEnvironmentEnum('environment_filter'),
+    /** Environment NAME filter (free-form since DEPLOY-007). */
+    environmentFilter: text('environment_filter'),
     eventTypes: jsonb('event_types').$type<string[]>(),
     replayDefault: boolean('replay_default').default(true).notNull(),
     replayLimitDefault: integer('replay_limit_default').default(100).notNull(),
@@ -258,7 +259,7 @@ export const deploymentRollbacks = pgTable('deployment_rollbacks', {
         routesUpdated?: string[]
         symlinksRecreated?: string[]
         filesRestored?: number
-        [key: string]: any
+        [key: string]: unknown
     }>(),
     createdAt: timestamp('created_at')
         .$defaultFn(() => new Date())
@@ -299,7 +300,8 @@ export const deploymentRules = pgTable('deployment_rules', {
     minApprovals: integer('min_approvals').default(1),
 
     // Deployment configuration
-    environment: deploymentEnvironmentEnum('environment').notNull(),
+    /** Target environment NAME (free-form since DEPLOY-007). */
+    environment: text('environment').notNull(),
     autoMergeOnSuccess: boolean('auto_merge_on_success').default(false),
     autoDeleteOnMerge: boolean('auto_delete_on_merge').default(true), // For preview envs
 
@@ -310,14 +312,14 @@ export const deploymentRules = pgTable('deployment_rules', {
     builderConfigOverride: jsonb('builder_config_override').$type<{
         buildCommand?: string
         outputDirectory?: string
-        [key: string]: any
+        [key: string]: unknown
     }>(),
 
     metadata: jsonb('metadata').$type<{
         description?: string
         lastTriggeredAt?: string
         triggerCount?: number
-        [key: string]: any
+        [key: string]: unknown
     }>(),
 
     createdAt: timestamp('created_at')

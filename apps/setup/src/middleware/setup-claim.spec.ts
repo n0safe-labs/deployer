@@ -26,10 +26,14 @@ const servers: Server[] = []
 
 afterEach(async () => {
     await Promise.all(
-        servers.splice(0).map(
-            (server) =>
-                new Promise<void>((resolve) => server.close(() => resolve()))
-        )
+        servers
+            .splice(0)
+            .map(
+                (server) =>
+                    new Promise<void>((resolve) =>
+                        server.close(() => resolve())
+                    )
+            )
     )
 })
 
@@ -61,7 +65,12 @@ describe('createSetupClaimGuard', () => {
     it('leaves read-only and non-setup paths anonymous', async () => {
         const { base } = await listenGuard()
 
-        for (const path of ['/setup/state', '/setup/health', '/setup/stream', '/']) {
+        for (const path of [
+            '/setup/state',
+            '/setup/health',
+            '/setup/stream',
+            '/',
+        ]) {
             const response = await fetch(`${base}${path}`)
             expect(response.status, path).toBe(418)
         }

@@ -1,9 +1,9 @@
-import { Stream } from 'effect'
 import {
     getAsyncIteratorObjectSchemasDetails,
     type AnySchema,
 } from '@orpc/contract'
 import { get } from '@orpc/shared'
+import { Stream } from 'effect'
 
 import { isContractProcedure } from '@deployer/orpc-utils/types/type-helpers'
 
@@ -88,18 +88,13 @@ export class StreamLinkPlugin<
             }
 
             if (inputIsStream && isStreamLike(input)) {
-                interceptorOptions.input = Stream.toAsyncIterable(
-                    input as Stream.Stream<unknown>
-                )
+                interceptorOptions.input = Stream.toAsyncIterable(input)
             }
 
             const result = await next(interceptorOptions)
 
             if (outputIsStream && isAsyncIterable(result)) {
-                return streamFromAsyncIterable(
-                    result as AsyncIterable<unknown>,
-                    this.onError
-                )
+                return streamFromAsyncIterable(result, this.onError)
             }
 
             return result

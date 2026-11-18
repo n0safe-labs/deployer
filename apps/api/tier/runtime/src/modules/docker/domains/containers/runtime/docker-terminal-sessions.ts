@@ -71,7 +71,7 @@ export class DockerTerminalSessions extends Context.Service<
         return {
             open: (input) =>
                 Effect.flatMap(DockerEngine, (engine) =>
-                    Effect.tryPromise({
+                    Effect.try({
                         try: () =>
                             manager.openContainerTerminalSession(input, engine),
                         catch: (error) => error,
@@ -94,7 +94,7 @@ export class DockerTerminalSessions extends Context.Service<
                     catch: (error) => error,
                 }),
             close: (input) =>
-                Effect.tryPromise({
+                Effect.try({
                     try: () => manager.closeContainerTerminalSession(input),
                     catch: (error) => error,
                 }),

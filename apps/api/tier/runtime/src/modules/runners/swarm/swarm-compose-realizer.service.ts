@@ -49,7 +49,10 @@ import {
 import { AppError } from '@n0safe-labs/errors'
 
 import { RuntimeInvalid } from '../../../core/runtime.errors'
-import { RegistryCredentials } from '../registry-credentials.service'
+import {
+    RegistryCredentials,
+    type RegistryCredentialsRequirements,
+} from '../registry-credentials.service'
 
 // ─── Compose value normalizers (string forms → typed values) ────────────────
 
@@ -478,7 +481,7 @@ export type SwarmComposeRealizerShape = {
         // `RuntimeInvalid` comes from registry-credential resolution inside the
         // plan (an unusable private-registry row is a refusal, not a docker error).
         DockerError | AppError | RuntimeInvalid,
-        DockerEngine | RegistryCredentials
+        DockerEngine | RegistryCredentials | RegistryCredentialsRequirements
     >
 }
 

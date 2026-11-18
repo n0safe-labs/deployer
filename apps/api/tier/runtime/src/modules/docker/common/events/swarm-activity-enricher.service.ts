@@ -171,11 +171,11 @@ export class SwarmActivityEnricherService {
             serviceName: nameById.get(task.ServiceID) ?? '',
             nodeId: task.NodeID ?? null,
             slot: task.Slot ?? null,
-            state: task.Status?.State ?? '',
+            state: task.Status.State ?? '',
             desiredState: task.DesiredState ?? '',
             // THE reason this service exists: the failure text lives on the task and
             // nowhere in the event stream.
-            error: task.Status?.Err ?? null,
+            error: task.Status.Err ?? null,
         }))
     }
 
@@ -191,7 +191,7 @@ export class SwarmActivityEnricherService {
             swarmServices.listAllTasks({ serviceId })
         )
         const runningTasks = tasks.filter(
-            (task) => task.Status?.State === 'running'
+            (task) => task.Status.State === 'running'
         ).length
         const isGlobal = service.Spec.Mode?.Global !== undefined
 

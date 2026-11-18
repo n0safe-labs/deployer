@@ -167,16 +167,13 @@ function convergeRecord(
             (yield* registry.listRecords(zone.account, zone.zoneId))
                 .filter(
                     (record) =>
-                        record.name.toLowerCase() ===
-                            plan.name.toLowerCase() &&
+                        record.name.toLowerCase() === plan.name.toLowerCase() &&
                         record.type === plan.type &&
                         record.proxied === plan.proxied
                 )
                 .map((record) => record.content)
         )
-        const missing = plan.contents.filter(
-            (content) => !settled.has(content)
-        )
+        const missing = plan.contents.filter((content) => !settled.has(content))
         if (missing.length > 0)
             return {
                 ...base,

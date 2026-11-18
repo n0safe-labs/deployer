@@ -126,7 +126,12 @@ export function DeploymentConfigCard({ projectId }: { projectId: string }) {
                         {STRATEGY_LABEL[c.deploymentStrategy] ??
                             c.deploymentStrategy}
                     </Stat>
-                    <Stat label="Rollback" badge={<InertSettingBadge id="deployment.enableRollback" />}>
+                    <Stat
+                        label="Rollback"
+                        badge={
+                            <InertSettingBadge id="deployment.enableRollback" />
+                        }
+                    >
                         {c.enableRollback ? 'Enabled' : 'Disabled'}
                     </Stat>
                     <Stat label="Health timeout">
@@ -264,13 +269,26 @@ export function SecurityConfigCard({ projectId }: { projectId: string }) {
                     <Stat label="HTTPS redirect">
                         {c.enableHttpsRedirect ? 'Enabled' : 'Disabled'}
                     </Stat>
-                    <Stat label="Basic auth" badge={<InertSettingBadge id="security.enableBasicAuth" />}>
+                    <Stat
+                        label="Basic auth"
+                        badge={
+                            <InertSettingBadge id="security.enableBasicAuth" />
+                        }
+                    >
                         {c.enableBasicAuth ? 'Enabled' : 'Disabled'}
                     </Stat>
-                    <Stat label="Allowed domains" badge={<InertSettingBadge id="security.allowedDomains" />}>
+                    <Stat
+                        label="Allowed domains"
+                        badge={
+                            <InertSettingBadge id="security.allowedDomains" />
+                        }
+                    >
                         {c.allowedDomains.length}
                     </Stat>
-                    <Stat label="IP allow-list" badge={<InertSettingBadge id="security.ipWhitelist" />}>
+                    <Stat
+                        label="IP allow-list"
+                        badge={<InertSettingBadge id="security.ipWhitelist" />}
+                    >
                         {c.ipWhitelist.length}
                     </Stat>
                 </div>
@@ -317,13 +335,28 @@ export function ResourceConfigCard({ projectId }: { projectId: string }) {
             }}
             renderView={(c) => (
                 <div className="grid grid-cols-1 gap-2 text-sm sm:grid-cols-2 md:grid-cols-4">
-                    <Stat label="CPU" badge={<InertSettingBadge id="resources.defaultCpuLimit" />}>
+                    <Stat
+                        label="CPU"
+                        badge={
+                            <InertSettingBadge id="resources.defaultCpuLimit" />
+                        }
+                    >
                         {c.defaultCpuLimit}
                     </Stat>
-                    <Stat label="Memory" badge={<InertSettingBadge id="resources.defaultMemoryLimit" />}>
+                    <Stat
+                        label="Memory"
+                        badge={
+                            <InertSettingBadge id="resources.defaultMemoryLimit" />
+                        }
+                    >
                         {c.defaultMemoryLimit}
                     </Stat>
-                    <Stat label="Storage" badge={<InertSettingBadge id="resources.defaultStorageLimit" />}>
+                    <Stat
+                        label="Storage"
+                        badge={
+                            <InertSettingBadge id="resources.defaultStorageLimit" />
+                        }
+                    >
                         {c.defaultStorageLimit}
                     </Stat>
                     <Stat

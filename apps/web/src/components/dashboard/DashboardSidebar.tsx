@@ -295,7 +295,9 @@ function DashboardSidebarInner({ pathname }: { pathname: string }) {
                                                 />
                                             ))}
                                             {group.hostsProjectTree ? (
-                                                <SidebarProjectTree pathname={pathname} />
+                                                <SidebarProjectTree
+                                                    pathname={pathname}
+                                                />
                                             ) : null}
                                         </SidebarMenu>
                                     </SidebarGroupContent>

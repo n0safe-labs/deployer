@@ -66,7 +66,10 @@ describe('cronMatches', () => {
     })
 
     it('finds the next run strictly after the instant', () => {
-        const next = nextCronRun(new Date('2026-11-17T03:30:00.000Z'), '0 4 * * *')
+        const next = nextCronRun(
+            new Date('2026-11-17T03:30:00.000Z'),
+            '0 4 * * *'
+        )
         expect(next?.toISOString()).toBe('2026-11-17T04:00:00.000Z')
     })
 })

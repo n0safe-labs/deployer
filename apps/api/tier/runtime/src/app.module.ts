@@ -88,7 +88,7 @@ export class RuntimeServiceModule extends createModuleContext({
                 inject: [EffectHost],
                 // The request context is the context of the module that owns the controller being called: the
                 // handler can only reach what its module provides or exports, exactly what the type audit checks.
-                resolve: async (executionContext, host) => ({
+                resolve: (executionContext, host) => ({
                     'effect/context': host.contextFor(
                         executionContext.getClass()
                     ),

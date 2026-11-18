@@ -1,5 +1,5 @@
 import { PageFrame } from '@/components/dashboard'
-import { serviceEndpoints } from '@/domains/service/endpoints'
+import { bffEndpoints } from '@/domains/bff/endpoints'
 import { page } from '@/lib/server/loader'
 import { prefetch } from '@/lib/server/query'
 import { AuthDashboardServices } from '@/routes'
@@ -29,8 +29,8 @@ export default AuthDashboardServices.Route(
                 // render — the page's own error state shows it.
                 await prefetch(
                     queryClient,
-                    serviceEndpoints.crud.list.queryOptions({
-                        input: SERVICES_INPUT,
+                    bffEndpoints.listServices.queryOptions({
+                        input: { query: SERVICES_INPUT },
                     })
                 )
             },

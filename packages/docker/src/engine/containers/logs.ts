@@ -47,7 +47,7 @@ class LogsImpl implements LogsShape {
         }
     ): Effect.Effect<string, DockerError> {
         const client = this.client
-        return Effect.fn('DockerLogs.read')(function* (this: void) {
+        return Effect.fn('DockerLogs.read')(function* () {
             return yield* engineCall(
                 `fetch logs for container ${idOrName}`,
                 async (signal) => {

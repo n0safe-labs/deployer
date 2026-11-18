@@ -1,6 +1,7 @@
 import { Context, Effect, Stream } from 'effect'
 
 import { environmentTriggerSchema } from '@deployer/contracts-common'
+import { mergeFilters } from '@deployer/orpc-utils'
 import {
     environmentRulesSchema,
     type ProjectNetworkConfig,
@@ -113,17 +114,16 @@ export class ProjectServiceImpl {
         return Effect.gen(function* () {
             const projects = yield* ProjectStore
             // Every caller sees only their membership, EXCEPT a platform admin.
-            // The filter is forced (not defaulted), so a client-supplied
-            // `memberId` can only ever narrow the result further.
+            // `mergeFilters` ANDs the caller's filter with the scope, so a
+            // client-supplied `memberId` can only ever narrow the result further.
             if (isPlatformAdmin(actor.role)) {
                 return yield* projects.findMany(query)
             }
             return yield* projects.findMany({
                 ...query,
-                filter: {
-                    ...query.filter,
+                filter: mergeFilters(query.filter, {
                     memberId: { operator: 'eq', value: actor.userId },
-                },
+                }),
             })
         })
     }
@@ -1200,6 +1200,7 @@ export class ProjectServiceImpl {
                 enableRollback: s.enableRollback ?? true,
                 requireApprovalForProduction:
                     resolved.effective.deployment.requireApprovalForProduction,
+                allowForkPrPreviews: s.allowForkPrPreviews ?? false,
             }
         })
     }
@@ -1217,6 +1218,7 @@ export class ProjectServiceImpl {
                 | 'deploymentTimeout'
                 | 'enableRollback'
                 | 'requireApprovalForProduction'
+                | 'allowForkPrPreviews'
             >
         >
     ) {
@@ -1241,6 +1243,7 @@ export class ProjectServiceImpl {
                 enableRollback: s.enableRollback ?? true,
                 requireApprovalForProduction:
                     s.requireApprovalForProduction ?? false,
+                allowForkPrPreviews: s.allowForkPrPreviews ?? false,
             }
         })
     }

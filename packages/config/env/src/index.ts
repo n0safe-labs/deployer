@@ -156,418 +156,396 @@ export const booleanEnv = (options: BooleanEnvOptions = {}) => {
 // Environment Variable Schemas by App
 // ============================================================================
 
-export const apiEnvSchema = zod
-    .object({
-        // BOOTSTRAP database. There is exactly ONE key: the URL the first boot
-        // may persist into `node_config`. It is never read at runtime after
-        // that — the database URL comes from the local SQLite row.
-        SETUP_DATABASE_URL: zod.string().min(1).optional(),
-        // The node's OWN SQLite state file (`node_config`, `cluster_node`).
-        // Exists from the first millisecond, before the swarm and before the
-        // global Postgres, so it is the platform's pre-setup source of truth.
-        // Read by the app and passed to `LocalDatabaseModule.forRoot` — the
-        // shared package no longer reads an env var or guesses a default path.
-        NODE_LOCAL_DB_PATH: zod.string().default('/app/data/local.db'),
+export const apiEnvSchema = zod.object({
+    // BOOTSTRAP database. There is exactly ONE key: the URL the first boot
+    // may persist into `node_config`. It is never read at runtime after
+    // that — the database URL comes from the local SQLite row.
+    SETUP_DATABASE_URL: zod.string().min(1).optional(),
+    // The node's OWN SQLite state file (`node_config`, `cluster_node`).
+    // Exists from the first millisecond, before the swarm and before the
+    // global Postgres, so it is the platform's pre-setup source of truth.
+    // Read by the app and passed to `LocalDatabaseModule.forRoot` — the
+    // shared package no longer reads an env var or guesses a default path.
+    NODE_LOCAL_DB_PATH: zod.string().default('/app/data/local.db'),
 
-        // ─── Config repository (FEAT-160) ──────────────────────────────────
-        // A local git repository on a volume. `apply` reads it; nothing writes
-        // to it except the operator's own commits and a fast-forward sync.
-        CONFIG_REPO_PATH: zod.string().default('/app/data/config-repo'),
-        /** Optional GitHub (or any git) remote; sync is fetch + fast-forward only. */
-        CONFIG_REPO_REMOTE_URL: zod.string().optional(),
-        CONFIG_REPO_BRANCH: zod.string().default('main'),
-        /**
-         * Who may move the desired-state head. Comma-separated. A signed commit
-         * whose `%GK` fingerprint matches wins; otherwise the author email must
-         * be trusted. With neither list set, nothing is trusted.
-         */
-        CONFIG_REPO_TRUSTED_SIGNERS: zod.string().default(''),
-        CONFIG_REPO_TRUSTED_AUTHORS: zod.string().default(''),
-        /**
-         * Explicit opt-out of the trust check (single-operator dev installs).
-         * Off by default: a repository that can rewrite every project is not
-         * something to leave open because a key was never configured.
-         */
-        CONFIG_REPO_ALLOW_UNTRUSTED: booleanEnv().default(false),
+    // ─── Config repository (FEAT-160) ──────────────────────────────────
+    // A local git repository on a volume. `apply` reads it; nothing writes
+    // to it except the operator's own commits and a fast-forward sync.
+    CONFIG_REPO_PATH: zod.string().default('/app/data/config-repo'),
+    /** Optional GitHub (or any git) remote; sync is fetch + fast-forward only. */
+    CONFIG_REPO_REMOTE_URL: zod.string().optional(),
+    CONFIG_REPO_BRANCH: zod.string().default('main'),
+    /**
+     * Who may move the desired-state head. Comma-separated. A signed commit
+     * whose `%GK` fingerprint matches wins; otherwise the author email must
+     * be trusted. With neither list set, nothing is trusted.
+     */
+    CONFIG_REPO_TRUSTED_SIGNERS: zod.string().default(''),
+    CONFIG_REPO_TRUSTED_AUTHORS: zod.string().default(''),
+    /**
+     * Explicit opt-out of the trust check (single-operator dev installs).
+     * Off by default: a repository that can rewrite every project is not
+     * something to leave open because a key was never configured.
+     */
+    CONFIG_REPO_ALLOW_UNTRUSTED: booleanEnv().default(false),
 
-        // ─── Setup onboarding (hosted by the orchestrator) ─────────────────
-        // The setup app is a view + proxy now; the wizard's state, gate, stream,
-        // cluster and handover live in the orchestrator. These keys are NOT
-        // repeated in the setup app's own schema.
-        //
-        /** Port the setup UI listens on. Internal only — Traefik fronts it. */
-        SETUP_APP_PORT: zod.coerce
-            .number()
-            .int()
-            .positive()
-            .default(3016),
-        /**
-         * `dev` waits for the API (compose manages it); `prod` creates the API as a
-         * swarm service from `DEPLOYER_API_IMAGE`.
-         */
-        SETUP_MODE: zod.enum(['dev', 'prod']).default('dev'),
-        /** Where the full API answers, in dev. Unused in prod (setup creates it). */
-        SETUP_API_URL: zod.string().optional(),
+    // ─── Setup onboarding (hosted by the orchestrator) ─────────────────
+    // The setup app is a view + proxy now; the wizard's state, gate, stream,
+    // cluster and handover live in the orchestrator. These keys are NOT
+    // repeated in the setup app's own schema.
+    //
+    /** Port the setup UI listens on. Internal only — Traefik fronts it. */
+    SETUP_APP_PORT: zod.coerce.number().int().positive().default(3016),
+    /**
+     * `dev` waits for the API (compose manages it); `prod` creates the API as a
+     * swarm service from `DEPLOYER_API_IMAGE`.
+     */
+    SETUP_MODE: zod.enum(['dev', 'prod']).default('dev'),
+    /** Where the full API answers, in dev. Unused in prod (setup creates it). */
+    SETUP_API_URL: zod.string().optional(),
 
-        // API
-        API_PORT: zod.coerce
-            .number()
-            .int()
-            .min(1)
-            .max(65535)
-            .default(DEFAULT_API_PORT),
-        NEXT_PUBLIC_API_URL: guardedUrl(
-            'NEXT_PUBLIC_API_URL',
-            LOCAL_API_FALLBACK
-        ),
-        DOCKER_HOST: zod.string().optional(),
-        DOCKER_PORT: zod.coerce.number().int().min(1).max(65535).optional(),
+    // API
+    API_PORT: zod.coerce
+        .number()
+        .int()
+        .min(1)
+        .max(65535)
+        .default(DEFAULT_API_PORT),
+    NEXT_PUBLIC_API_URL: guardedUrl('NEXT_PUBLIC_API_URL', LOCAL_API_FALLBACK),
+    DOCKER_HOST: zod.string().optional(),
+    DOCKER_PORT: zod.coerce.number().int().min(1).max(65535).optional(),
 
-        // Web App URLs (for trusted origins)
-        APP_URL: zod.url().optional(), // Private Docker network URL
+    // Web App URLs (for trusted origins)
+    APP_URL: zod.url().optional(), // Private Docker network URL
 
-        // Managed-web tunnel: which Cloudflare provider app owns the web's
-        // dedicated tunnel (default: first tunnel-capable app).
+    // Managed-web tunnel: which Cloudflare provider app owns the web's
+    // dedicated tunnel (default: first tunnel-capable app).
 
-        // Authentication. The platform secret is generated on a node's first boot and shared through the join
-        // (SEC-100); `AUTH_SECRET` remains only for the legacy column reader and the one-time import of an old root.
-        AUTH_SECRET: zod.string().optional(),
-        AUTH_BASE_DOMAIN: zod.string().optional(),
-        // WebAuthn relying-party coordinates. The RP ID must be the PARENT domain (the page runs on the web origin,
-        // the API answers on `api.<domain>`); pin both when the public hostnames do not follow AUTH_BASE_DOMAIN.
-        // HTTP relay for outbound mail (`AUTH-015`). Absent means no transport: production sends nothing.
-        MAIL_WEBHOOK_URL: zod.string().url().optional(),
-        // GitHub sign-in. The factory only registers the provider when both are present.
-        GITHUB_CLIENT_ID: zod.string().optional(),
-        GITHUB_CLIENT_SECRET: zod.string().optional(),
-        DEV_AUTH_KEY: zod.string().optional(),
-        // Compose passes `${DEFAULT_ADMIN_EMAIL:-}`, i.e. "" when unset — which the
-        // email check rejected and killed every API boot with a bare `[ZodError]`.
-        DEFAULT_ADMIN_EMAIL: zod.preprocess(
-            (value) =>
-                typeof value === 'string' && value.trim() === ''
-                    ? undefined
-                    : value,
-            zod.email().optional()
-        ),
-        DEFAULT_ADMIN_PASSWORD: zod.string().optional(),
-        // Dev-only auth bypass doors (master token, login-as). STRICT: `"false"`
-        // must be false — `zod.coerce.boolean()` made every non-empty string true,
-        // so `ENABLE_MASTER_TOKEN=false` was the same as `=true`. Absent means
-        // absent; the auth factory also refuses to register these plugins in
-        // production regardless of this value.
-        ENABLE_MASTER_TOKEN: booleanEnv().optional(),
+    // Authentication. The platform secret is generated on a node's first boot and shared through the join
+    // (SEC-100); `AUTH_SECRET` remains only for the legacy column reader and the one-time import of an old root.
+    AUTH_SECRET: zod.string().optional(),
+    AUTH_BASE_DOMAIN: zod.string().optional(),
+    // WebAuthn relying-party coordinates. The RP ID must be the PARENT domain (the page runs on the web origin,
+    // the API answers on `api.<domain>`); pin both when the public hostnames do not follow AUTH_BASE_DOMAIN.
+    // HTTP relay for outbound mail (`AUTH-015`). Absent means no transport: production sends nothing.
+    MAIL_WEBHOOK_URL: zod.string().url().optional(),
+    // GitHub sign-in. The factory only registers the provider when both are present.
+    GITHUB_CLIENT_ID: zod.string().optional(),
+    GITHUB_CLIENT_SECRET: zod.string().optional(),
+    DEV_AUTH_KEY: zod.string().optional(),
+    // Compose passes `${DEFAULT_ADMIN_EMAIL:-}`, i.e. "" when unset — which the
+    // email check rejected and killed every API boot with a bare `[ZodError]`.
+    DEFAULT_ADMIN_EMAIL: zod.preprocess(
+        (value) =>
+            typeof value === 'string' && value.trim() === ''
+                ? undefined
+                : value,
+        zod.email().optional()
+    ),
+    DEFAULT_ADMIN_PASSWORD: zod.string().optional(),
+    // Dev-only auth bypass doors (master token, login-as). STRICT: `"false"`
+    // must be false — `zod.coerce.boolean()` made every non-empty string true,
+    // so `ENABLE_MASTER_TOKEN=false` was the same as `=true`. Absent means
+    // absent; the auth factory also refuses to register these plugins in
+    // production regardless of this value.
+    ENABLE_MASTER_TOKEN: booleanEnv().optional(),
 
-        // ─── API-centric platform deployment (api-centric-deployment-architecture) ───
-        // DEPLOYER_PREFIX drives the Traefik hostname grammar:
-        //   "" (empty) → api.deployer.localhost / web.deployer.localhost
-        //   "acme"     → api.acme.deployer.localhost / app.acme.deployer.localhost
-        // Empty string is the zero-value for "no prefix segment" — no sentinel needed.
-        DEPLOYER_PREFIX: zod
-            .string()
-            .trim()
-            .regex(
-                /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/,
-                'prefix must be lowercase alphanumerics/dashes and not start or end with a dash'
-            )
-            .or(zod.literal(''))
-            .default(''),
-        // Dev side-by-side marker: a web app is already running outside the
-        // API's supervision (dev:local, dev:web). The API must NOT spawn its
-        // own managed web container and must NOT serve the /manage/web-app page.
-        MANAGED_WEB_APP_EXTERNAL: booleanEnv().default(false),
-        // Seed value for the managed_web_app.enabled platform flag. The DB wins
-        // after first boot; this only seeds the initial state.
-        MANAGED_WEB_APP_ENABLED: booleanEnv().default(true),
-        // Image override for the API-spawned managed web container.
-        // Default: same release tag as the API image (compatibility guarantee).
-        MANAGED_WEB_APP_IMAGE: zod.string().min(1).optional(),
-        // Web container name on the PLATFORM network that serves
-        // web.<prefix>deployer.localhost (explicit). Compose side-by-side
-        // stacks pass their web container/alias (e.g. `web-dev`); prod can
-        // leave it empty → the managed web container is used when enabled.
-        DEPLOYER_WEB_TARGET: emptyableString().optional(),
-        // ── TIER PROVISIONING ─────────────────────────────────────────────────
-        // The boot authority schedules the BFF + services as swarm services, so
-        // it is the process that reads these now. Each image is a SEPARATE tag so
-        // one service can be pinned without rebuilding the others; they are
-        // OPTIONAL because a compose-owned profile owns the tier itself.
-        DEPLOYER_BFF_IMAGE: zod.string().optional(),
-        DEPLOYER_SVC_ORCHESTRATOR_IMAGE: zod.string().optional(),
-        DEPLOYER_SVC_HEALTH_IMAGE: zod.string().optional(),
-        DEPLOYER_SVC_IDENTITY_IMAGE: zod.string().optional(),
-        DEPLOYER_SVC_PROJECT_IMAGE: zod.string().optional(),
-        DEPLOYER_SVC_FLEET_IMAGE: zod.string().optional(),
-        DEPLOYER_SVC_RUNTIME_IMAGE: zod.string().optional(),
-        DEPLOYER_DIRECT_PROXY_IMAGE: zod.string().optional(),
-        // The BFF's internal port: both the task's APP_PORT/API_PORT and the
-        // address setup points the ingress at.
-        SETUP_API_PORT: zod.coerce
-            .number()
-            .int()
-            .min(1)
-            .max(65535)
-            .default(3005),
-        // The shared SQLite volume a scheduled tier task mounts, so it reads the
-        // `node_config` row setup wrote.
-        NODE_LOCAL_DB_VOLUME: zod
-            .string()
-            .min(1)
-            .default('api_local_db_data_prod'),
-        // API container name/alias on the PLATFORM network that Traefik
-        // routes api.<prefix>deployer.localhost to. Compose passes its own
-        // container name (e.g. `api-dev`); when unset the supervisor resolves
-        // it from the container id (docker embedded DNS) or falls back to the
-        // host gateway.
-        DEPLOYER_API_TARGET: emptyableString().optional(),
-        // Image for the API-supervised platform Traefik ingress container.
-        //
-        // MUST BE >= v3.6. Traefik <= 3.5 does not negotiate the Docker Engine
-        // API version — its docker provider hardcodes API 1.24, which Docker
-        // Engine >= 25 rejects ("client version 1.24 is too old. Minimum
-        // supported API version is 1.40"). The provider then retries forever
-        // and never reads a single container label, silently disabling
-        // label-based routing.
-        //
-        // Verified against this engine: v3.3/v3.4/v3.5 -> persistent provider
-        // errors, v3.6 -> none. There is NO flag or env workaround
-        // (`--providers.docker.apiVersion` does not exist in Traefik v3 and the
-        // `DOCKER_API_VERSION` env var is ignored), so the image is the fix.
-        DEPLOYER_TRAEFIK_IMAGE: zod.string().min(1).default('traefik:v3.6.10'),
-        // Host port every node DOOR binds (the local lane on loopback, the private
-        // lane on the mesh address). Seeds `entryPort` in the `ingress.lanes` mesh
-        // setting the first time the lanes are written; after that the setting is
-        // the only source (the UI changes it there).
-        DEPLOYER_TRAEFIK_HTTP_PORT: zod.coerce
-            .number()
-            .int()
-            .min(1)
-            .max(65535)
-            .default(80),
+    // ─── API-centric platform deployment (api-centric-deployment-architecture) ───
+    // DEPLOYER_PREFIX drives the Traefik hostname grammar:
+    //   "" (empty) → api.deployer.localhost / web.deployer.localhost
+    //   "acme"     → api.acme.deployer.localhost / app.acme.deployer.localhost
+    // Empty string is the zero-value for "no prefix segment" — no sentinel needed.
+    DEPLOYER_PREFIX: zod
+        .string()
+        .trim()
+        .regex(
+            /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/,
+            'prefix must be lowercase alphanumerics/dashes and not start or end with a dash'
+        )
+        .or(zod.literal(''))
+        .default(''),
+    // Dev side-by-side marker: a web app is already running outside the
+    // API's supervision (dev:local, dev:web). The API must NOT spawn its
+    // own managed web container and must NOT serve the /manage/web-app page.
+    MANAGED_WEB_APP_EXTERNAL: booleanEnv().default(false),
+    // Seed value for the managed_web_app.enabled platform flag. The DB wins
+    // after first boot; this only seeds the initial state.
+    MANAGED_WEB_APP_ENABLED: booleanEnv().default(true),
+    // Image override for the API-spawned managed web container.
+    // Default: same release tag as the API image (compatibility guarantee).
+    MANAGED_WEB_APP_IMAGE: zod.string().min(1).optional(),
+    // Web container name on the PLATFORM network that serves
+    // web.<prefix>deployer.localhost (explicit). Compose side-by-side
+    // stacks pass their web container/alias (e.g. `web-dev`); prod can
+    // leave it empty → the managed web container is used when enabled.
+    DEPLOYER_WEB_TARGET: emptyableString().optional(),
+    // ── TIER PROVISIONING ─────────────────────────────────────────────────
+    // The boot authority schedules the BFF + services as swarm services, so
+    // it is the process that reads these now. Each image is a SEPARATE tag so
+    // one service can be pinned without rebuilding the others; they are
+    // OPTIONAL because a compose-owned profile owns the tier itself.
+    DEPLOYER_BFF_IMAGE: zod.string().optional(),
+    DEPLOYER_SVC_ORCHESTRATOR_IMAGE: zod.string().optional(),
+    DEPLOYER_SVC_HEALTH_IMAGE: zod.string().optional(),
+    DEPLOYER_SVC_IDENTITY_IMAGE: zod.string().optional(),
+    DEPLOYER_SVC_PROJECT_IMAGE: zod.string().optional(),
+    DEPLOYER_SVC_FLEET_IMAGE: zod.string().optional(),
+    DEPLOYER_SVC_RUNTIME_IMAGE: zod.string().optional(),
+    DEPLOYER_DIRECT_PROXY_IMAGE: zod.string().optional(),
+    // The BFF's internal port: both the task's APP_PORT/API_PORT and the
+    // address setup points the ingress at.
+    SETUP_API_PORT: zod.coerce.number().int().min(1).max(65535).default(3005),
+    // The shared SQLite volume a scheduled tier task mounts, so it reads the
+    // `node_config` row setup wrote.
+    NODE_LOCAL_DB_VOLUME: zod.string().min(1).default('api_local_db_data_prod'),
+    // API container name/alias on the PLATFORM network that Traefik
+    // routes api.<prefix>deployer.localhost to. Compose passes its own
+    // container name (e.g. `api-dev`); when unset the supervisor resolves
+    // it from the container id (docker embedded DNS) or falls back to the
+    // host gateway.
+    DEPLOYER_API_TARGET: emptyableString().optional(),
+    // Image for the API-supervised platform Traefik ingress container.
+    //
+    // MUST BE >= v3.6. Traefik <= 3.5 does not negotiate the Docker Engine
+    // API version — its docker provider hardcodes API 1.24, which Docker
+    // Engine >= 25 rejects ("client version 1.24 is too old. Minimum
+    // supported API version is 1.40"). The provider then retries forever
+    // and never reads a single container label, silently disabling
+    // label-based routing.
+    //
+    // Verified against this engine: v3.3/v3.4/v3.5 -> persistent provider
+    // errors, v3.6 -> none. There is NO flag or env workaround
+    // (`--providers.docker.apiVersion` does not exist in Traefik v3 and the
+    // `DOCKER_API_VERSION` env var is ignored), so the image is the fix.
+    DEPLOYER_TRAEFIK_IMAGE: zod.string().min(1).default('traefik:v3.6.10'),
+    // Host port every node DOOR binds (the local lane on loopback, the private
+    // lane on the mesh address). Seeds `entryPort` in the `ingress.lanes` mesh
+    // setting the first time the lanes are written; after that the setting is
+    // the only source (the UI changes it there).
+    DEPLOYER_TRAEFIK_HTTP_PORT: zod.coerce
+        .number()
+        .int()
+        .min(1)
+        .max(65535)
+        .default(80),
 
-        // ─── INGRESS LANES & THE MESH ─────────────────────────────────────
-        //
-        // There is deliberately NO env key for HOW the stack is reached. The lanes
-        // (local always on; private mesh; one public provider) are an operator
-        // decision stored in the `ingress.lanes` setting of the MESH ROSTER —
-        // replicated by every node's mesh agent, so it survives the API being
-        // rescheduled and is readable on every node. The tunnel credential lives
-        // beside it (`ingress.tunnel`). See `docs/edge-mesh-architecture.md`.
-        //
-        // ONE SOCKET, ONE AGENT: `NODE_AGENT_SOCKET` is what the mesh services dial for their relay link and what the
-        // API dials for the node door (status, settings, labels, tokens). It is the deployment's mount point.
-        //
-        // Control socket of THIS node's mesh agent, as mounted into the API task
-        // (the agent's run volume). Defaults to the agent's own path.
-        NODE_AGENT_SOCKET: zod.string().optional(),
-        //
-        // The mesh agent (`@deployer/svc-node-agent`) — the only agent there is. The API and setup run this container;
-        // it answers on its node door, reached through `NODE_AGENT_SOCKET` above.
-        NODE_AGENT_IMAGE: zod.string().default('deployer-svc-node-agent:dev'),
-        // Opt-in (default false): the swarm runs the agent as a GLOBAL service (one task per node) instead of the host
-        // container setup/the API create. MUTUALLY EXCLUSIVE — both would own the run volume's socket and the host's
-        // `deployer-mesh` interface. The default is the container: the agent must exist BEFORE Swarm, which advertises
-        // the address it creates. See `docs/architecture/node-agent-service.md`.
-        NODE_AGENT_SWARM_MODE: booleanEnv().default(false),
-        // The agent's NODE DOOR, as mounted into the deployment. Its container binds `/run/deployer-node/agent.sock` by
-        // default, which is also this default — so a deployment that mounts the run volume names nothing.
-        //
-        // Image of the per-node doors (nginx) the mesh agent runs in front of
-        // Traefik's local and private entrypoints.
-        DEPLOYER_DOOR_IMAGE: zod.string().min(1).default('nginx:alpine'),
-        //
-        // Connector replicas for the `tunnel` public lane. Cloudflare allows UP TO
-        // 25 connectors on ONE tunnel and load-balances across them, so high
-        // availability comes from replicas rather than from extra tunnels — which
-        // keeps the Cloudflare side fixed no matter how many nodes the fleet grows
-        // to. The spec caps them at one per node (`placementMaxReplicasPerNode`).
-        // Image for the connector. Pinned like every other platform image so an
-        // unattended `latest` cannot change the edge under a running platform.
-        DEPLOYER_CLOUDFLARED_IMAGE: zod
-            .string()
-            .min(1)
-            .default('cloudflare/cloudflared:2025.10.0'),
+    // ─── INGRESS LANES & THE MESH ─────────────────────────────────────
+    //
+    // There is deliberately NO env key for HOW the stack is reached. The lanes
+    // (local always on; private mesh; one public provider) are an operator
+    // decision stored in the `ingress.lanes` setting of the MESH ROSTER —
+    // replicated by every node's mesh agent, so it survives the API being
+    // rescheduled and is readable on every node. The tunnel credential lives
+    // beside it (`ingress.tunnel`). See `docs/edge-mesh-architecture.md`.
+    //
+    // ONE SOCKET, ONE AGENT: `NODE_AGENT_SOCKET` is what the mesh services dial for their relay link and what the
+    // API dials for the node door (status, settings, labels, tokens). It is the deployment's mount point.
+    //
+    // Control socket of THIS node's mesh agent, as mounted into the API task
+    // (the agent's run volume). Defaults to the agent's own path.
+    NODE_AGENT_SOCKET: zod.string().optional(),
+    //
+    // The mesh agent (`@deployer/svc-node-agent`) — the only agent there is. The API and setup run this container;
+    // it answers on its node door, reached through `NODE_AGENT_SOCKET` above.
+    NODE_AGENT_IMAGE: zod.string().default('deployer-svc-node-agent:dev'),
+    // Opt-in (default false): the swarm runs the agent as a GLOBAL service (one task per node) instead of the host
+    // container setup/the API create. MUTUALLY EXCLUSIVE — both would own the run volume's socket and the host's
+    // `deployer-mesh` interface. The default is the container: the agent must exist BEFORE Swarm, which advertises
+    // the address it creates. See `docs/architecture/node-agent-service.md`.
+    NODE_AGENT_SWARM_MODE: booleanEnv().default(false),
+    // The agent's NODE DOOR, as mounted into the deployment. Its container binds `/run/deployer-node/agent.sock` by
+    // default, which is also this default — so a deployment that mounts the run volume names nothing.
+    //
+    // Image of the per-node doors (nginx) the mesh agent runs in front of
+    // Traefik's local and private entrypoints.
+    DEPLOYER_DOOR_IMAGE: zod.string().min(1).default('nginx:alpine'),
+    //
+    // Connector replicas for the `tunnel` public lane. Cloudflare allows UP TO
+    // 25 connectors on ONE tunnel and load-balances across them, so high
+    // availability comes from replicas rather than from extra tunnels — which
+    // keeps the Cloudflare side fixed no matter how many nodes the fleet grows
+    // to. The spec caps them at one per node (`placementMaxReplicasPerNode`).
+    // Image for the connector. Pinned like every other platform image so an
+    // unattended `latest` cannot change the edge under a running platform.
+    DEPLOYER_CLOUDFLARED_IMAGE: zod
+        .string()
+        .min(1)
+        .default('cloudflare/cloudflared:2025.10.0'),
 
-        // ─── Platform Redis (API-supervised, D-5) ─────────────────────────
-        // Redis is supervised BY THE API (RedisSupervisorService) like
-        // traefik/local-db — NOT a compose service. It runs headless on the
-        // platform network as `deployer-redis:6379`; the typed connection URL
-        // is computed by RedisSupervisorService.getConnectionUrl().
-        DEPLOYER_REDIS_IMAGE: zod.string().min(1).default('redis:7-alpine'),
-        // Optional auth — sets `--requirepass` on the supervised container.
-        DEPLOYER_REDIS_PASSWORD: zod.string().optional(),
+    // ─── Platform Redis (API-supervised, D-5) ─────────────────────────
+    // Redis is supervised BY THE API (RedisSupervisorService) like
+    // traefik/local-db — NOT a compose service. It runs headless on the
+    // platform network as `deployer-redis:6379`; the typed connection URL
+    // is computed by RedisSupervisorService.getConnectionUrl().
+    DEPLOYER_REDIS_IMAGE: zod.string().min(1).default('redis:7-alpine'),
+    // Optional auth — sets `--requirepass` on the supervised container.
+    DEPLOYER_REDIS_PASSWORD: zod.string().optional(),
 
-        // ─── Compose-managed platform services ───────────────────────────
-        // Flat env convention (single source of truth for the container env):
-        //   MANAGED_<SERVICE>_ENABLED=true
-        //   MANAGED_<SERVICE>_<CONFIG_PATH_KEY>=value      e.g. MANAGED_GLOBAL_DB_URL
-        // The nested `managedServicesSchema` below SPLITS these flat variables
-        // back into `managed[serviceName].configPathKey` / `.enabled` so code
-        // reads `managed.globalDb.url`, `managed.redis.enabled`, … — the zod
-        // check is the split point (validating the nested shape at runtime).
-        //
-        // Managed service = the deployment owns the service (Docker Compose or
-        // an operator). When MANAGED_<SERVICE>_ENABLED=true the matching
-        // supervisor SKIPS registration → the API neither spawns nor
-        // supervises it, and consumers use the MANAGED_<SERVICE>_* endpoint.
-        // When false (default) the API supervises the service itself.
-        MANAGED_GLOBAL_DB_ENABLED: booleanEnv().default(false),
-        MANAGED_GLOBAL_DB_URL: zod.string().optional(),
-        MANAGED_GLOBAL_DB_HOST: zod.string().optional().default('global-db'),
-        MANAGED_GLOBAL_DB_PORT: zod.coerce
-            .number()
-            .int()
-            .min(1)
-            .max(65535)
-            .default(5432),
-        MANAGED_GLOBAL_DB_USER: zod.string().optional().default('deployer'),
-        /** No default: a known password is not a password. Compose supplies a dev value; production must set one. */
-        MANAGED_GLOBAL_DB_PASSWORD: zod.string().optional(),
-        MANAGED_GLOBAL_DB_NAME: zod.string().optional().default('deployer'),
-        MANAGED_GLOBAL_DB_IMAGE: zod
-            .string()
-            .min(1)
-            .default('postgres:16-alpine'),
+    // ─── Compose-managed platform services ───────────────────────────
+    // Flat env convention (single source of truth for the container env):
+    //   MANAGED_<SERVICE>_ENABLED=true
+    //   MANAGED_<SERVICE>_<CONFIG_PATH_KEY>=value      e.g. MANAGED_GLOBAL_DB_URL
+    // The nested `managedServicesSchema` below SPLITS these flat variables
+    // back into `managed[serviceName].configPathKey` / `.enabled` so code
+    // reads `managed.globalDb.url`, `managed.redis.enabled`, … — the zod
+    // check is the split point (validating the nested shape at runtime).
+    //
+    // Managed service = the deployment owns the service (Docker Compose or
+    // an operator). When MANAGED_<SERVICE>_ENABLED=true the matching
+    // supervisor SKIPS registration → the API neither spawns nor
+    // supervises it, and consumers use the MANAGED_<SERVICE>_* endpoint.
+    // When false (default) the API supervises the service itself.
+    MANAGED_GLOBAL_DB_ENABLED: booleanEnv().default(false),
+    MANAGED_GLOBAL_DB_URL: zod.string().optional(),
+    MANAGED_GLOBAL_DB_HOST: zod.string().optional().default('global-db'),
+    MANAGED_GLOBAL_DB_PORT: zod.coerce
+        .number()
+        .int()
+        .min(1)
+        .max(65535)
+        .default(5432),
+    MANAGED_GLOBAL_DB_USER: zod.string().optional().default('deployer'),
+    /** No default: a known password is not a password. Compose supplies a dev value; production must set one. */
+    MANAGED_GLOBAL_DB_PASSWORD: zod.string().optional(),
+    MANAGED_GLOBAL_DB_NAME: zod.string().optional().default('deployer'),
+    MANAGED_GLOBAL_DB_IMAGE: zod.string().min(1).default('postgres:16-alpine'),
 
-        // The global DB pool size is a per-process CONSTANT (POOL_SIZING in
-        // global-database.module.ts): `max` multiplies across the fleet, so it
-        // is a capacity budget, not a tunable each process may set for itself.
+    // The global DB pool size is a per-process CONSTANT (POOL_SIZING in
+    // global-database.module.ts): `max` multiplies across the fleet, so it
+    // is a capacity budget, not a tunable each process may set for itself.
 
-        MANAGED_REDIS_ENABLED: booleanEnv().default(false),
-        MANAGED_REDIS_URL: zod.string().optional(),
-        MANAGED_REDIS_HOST: zod.string().optional().default('redis'),
-        MANAGED_REDIS_PORT: zod.coerce
-            .number()
-            .int()
-            .min(1)
-            .max(65535)
-            .default(6379),
-        MANAGED_REDIS_PASSWORD: zod.string().optional(),
+    MANAGED_REDIS_ENABLED: booleanEnv().default(false),
+    MANAGED_REDIS_URL: zod.string().optional(),
+    MANAGED_REDIS_HOST: zod.string().optional().default('redis'),
+    MANAGED_REDIS_PORT: zod.coerce
+        .number()
+        .int()
+        .min(1)
+        .max(65535)
+        .default(6379),
+    MANAGED_REDIS_PASSWORD: zod.string().optional(),
 
-        MANAGED_LOCAL_DB_ENABLED: booleanEnv().default(false),
-        MANAGED_LOCAL_DB_PATH: zod.string().optional(),
+    MANAGED_LOCAL_DB_ENABLED: booleanEnv().default(false),
+    MANAGED_LOCAL_DB_PATH: zod.string().optional(),
 
-        // ─── Traefik (API ingress) — externally managed ──────────────────
-        // When MANAGED_TRAEFIK_ENABLED=true the deployment (compose/operator)
-        // owns the Traefik ingress — the TraefikSupervisor skips spawning and
-        // all consumers use MANAGED_TRAEFIK_* to reach it.
-        MANAGED_TRAEFIK_ENABLED: booleanEnv().default(false),
-        MANAGED_TRAEFIK_HOST: zod.string().optional().default('traefik'),
-        // >= v3.6 required — see DEPLOYER_TRAEFIK_IMAGE. A 3.5-or-older ingress
-        // cannot read container labels on Docker Engine >= 25, so label-based
-        // routing silently stops working.
-        MANAGED_TRAEFIK_IMAGE: zod.string().min(1).default('traefik:v3.6.10'),
-        MANAGED_TRAEFIK_HTTP_PORT: zod.coerce
-            .number()
-            .int()
-            .min(1)
-            .max(65535)
-            .default(80),
+    // ─── Traefik (API ingress) — externally managed ──────────────────
+    // When MANAGED_TRAEFIK_ENABLED=true the deployment (compose/operator)
+    // owns the Traefik ingress — the TraefikSupervisor skips spawning and
+    // all consumers use MANAGED_TRAEFIK_* to reach it.
+    MANAGED_TRAEFIK_ENABLED: booleanEnv().default(false),
+    MANAGED_TRAEFIK_HOST: zod.string().optional().default('traefik'),
+    // >= v3.6 required — see DEPLOYER_TRAEFIK_IMAGE. A 3.5-or-older ingress
+    // cannot read container labels on Docker Engine >= 25, so label-based
+    // routing silently stops working.
+    MANAGED_TRAEFIK_IMAGE: zod.string().min(1).default('traefik:v3.6.10'),
+    MANAGED_TRAEFIK_HTTP_PORT: zod.coerce
+        .number()
+        .int()
+        .min(1)
+        .max(65535)
+        .default(80),
 
-        // ─── Swarm (SDK cluster orchestration) ──────────────────────────
-        // The platform converges the local engine into Swarm mode AFTER setup
-        // decides how this node enters the cluster (SwarmParticipationService →
-        // SwarmClusterService.ensureCluster/join, all via the dockerode SDK —
-        // no CLI).
-        //
-        // Swarm is NOT optional: the deployer always runs its supervised
-        // workloads on Swarm. Before setup completes there is simply nothing to
-        // converge yet, so supervisors run as plain containers (Traefik keeps
-        // serving *.deployer.localhost) until the wizard decides HOW this node
-        // joins — create a cluster or join an existing one.
-        //
-        // LAYERING: Swarm schedules the WORKLOAD Deployer owns — user
-        // deployments / projects / services (runners/swarm creates per-project
-        // overlay networks + services) — AND Deployer's own platform infra
-        // (ingress Traefik, DB, Redis, direct-port proxy) via the topologies
-        // in docker-supervisor-runtime.
-        //
-        // How this node enters the cluster is decided at SETUP and persisted in
-        // `node_config.swarmConfig` — the wizard always writes it (local → create,
-        // remote → join), so there is no env default to fall back to. What lives
-        // here is the ADDRESS this node advertises, which `docker swarm init`
-        // needs before any participation row exists.
-        //
-        // There is no advertise-address key: Swarm advertises, listens and
-        // carries its data path on this node's MESH address, which the mesh agent
-        // derives from the node's own WireGuard key. That is what keeps
-        // 2377/7946/4789 off every public interface (docs/edge-mesh-architecture.md).
-        // The quorum cap is a protocol constant now (DEFAULT_SWARM_QUORUM_MAX in
-        // @deployer/swarm). Election cadence and heartbeat windows are gone with the
-        // platform's fake master election (CLUSTER-014): Docker Swarm's Raft leader is
-        // the only leader, and the cluster view reads it from the engine.
+    // ─── Swarm (SDK cluster orchestration) ──────────────────────────
+    // The platform converges the local engine into Swarm mode AFTER setup
+    // decides how this node enters the cluster (SwarmParticipationService →
+    // SwarmClusterService.ensureCluster/join, all via the dockerode SDK —
+    // no CLI).
+    //
+    // Swarm is NOT optional: the deployer always runs its supervised
+    // workloads on Swarm. Before setup completes there is simply nothing to
+    // converge yet, so supervisors run as plain containers (Traefik keeps
+    // serving *.deployer.localhost) until the wizard decides HOW this node
+    // joins — create a cluster or join an existing one.
+    //
+    // LAYERING: Swarm schedules the WORKLOAD Deployer owns — user
+    // deployments / projects / services (runners/swarm creates per-project
+    // overlay networks + services) — AND Deployer's own platform infra
+    // (ingress Traefik, DB, Redis, direct-port proxy) via the topologies
+    // in docker-supervisor-runtime.
+    //
+    // How this node enters the cluster is decided at SETUP and persisted in
+    // `node_config.swarmConfig` — the wizard always writes it (local → create,
+    // remote → join), so there is no env default to fall back to. What lives
+    // here is the ADDRESS this node advertises, which `docker swarm init`
+    // needs before any participation row exists.
+    //
+    // There is no advertise-address key: Swarm advertises, listens and
+    // carries its data path on this node's MESH address, which the mesh agent
+    // derives from the node's own WireGuard key. That is what keeps
+    // 2377/7946/4789 off every public interface (docs/edge-mesh-architecture.md).
+    // The quorum cap is a protocol constant now (DEFAULT_SWARM_QUORUM_MAX in
+    // @deployer/swarm). Election cadence and heartbeat windows are gone with the
+    // platform's fake master election (CLUSTER-014): Docker Swarm's Raft leader is
+    // the only leader, and the cluster view reads it from the engine.
 
-        // ─── Database service primitive (scaled Postgres instances) ──────
-        // A "database service" is a scaled set of managed Postgres instances
-        // (one per replica) reachable in the private overlay + shared network
-        // by alias, so drizzle-gateway (and other services) can connect to
-        // each by name. MANAGED_DATABASE_ENABLED=true → the deployment owns
-        // them (compose) and DatabaseServiceSupervisor skips. The instance
-        // list is generated from MANAGED_DATABASE_INSTANCES (comma-separated
-        // names) with one container per name.
-        MANAGED_DATABASE_ENABLED: booleanEnv().default(false),
-        // Comma-separated instance names, e.g. "db-a,db-b" → containers
-        // "deployer-database-db-a", "deployer-database-db-b".
-        MANAGED_DATABASE_INSTANCES: zod.string().optional(),
-        MANAGED_DATABASE_URL: zod.string().optional(),
-        MANAGED_DATABASE_HOST: zod.string().optional().default('database'),
-        MANAGED_DATABASE_PORT: zod.coerce
-            .number()
-            .int()
-            .min(1)
-            .max(65535)
-            .default(5432),
-        MANAGED_DATABASE_USER: zod.string().optional().default('deployer'),
-        MANAGED_DATABASE_PASSWORD: zod.string().optional().default('deployer'),
-        MANAGED_DATABASE_NAME: zod.string().optional().default('deployer'),
-        MANAGED_DATABASE_IMAGE: zod
-            .string()
-            .min(1)
-            .default('postgres:16-alpine'),
-        // Base for per-instance data volumes (volume = <base>-<instance>).
-        MANAGED_DATABASE_DATA_VOLUME_BASE: zod
-            .string()
-            .optional()
-            .default('deployer-database-data'),
+    // ─── Database service primitive (scaled Postgres instances) ──────
+    // A "database service" is a scaled set of managed Postgres instances
+    // (one per replica) reachable in the private overlay + shared network
+    // by alias, so drizzle-gateway (and other services) can connect to
+    // each by name. MANAGED_DATABASE_ENABLED=true → the deployment owns
+    // them (compose) and DatabaseServiceSupervisor skips. The instance
+    // list is generated from MANAGED_DATABASE_INSTANCES (comma-separated
+    // names) with one container per name.
+    MANAGED_DATABASE_ENABLED: booleanEnv().default(false),
+    // Comma-separated instance names, e.g. "db-a,db-b" → containers
+    // "deployer-database-db-a", "deployer-database-db-b".
+    MANAGED_DATABASE_INSTANCES: zod.string().optional(),
+    MANAGED_DATABASE_URL: zod.string().optional(),
+    MANAGED_DATABASE_HOST: zod.string().optional().default('database'),
+    MANAGED_DATABASE_PORT: zod.coerce
+        .number()
+        .int()
+        .min(1)
+        .max(65535)
+        .default(5432),
+    MANAGED_DATABASE_USER: zod.string().optional().default('deployer'),
+    MANAGED_DATABASE_PASSWORD: zod.string().optional().default('deployer'),
+    MANAGED_DATABASE_NAME: zod.string().optional().default('deployer'),
+    MANAGED_DATABASE_IMAGE: zod.string().min(1).default('postgres:16-alpine'),
+    // Base for per-instance data volumes (volume = <base>-<instance>).
+    MANAGED_DATABASE_DATA_VOLUME_BASE: zod
+        .string()
+        .optional()
+        .default('deployer-database-data'),
 
-        // Mount point of the file provider's config volume. The backup
-        // directory is derived (`<base>/backups`), not a second variable.
-        TRAEFIK_CONFIG_BASE_PATH: zod
-            .string()
-            .optional()
-            .default('/app/traefik-configs'),
-        TRAEFIK_CONFIG_VOLUME: zod
-            .string()
-            .min(1)
-            .default('deployer-traefik-config'),
+    // Mount point of the file provider's config volume. The backup
+    // directory is derived (`<base>/backups`), not a second variable.
+    TRAEFIK_CONFIG_BASE_PATH: zod
+        .string()
+        .optional()
+        .default('/app/traefik-configs'),
+    TRAEFIK_CONFIG_VOLUME: zod
+        .string()
+        .min(1)
+        .default('deployer-traefik-config'),
 
-        // Database seeding & bootstrap
-        // Using .default() which reads from process.env via expandVariables
-        DISABLE_AUTO_SCAN: booleanEnv().default(false),
-        // ADMIN_BOOTSTRAP — canonical switch for the post-migration admin
-        // bootstrap (defaults to `auto`, resolved by ProvisioningPolicy):
-        //   auto  → mode-based default (compose/explicit-provided DB ⇒ always;
-        //           managed/manual wizard ⇒ when_empty)
-        //   true  → ensure the default admin on every ready boot
-        //   false → never auto-create the admin (wizard/manual only)
-        ADMIN_BOOTSTRAP: zod.enum(['auto', 'true', 'false']).default('auto'),
+    // Database seeding & bootstrap
+    // Using .default() which reads from process.env via expandVariables
+    DISABLE_AUTO_SCAN: booleanEnv().default(false),
+    // ADMIN_BOOTSTRAP — canonical switch for the post-migration admin
+    // bootstrap (defaults to `auto`, resolved by ProvisioningPolicy):
+    //   auto  → mode-based default (compose/explicit-provided DB ⇒ always;
+    //           managed/manual wizard ⇒ when_empty)
+    //   true  → ensure the default admin on every ready boot
+    //   false → never auto-create the admin (wizard/manual only)
+    ADMIN_BOOTSTRAP: zod.enum(['auto', 'true', 'false']).default('auto'),
 
-        // Deployment worker concurrency, scanner image and idle timeout are
-        // constants where they are used: none of them is install-specific, and
-        // one process raising its own ceiling is how the host is exhausted.
+    // Deployment worker concurrency, scanner image and idle timeout are
+    // constants where they are used: none of them is install-specific, and
+    // one process raising its own ceiling is how the host is exhausted.
 
-        // Mesh / distributed runtime
-        MESH_NODE_ID: zod.string().optional(),
-        MESH_BOOTSTRAP_PEERS: zod.string().optional(),
-        // Mesh tuning (sync cadence, peer limits, trust thresholds, replay
-        // window) lives in `node_mesh_config`, seeded by
-        // SystemMeshConfigService. The env keys that used to shadow it had no
-        // reader and were deleted: they were a second, silent place to set a
-        // value that never took effect.
+    // Mesh / distributed runtime
+    MESH_NODE_ID: zod.string().optional(),
+    MESH_BOOTSTRAP_PEERS: zod.string().optional(),
+    // Mesh tuning (sync cadence, peer limits, trust thresholds, replay
+    // window) lives in `node_mesh_config`, seeded by
+    // SystemMeshConfigService. The env keys that used to shadow it had no
+    // reader and were deleted: they were a second, silent place to set a
+    // value that never took effect.
 
-        // Shared
-        ...sharedEnvVars,
-    })
+    // Shared
+    ...sharedEnvVars,
+})
 
 // ============================================================================
 // Managed Services — nested split of the flat MANAGED_<SERVICE>_<KEY> env vars
@@ -729,7 +707,8 @@ const MANAGED_SERVICE_FLAT_MAP =
     MANAGED_SERVICE_FLAT_KEYS as ManagedServiceFlatMap
 
 /** Flat env source — either a parsed record or an EnvService-like getter. */
-export type ManagedEnvSource = Record<string, unknown> | { get(key: string): unknown }
+export type ManagedEnvSource =
+    Record<string, unknown> | { get(key: string): unknown }
 
 /** Read one flat key from the source (getter or plain record). */
 const readFlat = (source: ManagedEnvSource, key: string): unknown =>

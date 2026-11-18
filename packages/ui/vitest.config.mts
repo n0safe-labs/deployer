@@ -14,10 +14,7 @@ export default defineProject(
                 '**/*.{test,spec}.{js,mjs,cjs,ts,mts,cts,jsx,tsx}',
                 '**/__tests__/**/*.{js,mjs,cjs,ts,mts,cts,jsx,tsx}',
             ],
-            exclude: [
-                'node_modules',
-                'dist'
-            ],
+            exclude: ['node_modules', 'dist'],
             setupFiles: ['./vitest.setup.ts'],
             globals: true,
         },

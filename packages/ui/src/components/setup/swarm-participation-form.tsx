@@ -20,7 +20,7 @@
  * Pure/controlled: the parent owns the persisted value and the save action.
  */
 
-import { Check, Copy, Network, Sparkles, Waypoints } from 'lucide-react'
+import { Check, Network, Sparkles, Waypoints } from 'lucide-react'
 import { useMemo, useState } from 'react'
 
 import type {
@@ -439,7 +439,9 @@ export function SwarmParticipationForm({
                                             variant="ghost"
                                             size="icon"
                                             className="h-6 w-6"
-                                            onClick={() => copy(label, token)}
+                                            onClick={() =>
+                                                void copy(label, token)
+                                            }
                                             aria-label={`Copy ${label} join token`}
                                         >
                                             <Check
@@ -483,7 +485,7 @@ function StatusLine({
             </>
         )
     }
-    const engine = status.engineState ?? 'unknown'
+    const engine = status.engineState
     if (engine !== 'active') {
         return (
             <>

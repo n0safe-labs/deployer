@@ -17,6 +17,7 @@
  */
 
 import { eventIterator, type Schema } from '@orpc/contract'
+import { Stream } from 'effect'
 
 import { ProxyBuilderBase } from '@deployer/orpc-utils/builder/core/proxy-builder.base'
 import {
@@ -32,8 +33,6 @@ import {
     type PluginExtractOutputHeaders,
     type PluginOutputProxySchema,
 } from '@deployer/orpc-utils/builder/plugin/index'
-import { Stream } from 'effect'
-
 import {
     observable,
     type Observable,

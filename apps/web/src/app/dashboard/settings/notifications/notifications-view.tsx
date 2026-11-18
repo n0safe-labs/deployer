@@ -15,11 +15,7 @@ import {
 } from '@n0safe-labs/ui/components/shadcn/card'
 import { Skeleton } from '@n0safe-labs/ui/components/shadcn/skeleton'
 
-import {
-    EmptyState,
-    PageErrorState,
-    PageHeader,
-} from '@/components/dashboard'
+import { EmptyState, PageErrorState, PageHeader } from '@/components/dashboard'
 import { NotificationInbox } from '@/domains/notifications/components/notification-inbox'
 import { NOTIFICATION_EVENTS } from '@/domains/notifications/events'
 import { useNotificationChannels } from '@/domains/notifications/hooks'
@@ -61,7 +57,11 @@ function SettingsNotificationsPage() {
                 eyebrow="Settings"
                 title="Notifications"
                 description="Where alerts are delivered and which events each channel receives. A target is write-only: the list shows a mask, never the URL or secret."
-                badge={<Badge variant="secondary">{channels.length} channels</Badge>}
+                badge={
+                    <Badge variant="secondary">
+                        {channels.length} channels
+                    </Badge>
+                }
                 actions={
                     <div className="flex items-center gap-2">
                         <NotificationInbox />
@@ -75,16 +75,17 @@ function SettingsNotificationsPage() {
                 <AlertTitle>What this page can and cannot do</AlertTitle>
                 <AlertDescription className="space-y-1">
                     <p>
-                        Channels, event filters, enable/disable and the test send
-                        are real. An empty event filter means “every event”, which
-                        is why a fully-enabled row writes an empty list.
+                        Channels, event filters, enable/disable and the test
+                        send are real. An empty event filter means “every
+                        event”, which is why a fully-enabled row writes an empty
+                        list.
                     </p>
                     <p>
-                        There is no inbox read, no email/Telegram/ntfy transport, no
-                        per-channel mute with expiry and no stored last-delivery
-                        status — the API records delivery attempts but exposes no
-                        procedure for them. Those controls are absent rather than
-                        simulated.
+                        There is no inbox read, no email/Telegram/ntfy
+                        transport, no per-channel mute with expiry and no stored
+                        last-delivery status — the API records delivery attempts
+                        but exposes no procedure for them. Those controls are
+                        absent rather than simulated.
                     </p>
                 </AlertDescription>
             </Alert>
@@ -101,8 +102,8 @@ function SettingsNotificationsPage() {
                         <CardTitle>Channel × event</CardTitle>
                         <CardDescription>
                             {NOTIFICATION_EVENTS.length} event types are emitted
-                            today. A channel with every switch on receives all of
-                            them, including ones added later.
+                            today. A channel with every switch on receives all
+                            of them, including ones added later.
                         </CardDescription>
                     </CardHeader>
                     <CardContent className="p-0">
@@ -132,8 +133,8 @@ function SettingsNotificationsPage() {
 
             <p className="text-muted-foreground text-xs">
                 The header bell lives on this page for now: the global header is
-                owned by the shell agent, and there is no inbox procedure to count
-                unread alerts from.
+                owned by the shell agent, and there is no inbox procedure to
+                count unread alerts from.
             </p>
         </div>
     )

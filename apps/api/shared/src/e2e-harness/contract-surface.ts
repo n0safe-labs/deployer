@@ -84,7 +84,12 @@ export function collectContractRoutes(
     return Object.entries(node).flatMap(([key, child]) =>
         key === '~orpc'
             ? []
-            : collectContractRoutes(child, effectivePrefix, [...trail, key], seen)
+            : collectContractRoutes(
+                  child,
+                  effectivePrefix,
+                  [...trail, key],
+                  seen
+              )
     )
 }
 
@@ -118,18 +123,24 @@ export function collectControllerRoutes(
         // The controller-level prefix is metadata on the CLASS; Nest concatenates it.
         // Reading only the method path turns `/bff/dashboard/overview` into
         // `/dashboard/overview` and every comparison fails for the wrong reason.
-        const classPath: unknown = Reflect.getMetadata(PATH_METADATA, controller)
+        const classPath: unknown = Reflect.getMetadata(
+            PATH_METADATA,
+            controller
+        )
         const prefix = typeof classPath === 'string' ? classPath : ''
 
         for (const key of Object.getOwnPropertyNames(controller.prototype)) {
             if (key === 'constructor') continue
-            const handler = (
-                controller.prototype as Record<string, unknown>
-            )[key]
+            const handler = (controller.prototype as Record<string, unknown>)[
+                key
+            ]
             if (typeof handler !== 'function') continue
 
             const path: unknown = Reflect.getMetadata(PATH_METADATA, handler)
-            const method: unknown = Reflect.getMetadata(METHOD_METADATA, handler)
+            const method: unknown = Reflect.getMetadata(
+                METHOD_METADATA,
+                handler
+            )
             if (typeof path !== 'string' || typeof method !== 'number') continue
 
             routes.push({

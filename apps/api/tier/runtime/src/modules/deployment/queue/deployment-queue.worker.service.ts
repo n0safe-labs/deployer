@@ -24,44 +24,56 @@ import z from 'zod/v4'
 import { Actor, CurrentActor } from '@n0safe-labs/effect-core'
 import { RegistryCredentials } from '../../runners/registry-credentials.service'
 import {
+    RUNTIME_RUNNER_KINDS,
     runtimeRunnerOptionsSchema,
     type RuntimeRunnerOptions,
 } from '@deployer/contracts-entities'
 import { deploymentSourceCheckoutContextSchema } from '@deployer/contracts-entities'
 import type { DeploymentQueueJob } from '@deployer/contracts-entities'
-import type { AppError } from '@n0safe-labs/errors'
-import {
-    BadRequestError,
-    ConflictError,
-    ForbiddenError,
-    NotFoundError,
-    UnauthorizedError,
-    ValidationError,
-} from '@n0safe-labs/errors'
 import type {
     EffectHostShape,
     ServiceLifecycleShape,
 } from '@deployer/nest-effect'
+import { GitHubService } from '@deployer/shared/core/modules/git/github/services/github.service'
 import { beginHeavyWork } from '@deployer/shared/core/utils/heavy-work.registry'
 
+import {
+    RuntimeDatabasePort,
+    RuntimeDb,
+} from '../../../core/database/runtime-db'
 import { RuntimeInvalid } from '../../../core/runtime.errors'
 import { createBuildOutputLogSink } from '../builders/build-output.log'
+import {
+    isEnvironmentReference,
+    legacyEnvironmentValues,
+} from '../services/environment-references'
 import { BuilderRegistry } from '../builders/builder-registry.service'
 import {
     BuilderGitPort,
     BuilderStateMachinePort,
+    BuildCacheProbePort,
 } from '../builders/builders.ports'
+import type { BuilderSelection } from '../builders/detect/builder-detection'
 import {
     DeploymentArtifactBuilder,
     type DeploymentArtifactBuilderRequirements,
     type DeploymentArtifactBuilderShape,
 } from '../builders/deployment-artifact-builder.service'
+import { TERMINAL_DEPLOYMENT_STATUSES } from '../repositories/deployment.repository'
+import { GithubCredentials } from '../../providers/code/github/services/github-credentials.service'
+import { GitlabCredentials } from '../../providers/code/gitlab/services/gitlab-credentials.service'
 import {
     deploymentStorageBindingSchema,
     type DeploymentStorageBinding,
 } from '../storage/base/storage-provider.interface'
 
 import { JobRunner } from './worker/job-runner'
+
+import {
+    classifyDeploymentFailure,
+    deploymentRetryPolicyFor,
+    retryDelayMs,
+} from './deployment-queue-policy'
 
 import {
     DeploymentRepositoryPort,
@@ -73,11 +85,18 @@ type ClaimedJob = {
     readonly id: string
     readonly lockToken: string
     /** The delivered job this claim answers (ids can differ when the queue re-keys). */ readonly deliveredJobId: string
+    /** Attempts already spent BEFORE this claim, so the backoff grows with every retry. */
+    readonly attempts: number
+    /** The job type the claim answers; it selects the retry policy. */
+    readonly jobType: DeploymentQueueJob['type']
 }
 
 /** A claim lasts 60 s; a heartbeat every 15 s renews it, so a lost worker is reclaimed within a minute. */
 const LEASE_SEC = 60
 const HEARTBEAT_MS = 15_000
+
+/** DEPLOY-022: the per-service permit key for a job that names no service and no deployment. */
+const UNOWNED_SERVICE_KEY = 'unowned-service'
 
 const executionPlanSchema = z.object({
     builder: z
@@ -91,17 +110,9 @@ const executionPlanSchema = z.object({
         ])
         .nullable()
         .optional(),
-    runner: z
-        .enum([
-            'docker',
-            'dockerfile',
-            'docker_compose',
-            'nixpacks',
-            'buildpack',
-            'railpack',
-        ])
-        .nullable()
-        .optional(),
+    // DEPLOY-054: the ONE kind list (`RUNTIME_RUNNER_KINDS`). Spelling it again here silently
+    // dropped the whole execution plan — release phase included — for a `swarm` deploy.
+    runner: z.enum(RUNTIME_RUNNER_KINDS).nullable().optional(),
     runtimeRunnerOptions: runtimeRunnerOptionsSchema.nullable().optional(),
     customCommands: z
         .object({
@@ -116,6 +127,22 @@ const executionPlanSchema = z.object({
                 .optional(),
             buildCommand: z.string().min(1).optional(),
             runCommand: z.string().min(1).optional(),
+        })
+        .nullable()
+        .optional(),
+    /** DEPLOY-048: build-time vars (`ARG`), never a secret. */
+    buildArgs: z.record(z.string(), z.string()).nullable().optional(),
+    /** DEPLOY-048: BuildKit secrets, name → value; mounted per RUN, never a build arg. */
+    buildSecrets: z.record(z.string(), z.string()).nullable().optional(),
+    /**
+     * DEPLOY-054: the release phase resolved from the saved service. The executor runs these in
+     * one-shot containers around the rollout; only the command text and a budget travel here.
+     */
+    lifecycleCommands: z
+        .object({
+            preDeployCommand: z.string().min(1).nullable().optional(),
+            postDeployCommand: z.string().min(1).nullable().optional(),
+            timeoutSeconds: z.number().int().positive().nullable().optional(),
         })
         .nullable()
         .optional(),
@@ -275,6 +302,11 @@ export class DeploymentQueueWorkerImpl implements DeploymentQueueWorkerShape {
                                     id: claimed.id,
                                     lockToken: claimed.lockToken,
                                     deliveredJobId: job.id,
+                                    attempts:
+                                        typeof claimed.attempts === 'number'
+                                            ? claimed.attempts
+                                            : 0,
+                                    jobType: job.type,
                                 })
                             })
                         ),
@@ -314,15 +346,41 @@ export class DeploymentQueueWorkerImpl implements DeploymentQueueWorkerShape {
                     Effect.suspend(() => {
                         // Kept so `processQueueJob` can fail with the original error, as callers expect.
                         failures.set(claimed.deliveredJobId, error)
-                        return deployments.failQueueJob(claimed.id, {
-                            workerId,
-                            lockToken: claimed.lockToken,
-                            error:
-                                error instanceof Error
-                                    ? error.message
-                                    : String(error),
-                            retryable: isTransientQueueFailure(error),
-                        })
+                        // DEPLOY-020: the policy decides whether this failure may ever succeed again,
+                        // and how long to wait before the next attempt.
+                        const policy = deploymentRetryPolicyFor(claimed.jobType)
+                        const { code, retryable } = classifyDeploymentFailure(
+                            error,
+                            policy
+                        )
+                        const attempt = claimed.attempts + 1
+                        return deployments
+                            .failQueueJob(claimed.id, {
+                                workerId,
+                                lockToken: claimed.lockToken,
+                                error:
+                                    error instanceof Error
+                                        ? error.message
+                                        : String(error),
+                                retryable,
+                                ...(retryable
+                                    ? {
+                                          retryAt: new Date(
+                                              Date.now() +
+                                                  retryDelayMs(policy, attempt)
+                                          ).toISOString(),
+                                      }
+                                    : {}),
+                            })
+                            .pipe(
+                                Effect.tap(() =>
+                                    code === null || retryable
+                                        ? Effect.void
+                                        : Effect.logWarning(
+                                              `Queue job '${claimed.id}' failed permanently (${code}); not retrying`
+                                          )
+                                )
+                            )
                     }).pipe(
                         Effect.as(true),
                         Effect.catch((cause) =>
@@ -353,8 +411,12 @@ export class DeploymentQueueWorkerImpl implements DeploymentQueueWorkerShape {
 
     /** The per-service permit: the resource a deployment mutates, never the job id. */
     private keySlot(job: DeploymentQueueJob): Semaphore.Semaphore {
+        // DEPLOY-022: a job with neither id must not mint a new permit per delivery — that map would grow with
+        // the queue. One shared lane for such jobs keeps the map bounded by the number of services.
         const key =
-            job.payload.serviceId ?? job.payload.deploymentId ?? job.id
+            job.payload.serviceId ??
+            job.payload.deploymentId ??
+            UNOWNED_SERVICE_KEY
         const existing = this.keySlots.get(key)
         if (existing !== undefined) return existing
         const created = Semaphore.makeUnsafe(1)
@@ -386,6 +448,51 @@ export class DeploymentQueueWorkerImpl implements DeploymentQueueWorkerShape {
         })
     }
 
+    /**
+     * DEPLOY-040: remove the deployment's checkout once the attempt is terminal.
+     *
+     * Runs as the job fiber ends, so it is after — not during — the container rollout (a compose runner reads
+     * the checkout while deploying). It refuses to delete a workspace whose deployment is NOT terminal: a
+     * retryable failure re-queues the job, and a lost lease hands it to another worker, so that attempt still
+     * owns the directory (and a retry is a NEW deployment id with its own anyway). A cleanup that throws is
+     * logged and never turns a deployed or failed attempt into an error.
+     */
+    private cleanupWorkspace(
+        context: Context.Context<unknown>,
+        deploymentId: string
+    ): Effect.Effect<void> {
+        return Effect.gen(function* () {
+            const git = Context.getOrUndefined(context, BuilderGitPort)
+            const deployments = Context.getOrUndefined(
+                context,
+                DeploymentRepositoryPort
+            )
+            if (git === undefined || deployments === undefined) return
+
+            const deployment = yield* Effect.promise(() =>
+                deployments.findById(deploymentId)
+            ).pipe(Effect.catchCause(() => Effect.succeed(null)))
+            if (
+                deployment === null ||
+                !(TERMINAL_DEPLOYMENT_STATUSES as readonly string[]).includes(
+                    deployment.status
+                )
+            ) {
+                return
+            }
+
+            yield* git
+                .cleanupDeployment(deploymentId)
+                .pipe(
+                    Effect.catchCause((cause) =>
+                        Effect.logWarning(
+                            `Workspace cleanup failed for deployment '${deploymentId}': ${Cause.pretty(cause)}`
+                        )
+                    )
+                )
+        })
+    }
+
     /** The body of `processQueueJob`, without the heavy-work accounting. */
     private runQueueJob(
         job: DeploymentQueueJob
@@ -412,7 +519,16 @@ export class DeploymentQueueWorkerImpl implements DeploymentQueueWorkerShape {
                 // The artifact builder resolves registry credentials for the
                 // build's `registryconfig`; without it in the picked context the
                 // job runner's requirement-free signature cannot be satisfied.
-                RegistryCredentials
+                RegistryCredentials,
+                // DEPLOY-050: the commit-skip probe is answered by the engine.
+                BuildCacheProbePort,
+                // DEPLOY-028/034: the clone credential is resolved per service, server-side.
+                GithubCredentials,
+                GitlabCredentials,
+                // …which reads the global database and the GitHub App registry when it runs.
+                GitHubService,
+                RuntimeDb,
+                RuntimeDatabasePort
             )(appContext)
             const deploymentsRepository = Context.get(
                 buildContext,
@@ -435,14 +551,62 @@ export class DeploymentQueueWorkerImpl implements DeploymentQueueWorkerShape {
                         structured: true,
                     },
                 })
-            const outcome = yield* this.runner.run(job, () =>
-                executeJob(builder, job, insertBuildLog).pipe(
-                    Effect.provideContext(buildContext)
+            // DEPLOY-010: the builder the checkout implied, and the evidence for it, land in the
+            // deployment log and on the sealed manifest before the build output starts.
+            const recordBuilderSelection = (selection: BuilderSelection) =>
+                Effect.promise(async () => {
+                    await deploymentsRepository.insertLog(deploymentId, {
+                        level: 'info',
+                        message: `Builder '${selection.builder}' selected: ${selection.reason}`,
+                        phase: 'building',
+                        step: 'builder_selected',
+                        stage: 'build',
+                        correlationId:
+                            job.payload.observability?.correlationId ??
+                            deploymentId,
+                        metadata: {
+                            builder: selection.builder,
+                            reason: selection.reason,
+                            source: selection.source,
+                            structured: true,
+                        },
+                    })
+                    await deploymentsRepository.recordReleaseBuilderSelection(
+                        deploymentId,
+                        {
+                            builder: selection.builder,
+                            reason: selection.reason,
+                            source: selection.source,
+                            recordedAt: new Date().toISOString(),
+                        }
+                    )
+                })
+            let failure: unknown = undefined
+            const outcome = yield* this.runner
+                .run(job, () =>
+                    executeJob(
+                        builder,
+                        job,
+                        insertBuildLog,
+                        recordBuilderSelection
+                    ).pipe(Effect.provideContext(buildContext))
                 )
-            )
+                .pipe(
+                    // DEPLOY-040: the attempt is over — the queue holds the terminal write — so the checkout is no
+                    // longer needed. Also on interruption: a cancel or a shutdown must not leave it behind.
+                    Effect.ensuring(
+                        this.cleanupWorkspace(appContext, deploymentId)
+                    ),
+                    // DEPLOY-022: the map is per-worker state. A cancelled or shut-down attempt never reaches the
+                    // lines below, so the entry is dropped here (also on interruption) instead of leaking per job.
+                    Effect.ensuring(
+                        Effect.sync(() => {
+                            failure = this.failures.get(job.id)
+                            this.failures.delete(job.id)
+                        })
+                    )
+                )
 
-            const failure = this.failures.get(job.id)
-            this.failures.delete(job.id)
             if (outcome === 'failed' && failure !== undefined)
                 return yield* Effect.fail(failure)
         }).pipe(
@@ -501,19 +665,18 @@ export class DeploymentQueueWorkerImpl implements DeploymentQueueWorkerShape {
                                     // re-announces every claimable job every 15 s, so without that set a job
                                     // waiting behind a slow build of its own service would stack one more
                                     // fiber per sweep, all blocked on the same permit.
-                                    this.scheduleJob(job)
-                                        .pipe(
-                                            Effect.provide(context),
-                                            Effect.provideService(
-                                                CurrentActor,
-                                                Actor.system(WORKER_ACTOR)
-                                            ),
-                                            Effect.catchCause((cause) =>
-                                                Effect.logError(
-                                                    `Queue job ${job.id} (${job.type}) processing failed: ${Cause.pretty(cause)}`
-                                                )
+                                    this.scheduleJob(job).pipe(
+                                        Effect.provide(context),
+                                        Effect.provideService(
+                                            CurrentActor,
+                                            Actor.system(WORKER_ACTOR)
+                                        ),
+                                        Effect.catchCause((cause) =>
+                                            Effect.logError(
+                                                `Queue job ${job.id} (${job.type}) processing failed: ${Cause.pretty(cause)}`
                                             )
                                         )
+                                    )
                                 ),
                             { concurrency: 'unbounded' }
                         ),
@@ -545,6 +708,9 @@ function resolveContainerImageWithPolicy(
         executionPlan: DeploymentExecutionPlan | null
         fallbackContainerImage: string | null
         onProgressLine?: ((line: string) => void) | undefined
+        /** DEPLOY-010: records which builder the checkout implied, and why. */
+        onBuilderSelected?:
+            ((selection: BuilderSelection) => Effect.Effect<void>) | undefined
     },
     policy: PhaseRetryPolicy
 ): Effect.Effect<
@@ -553,7 +719,8 @@ function resolveContainerImageWithPolicy(
     DeploymentArtifactBuilderRequirements
 > {
     const build = Effect.suspend(() =>
-        // The signal comes from the fiber: cancelling or losing the lease interrupts it and aborts the build.
+        // The signal comes from the fiber: cancelling, the timeout, or losing the lease interrupts it
+        // and aborts the build.
         builder.buildContainerizedArtifact({
             deploymentId: input.deploymentId,
             serviceId: input.serviceId,
@@ -561,7 +728,10 @@ function resolveContainerImageWithPolicy(
             sourceCheckout: input.sourceCheckout,
             fallbackContainerImage: input.fallbackContainerImage,
             customCommands: input.executionPlan?.customCommands ?? null,
+            buildArgs: input.executionPlan?.buildArgs ?? null,
+            buildSecrets: input.executionPlan?.buildSecrets ?? null,
             onProgressLine: input.onProgressLine,
+            onBuilderSelected: input.onBuilderSelected,
         })
     )
     const attemptBuild = (
@@ -596,7 +766,8 @@ function resolveContainerImageWithPolicy(
 function executeJob(
     builder: DeploymentArtifactBuilderShape,
     job: DeploymentQueueJob,
-    insertBuildLog: (message: string, lineCount: number) => Promise<unknown>
+    insertBuildLog: (message: string, lineCount: number) => Promise<unknown>,
+    recordBuilderSelection: (selection: BuilderSelection) => Effect.Effect<void>
 ): Effect.Effect<
     Record<string, unknown>,
     unknown,
@@ -638,16 +809,15 @@ function executeJob(
             runtimeRunnerOptionsFromPayload,
             runtimeRunnerOptionsFromRuntimeConfiguration
         )
-        const runtimeEnvironmentVariables =
-            extractRuntimeEnvironmentVariablesFromRuntimeConfiguration(
-                job.payload
-            )
+        // DEPLOY-023: the payload holds references, so a build log can only leak a value from a row
+        // written before that change; `legacyEnvironmentValues` collects exactly those.
+        const buildLogSecrets = legacyEnvironmentValues(job.payload)
         const buildStartedAt = new Date()
         // DEPLOY-044: the engine's progress lines land in the deployment's logs as
         // they arrive (batched, secrets redacted) instead of only "build failed".
         const buildLogs = createBuildOutputLogSink({
             write: insertBuildLog,
-            secrets: Object.values(runtimeEnvironmentVariables ?? {}),
+            secrets: buildLogSecrets,
         })
         const containerImage = yield* resolveContainerImageWithPolicy(
             builder,
@@ -660,6 +830,7 @@ function executeJob(
                     job.payload
                 ),
                 onProgressLine: buildLogs.push,
+                onBuilderSelected: recordBuilderSelection,
             },
             buildHealthPolicy
         ).pipe(Effect.ensuring(Effect.promise(() => buildLogs.flush())))
@@ -678,12 +849,14 @@ function executeJob(
                       customRunCommand: executionPlan.customCommands.runCommand,
                   }
                 : {}),
+            // DEPLOY-054: the release phase reaches the executor through the job result, exactly
+            // like the runner options and the env snapshot it runs against.
+            ...(executionPlan?.lifecycleCommands
+                ? { lifecycleCommands: executionPlan.lifecycleCommands }
+                : {}),
             buildStartedAt: buildStartedAt.toISOString(),
             buildCompletedAt: buildCompletedAt.toISOString(),
             ...(runtimeRunnerOptions ? { runtimeRunnerOptions } : {}),
-            ...(runtimeEnvironmentVariables
-                ? { runtimeEnvironmentVariables }
-                : {}),
             ...(executionPlan?.healthChecks?.runtime?.maxRetries
                 ? {
                       healthCheckMaxRetries:
@@ -747,33 +920,11 @@ function extractSourceCheckoutFromPayload(
 }
 
 /**
- * W-Queue (Q5): classify a queue-execution failure as transient (retryable)
- * vs permanent. Permanent client/configuration errors — bad request,
- * validation, not-found, conflict, auth — must NOT consume retry attempts or
- * pollute the dead-letter queue; transient infrastructure errors (timeouts,
- * service-unavailable, docker flakes, unknown) stay retryable.
+ * DEPLOY-020: queue-execution failures are classified by CODE in
+ * `deployment-queue-policy` (domain `kind`, `AppError.code`, a system error's `code`), not by a
+ * class list — a Nest `BadRequestException` or a node `EAI_AGAIN` is classified correctly, and the
+ * policy's own `retryableErrorCodes`/`nonRetryableErrorCodes` win over the built-in table.
  */
-function isTransientQueueFailure(error: unknown): boolean {
-    const permanent = [
-        BadRequestError,
-        ValidationError,
-        NotFoundError,
-        ConflictError,
-        UnauthorizedError,
-        ForbiddenError,
-    ]
-    if (
-        error instanceof Error &&
-        typeof (error as AppError).code === 'string'
-    ) {
-        for (const cls of permanent) {
-            if (error instanceof cls) {
-                return false
-            }
-        }
-    }
-    return true
-}
 
 function resolvePhaseRetryPolicy(
     phaseConfig:
@@ -965,7 +1116,11 @@ function extractRuntimeRunnerOptionsFromRuntimeConfiguration(
 
     const networkMode = networkModeCandidates.find(
         (candidate): candidate is string =>
-            typeof candidate === 'string' && candidate.trim().length > 0
+            typeof candidate === 'string' &&
+            candidate.trim().length > 0 &&
+            // A payload written by this version carries `env:<KEY>` references, not values; a
+            // reference is not a network mode. The resolved option in the execution plan wins.
+            !isEnvironmentReference(candidate)
     )
 
     if (!networkMode) {
@@ -979,35 +1134,6 @@ function extractRuntimeRunnerOptionsFromRuntimeConfiguration(
         networkMode,
     })
     return parsedOptions.success ? parsedOptions.data : null
-}
-
-function extractRuntimeEnvironmentVariablesFromRuntimeConfiguration(
-    payload: DeploymentQueueJob['payload'] | undefined
-): Record<string, string> | null {
-    const runtimeConfiguration = extractRuntimeConfigurationFromPayload(payload)
-    if (!runtimeConfiguration?.environment) {
-        return null
-    }
-
-    const environmentVariables = Object.entries(
-        runtimeConfiguration.environment
-    ).reduce<Record<string, string>>((accumulator, [key, value]) => {
-        const normalizedKey = key.trim()
-        if (!normalizedKey || normalizedKey.includes('\0')) {
-            return accumulator
-        }
-
-        if (typeof value !== 'string' || value.includes('\0')) {
-            return accumulator
-        }
-
-        accumulator[normalizedKey] = value
-        return accumulator
-    }, {})
-
-    return Object.keys(environmentVariables).length > 0
-        ? environmentVariables
-        : null
 }
 
 function extractExecutionPlanFromPayload(

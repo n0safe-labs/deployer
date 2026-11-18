@@ -38,7 +38,8 @@ class ProvisioningServiceImpl {
             try: () => this.once(managedWeb),
             catch: (error) =>
                 new TierProvisioningFailed({
-                    reason: error instanceof Error ? error.message : String(error),
+                    reason:
+                        error instanceof Error ? error.message : String(error),
                 }),
         })
     }
@@ -66,4 +67,3 @@ export class ProvisioningService extends Context.Service<
 >()('orchestrator/ProvisioningService') {
     static readonly live = ProvisioningServiceImpl
 }
-

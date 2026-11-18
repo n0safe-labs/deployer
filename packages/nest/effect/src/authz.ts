@@ -84,7 +84,7 @@ export class QuotaExceeded extends domainError('QuotaExceeded', 'conflict')<{
     readonly limit: number
 }>() {
     override publicMessage(): string {
-        return `The limit of ${this.limit} was exceeded`
+        return `The limit of ${String(this.limit)} was exceeded`
     }
 }
 

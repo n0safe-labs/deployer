@@ -104,9 +104,7 @@ export type LocalEventOutboxRepositoryShape = {
         eventId: string
     ) => Effect.Effect<boolean, StorageFailure>
     /** Mark an item as sent. Clears the claim so the row is no longer leased. */
-    readonly markSent: (
-        id: string
-    ) => Effect.Effect<boolean, StorageFailure>
+    readonly markSent: (id: string) => Effect.Effect<boolean, StorageFailure>
     /**
      * Schedule a retry with an exponential backoff, or dead-letter when the attempt budget is spent.
      *
@@ -262,9 +260,7 @@ export class LocalEventOutboxRepository extends Context.Service<
 
         deliveredConsumers(
             outboxId: string
-        ): ReturnType<
-            LocalEventOutboxRepositoryShape['deliveredConsumers']
-        > {
+        ): ReturnType<LocalEventOutboxRepositoryShape['deliveredConsumers']> {
             return storage(this.database, (db) =>
                 db
                     .select({ consumer: eventConsumerDeliveries.consumer })
@@ -352,7 +348,9 @@ export class LocalEventOutboxRepository extends Context.Service<
                     })
                     // Commit is a compare-and-set on the CLAIM: only the dispatcher that still holds the lease may
                     // close the row, so a claimant whose lease expired cannot overwrite the new owner's delivery.
-                    .where(and(eq(localEventOutbox.id, id), heldByUnexpiredLease))
+                    .where(
+                        and(eq(localEventOutbox.id, id), heldByUnexpiredLease)
+                    )
                     .returning({ id: localEventOutbox.id })
             ).pipe(Effect.map((rows) => rows.length > 0))
         }
@@ -370,7 +368,9 @@ export class LocalEventOutboxRepository extends Context.Service<
                         lockedUntil: null,
                         updatedAt: new Date(),
                     })
-                    .where(and(eq(localEventOutbox.id, id), heldByUnexpiredLease))
+                    .where(
+                        and(eq(localEventOutbox.id, id), heldByUnexpiredLease)
+                    )
                     .returning({ id: localEventOutbox.id })
             ).pipe(Effect.map((rows) => rows.length > 0))
         }
@@ -384,7 +384,9 @@ export class LocalEventOutboxRepository extends Context.Service<
                 // `attempt` was counted by the claim; the budget is spent, so make the row terminal.
                 if (attempt >= maxRetries) {
                     const moved = yield* this.markDeadLetter(id, attempt)
-                    return moved ? ('dead_letter' as const) : ('lease_lost' as const)
+                    return moved
+                        ? ('dead_letter' as const)
+                        : ('lease_lost' as const)
                 }
                 const delayMs = Math.min(
                     60_000,
@@ -403,7 +405,10 @@ export class LocalEventOutboxRepository extends Context.Service<
                         // Never write `retryCount`: the claim owns the attempt count, and a stale claimant must not
                         // recycle a row the current owner is still delivering.
                         .where(
-                            and(eq(localEventOutbox.id, id), heldByUnexpiredLease)
+                            and(
+                                eq(localEventOutbox.id, id),
+                                heldByUnexpiredLease
+                            )
                         )
                         .returning({ id: localEventOutbox.id })
                 )

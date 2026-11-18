@@ -20,7 +20,9 @@ afterEach(() => {
 
 function renderViewer(
     status: string,
-    logs: readonly { id: string; message: string }[]
+    logs: readonly { id: string; message: string }[],
+    total?: number,
+    stream: readonly Record<string, unknown>[] = []
 ) {
     resetScenario()
     scenario.state = 'populated'
@@ -33,8 +35,10 @@ function renderViewer(
                 message: line.message,
                 timestamp: '2026-11-15T10:00:00.000Z',
             })),
+            total: total ?? logs.length,
             hasMore: false,
         },
+        useDeploymentStream: stream,
     }
     renderPage(
         <DeploymentLogsViewer deploymentId={DEPLOYMENT_ID} status={status} />
@@ -73,5 +77,28 @@ describe('Deployment logs viewer states', () => {
         expect(screen.getByText(/pushing image/)).toBeTruthy()
         expect(screen.getByLabelText(/pause live updates/i)).toBeTruthy()
         expect(screen.queryByText(/stream ended/i)).toBeNull()
+    })
+
+    it('opens on the newest page and offers the older one', () => {
+        renderViewer('success', [{ id: 'line-1', message: 'last line' }], 1500)
+
+        expect(screen.getByText(/showing the newest 1 of 1500/)).toBeTruthy()
+        expect(screen.getByText(/load earlier lines/i)).toBeTruthy()
+    })
+
+    it('hides the paging button when the whole history is loaded', () => {
+        renderViewer('success', [{ id: 'line-1', message: 'only line' }], 1)
+
+        expect(screen.queryByText(/load earlier lines/i)).toBeNull()
+        expect(screen.queryByText(/showing the newest/)).toBeNull()
+    })
+
+    it('names a gap in the stream instead of looking complete', () => {
+        renderViewer('deploying', [{ id: 'line-1', message: 'cloning' }], 1, [
+            { type: 'logAppended', sequence: 1 },
+            { type: 'logAppended', sequence: 5 },
+        ])
+
+        expect(screen.getByText(/3 events dropped/)).toBeTruthy()
     })
 })

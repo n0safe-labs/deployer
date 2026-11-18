@@ -5,37 +5,82 @@ import path from 'node:path'
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
-import { CustomSourceProvider } from '../custom/services/custom-source-provider.service'
-import { UploadBundleRegistry } from '../upload/services/upload-bundle-registry.service'
+import { GitHubService } from '@deployer/shared/core/modules/git/github/services/github.service'
 
-import { CodeProviderRegistry } from './code-provider-registry.service'
+import {
+    RuntimeDatabasePort,
+    RuntimeDb,
+} from '../../../../core/database/runtime-db'
+import { SourceGitPort } from '../../providers.ports'
+import { CustomSourceProvider } from '../custom/services/custom-source-provider.service'
+import { GithubCredentials } from '../github/services/github-credentials.service'
+import { GithubSourceProvider } from '../github/services/github-source-provider.service'
+import { GitlabCredentials } from '../gitlab/services/gitlab-credentials.service'
+import { GitlabSourceProvider } from '../gitlab/services/gitlab-source-provider.service'
+import { UploadBundleRegistry } from '../upload/services/upload-bundle-registry.service'
+import { UploadSourceProvider } from '../upload/services/upload-source-provider.service'
+
+import {
+    CodeProviderRegistry,
+    type CodeProviderRegistryRequirements,
+} from './code-provider-registry.service'
 
 describe('CodeProviderRegistry', () => {
-    const registry = new CodeProviderRegistry.live([
-        new CustomSourceProvider.live(),
-    ])
+    const registry = new CodeProviderRegistry.live()
 
-    it('lists the registered types and finds a provider case-insensitively', async () => {
+    // A provider is yielded at dispatch time; every tag the union names is present so a spec does
+    // not have to know which branch it exercises.
+    const run = <A, E>(
+        effect: Effect.Effect<A, E, CodeProviderRegistryRequirements>
+    ) =>
+        Effect.runPromise(
+            effect.pipe(
+                Effect.provideService(
+                    GithubSourceProvider,
+                    new GithubSourceProvider.live()
+                ),
+                Effect.provideService(
+                    GitlabSourceProvider,
+                    new GitlabSourceProvider.live()
+                ),
+                Effect.provideService(
+                    UploadSourceProvider,
+                    new UploadSourceProvider.live()
+                ),
+                Effect.provideService(
+                    CustomSourceProvider,
+                    new CustomSourceProvider.live()
+                ),
+                Effect.provideService(SourceGitPort, {} as never),
+                Effect.provideService(GithubCredentials, {} as never),
+                Effect.provideService(GitlabCredentials, {} as never),
+                Effect.provideService(GitHubService, {} as never),
+                Effect.provideService(RuntimeDb, {} as never),
+                Effect.provideService(RuntimeDatabasePort, {} as never),
+                Effect.provideService(UploadBundleRegistry, {} as never)
+            )
+        )
+
+    it('lists the registered types in dispatch order', async () => {
         expect(await Effect.runPromise(registry.listProviderTypes())).toEqual([
+            'github',
+            'gitlab',
+            'upload',
             'custom',
         ])
-        expect(
-            await Effect.runPromise(registry.getProvider('CUSTOM'))
-        ).not.toBeNull()
-        expect(await Effect.runPromise(registry.getProvider('nope'))).toBeNull()
     })
 
     it('resolves null for an unsupported source type', async () => {
-        const result = await Effect.runPromise(
+        const result = await run(
             registry.resolveSourceCheckout({
-                source: { sourceType: 'gitlab' },
+                source: { sourceType: 'bitbucket' },
             } as never)
         )
         expect(result).toBeNull()
     })
 
     it('dispatches to the provider of the source type', async () => {
-        const result = await Effect.runPromise(
+        const result = await run(
             registry.resolveSourceCheckout({
                 source: {
                     sourceType: 'custom',

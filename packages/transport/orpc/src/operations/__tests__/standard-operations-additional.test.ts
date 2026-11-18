@@ -6,7 +6,6 @@ import { describe, it, expect } from 'vitest'
 import z from 'zod/v4'
 
 import { standard } from '@deployer/orpc-utils/operations/zod/standard-operations'
-import { voidSchema } from '@deployer/orpc-utils/types/standard-schema-helpers'
 import { getProcedureRoute } from '@deployer/orpc-utils/types/type-helpers'
 
 describe('StandardOperations - Additional Coverage', () => {

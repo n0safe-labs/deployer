@@ -11,10 +11,7 @@ import {
     relationPredicates,
 } from '@deployer/shared/core/modules/database/query/relation-predicates'
 
-import {
-    DatabasePort,
-    type DatabaseShape,
-} from '@identity/core/database/database.port'
+import { DatabasePort } from '@identity/core/database/database.port'
 
 import { PushRepositoryFailure } from '../push.failures'
 

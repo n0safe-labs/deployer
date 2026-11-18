@@ -46,4 +46,3 @@ export class SwarmBootPolicyService extends Context.Service<
     SwarmBootPolicyService,
     { readonly convergeOnBoot: boolean }
 >()('swarm/BootPolicy') {}
-

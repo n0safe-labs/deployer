@@ -91,10 +91,10 @@ describe('DeploymentQueueReconciliationService', () => {
             },
         ])
 
-    const reconcile = () =>
+    const reconcile = (options?: { olderThanMs?: number }) =>
         Effect.runPromise(
             Effect.provideService(
-                service.reconcileOrphanedInFlightDeployments(),
+                service.reconcileOrphanedInFlightDeployments(options),
                 DockerEngine,
                 {} as never
             )
@@ -129,6 +129,31 @@ describe('DeploymentQueueReconciliationService', () => {
 
     afterEach(() => {
         vi.unstubAllGlobals()
+    })
+
+    it('removes the settled deployment workspace, including a cleanup that throws (DEPLOY-040)', async () => {
+        const cleanupDeployment = vi
+            .fn()
+            .mockReturnValueOnce(Effect.void)
+            .mockReturnValueOnce(Effect.die(new Error('disk busy')))
+        service = new DeploymentQueueReconciliation.live(
+            repository as never,
+            queueLifecycle as never,
+            undefined,
+            { cleanupDeployment } as never
+        )
+        repository.findMany.mockImplementation(
+            rowsByStatus([
+                deploymentRow('deployment-queued', 'queued'),
+                deploymentRow('deployment-building', 'building'),
+            ])
+        )
+
+        const reconciled = await reconcile()
+
+        expect(reconciled).toEqual(['deployment-queued', 'deployment-building'])
+        expect(cleanupDeployment).toHaveBeenCalledWith('deployment-queued')
+        expect(cleanupDeployment).toHaveBeenCalledWith('deployment-building')
     })
 
     it('fails orphaned rows in every non-terminal status, naming the status (DEPLOY-016)', async () => {
@@ -196,6 +221,29 @@ describe('DeploymentQueueReconciliationService', () => {
         expect(reconciled).toEqual([])
         expect(repository.updateStatus).not.toHaveBeenCalled()
         expect(repository.insertLog).not.toHaveBeenCalled()
+    })
+
+    it('settles only rows stuck past the deadline (DEPLOY-078 zombie sweep)', async () => {
+        const stale = deploymentRow('deployment-stale', 'building', {
+            updatedAt: '2026-08-29T00:00:05.000Z',
+        })
+        const fresh = deploymentRow('deployment-fresh', 'deploying', {
+            updatedAt: new Date().toISOString(),
+        })
+        repository.findMany.mockImplementation(rowsByStatus([stale, fresh]))
+
+        const reconciled = await reconcile({ olderThanMs: 30 * 60 * 1000 })
+
+        expect(reconciled).toEqual(['deployment-stale'])
+        expect(repository.updateStatus).toHaveBeenCalledTimes(1)
+        expect(repository.updateStatus).toHaveBeenCalledWith(
+            'deployment-stale',
+            'failed',
+            expect.objectContaining({
+                crashReconciledReason: expect.stringContaining("'building'"),
+            })
+        )
+        expect(repository.insertLog).toHaveBeenCalledTimes(1)
     })
 
     it('adopts a surviving swarm service only after its health gate passes (DEPLOY-016)', async () => {

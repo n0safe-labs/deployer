@@ -15,11 +15,7 @@ import {
 } from '@deployer/docker'
 
 import { describeFailure } from '@/core/effects'
-import {
-    FleetConflict,
-    FleetInvalid,
-    FleetNotFound,
-} from '@/core/fleet.errors'
+import { FleetConflict, FleetInvalid, FleetNotFound } from '@/core/fleet.errors'
 
 import {
     RegistriesStore,
@@ -44,7 +40,8 @@ export { normalizeRegistryHost }
 type RegistryAuth = ReturnType<typeof toRegistryAuthConfig> | null
 
 /** The store, plus whatever its implementation yields (`FleetDb`). */
-type RegistryRequirements = RegistriesStore | RequirementsOf<RegistriesStoreShape>
+type RegistryRequirements =
+    RegistriesStore | RequirementsOf<RegistriesStoreShape>
 
 const toView = (row: {
     id: string
@@ -178,7 +175,11 @@ async function probeRegistry(
               }
     } catch (error) {
         // Only the failure, never the request: the header carries the credential.
-        return { reachable: false, status: null, detail: describeFailure(error) }
+        return {
+            reachable: false,
+            status: null,
+            detail: describeFailure(error),
+        }
     }
 }
 

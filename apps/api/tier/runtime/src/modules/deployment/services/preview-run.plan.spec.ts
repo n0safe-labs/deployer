@@ -96,17 +96,13 @@ describe('preview run plan (PROJ-164 consumption)', () => {
                 ],
             })
         )
-        expect(() => assertPreviewRunSafe(parsed)).toThrow(
-            /names no serviceId/
-        )
+        expect(() => assertPreviewRunSafe(parsed)).toThrow(/names no serviceId/)
     })
 
     it('refuses a dependency on a key the plan does not name', () => {
         const parsed = parsePreviewRunPlan(
             plan({
-                dependencies: [
-                    dependency('web', { dependsOn: ['ghost'] }),
-                ],
+                dependencies: [dependency('web', { dependsOn: ['ghost'] })],
             })
         )
         expect(() => assertPreviewRunSafe(parsed)).toThrow(/unknown 'ghost'/)

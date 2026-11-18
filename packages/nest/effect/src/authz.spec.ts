@@ -365,7 +365,7 @@ describe('Authz service', () => {
         const reader: PermissionStore = {
             capabilities: async (actor) =>
                 platformRoleStore().capabilities(actor, { kind: 'platform' }),
-            snapshot: async () => ({ epoch: 0, roles: [] }),
+            snapshot: () => Promise.resolve({ epoch: 0, roles: [] }),
         }
         await expect(
             Effect.runPromise(run(reader, 'user:update'))
@@ -378,7 +378,7 @@ describe('Authz service', () => {
     it('fails closed when the store throws, instead of deciding from nothing', async () => {
         const broken: PermissionStore = {
             capabilities: async () => Promise.reject(new Error('db down')),
-            snapshot: async () => ({ epoch: 0, roles: [] }),
+            snapshot: () => Promise.resolve({ epoch: 0, roles: [] }),
         }
 
         const program = Effect.gen(function* () {

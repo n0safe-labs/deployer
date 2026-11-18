@@ -1,4 +1,4 @@
-import { mkdtempSync } from 'node:fs'
+import { mkdtempSync, readFileSync } from 'node:fs'
 import { writeFileSync } from 'node:fs'
 import path from 'node:path'
 
@@ -8,11 +8,21 @@ import { describe, expect, it, vi } from 'vitest'
 import { DeploymentProviderBuilderRunnerStateMachineService } from '@deployer/shared/core/modules/deployment/services/deployment-provider-builder-runner-state-machine.service'
 
 import { RuntimeInvalid } from '../../../core/runtime.errors'
+import {
+    RuntimeDatabasePort,
+    RuntimeDb,
+} from '../../../core/database/runtime-db'
+import { GithubCredentials } from '../../providers/code/github/services/github-credentials.service'
+import { GitlabCredentials } from '../../providers/code/gitlab/services/gitlab-credentials.service'
 import { RegistryCredentials } from '../../runners/registry-credentials.service'
 import { provideTo, run } from '../../runners/testing'
 
-import { BuilderRegistry } from './builder-registry.service'
+import {
+    BuilderRegistry,
+    type BuilderRegistryShape,
+} from './builder-registry.service'
 import { BuilderGitPort, BuilderStateMachinePort } from './builders.ports'
+import type { BuilderSelection } from './detect/builder-detection'
 import {
     DeploymentArtifactBuilder,
     createImageTag,
@@ -21,7 +31,12 @@ import {
 import { BuildpackFamilyBuilderStrategy } from './strategies/buildpack-family-builder.strategy'
 import { DockerComposeBuilderStrategy } from './strategies/docker-compose-builder.strategy'
 import { DockerfileBuilderStrategy } from './strategies/dockerfile-builder.strategy'
-import { NIXPACKS, PACK, RAILPACK } from './strategies/toolchain'
+import {
+    NIXPACKS,
+    PACK,
+    RAILPACK,
+    type Toolchain,
+} from './strategies/toolchain'
 
 /**
  * The builder registry the real module wires, assembled here with the same shape.
@@ -99,7 +114,12 @@ const createService = (
     },
     gitServiceOverrides?: Partial<{
         extractUploadedFile: ReturnType<typeof vi.fn>
-    }>
+        cloneRepository: ReturnType<typeof vi.fn>
+    }>,
+    registry?: BuilderRegistryShape,
+    gitlabCredentials?: {
+        forRepository: ReturnType<typeof vi.fn>
+    }
 ) => {
     const dockerService = withEngine(rawDockerService)
     const builder = provideTo(new DeploymentArtifactBuilder.live(), (effect) =>
@@ -114,11 +134,23 @@ const createService = (
             ),
             Effect.provideService(
                 BuilderRegistry,
-                createRegistry(dockerService)
+                registry ?? createRegistry(dockerService)
             ),
             Effect.provideService(RegistryCredentials, {
                 list: () => Effect.succeed([]),
                 authForImage: () => Effect.succeed(null),
+            } as never),
+            // The credential service yields these when it runs; this fake does not read them.
+            Effect.provideService(RuntimeDb, {} as never),
+            Effect.provideService(RuntimeDatabasePort, {} as never),
+            Effect.provideService(
+                GitlabCredentials,
+                (gitlabCredentials ?? {
+                    forRepository: () => Effect.succeed(null),
+                }) as never
+            ),
+            Effect.provideService(GithubCredentials, {
+                forService: () => Effect.succeed(null),
             } as never)
         )
     )
@@ -439,8 +471,380 @@ describe('DeploymentArtifactBuilder', () => {
 
         expect(dockerService.buildImage).not.toHaveBeenCalled()
     })
-})
 
+    it('generates an unprivileged build from a pinned image with no remote installer (DEPLOY-049)', async () => {
+        const dockerService = {
+            buildImage: vi.fn().mockResolvedValue(undefined),
+        }
+        const service = createService(dockerService)
+        const uploadDir = mkdtempSync(
+            path.join('/tmp', 'deployer-builder-sandbox-')
+        )
+
+        await service.buildContainerizedArtifact({
+            deploymentId: 'dep-sandbox',
+            serviceId: 'svc-sandbox',
+            builder: 'nixpacks',
+            sourceCheckout: {
+                provider: 'upload',
+                uploadId: 'upload-sandbox',
+                uploadPath: uploadDir,
+            },
+            fallbackContainerImage: null,
+            customCommands: {
+                cli: { bun: true },
+                buildCommand: 'bun install && bun run build',
+                runCommand: 'bun run start',
+            },
+        })
+
+        const dockerfile = readFileSync(
+            path.join(uploadDir, 'Dockerfile.deployer.custom'),
+            'utf8'
+        )
+        expect(dockerfile).toContain('FROM oven/bun:1-alpine')
+        expect(dockerfile).toContain('USER deployer')
+        expect(dockerfile).not.toContain('curl')
+        expect(dockerfile).not.toContain('bun.sh/install')
+        // The operator's code runs only after the unprivileged user is in effect.
+        expect(dockerfile.indexOf('USER deployer')).toBeLessThan(
+            dockerfile.indexOf('RUN sh -lc')
+        )
+    })
+
+    it('passes build args and mounts build secrets without baking the value in (DEPLOY-048)', async () => {
+        const dockerService = {
+            buildImage: vi.fn().mockResolvedValue(undefined),
+        }
+        const service = createService(dockerService)
+        const uploadDir = mkdtempSync(
+            path.join('/tmp', 'deployer-builder-secrets-')
+        )
+
+        await service.buildContainerizedArtifact({
+            deploymentId: 'dep-secret',
+            serviceId: 'svc-secret',
+            builder: 'nixpacks',
+            sourceCheckout: {
+                provider: 'upload',
+                uploadId: 'upload-secret',
+                uploadPath: uploadDir,
+            },
+            fallbackContainerImage: null,
+            customCommands: {
+                cli: { npm: true },
+                buildCommand: 'npm ci && npm run build',
+            },
+            buildArgs: { PUBLIC_FLAG: '1' },
+            buildSecrets: { NPM_TOKEN: 's3cret-value' },
+        })
+
+        const options = dockerService.buildImage.mock.calls[0]?.[2] as Record<
+            string,
+            unknown
+        >
+        expect(options.buildArgs).toEqual({ PUBLIC_FLAG: '1' })
+        expect(options.secrets).toEqual({ NPM_TOKEN: 's3cret-value' })
+
+        const dockerfile = readFileSync(
+            path.join(uploadDir, 'Dockerfile.deployer.custom'),
+            'utf8'
+        )
+        expect(dockerfile).toContain('ARG PUBLIC_FLAG')
+        expect(dockerfile).toContain(
+            '--mount=type=secret,id=NPM_TOKEN,env=NPM_TOKEN'
+        )
+        // The value is a mount, never a Dockerfile line or an image layer.
+        expect(dockerfile).not.toContain('s3cret-value')
+    })
+
+    it('refuses a build arg that is also declared as a build secret', async () => {
+        const service = createService({ buildImage: vi.fn() })
+        const uploadDir = mkdtempSync(
+            path.join('/tmp', 'deployer-builder-secret-arg-')
+        )
+
+        const failure = await service.failure({
+            deploymentId: 'dep-secret-arg',
+            serviceId: 'svc-secret-arg',
+            builder: 'nixpacks',
+            sourceCheckout: {
+                provider: 'upload',
+                uploadId: 'upload-secret-arg',
+                uploadPath: uploadDir,
+            },
+            fallbackContainerImage: null,
+            customCommands: { buildCommand: 'npm ci' },
+            buildArgs: { NPM_TOKEN: 'as-arg' },
+            buildSecrets: { NPM_TOKEN: 'as-secret' },
+        })
+
+        expect(failure).toBeInstanceOf(RuntimeInvalid)
+        expect(failure).toMatchObject({
+            reason: expect.stringContaining(
+                'is also declared as a build secret'
+            ),
+        })
+    })
+
+    it('refuses build args and secrets on a builder that cannot pass them', async () => {
+        const dockerService = {
+            buildImage: vi.fn(),
+            buildCompose: vi.fn().mockResolvedValue(undefined),
+        }
+        const service = createService(dockerService)
+        const uploadDir = mkdtempSync(
+            path.join('/tmp', 'deployer-builder-compose-args-')
+        )
+        writeFileSync(
+            path.join(uploadDir, 'docker-compose.yml'),
+            'services: {}\n',
+            'utf8'
+        )
+
+        const failure = await service.failure({
+            deploymentId: 'dep-compose-args',
+            serviceId: 'svc-compose-args',
+            builder: 'docker_compose',
+            sourceCheckout: {
+                provider: 'upload',
+                uploadId: 'upload-compose-args',
+                uploadPath: uploadDir,
+            },
+            fallbackContainerImage: null,
+            buildArgs: { PUBLIC_FLAG: '1' },
+        })
+
+        expect(failure).toBeInstanceOf(RuntimeInvalid)
+        expect(failure).toMatchObject({
+            reason: expect.stringContaining(
+                'only supported by the dockerfile builder'
+            ),
+        })
+    })
+
+    it('refuses command substitution in a custom command (DEPLOY-049)', async () => {
+        const service = createService({ buildImage: vi.fn() })
+        const uploadDir = mkdtempSync(
+            path.join('/tmp', 'deployer-builder-substitution-')
+        )
+
+        const failure = await service.failure({
+            deploymentId: 'dep-substitution',
+            serviceId: 'svc-substitution',
+            builder: 'nixpacks',
+            sourceCheckout: {
+                provider: 'upload',
+                uploadId: 'upload-substitution',
+                uploadPath: uploadDir,
+            },
+            fallbackContainerImage: null,
+            customCommands: {
+                cli: { node: true },
+                buildCommand: 'echo $(cat /etc/passwd)',
+            },
+        })
+
+        expect(failure).toBeInstanceOf(RuntimeInvalid)
+        expect(failure).toMatchObject({
+            reason: expect.stringContaining('command substitution'),
+        })
+    })
+
+    it('refuses a disabled CLI reached through an absolute path or npx', async () => {
+        const service = createService({ buildImage: vi.fn() })
+        const uploadDir = mkdtempSync(
+            path.join('/tmp', 'deployer-builder-cli-path-')
+        )
+
+        const failure = await service.failure({
+            deploymentId: 'dep-cli-path',
+            serviceId: 'svc-cli-path',
+            builder: 'nixpacks',
+            sourceCheckout: {
+                provider: 'upload',
+                uploadId: 'upload-cli-path',
+                uploadPath: uploadDir,
+            },
+            fallbackContainerImage: null,
+            customCommands: {
+                cli: { bun: false },
+                buildCommand: '/root/.bun/bin/bun run build',
+            },
+        })
+
+        expect(failure).toBeInstanceOf(RuntimeInvalid)
+        expect(failure).toMatchObject({
+            reason: expect.stringContaining(
+                'execution.customCommands.cli.bun is disabled'
+            ),
+        })
+    })
+
+    /**
+     * DEPLOY-010: with no builder on the plan the checkout decides, and the deploy records why.
+     * Before this, only a root Dockerfile was recognised and nothing said which signal won.
+     */
+    it('detects a Dockerfile when no builder is configured and reports the reason', async () => {
+        const dockerService = {
+            buildImage: vi.fn().mockResolvedValue(undefined),
+        }
+        const service = createService(dockerService)
+        const uploadDir = mkdtempSync(
+            path.join('/tmp', 'deployer-builder-detect-')
+        )
+        writeFileSync(
+            path.join(uploadDir, 'Dockerfile'),
+            'FROM scratch\n',
+            'utf8'
+        )
+        const selections: BuilderSelection[] = []
+
+        const image = await service.buildContainerizedArtifact({
+            deploymentId: 'dep-detect-1',
+            serviceId: 'svc-detect-1',
+            builder: null,
+            sourceCheckout: {
+                provider: 'upload',
+                uploadId: 'upload-detect-1',
+                uploadPath: uploadDir,
+            },
+            fallbackContainerImage: null,
+            onBuilderSelected: (selection) =>
+                Effect.sync(() => {
+                    selections.push(selection)
+                }),
+        })
+
+        expect(image).toContain('deployer/')
+        expect(selections).toEqual([
+            {
+                builder: 'dockerfile',
+                reason: expect.stringContaining('Dockerfile'),
+                source: 'detected',
+            },
+        ])
+        expect(dockerService.buildImage).toHaveBeenCalled()
+    })
+
+    it('clones a GitLab repository with the stored account credential (DEPLOY-034)', async () => {
+        const dockerService = {
+            buildImage: vi.fn().mockResolvedValue(undefined),
+        }
+        const checkoutDir = mkdtempSync(
+            path.join('/tmp', 'deployer-builder-gitlab-')
+        )
+        writeFileSync(
+            path.join(checkoutDir, 'Dockerfile'),
+            'FROM scratch\n',
+            'utf8'
+        )
+        const cloneRepository = vi.fn(() => Effect.succeed(checkoutDir))
+        const forRepository = vi.fn(() =>
+            Effect.succeed({ kind: 'token' as const, token: 'glpat-secret' })
+        )
+        const service = createService(
+            dockerService,
+            { cloneRepository },
+            undefined,
+            { forRepository }
+        )
+
+        const image = await service.buildContainerizedArtifact({
+            deploymentId: 'dep-gitlab-1',
+            serviceId: 'svc-gitlab-1',
+            builder: 'dockerfile',
+            sourceCheckout: {
+                provider: 'gitlab',
+                repositoryUrl: 'https://gitlab.com/acme/repo',
+                branch: 'main',
+            },
+            fallbackContainerImage: null,
+        })
+
+        expect(forRepository).toHaveBeenCalledWith(
+            'https://gitlab.com/acme/repo'
+        )
+        expect(cloneRepository).toHaveBeenCalledWith(
+            expect.objectContaining({
+                url: 'https://gitlab.com/acme/repo',
+                deploymentId: 'dep-gitlab-1',
+                credential: { kind: 'token', token: 'glpat-secret' },
+            })
+        )
+        expect(image).toContain('deployer/')
+    })
+
+    it('fails with the signals it looked for when the checkout names no builder', async () => {
+        const service = createService({ buildImage: vi.fn() })
+        const uploadDir = mkdtempSync(
+            path.join('/tmp', 'deployer-builder-no-signal-')
+        )
+        writeFileSync(path.join(uploadDir, 'README.md'), '# nothing\n', 'utf8')
+
+        const failure = await service.failure({
+            deploymentId: 'dep-no-signal-1',
+            serviceId: 'svc-no-signal-1',
+            builder: null,
+            sourceCheckout: {
+                provider: 'upload',
+                uploadId: 'upload-no-signal-1',
+                uploadPath: uploadDir,
+            },
+            fallbackContainerImage: null,
+        })
+
+        expect(failure).toBeInstanceOf(RuntimeInvalid)
+        const reason = (failure as RuntimeInvalid).reason
+        expect(reason).toContain('No builder could be detected')
+        expect(reason).toContain('package.json')
+    })
+
+    it('fails naming the detected language when the builder it implies cannot run here', async () => {
+        const dockerService = { buildImage: vi.fn() }
+        const missingToolchain: Toolchain = {
+            binary: 'deployer-missing-nixpacks-for-detect-test',
+            envVar: 'DEPLOYER_TEST_MISSING_NIXPACKS_DETECT',
+            installHint: 'install it for this test',
+            buildArgs: () => [],
+        }
+        const registry = new BuilderRegistry.live([
+            new BuildpackFamilyBuilderStrategy(
+                'nixpacks',
+                withEngine(dockerService) as never,
+                missingToolchain
+            ),
+        ])
+        const service = createService(dockerService, undefined, registry)
+        const uploadDir = mkdtempSync(
+            path.join('/tmp', 'deployer-builder-detect-node-')
+        )
+        writeFileSync(
+            path.join(uploadDir, 'package.json'),
+            JSON.stringify({ scripts: { build: 'tsc' } }),
+            'utf8'
+        )
+
+        const failure = await service.failure({
+            deploymentId: 'dep-detect-node-1',
+            serviceId: 'svc-detect-node-1',
+            builder: null,
+            sourceCheckout: {
+                provider: 'upload',
+                uploadId: 'upload-detect-node-1',
+                uploadPath: uploadDir,
+            },
+            fallbackContainerImage: null,
+        })
+
+        expect(failure).toBeInstanceOf(RuntimeInvalid)
+        const reason = (failure as RuntimeInvalid).reason
+        // Both halves matter: WHY this builder (the detected evidence) and WHY it cannot run.
+        expect(reason).toContain('Node.js project (package.json)')
+        expect(reason).toContain('not available on this node')
+        expect(dockerService.buildImage).not.toHaveBeenCalled()
+    })
+})
 
 describe('createImageTag', () => {
     it('never ends a tag component on a separator after slicing', () => {

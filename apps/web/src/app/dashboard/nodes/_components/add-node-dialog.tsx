@@ -26,10 +26,7 @@ import {
 import { useNow } from '@/components/dashboard/use-now'
 import { useCreateMeshJoinToken } from '@/domains/mesh/hooks'
 import { useIsPlatformAdmin } from '@/lib/access/platform-role'
-import {
-    getErrorMessage,
-    isDefinedORPCError,
-} from '@/lib/orpc/typed-errors'
+import { getErrorMessage, isDefinedORPCError } from '@/lib/orpc/typed-errors'
 
 const GRANT_TTL_MS = 15 * 60 * 1000
 
@@ -126,7 +123,9 @@ function AddNodeDialogBody({
     const newSwarmNode =
         grant === null
             ? undefined
-            : clusterNodes.find((node) => !grant.swarmBefore.includes(node.nodeId))
+            : clusterNodes.find(
+                  (node) => !grant.swarmBefore.includes(node.nodeId)
+              )
     const ready = newSwarmNode?.state === 'active'
     const remaining = grant === null ? 0 : grant.expiresAt - now
     const expired = grant !== null && now > 0 && remaining <= 0
@@ -251,7 +250,9 @@ function AddNodeDialogBody({
                                     2. Paste this token
                                 </p>
                                 <Badge
-                                    variant={expired ? 'destructive' : 'secondary'}
+                                    variant={
+                                        expired ? 'destructive' : 'secondary'
+                                    }
                                     className="tabular-nums"
                                 >
                                     {now === 0
@@ -297,7 +298,9 @@ function AddNodeDialogBody({
                         </div>
 
                         <div className="space-y-2 rounded-md border p-3">
-                            <p className="text-sm font-medium">3. Watch it join</p>
+                            <p className="text-sm font-medium">
+                                3. Watch it join
+                            </p>
                             <ul className="space-y-2">
                                 {stages.map((stage) => (
                                     <li
@@ -322,9 +325,9 @@ function AddNodeDialogBody({
                                 ))}
                             </ul>
                             <p className="text-muted-foreground text-xs">
-                                Nothing after two minutes usually means UDP 51820
-                                is blocked, the clock is skewed, or Docker is
-                                older than 24.
+                                Nothing after two minutes usually means UDP
+                                51820 is blocked, the clock is skewed, or Docker
+                                is older than 24.
                             </p>
                         </div>
                     </div>

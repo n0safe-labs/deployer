@@ -123,7 +123,7 @@ export function makeSupervisorDriftControl(
 @Global()
 @Module({})
 class SupervisorsNestModule {
-    static forRoot(options: { leader?: Type<any> } = {}) {
+    static forRoot(options: { leader?: Type<unknown> } = {}) {
         const leader = options.leader
         return declareModule(
             {

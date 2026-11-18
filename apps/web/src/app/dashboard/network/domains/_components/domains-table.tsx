@@ -118,7 +118,9 @@ export function DomainsTable({
                                                                 key={`${binding.serviceName}-${binding.fullUrl}`}
                                                                 variant="outline"
                                                                 className="text-[10px]"
-                                                                title={binding.fullUrl}
+                                                                title={
+                                                                    binding.fullUrl
+                                                                }
                                                             >
                                                                 {
                                                                     binding.serviceName

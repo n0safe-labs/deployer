@@ -1,6 +1,7 @@
 import z from 'zod/v4'
 
 import {
+    RUNTIME_RUNNER_KINDS,
     deploymentSchema,
     deploymentStatusSchema,
     deploymentEnvironmentSchema,
@@ -46,6 +47,12 @@ export const githubTriggerSourceSchema = z
         branch: z.string().min(1).optional(),
         commitSha: z.string().min(1).optional(),
         pullRequestNumber: z.number().int().positive().optional(),
+        /**
+         * DEPLOY-106: the pull request's head lives in a fork (provenance from the
+         * verified webhook, not a client claim). A fork preview builds only when the
+         * project opted in, and never receives the service's environment.
+         */
+        isFork: z.boolean().optional(),
     })
     .strict()
 
@@ -92,10 +99,12 @@ export type DeploymentTriggerSource = z.infer<
 
 export const deploymentTriggerInputSchema = z.object({
     serviceId: z.uuid(),
-    // The deployment `environment` column is a strict Postgres enum
-    // (`deployment_environment`), so only the canonical environment names are
-    // representable. The server still resolves the matching environment row
-    // via `resolveEnvironmentId`.
+    /**
+     * DEPLOY-007: which environment to deploy to — a project environment's id,
+     * slug or free-form name (`qa`, `feature-x`, `production`, …). Resolved
+     * against the service's project when the trigger runs; an unknown one is a
+     * typed 404, never a silent fallback.
+     */
     environment: deploymentEnvironmentSchema.default('production'),
     /**
      * DEPLOY-002: the deployment is resolved from the SAVED service. `source` is now
@@ -120,16 +129,13 @@ export const deploymentTriggerInputSchema = z.object({
                     'external',
                 ])
                 .optional(),
-            runner: z
-                .enum([
-                    'docker',
-                    'dockerfile',
-                    'docker_compose',
-                    'nixpacks',
-                    'buildpack',
-                    'railpack',
-                ])
-                .optional(),
+            /**
+             * The runner vocabularies are the SAME list the runner registry dispatches
+             * on (`RUNTIME_RUNNER_KINDS`). Spelling them again is how `swarm` (the
+             * platform default on a swarm cluster) and `static` silently became
+             * unrepresentable here while the code accepted them.
+             */
+            runner: z.enum(RUNTIME_RUNNER_KINDS).optional(),
             runtimeRunnerOptions: runtimeRunnerOptionsSchema.optional(),
             customCommands: z
                 .object({
@@ -378,6 +384,17 @@ export const deploymentGetLogsContract = deploymentGetLogsOps
                 z.object({
                     limit: z.coerce.number().int().min(1).max(500).default(100),
                     offset: z.coerce.number().int().min(0).default(0),
+                    // Tail window: the NEWEST `limit` lines, ignoring `offset`.
+                    // Without it a long build opens on its first page and the tail
+                    // the operator cares about is only reachable by paging forward.
+                    // Parsed from a boolean OR its query-string form: a bare
+                    // `z.coerce.boolean()` reads "false" as `true`.
+                    tail: z
+                        .union([z.boolean(), z.enum(['true', 'false'])])
+                        .default(false)
+                        .transform(
+                            (value) => value === true || value === 'true'
+                        ),
                     level: deploymentLogSchema.shape.level.optional(),
                     phase: z.string().min(1).max(128).optional(),
                     step: z.string().min(1).max(128).optional(),
@@ -388,6 +405,47 @@ export const deploymentGetLogsContract = deploymentGetLogsOps
     .output(deploymentGetLogsOutputSchema)
     .errors((e) => [
         // 404 for unknown deployment id.
+        ...standardDomainErrorContracts(e),
+    ])
+    .build()
+
+// ─── downloadLogs ────────────────────────────────────────────────────────────
+
+/**
+ * DEPLOY-055: the whole log as a file, bounded by the download size limit.
+ *
+ * JSON (not a raw `text/plain` body) because every other procedure in this contract is typed
+ * JSON-RPC; the client writes `content` to `filename`. `truncated` is the marker the UI shows so a
+ * cut file never reads as a complete build.
+ */
+export const deploymentDownloadLogsOutputSchema = z.object({
+    filename: z.string().min(1),
+    contentType: z.literal('text/plain; charset=utf-8'),
+    content: z.string(),
+    truncated: z.boolean(),
+})
+
+const deploymentDownloadLogsOps = standard.zod(
+    deploymentDownloadLogsOutputSchema,
+    'deploymentDownloadLogs'
+)
+
+export const deploymentDownloadLogsContract = deploymentDownloadLogsOps
+    .read({ idFieldName: 'id', idSchema: z.uuid() })
+    .input((b) =>
+        b
+            .params((p) => p`/${p('id', z.uuid())}/logs/download`)
+            .query(
+                z.object({
+                    level: deploymentLogSchema.shape.level.optional(),
+                    phase: z.string().min(1).max(128).optional(),
+                    step: z.string().min(1).max(128).optional(),
+                })
+            )
+    )
+    .output(deploymentDownloadLogsOutputSchema)
+    .errors((e) => [
+        // 404 for unknown id.
         ...standardDomainErrorContracts(e),
     ])
     .build()

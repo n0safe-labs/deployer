@@ -70,6 +70,7 @@ import { SystemActorClients } from '@/core/ports/system-actor-clients.port'
 
 import { CustomSourceProviderService } from './code/custom/services/custom-source-provider.service'
 import { GitHubAppsController } from './code/github/controllers/github-account.controller'
+import { GithubDeploymentRulesController } from './code/github/controllers/github-deployment-rules.controller'
 import { GithubWebhooksController } from './code/github/controllers/github.webhooks.controller'
 import {
     PreviewLifecycleEventService,
@@ -79,6 +80,7 @@ import { GithubAppsStore } from './code/github/repositories/github-apps.reposito
 import { PreviewEnvironmentStore } from './code/github/repositories/preview-environment.repository'
 import { DeploymentTriggerGateway } from './code/github/services/deployment-trigger.gateway'
 import { GithubDeploymentRuleService } from './code/github/services/github-deployment-rule.service'
+import { GithubPreviewReporter } from './code/github/services/github-preview-reporter.service'
 import { GithubSourceProviderService } from './code/github/services/github-source-provider.service'
 import { GithubWebhookDispatchService } from './code/github/services/github-webhook-dispatch.service'
 import { PreviewProvisioningService } from './code/github/services/preview-provisioning.service'
@@ -141,6 +143,7 @@ export class ProvidersModule extends createModuleContext(
             GitHubAppsController,
             GitlabAppsController,
             GithubWebhooksController,
+            GithubDeploymentRulesController,
             PreviewController,
             DnsProvidersController,
             CloudflareController,
@@ -257,6 +260,10 @@ export class ProvidersModule extends createModuleContext(
             {
                 provide: GithubWebhookDispatchService,
                 useClass: GithubWebhookDispatchService.live,
+            },
+            {
+                provide: GithubPreviewReporter,
+                useClass: GithubPreviewReporter.live,
             },
             {
                 provide: DeploymentTriggerGateway,

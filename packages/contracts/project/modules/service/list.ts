@@ -34,6 +34,10 @@ const serviceListQuery = createFilterConfig(serviceOps)
             schema: serviceObjectShape.shape.type,
             operators: ['eq'] as const,
         },
+        isActive: {
+            schema: serviceObjectShape.shape.isActive,
+            operators: ['eq'] as const,
+        },
         parentId: {
             schema: z.uuid(),
             operators: ['eq', 'isNull'] as const,
@@ -42,9 +46,6 @@ const serviceListQuery = createFilterConfig(serviceOps)
 
 // Reusable query configuration schemas
 export const serviceListConfigSchemas = serviceListQuery.buildConfig()
-
-// The DB side consumes this SAME spec (see ServiceStoreImpl.list).
-export const serviceListSpec = serviceListQuery.buildSpec()
 
 export const serviceListContract = serviceOps
     .list(serviceListConfigSchemas)

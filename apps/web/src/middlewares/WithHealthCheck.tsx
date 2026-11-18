@@ -115,26 +115,9 @@ const withHealthCheck: MiddlewareFactory = (next: NextProxy) => {
                         return await next(request, _next)
                     }
 
-                    if (request.nextUrl.pathname === errorPageRenderingPath) {
-                        debugHealthCheck('Already on error page, proceeding')
-                        return NextResponse.next()
-                    } else {
-                        const errorPath = InternalMiddlewareErrorHealthCheck(
-                            {},
-                            {
-                                json: JSON.stringify(errorData),
-                                from: request.url,
-                            }
-                        )
-                        debugHealthCheckError(
-                            'Redirecting to error page due to health check exception',
-                            {
-                                from: request.url,
-                                to: sameOriginUrl(request, errorPath),
-                            }
-                        )
-                        return redirectSameOrigin(request, errorPath)
-                    }
+                    // The early return above proves this is the error page.
+                    debugHealthCheck('Already on error page, proceeding')
+                    return NextResponse.next()
                 }
             } catch {
                 debugHealthCheckError(

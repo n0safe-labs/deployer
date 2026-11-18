@@ -22,6 +22,11 @@ import type {
     ConfigurationRunnerType,
 } from '@deployer/shared/core/modules/configuration/schemas/runtime-configuration.schema'
 import { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
+import {
+    deployHookTokenDisplayPrefix,
+    generateDeployHookToken,
+    hashDeployHookToken,
+} from '@deployer/shared/core/modules/secrets/deploy-hook-token'
 
 import {
     FILE_MANAGED_REMOVAL_REFUSAL,
@@ -1220,6 +1225,83 @@ export class ServiceServiceImpl {
     }
 
     /**
+     * DEPLOY-081: create the service's deploy hook, or ROTATE it.
+     *
+     * Rotation is the same operation on purpose: there is no "keep the old one valid"
+     * window, because a leaked token is the only reason to call this. The raw token is
+     * returned exactly once, here; only its hash is stored.
+     */
+    createDeployHook(serviceId: string, requesterId: string) {
+        return Effect.gen(function* () {
+            const services = yield* ServiceStore
+            // The same level a service UPDATE needs: a hook token grants exactly the
+            // power to deploy this service, and the operator who edits its config
+            // already holds that.
+            const existing = yield* assertServiceAccess(
+                serviceId,
+                requesterId,
+                'deploy'
+            )
+            yield* assertServiceWritable(existing, 'ui')
+
+            const token = generateDeployHookToken()
+            const written = yield* services.setDeployHook(
+                serviceId,
+                hashDeployHookToken(token),
+                deployHookTokenDisplayPrefix(token)
+            )
+            if (!written) {
+                return yield* Effect.fail(
+                    new ResourceNotFound({ entity: 'Service', id: serviceId })
+                )
+            }
+            // The audit trail for the secret itself: who (re)issued it, never the value.
+            yield* Effect.logInfo(
+                `deploy hook ${existing.deployHookRotatedAt === null ? 'created' : 'rotated'} for service ${serviceId} by ${requesterId}`
+            )
+            return {
+                enabled: true,
+                prefix: written.deployHookTokenPrefix,
+                rotatedAt: written.deployHookRotatedAt,
+                token,
+            }
+        })
+    }
+
+    /** Whether a hook is configured. Answers from the store, never from the read model. */
+    getDeployHookStatus(serviceId: string, requesterId: string) {
+        return Effect.gen(function* () {
+            const services = yield* ServiceStore
+            yield* assertServiceAccess(serviceId, requesterId, 'read')
+            const hook = yield* services.findDeployHook(serviceId)
+            if (!hook) {
+                return yield* Effect.fail(
+                    new ResourceNotFound({ entity: 'Service', id: serviceId })
+                )
+            }
+            return hook
+        })
+    }
+
+    /** Revoke: clears the stored hash, so every token issued for this service stops working. */
+    revokeDeployHook(serviceId: string, requesterId: string) {
+        return Effect.gen(function* () {
+            const services = yield* ServiceStore
+            yield* assertServiceAccess(serviceId, requesterId, 'deploy')
+            const cleared = yield* services.clearDeployHook(serviceId)
+            if (!cleared) {
+                return yield* Effect.fail(
+                    new ResourceNotFound({ entity: 'Service', id: serviceId })
+                )
+            }
+            yield* Effect.logInfo(
+                `deploy hook revoked for service ${serviceId} by ${requesterId}`
+            )
+            return { enabled: false, prefix: null, rotatedAt: null }
+        })
+    }
+
+    /**
      * Namespace-aware dependency view. A service "is a namespace for
      * everything below it": the response contains the service's OWN dependency
      * edges PLUS a `subServices` tree — one node per sub-service, each with its
@@ -1464,9 +1546,7 @@ export class ServiceServiceImpl {
                 service.id,
                 ...descendants.map((node) => node.id),
             ])
-            const edges = yield* services.listDependencyEdges(
-                service.projectId
-            )
+            const edges = yield* services.listDependencyEdges(service.projectId)
             const byDependent = new Map<
                 string,
                 { serviceId: string; name: string; isRequired: boolean }

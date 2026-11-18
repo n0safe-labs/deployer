@@ -56,7 +56,10 @@ export function withLinkPlugins<C extends ClientContext>(
             )
         }
 
-        const plugin = plugins[index] as LinkPluginShape
+        const plugin = plugins[index]
+        if (plugin === undefined) {
+            throw new Error(`No link plugin at index ${String(index)}`)
+        }
         return plugin.intercept(call, (next) =>
             run(next, callOptions, index + 1)
         )
@@ -64,6 +67,6 @@ export function withLinkPlugins<C extends ClientContext>(
 
     return {
         call: (path, input, callOptions) =>
-            run({ path, input }, callOptions, 0) as never,
-    } as ClientLink<C>
+            run({ path, input }, callOptions, 0),
+    }
 }

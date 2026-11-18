@@ -62,7 +62,7 @@ export const CLAIM_TTL_MS = 24 * 60 * 60 * 1000
  * `expiresAt` — absolute deadline (epoch ms); defaults to `CLAIM_TTL_MS` from
  * guard construction when the caller does not pin it.
  */
-export type SetupClaimState = {
+export interface SetupClaimState {
     completed: boolean
     exchanged?: boolean
     expiresAt?: number
@@ -98,7 +98,10 @@ const timingSafeEqual = (left: string, right: string): boolean => {
  * whole of what the app needs, and the `cookie` header is a simple `;`-joined
  * list (the value is URL-safe, so no decoding is required).
  */
-const readCookie = (header: string | undefined, name: string): string | undefined => {
+const readCookie = (
+    header: string | undefined,
+    name: string
+): string | undefined => {
     if (header === undefined) return undefined
     for (const part of header.split(';')) {
         const separator = part.indexOf('=')
@@ -119,8 +122,9 @@ const presentedClaim = (req: Request): string | undefined => {
 }
 
 /** The token to require. A value shorter than this cannot be the operator-issued one. */
-export const isUsableClaimToken = (value: string | undefined): value is string =>
-    value !== undefined && value.length >= 16
+export const isUsableClaimToken = (
+    value: string | undefined
+): value is string => value !== undefined && value.length >= 16
 
 /** A URL-safe token, for the case where no `SETUP_CLAIM_TOKEN` was supplied. */
 export const generateClaimToken = (): string =>

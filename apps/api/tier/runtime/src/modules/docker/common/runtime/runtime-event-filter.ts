@@ -73,7 +73,9 @@ export function filterRuntimeEvents<E, R>(
         // narrower union rejects the lookup. Keying by `string` keeps the comparison —
         // an `"unknown"` source simply never matches, which is the intended behaviour.
         const sourceSet = new Set<string>(query.sources)
-        stream$ = stream$.pipe(Stream.filter((event) => sourceSet.has(event.source)))
+        stream$ = stream$.pipe(
+            Stream.filter((event) => sourceSet.has(event.source))
+        )
     }
 
     if (query.scopes && query.scopes.length > 0) {
@@ -88,7 +90,9 @@ export function filterRuntimeEvents<E, R>(
 
     if (query.actions && query.actions.length > 0) {
         const actionSet = new Set(query.actions)
-        stream$ = stream$.pipe(Stream.filter((event) => actionSet.has(event.action)))
+        stream$ = stream$.pipe(
+            Stream.filter((event) => actionSet.has(event.action))
+        )
     }
 
     if (query.actorIds && query.actorIds.length > 0) {
@@ -159,7 +163,9 @@ export function filterRuntimeEvents<E, R>(
         const filterNode = query.filter
         if (isRuntimeEventFilterNode(filterNode)) {
             stream$ = stream$.pipe(
-                Stream.filter((event) => matchesRuntimeEventFilter(event, filterNode))
+                Stream.filter((event) =>
+                    matchesRuntimeEventFilter(event, filterNode)
+                )
             )
         }
     }

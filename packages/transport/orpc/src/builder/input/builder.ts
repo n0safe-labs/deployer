@@ -9,6 +9,8 @@
 
 import { eventIterator } from '@orpc/contract'
 
+import { isRecord } from '@n0safe-labs/type-guards'
+
 import type {
     PathParam,
     PathParamBuilderWithExisting,
@@ -38,7 +40,6 @@ import type {
     SchemaShape,
 } from '@deployer/orpc-utils/types/standard-schema-helpers'
 import type { AnySchema, UnionTuple } from '@deployer/orpc-utils/types/types'
-import { isRecord } from '@n0safe-labs/type-guards'
 
 import type { Schema } from '@orpc/contract'
 import type { AsyncIteratorClass } from '@orpc/shared'
@@ -1313,8 +1314,10 @@ export class DetailedInputBuilder<
 
         const variantPaths = items
             .map((item) => {
+                // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- runtime discriminator: callers pass untyped schemas, so the type cannot prove these guards redundant
                 if (
                     typeof item === 'object' &&
+                    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- runtime discriminator
                     item !== null &&
                     '_pendingPath' in item
                 ) {

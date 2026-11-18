@@ -31,10 +31,7 @@ import {
     useRemoveClusterNode,
 } from '@/domains/cluster/hooks'
 import { useIsPlatformAdmin } from '@/lib/access/platform-role'
-import {
-    getErrorMessage,
-    isDefinedORPCError,
-} from '@/lib/orpc/typed-errors'
+import { getErrorMessage, isDefinedORPCError } from '@/lib/orpc/typed-errors'
 
 import {
     lifecycleConfirmation,
@@ -171,7 +168,10 @@ function NodeLifecycleDialogBody({
             if (failedStages.length > 0) {
                 toast.warning(`${TITLE[pending.action]} ${name} completed`, {
                     description: failedStages
-                        .map((stage) => `${stage.step}: ${stage.detail ?? 'failed'}`)
+                        .map(
+                            (stage) =>
+                                `${stage.step}: ${stage.detail ?? 'failed'}`
+                        )
                         .join(' · '),
                 })
             } else if (pending.action === 'drain' && moving > 0)

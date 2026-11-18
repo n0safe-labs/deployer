@@ -53,9 +53,7 @@ describe('roster authority (IDEA-004)', () => {
 
     it('maps a setting to its prefix capability', () => {
         expect(settingCapability('node.doors')).toBe('settings:node')
-        expect(settingCapability('roster.authority')).toBe(
-            'settings:roster'
-        )
+        expect(settingCapability('roster.authority')).toBe('settings:roster')
         expect(settingCapability('node')).toBe('settings:node')
     })
 
@@ -68,9 +66,9 @@ describe('roster authority (IDEA-004)', () => {
         expect(mayWriteSetting(state, 'admin', ROSTER_AUTHORITY_SETTING)).toBe(
             true
         )
-        expect(mayWriteSetting(state, 'operator', ROSTER_AUTHORITY_SETTING)).toBe(
-            false
-        )
+        expect(
+            mayWriteSetting(state, 'operator', ROSTER_AUTHORITY_SETTING)
+        ).toBe(false)
         expect(capabilitiesOf(state, 'nobody')).toEqual([])
     })
 

@@ -9,8 +9,6 @@ import { cookies } from 'next/headers'
 import { connection } from 'next/server'
 import { Suspense, type ComponentType, type ReactNode } from 'react'
 
-
-
 /**
  * The server-side loader for a page.
  *
@@ -93,10 +91,7 @@ export interface PageOptions<Props extends object = object> {
  * The patch is on this per-page QueryClient instance only; nothing global changes,
  * and a client component's own queries keep using the live cookie.
  */
-function attachRequestCookie(
-    queryClient: QueryClient,
-    cookie: string
-): void {
+function attachRequestCookie(queryClient: QueryClient, cookie: string): void {
     // The one cast: TanStack's option objects are generic over their data, and
     // `context` is the only field this touches. The object is created per call, so
     // mutating it cannot leak into another query.

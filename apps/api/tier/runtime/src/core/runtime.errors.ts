@@ -36,6 +36,34 @@ export class RuntimeConflict extends domainError(
     }
 }
 
+/**
+ * DEPLOY-008/DEPLOY-096: a deployment was refused by the saved configuration — a paused
+ * environment, a disabled service↔environment link, or (for provider-driven triggers) a disabled
+ * auto-deploy / webhook / auto-sync / untracked branch. `code` is what a client switches on; the
+ * `reason` is the sentence it shows. Deliberately a conflict: nothing is wrong with the request,
+ * the target refuses work in its current state.
+ */
+export type DeploymentRefusalCode =
+    | 'environment_not_found'
+    | 'environment_inactive'
+    | 'environment_link_disabled'
+    | 'auto_deploy_disabled'
+    | 'webhook_disabled'
+    | 'auto_sync_disabled'
+    | 'branch_not_tracked'
+
+export class DeploymentRefused extends domainError(
+    'DeploymentRefused',
+    'conflict'
+)<{
+    readonly code: DeploymentRefusalCode
+    readonly reason: string
+}>() {
+    override publicMessage() {
+        return this.reason
+    }
+}
+
 /** The actor may not do this. `reason` is a sentence written for the client. */
 export class RuntimeForbidden extends domainError(
     'RuntimeForbidden',

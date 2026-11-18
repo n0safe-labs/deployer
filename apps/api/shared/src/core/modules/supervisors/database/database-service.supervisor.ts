@@ -48,7 +48,7 @@ export function makeDatabaseServiceRegistration({
         logger,
         config: {
             instances: () => desiredInstances(env),
-            prefix: () => env.get('DEPLOYER_PREFIX') ?? '',
+            prefix: () => env.get('DEPLOYER_PREFIX'),
             runtimeOverride: () => process.env.SUPERVISOR_RUNTIME,
             settings: () => splitManagedEnv(env).database,
         },

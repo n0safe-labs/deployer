@@ -650,10 +650,7 @@ class HandoverOrchestratorServiceImpl {
      */
     private apiBackendUrl(): string {
         if (this.env.get('SETUP_MODE') === 'prod') {
-            const name = apiServiceName(
-                'bff',
-                this.env.get('DEPLOYER_PREFIX')
-            )
+            const name = apiServiceName('bff', this.env.get('DEPLOYER_PREFIX'))
             return `http://${name}:${String(this.env.get('SETUP_API_PORT'))}`
         }
 
@@ -736,7 +733,10 @@ class HandoverOrchestratorServiceImpl {
             } catch (error: unknown) {
                 lastReason =
                     error instanceof Error ? error.message : String(error)
-                if (!isDomainError(error) || error.kind !== 'dependency_missing') {
+                if (
+                    !isDomainError(error) ||
+                    error.kind !== 'dependency_missing'
+                ) {
                     return {
                         ok: false,
                         reason: `the boot authority rejected the handover — ${lastReason}`,
@@ -895,4 +895,3 @@ export class HandoverOrchestratorService extends Context.Service<
 >()('orchestrator/HandoverOrchestratorService') {
     static readonly live = HandoverOrchestratorServiceImpl
 }
-

@@ -37,20 +37,9 @@
 
 import { Effect } from 'effect'
 
-import { DockerEngine, type DockerEngineShape } from '@deployer/docker'
 import { splitManagedEnv } from '@deployer/env'
 import { nodeDoorFromEnv } from '@deployer/mesh-client'
-import {
-    createModuleContext,
-    effectHostProvider,
-    serviceLifecycle,
-} from '@deployer/nest-effect'
-import {
-    ClusterNodeRepository,
-    NodeConfigRepository,
-    type ClusterNodeRepositoryShape,
-    type NodeConfigRepositoryShape,
-} from '@deployer/node-state'
+import { createModuleContext, serviceLifecycle } from '@deployer/nest-effect'
 
 import {
     DEFAULT_SWARM_QUORUM_MAX,

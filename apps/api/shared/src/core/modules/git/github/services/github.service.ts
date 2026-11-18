@@ -288,6 +288,35 @@ export type GitHubServiceShape = {
             log_url?: string
         }
     ) => Ported<void>
+    /**
+     * DEPLOY-099: a commit status on a SHAs check list (GET/POST
+     * /repos/{owner}/{repo}/statuses/{sha}). Used to report the preview gate and URL.
+     */
+    readonly createCommitStatus: (
+        owner: string,
+        repo: string,
+        sha: string,
+        state: 'error' | 'failure' | 'pending' | 'success',
+        context: string,
+        description: string,
+        targetUrl: string | null,
+        organizationLogin: string,
+        installationId: number
+    ) => Ported<void>
+    /**
+     * DEPLOY-099: create or update the ONE bot comment on a PR. `marker` is an
+     * HTML comment in the body; the existing comment carrying it is edited in
+     * place, so a redeploy or teardown rewrites the same comment.
+     */
+    readonly upsertPullRequestComment: (
+        owner: string,
+        repo: string,
+        prNumber: number,
+        marker: string,
+        body: string,
+        organizationLogin: string,
+        installationId: number
+    ) => Ported<void>
 }
 
 function createApp(config: GitHubAppConfig): App {
@@ -835,6 +864,95 @@ export class GitHubService extends Context.Service<
                             environment_url: options?.environment_url,
                             log_url: options?.log_url,
                         }
+                    )
+                )
+            })
+        }
+
+        createCommitStatus(
+            ...args: Parameters<GitHubServiceShape['createCommitStatus']>
+        ): ReturnType<GitHubServiceShape['createCommitStatus']> {
+            const [
+                owner,
+                repo,
+                sha,
+                state,
+                context,
+                description,
+                targetUrl,
+                organizationLogin,
+                installationId,
+            ] = args
+            return Effect.gen({ self: this }, function* () {
+                const octokit = yield* this.getInstallationOctokit(
+                    organizationLogin,
+                    installationId
+                )
+                yield* this.github('commit status', () =>
+                    octokit.request(
+                        'POST /repos/{owner}/{repo}/statuses/{sha}',
+                        {
+                            owner,
+                            repo,
+                            sha,
+                            state,
+                            context,
+                            description,
+                            ...(targetUrl ? { target_url: targetUrl } : {}),
+                        }
+                    )
+                )
+            })
+        }
+
+        upsertPullRequestComment(
+            ...args: Parameters<GitHubServiceShape['upsertPullRequestComment']>
+        ): ReturnType<GitHubServiceShape['upsertPullRequestComment']> {
+            const [
+                owner,
+                repo,
+                prNumber,
+                marker,
+                body,
+                organizationLogin,
+                installationId,
+            ] = args
+            return Effect.gen({ self: this }, function* () {
+                const octokit = yield* this.getInstallationOctokit(
+                    organizationLogin,
+                    installationId
+                )
+                // ponytail: first page only (100 comments). Add pagination when a PR
+                // reliably carries more than that before the bot's own comment.
+                const existing = yield* this.github(
+                    'pull request comments',
+                    () =>
+                        octokit.request(
+                            'GET /repos/{owner}/{repo}/issues/{issue_number}/comments',
+                            {
+                                owner,
+                                repo,
+                                issue_number: prNumber,
+                                per_page: 100,
+                            }
+                        )
+                )
+                const own = existing.data.find((comment) =>
+                    comment.body?.includes(marker)
+                )
+                if (own) {
+                    yield* this.github('pull request comment update', () =>
+                        octokit.request(
+                            'PATCH /repos/{owner}/{repo}/issues/comments/{comment_id}',
+                            { owner, repo, comment_id: own.id, body }
+                        )
+                    )
+                    return
+                }
+                yield* this.github('pull request comment', () =>
+                    octokit.request(
+                        'POST /repos/{owner}/{repo}/issues/{issue_number}/comments',
+                        { owner, repo, issue_number: prNumber, body }
                     )
                 )
             })

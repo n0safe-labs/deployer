@@ -73,8 +73,8 @@ const controllerFiles = (
 // `import.meta.glob` is Vite-only; Bun's test runtime does not transform it.
 const controllers = (
     await Promise.all(
-        controllerFiles.map((file) =>
-            import(path.join(import.meta.dirname, file))
+        controllerFiles.map(
+            (file) => import(path.join(import.meta.dirname, file))
         )
     )
 )
@@ -86,7 +86,10 @@ const controllers = (
 
 const served = new Set(collectControllerRoutes(controllers).map(routeKey))
 const promised = new Map(
-    collectContractRoutes(contract).map((route) => [routeKey(route), route.name])
+    collectContractRoutes(contract).map((route) => [
+        routeKey(route),
+        route.name,
+    ])
 )
 
 describe('the project service contract surface', () => {
@@ -101,9 +104,10 @@ describe('the project service contract surface', () => {
             .map(([key, name]) => `${key} (${name})`)
             .sort()
 
-        expect(missing, 'a contracted procedure with no @Implement answers 404').toEqual(
-            [...KNOWN_GAPS].sort()
-        )
+        expect(
+            missing,
+            'a contracted procedure with no @Implement answers 404'
+        ).toEqual([...KNOWN_GAPS].sort())
     })
 
     it('serves no route the contract does not declare', () => {

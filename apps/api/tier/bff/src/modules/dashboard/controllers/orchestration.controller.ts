@@ -81,7 +81,7 @@ export class OrchestrationController {
                 // its own source, so an empty page is the honest degradation.
                 const deploymentRows: readonly DeploymentRow[] =
                     (yield* Effect.orElseSucceed(
-                        reads.listDeployments({}, 10),
+                        reads.listDeployments({ limit: 10, offset: 0 }),
                         (): { data: DeploymentRow[] } => ({ data: [] })
                     )).data
 
@@ -156,38 +156,9 @@ export class OrchestrationController {
             })
     }
 
-    /** A page of projects, each with its roll-up. */
-    @Implement(bffOrchestrationContract.listProjectOverviews)
-    listProjectOverviews() {
-        return procedure(bffOrchestrationContract.listProjectOverviews)
-            .use(requireAuth())
-            .use(
-                accessDelegated(
-                    'each composed service decides what the caller may see; the BFF forwards the credentials'
-                )
-            )
-            .effect(function* ({ input }) {
-                const composer = yield* OverviewComposerService
-
-                const result = yield* composer.projectOverviews({
-                    limit: input.query?.limit ?? 20,
-                    offset: input.query?.offset ?? 0,
-                    search: input.query?.search,
-                })
-
-                return {
-                    items: result.items.map((row) => ({
-                        project: row.project,
-                        serviceCount: row.serviceCount,
-                        deploymentCount: row.deploymentCount,
-                        lastDeployedAt: row.lastDeployedAt,
-                        healthRatio: row.healthRatio,
-                    })),
-                    total: result.total,
-                    hasMore: result.hasMore,
-                }
-            })
-    }
+    // The projects list lives in ProjectsDirectoryModule
+    // (`modules/projects-directory`): the screen filter translation belongs to
+    // that module, not to the dashboard composition.
 
     /** One project's detail screen. */
     @Implement(bffOrchestrationContract.projectDetail)

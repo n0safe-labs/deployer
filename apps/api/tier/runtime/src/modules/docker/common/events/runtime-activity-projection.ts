@@ -3,7 +3,6 @@ import type {
     DockerRuntimeActivityEntity,
     DockerRuntimeActivityStatus,
     DockerRuntimeActivitySeverity,
-    DockerRuntimeActivityCategory,
 } from '@deployer/contracts-entities'
 import { isRecord } from '@n0safe-labs/type-guards'
 

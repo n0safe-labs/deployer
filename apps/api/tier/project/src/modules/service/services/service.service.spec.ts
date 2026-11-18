@@ -163,6 +163,16 @@ describe('ServiceService', () => {
             updateDependency: vi.fn(() => Effect.succeed(mockDependency)),
             removeDependency: vi.fn(() => Effect.void),
             dependencyExists: vi.fn(() => Effect.succeed(false)),
+            // DEPLOY-081: the deploy-hook store surface (unused by the cases below,
+            // required by the fake's shape).
+            findDeployHook: vi.fn(() => Effect.succeed(null)),
+            setDeployHook: vi.fn(() =>
+                Effect.succeed({
+                    deployHookTokenPrefix: 'dkh_12345678',
+                    deployHookRotatedAt: new Date('2024-01-01T00:00:00.000Z'),
+                })
+            ),
+            clearDeployHook: vi.fn(() => Effect.succeed(true)),
         }
 
         projects = {

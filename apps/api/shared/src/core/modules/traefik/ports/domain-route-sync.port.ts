@@ -14,8 +14,7 @@ export type DomainRouteSyncShape = {
         options?: { port?: number; healthCheckPath?: string | null }
     ) => Effect.Effect<
         { readonly success: boolean; readonly reason?: string },
-        { readonly message: string },
-        never
+        { readonly message: string }
     >
 }
 

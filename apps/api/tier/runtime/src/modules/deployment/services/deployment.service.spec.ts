@@ -4,9 +4,11 @@ import path from 'node:path'
 
 import { Effect, Option, Stream } from 'effect'
 
+import { PgDialect } from 'drizzle-orm/pg-core'
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 
 import { DockerEngine } from '@deployer/docker'
+import { deploymentTriggerInputSchema } from '@deployer/runtime-contracts/modules/deployment/crud'
 import { runPromiseUnwrapped } from '@n0safe-labs/effect-core'
 import {
     runtimeConfigurationContextSchema,
@@ -17,13 +19,17 @@ import {
     type ResolvedRuntimeConfiguration,
 } from '@deployer/shared/core/modules/configuration/schemas/runtime-configuration.schema'
 import { DeploymentProviderBuilderRunnerStateMachineService } from '@deployer/shared/core/modules/deployment/services/deployment-provider-builder-runner-state-machine.service'
+import { PreviewEnvOverlayService } from '@deployer/shared/core/modules/deployment/services/preview-env-overlay.service'
 import { TraefikService } from '@deployer/shared/core/modules/traefik/services/traefik.service'
 import { SwarmCluster } from '@deployer/swarm'
 
 import { CustomSourceProvider } from '@/modules/providers/code/custom/services/custom-source-provider.service'
+import { GithubCredentials } from '@/modules/providers/code/github/services/github-credentials.service'
 import { GithubSourceProvider } from '@/modules/providers/code/github/services/github-source-provider.service'
 import { CodeProviderRegistry } from '@/modules/providers/code/shared/code-provider-registry.service'
+import { UploadBundleRegistry } from '@/modules/providers/code/upload/services/upload-bundle-registry.service'
 import { UploadSourceProvider } from '@/modules/providers/code/upload/services/upload-source-provider.service'
+import { SourceGitPort } from '@/modules/providers/providers.ports'
 import { ComposeRuntimeRunner } from '@/modules/runners/compose/compose-runtime-runner.service'
 import { DockerRuntimeRunner } from '@/modules/runners/docker/docker-runtime-runner.service'
 import { RunnerEnvPort } from '@/modules/runners/runners.ports'
@@ -33,21 +39,42 @@ import { SwarmRuntimeRunner } from '@/modules/runners/swarm/swarm-runtime-runner
 import { run as runEffect } from '@/modules/runners/testing'
 
 import {
+    RuntimeConflict,
     RuntimeForbidden,
     RuntimeInvalid,
     RuntimeNotFound,
 } from '../../../core/runtime.errors'
+import {
+    RuntimeDatabasePort,
+    RuntimeDb,
+} from '../../../core/database/runtime-db'
 import { DeploymentQueueLifecycle } from '../queue/deployment-queue-lifecycle.service'
 import { InMemoryDeploymentQueueRepository } from '../queue/repositories/in-memory-deployment-queue.repository'
 import { InMemoryDeploymentRunRepository } from '../repositories/in-memory-deployment-run.repository'
+import type { DeploymentRunRepositoryRequirements } from '../repositories/deployment-run.repository'
 import { StoragePolicyResolverRegistry } from '../storage/policy/storage-policy-resolver-registry.service'
 import { StorageProviderRegistry } from '../storage/storage-provider-registry.service'
 
 import { makeDeploymentExecutionWorkflow } from './deployment-execution-workflow.service'
+import { PreviewTeardownService } from './preview-teardown.service'
 import {
     makeDeploymentService,
     type DeploymentServiceShape,
 } from './deployment.service'
+
+/**
+ * The in-memory run ledger reuses the real shape, whose methods name the database tags they yield.
+ * It reads no database, so the spec discharges them here.
+ */
+const runRunLedger = <A, E>(
+    effect: Effect.Effect<A, E, DeploymentRunRepositoryRequirements>
+) =>
+    runPromiseUnwrapped(
+        effect.pipe(
+            Effect.provideService(RuntimeDb, {} as never),
+            Effect.provideService(RuntimeDatabasePort, {} as never)
+        )
+    )
 
 /** The service answers Effects; the suite reads better awaiting them, so each Effect-returning method becomes a Promise. */
 type Awaitable<T> = {
@@ -88,6 +115,7 @@ describe('DeploymentService', () => {
     let mockDeploymentEventService: any
     let mockCoreEventSyncService: any
     let mockGitService: any
+    let mockGithubCredentials: any
     let mockContainers: any
     let mockTraefikService: any
     let mockDeploymentQueueEventService: any
@@ -96,7 +124,9 @@ describe('DeploymentService', () => {
     let mockDomainRoutingService: any
     let mockRuntimeConfigurationAccessor: any
     let mockIngressRefresher: any
-
+    let mockTeardownService: {
+        teardownResources: ReturnType<typeof vi.fn>
+    }
     const now = '2024-01-01T00:00:00.000Z'
 
     function defaultResolvedRuntimeConfiguration(): ResolvedRuntimeConfiguration {
@@ -280,14 +310,27 @@ describe('DeploymentService', () => {
             createRollback: vi.fn(),
             updateRollbackStatus: vi.fn(),
             updatePhase: vi.fn(),
+            updateMetadata: vi.fn(),
             insertLog: vi.fn(),
             findRecentDeployments: vi.fn(),
             findRecentLogs: vi.fn(),
+            findLatestSuccessfulDeployment: vi.fn().mockResolvedValue(null),
             findServiceIdsByProject: vi.fn(),
             getServiceProjectId: vi.fn(),
             getRuntimeConfigurationSeed: vi.fn(),
             getServiceDependencies: vi.fn(),
-            resolveEnvironmentId: vi.fn().mockResolvedValue('env-prod-1'),
+            resolveEnvironment: vi.fn(),
+            getDeploymentEnforcementSeed: vi.fn().mockResolvedValue({
+                environment: {
+                    id: 'env-prod-1',
+                    isActive: true,
+                    kind: 'stable',
+                    rules: { autoDeployEnabled: true },
+                    deploymentConfig: null,
+                },
+                link: null,
+            }),
+            getEnvironmentVariables: vi.fn().mockResolvedValue({}),
         }
 
         mockProjectAccessService = {
@@ -311,6 +354,17 @@ describe('DeploymentService', () => {
 
         mockGitService = {
             validateRepository: vi.fn(() => Effect.succeed(false)),
+            resolveDefaultBranch: vi.fn(),
+        }
+        // DEPLOY-029: the provider probes the default branch (with the service credential) instead
+        // of a bare `ls-remote`; this spec drives reachability through `validateRepository`.
+        mockGitService.resolveDefaultBranch.mockImplementation(() =>
+            mockGitService
+                .validateRepository()
+                .pipe(Effect.map((ok: boolean) => (ok ? 'main' : null)))
+        )
+        mockGithubCredentials = {
+            forService: vi.fn(() => Effect.succeed(null)),
         }
 
         mockContainers = {
@@ -342,6 +396,16 @@ describe('DeploymentService', () => {
 
         mockIngressRefresher = {
             refresh: vi.fn().mockResolvedValue(undefined),
+        }
+
+        mockTeardownService = {
+            teardownResources: vi.fn(() =>
+                Effect.succeed({
+                    deploymentId: 'deploy-1',
+                    resourceRemoved: true,
+                    imageRemoved: false,
+                })
+            ),
         }
 
         mockDeploymentQueueEventService = {
@@ -390,6 +454,16 @@ describe('DeploymentService', () => {
                         ),
                         Effect.provideService(DockerEngine, {
                             containers: mockContainers,
+                            // DEPLOY-005: the runner reads the started image's digest; the engine
+                            // substitute must answer like a real one.
+                            images: {
+                                inspect: vi.fn(() =>
+                                    Effect.succeed({
+                                        Id: `sha256:${'a'.repeat(64)}`,
+                                        RepoDigests: [],
+                                    })
+                                ),
+                            },
                             swarmServices: {},
                             networks: {
                                 ensureOverlay: vi.fn(() => Effect.void),
@@ -427,16 +501,23 @@ describe('DeploymentService', () => {
             deploymentEventService: mockDeploymentEventService,
             domainRoutingService: mockDomainRoutingService,
             egress: { external: vi.fn() } as never,
+            // DEPLOY-054: no test here configures a release phase, so the executor is never
+            // reached; it only has to satisfy the workflow's port.
+            deploymentCommand: {
+                run: () =>
+                    Effect.succeed({
+                        exitCode: 0,
+                        timedOut: false,
+                        logs: '',
+                        durationMs: 0,
+                    }),
+            },
         })
         const built = makeDeploymentService({
             deploymentRepository: mockRepository,
             deploymentEventService: mockDeploymentEventService,
             coreEventSyncService: mockCoreEventSyncService,
-            codeProviders: new CodeProviderRegistry.live([
-                new GithubSourceProvider.live(mockGitService),
-                new UploadSourceProvider.live(uploadBundles),
-                new CustomSourceProvider.live(),
-            ]),
+            codeProviders: new CodeProviderRegistry.live(),
             storageProviders: new StorageProviderRegistry.live(),
             storagePolicies: new StoragePolicyResolverRegistry.live(),
             workflow,
@@ -451,10 +532,46 @@ describe('DeploymentService', () => {
             projectAccessService: mockProjectAccessService,
             domainRoutingService: mockDomainRoutingService,
             runtimeConfigurationAccessor: mockRuntimeConfigurationAccessor,
+            previewEnvOverlay: new PreviewEnvOverlayService.live(),
             ingressRefresher: mockIngressRefresher,
             host: {
+                // DEPLOY-077: the DELETE path reaches the teardown service through
+                // the host; the fake records what it was asked to destroy.
                 runUnwrapped: (effect: Effect.Effect<unknown>) =>
-                    runPromiseUnwrapped(effect),
+                    runPromiseUnwrapped(
+                        effect.pipe(
+                            Effect.provideService(
+                                PreviewTeardownService,
+                                mockTeardownService as never
+                            ),
+                            // The registry yields the provider for the source type; each provider
+                            // yields its collaborators when `resolveSourceCheckout` runs.
+                            Effect.provideService(
+                                GithubSourceProvider,
+                                new GithubSourceProvider.live()
+                            ),
+                            Effect.provideService(
+                                UploadSourceProvider,
+                                new UploadSourceProvider.live()
+                            ),
+                            Effect.provideService(
+                                CustomSourceProvider,
+                                new CustomSourceProvider.live()
+                            ),
+                            Effect.provideService(
+                                SourceGitPort,
+                                mockGitService as never
+                            ),
+                            Effect.provideService(
+                                GithubCredentials,
+                                mockGithubCredentials as never
+                            ),
+                            Effect.provideService(
+                                UploadBundleRegistry,
+                                uploadBundles as never
+                            )
+                        )
+                    ),
             } as never,
             // Approval has its own spec; this suite's deploys are assumed approved.
             approvalGuard: { require: () => Effect.void },
@@ -501,6 +618,18 @@ describe('DeploymentService', () => {
             },
         })
         mockRepository.getServiceDependencies.mockResolvedValue([])
+        // DEPLOY-007: the resolved row mirrors the requested name, like a project
+        // whose environment names match this suite's inputs. Re-established every
+        // test so a case that overrides it cannot leak into the next one.
+        mockRepository.resolveEnvironment.mockImplementation(
+            (_serviceId: string, reference: string) =>
+                Promise.resolve({
+                    id: `env-${reference}`,
+                    name: reference,
+                    type: reference === 'preview' ? 'preview' : 'production',
+                    kind: reference === 'preview' ? 'preview' : 'stable',
+                })
+        )
         mockProjectAccessService.findProjectById.mockReturnValue(
             Effect.succeed({ id: 'proj-1', ownerId: 'user-1' })
         )
@@ -695,7 +824,92 @@ describe('DeploymentService', () => {
     // triggerDeployment
     // ========================================
 
+    describe('deploymentTriggerInputSchema (DEPLOY-007)', () => {
+        it('accepts a free-form environment name and defaults to production', () => {
+            expect(
+                deploymentTriggerInputSchema.parse({
+                    serviceId: '0b6f1c2e-8f2f-4c0c-9a0e-3f0e2f0e2f0e',
+                    environment: 'qa',
+                }).environment
+            ).toBe('qa')
+            expect(
+                deploymentTriggerInputSchema.parse({
+                    serviceId: '0b6f1c2e-8f2f-4c0c-9a0e-3f0e2f0e2f0e',
+                }).environment
+            ).toBe('production')
+        })
+
+        it('accepts an environment id', () => {
+            expect(
+                deploymentTriggerInputSchema.parse({
+                    serviceId: '0b6f1c2e-8f2f-4c0c-9a0e-3f0e2f0e2f0e',
+                    environment: '7f2a0d55-1a3c-4a8e-9d2f-6b1c8e0a7d31',
+                }).environment
+            ).toBe('7f2a0d55-1a3c-4a8e-9d2f-6b1c8e0a7d31')
+        })
+    })
+
     describe('triggerDeployment', () => {
+        it('resolves a custom project environment by name and stores it (DEPLOY-007)', async () => {
+            mockGitService.validateRepository.mockReturnValue(
+                Effect.succeed(true)
+            )
+            mockRepository.resolveEnvironment.mockResolvedValue({
+                id: 'env-qa-1',
+                name: 'qa',
+                type: 'development',
+                kind: 'stable',
+            })
+            mockRepository.create.mockResolvedValue({
+                ...mockDeployment,
+                environment: 'qa',
+            })
+
+            await service.triggerDeployment(
+                {
+                    serviceId: 'service-1',
+                    environment: 'qa',
+                } as any,
+                'user-1'
+            )
+
+            expect(mockRepository.resolveEnvironment).toHaveBeenCalledWith(
+                'service-1',
+                'qa'
+            )
+            expect(mockRepository.create).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    environment: 'qa',
+                    environmentId: 'env-qa-1',
+                })
+            )
+            // The configuration resolver only speaks legacy names: a custom
+            // stable env is resolved as its legacy `type`, not as `qa`.
+            expect(
+                mockRuntimeConfigurationAccessor.resolveForDeployment
+            ).toHaveBeenCalledWith(
+                expect.objectContaining({ environment: 'development' })
+            )
+        })
+
+        it('refuses an unknown environment with a typed not-found (DEPLOY-007)', async () => {
+            mockRepository.resolveEnvironment.mockResolvedValue(null)
+
+            await expect(
+                service.triggerDeployment(
+                    {
+                        serviceId: 'service-1',
+                        environment: 'nope',
+                    } as any,
+                    'user-1'
+                )
+            ).rejects.toThrow(RuntimeNotFound)
+            expect(mockRepository.create).not.toHaveBeenCalled()
+            expect(
+                mockRuntimeConfigurationAccessor.resolveForDeployment
+            ).not.toHaveBeenCalled()
+        })
+
         it('should create a deployment record and return it', async () => {
             mockRepository.create.mockResolvedValue(mockDeployment)
             mockGitService.validateRepository.mockReturnValue(
@@ -728,6 +942,108 @@ describe('DeploymentService', () => {
                     phase: 'queued',
                 })
             )
+        })
+
+        it('refuses a deploy to a paused environment with a typed reason (DEPLOY-008)', async () => {
+            mockRepository.getDeploymentEnforcementSeed.mockResolvedValue({
+                environment: {
+                    id: 'env-prod-1',
+                    isActive: false,
+                    kind: 'stable',
+                    rules: { autoDeployEnabled: true },
+                    deploymentConfig: null,
+                },
+                link: null,
+            })
+
+            await expect(
+                service.triggerDeployment(
+                    {
+                        serviceId: 'service-1',
+                        environment: 'production',
+                    } as any,
+                    'user-1'
+                )
+            ).rejects.toMatchObject({
+                code: 'environment_inactive',
+                reason: expect.stringContaining('inactive'),
+            })
+            expect(mockRepository.create).not.toHaveBeenCalled()
+        })
+
+        it('refuses a deploy to a disabled service↔environment link (DEPLOY-008)', async () => {
+            mockRepository.getDeploymentEnforcementSeed.mockResolvedValue({
+                environment: {
+                    id: 'env-prod-1',
+                    isActive: true,
+                    kind: 'stable',
+                    rules: { autoDeployEnabled: true },
+                    deploymentConfig: null,
+                },
+                link: { isEnabled: false, overrides: null },
+            })
+
+            await expect(
+                service.triggerDeployment(
+                    {
+                        serviceId: 'service-1',
+                        environment: 'production',
+                    } as any,
+                    'user-1'
+                )
+            ).rejects.toMatchObject({ code: 'environment_link_disabled' })
+            expect(mockRepository.create).not.toHaveBeenCalled()
+        })
+
+        it('refuses a system-triggered deploy when auto-sync is off (DEPLOY-096)', async () => {
+            mockRepository.getRuntimeConfigurationSeed.mockResolvedValue({
+                projectId: 'proj-1',
+                projectSettings: null,
+                service: {
+                    providerId: 'github',
+                    providerConfig: {
+                        sourceUrl: 'https://github.com/acme/repo',
+                        branch: 'main',
+                        rootPath: '/',
+                        buildContext: '.',
+                        dockerfilePath: 'Dockerfile',
+                        image: '',
+                        autoSyncEnabled: false,
+                        webhookEnabled: true,
+                        authSecretRef: 'default',
+                    },
+                    builderId: 'dockerfile',
+                    builderConfig: {
+                        strategy: 'rolling',
+                        networkMode: 'bridge',
+                        gracefulShutdownSeconds: 30,
+                        startCommand: '',
+                        args: [],
+                        ports: [3000],
+                        volumeMounts: [],
+                        secretRefs: [],
+                    },
+                    port: 3000,
+                    healthCheckPath: '/health',
+                    healthCheckInterval: 30,
+                    healthCheckTimeout: 10,
+                    healthCheckRetries: 3,
+                    customDomains: null,
+                    environmentVariables: null,
+                    resourceLimits: null,
+                },
+            })
+
+            await expect(
+                service.triggerDeploymentAsSystem(
+                    {
+                        serviceId: 'service-1',
+                        environment: 'production',
+                    } as any,
+                    'github-push'
+                )
+            ).rejects.toMatchObject({ code: 'auto_sync_disabled' })
+            expect(mockRepository.create).not.toHaveBeenCalled()
         })
 
         it('should enqueue a deploy orchestration queue job', async () => {
@@ -774,6 +1090,51 @@ describe('DeploymentService', () => {
                     },
                 },
             })
+        })
+
+        it('stores environment references, not values, in the queued job (DEPLOY-023)', async () => {
+            mockRepository.create.mockResolvedValue(mockDeployment)
+            mockGitService.validateRepository.mockReturnValue(
+                Effect.succeed(true)
+            )
+            const resolved = defaultResolvedRuntimeConfiguration()
+            mockRuntimeConfigurationAccessor.resolveForDeployment.mockReturnValue(
+                Effect.succeed({
+                    ...resolved,
+                    effective: {
+                        ...resolved.effective,
+                        environment: {
+                            DATABASE_URL: 'postgres://user:s3cret@db/app',
+                            NODE_ENV: 'production',
+                        },
+                    },
+                })
+            )
+
+            const input = {
+                serviceId: 'service-1',
+                environment: 'production',
+                source: {
+                    sourceType: 'github',
+                    repositoryUrl: 'https://github.com/acme/repo',
+                    branch: 'main',
+                },
+            } as any
+            await service.triggerDeployment(input, 'user-1')
+
+            // The API read is the job row: keys stay, values are references.
+            const jobs = (
+                await service.listQueueJobs({ limit: 100, offset: 0 })
+            ).items
+            expect(jobs[0]?.payload.context).toMatchObject({
+                runtimeConfiguration: {
+                    environment: {
+                        DATABASE_URL: 'env:DATABASE_URL',
+                        NODE_ENV: 'env:NODE_ENV',
+                    },
+                },
+            })
+            expect(JSON.stringify(jobs)).not.toContain('s3cret')
         })
 
         it('should reject deployment when service dependency graph crosses project boundaries', async () => {
@@ -2018,15 +2379,15 @@ describe('DeploymentService', () => {
             ).rejects.toThrow(RuntimeNotFound)
         })
 
-        it('should throw RuntimeInvalid for already-completed deployment', async () => {
+        it('should throw RuntimeConflict for already-completed deployment', async () => {
             mockRepository.findById.mockResolvedValue(mockSuccessDeployment)
 
             await expect(
                 service.cancelDeployment('deploy-2', 'user-1')
-            ).rejects.toThrow(RuntimeInvalid)
+            ).rejects.toThrow(RuntimeConflict)
         })
 
-        it('should throw RuntimeInvalid for cancelled deployment', async () => {
+        it('should throw RuntimeConflict for cancelled deployment', async () => {
             const cancelledDeploy = {
                 ...mockDeployment,
                 status: 'cancelled' as const,
@@ -2035,7 +2396,7 @@ describe('DeploymentService', () => {
 
             await expect(
                 service.cancelDeployment('deploy-1', 'user-1')
-            ).rejects.toThrow(RuntimeInvalid)
+            ).rejects.toThrow(RuntimeConflict)
         })
 
         it('should throw RuntimeForbidden when caller is not owner or collaborator', async () => {
@@ -2147,7 +2508,7 @@ describe('DeploymentService', () => {
             await expect(
                 service.rollbackDeployment('deploy-1', 'deploy-2', 'user-1')
             ).rejects.toMatchObject({
-                _tag: 'RuntimeInvalid',
+                _tag: 'RuntimeConflict',
                 reason: expect.stringContaining('no sealed release manifest'),
             })
             expect(mockRepository.create).not.toHaveBeenCalled()
@@ -2168,7 +2529,7 @@ describe('DeploymentService', () => {
             await expect(
                 service.rollbackDeployment('deploy-1', 'deploy-2', 'user-1')
             ).rejects.toMatchObject({
-                _tag: 'RuntimeInvalid',
+                _tag: 'RuntimeConflict',
                 reason: expect.stringContaining('no recorded container image'),
             })
             expect(mockRepository.create).not.toHaveBeenCalled()
@@ -2198,7 +2559,7 @@ describe('DeploymentService', () => {
             ).rejects.toThrow(RuntimeInvalid)
         })
 
-        it('should throw RuntimeInvalid when target deployment is not successful', async () => {
+        it('should throw RuntimeConflict when target deployment is not successful', async () => {
             const failedTarget = {
                 ...mockDeployment,
                 id: 'deploy-2',
@@ -2212,7 +2573,7 @@ describe('DeploymentService', () => {
 
             await expect(
                 service.rollbackDeployment('deploy-1', 'deploy-2', 'user-1')
-            ).rejects.toThrow(RuntimeInvalid)
+            ).rejects.toThrow(RuntimeConflict)
         })
 
         it('should throw RuntimeForbidden when caller is not owner or collaborator', async () => {
@@ -2270,7 +2631,7 @@ describe('DeploymentService', () => {
 
             await expect(
                 service.rollbackDeployment('deploy-1', 'deploy-2', 'user-1')
-            ).rejects.toThrow(RuntimeInvalid)
+            ).rejects.toThrow(RuntimeConflict)
             expect(mockRepository.create).not.toHaveBeenCalled()
         })
     })
@@ -2417,6 +2778,46 @@ describe('DeploymentService', () => {
             expect(result).not.toHaveProperty('retrySummary')
         })
 
+        it('should read the NEWEST lines when tail is requested', async () => {
+            mockRepository.findById.mockResolvedValue(mockDeployment)
+            mockRepository.findLogs.mockResolvedValue([mockLog])
+            mockRepository.countLogs.mockResolvedValue(1200)
+
+            const result = await service.getDeploymentLogs(
+                'deploy-1',
+                500,
+                0,
+                undefined,
+                { tail: true }
+            )
+
+            expect(mockRepository.findLogs).toHaveBeenCalledWith(
+                'deploy-1',
+                500,
+                700,
+                undefined
+            )
+            expect(result.total).toBe(1200)
+            expect(result.hasMore).toBe(false)
+        })
+
+        it('should clamp the tail window to the first line of a short log', async () => {
+            mockRepository.findById.mockResolvedValue(mockDeployment)
+            mockRepository.findLogs.mockResolvedValue([mockLog])
+            mockRepository.countLogs.mockResolvedValue(120)
+
+            await service.getDeploymentLogs('deploy-1', 500, 0, undefined, {
+                tail: true,
+            })
+
+            expect(mockRepository.findLogs).toHaveBeenCalledWith(
+                'deploy-1',
+                500,
+                0,
+                undefined
+            )
+        })
+
         it('should apply log filters when provided', async () => {
             mockRepository.findById.mockResolvedValue(mockDeployment)
             mockRepository.findLogs.mockResolvedValue([mockLog])
@@ -2517,14 +2918,30 @@ describe('DeploymentService', () => {
     // ========================================
 
     describe('deleteDeployment', () => {
-        it('should delete the deployment', async () => {
-            mockRepository.findById.mockResolvedValue(mockDeployment)
+        it('deletes a terminal deployment and tears its resources down (DEPLOY-077)', async () => {
+            mockRepository.findById.mockResolvedValue({
+                ...mockDeployment,
+                status: 'success',
+            })
             mockRepository.delete.mockResolvedValue(undefined)
 
             await expect(
                 service.deleteDeployment('deploy-1', 'user-1')
             ).resolves.toBeUndefined()
+            expect(mockTeardownService.teardownResources).toHaveBeenCalledWith(
+                'deploy-1'
+            )
             expect(mockRepository.delete).toHaveBeenCalledWith('deploy-1')
+        })
+
+        it('refuses to delete a running deployment with a 409 (DEPLOY-077)', async () => {
+            mockRepository.findById.mockResolvedValue(mockDeployment)
+
+            await expect(
+                service.deleteDeployment('deploy-1', 'user-1')
+            ).rejects.toThrow(RuntimeConflict)
+            expect(mockTeardownService.teardownResources).not.toHaveBeenCalled()
+            expect(mockRepository.delete).not.toHaveBeenCalled()
         })
 
         it('should throw RuntimeNotFound when not found', async () => {
@@ -2611,12 +3028,12 @@ describe('DeploymentService', () => {
             })
         })
 
-        it('should throw RuntimeInvalid for non-retryable status', async () => {
+        it('should throw RuntimeConflict for non-retryable status', async () => {
             mockRepository.findById.mockResolvedValue(mockDeployment)
 
             await expect(
                 service.retryDeployment('deploy-1', 'user-1')
-            ).rejects.toThrow(RuntimeInvalid)
+            ).rejects.toThrow(RuntimeConflict)
         })
 
         it('should throw RuntimeForbidden when caller is not owner or collaborator', async () => {
@@ -2686,8 +3103,9 @@ describe('DeploymentService', () => {
                 },
                 runtimeConfiguration: {
                     environment: {
-                        DATABASE_URL: 'postgres://db/app',
-                        FEATURE_FLAG: 'on',
+                        // DEPLOY-023: a job stores references, never the values.
+                        DATABASE_URL: 'env:DATABASE_URL',
+                        FEATURE_FLAG: 'env:FEATURE_FLAG',
                     },
                 },
                 storageBinding: {
@@ -3186,6 +3604,98 @@ describe('DeploymentService', () => {
     // DEPLOY-080 / PROJ-164: runs
     // ========================================
 
+    // ========================================
+    // DEPLOY-019: failure persistence vs the retry that owns the row
+    // ========================================
+
+    describe('queue failure ownership', () => {
+        const enqueueAndClaim = async (maxAttempts: number) => {
+            await service.enqueueQueueJob({
+                type: 'deploy',
+                idempotencyKey: 'deploy:test:ownership',
+                payload: {
+                    deploymentId: 'deploy-1',
+                    serviceId: 'service-1',
+                    environment: 'production',
+                    context: {},
+                },
+                maxAttempts,
+            } as any)
+            mockRepository.findById.mockResolvedValue(mockDeployment)
+            const claimed = await service.claimQueueJobs({
+                workerId: 'worker-1',
+                limit: 1,
+                leaseDurationSec: 120,
+            })
+            const job = claimed.claimed[0]
+            if (!job?.lockToken) throw new Error('expected a claimed job')
+            return { job, lockToken: job.lockToken }
+        }
+
+        it('stamps the claiming attempt on the row and CASes a terminal failure on its lock token', async () => {
+            const { job, lockToken } = await enqueueAndClaim(1)
+
+            // The claim records WHICH attempt owns the row.
+            expect(mockRepository.persistBuildArtifacts).toHaveBeenCalledWith(
+                'deploy-1',
+                expect.objectContaining({
+                    metadata: expect.objectContaining({
+                        queueClaim: expect.objectContaining({ lockToken }),
+                    }),
+                })
+            )
+
+            await service.failQueueJob(job.id, {
+                workerId: 'worker-1',
+                lockToken,
+                error: 'build blew up',
+                retryable: false,
+            })
+
+            const failureWrite = mockRepository.updateStatus.mock.calls.find(
+                (call: unknown[]) =>
+                    call[0] === 'deploy-1' && call[1] === 'failed'
+            )
+            expect(failureWrite).toBeDefined()
+            // The fourth argument is the ownership guard, and it carries THIS attempt's token: a retry that
+            // already re-claimed the row has a different token, so the late write matches 0 rows.
+            const guard = new PgDialect().sqlToQuery(failureWrite?.[3] as never)
+            expect(guard.sql).toMatch(/queueClaim/)
+            expect(guard.params).toContain(lockToken)
+        })
+
+        it('records a retryable failure as retrying and never writes failed', async () => {
+            const { job, lockToken } = await enqueueAndClaim(3)
+
+            await service.failQueueJob(job.id, {
+                workerId: 'worker-1',
+                lockToken,
+                error: 'network blip',
+                retryable: true,
+            })
+
+            expect(mockRepository.updateMetadata).toHaveBeenCalledWith(
+                'deploy-1',
+                expect.objectContaining({
+                    buildExecution: expect.objectContaining({
+                        status: 'retrying',
+                        error: 'network blip',
+                    }),
+                }),
+                expect.anything()
+            )
+            expect(mockRepository.updateStatus).not.toHaveBeenCalledWith(
+                'deploy-1',
+                'failed',
+                expect.anything(),
+                expect.anything()
+            )
+            expect((await service.findQueueJobById(job.id))?.status).toBe(
+                'queued'
+            )
+        })
+    })
+
     describe('dependency-ordered runs', () => {
         /** The deployments this suite creates, by id. */
         const created = new Map<string, any>()
@@ -3247,13 +3757,14 @@ describe('DeploymentService', () => {
                 )
             ).toEqual([['service-db'], ['service-1']])
 
-            const jobs = (await service.listQueueJobs({ limit: 100, offset: 0 }))
-                .items
+            const jobs = (
+                await service.listQueueJobs({ limit: 100, offset: 0 })
+            ).items
             // Only the first wave is claimable: the root cannot build before its dependency.
             expect(jobs).toHaveLength(1)
             expect(jobs[0]?.payload.serviceId).toBe('service-db')
 
-            const run = await runPromiseUnwrapped(deploymentRuns.findRun(result.runId))
+            const run = await runRunLedger(deploymentRuns.findRun(result.runId))
             expect(run?.status).toBe('running')
             expect(run?.kind).toBe('cascade')
         })
@@ -3309,7 +3820,7 @@ describe('DeploymentService', () => {
                     .runBlockedReason
             ).toContain('db exploded')
 
-            const run = await runPromiseUnwrapped(deploymentRuns.findRun(result.runId))
+            const run = await runRunLedger(deploymentRuns.findRun(result.runId))
             expect(run?.status).toBe('failed')
         })
 
@@ -3363,8 +3874,9 @@ describe('DeploymentService', () => {
                 },
             })
 
-            const jobs = (await service.listQueueJobs({ limit: 100, offset: 0 }))
-                .items
+            const jobs = (
+                await service.listQueueJobs({ limit: 100, offset: 0 })
+            ).items
             expect(jobs.map((job) => job.payload.serviceId).sort()).toEqual([
                 'service-1',
                 'service-db',
@@ -3414,32 +3926,35 @@ describe('DeploymentService', () => {
                 )
             ).toEqual([['api'], ['web']])
 
-            const resources = await runPromiseUnwrapped(
+            const resources = await runRunLedger(
                 deploymentRuns.listResources(result.runId)
             )
             const owned = resources.filter((resource) => resource.owned)
             const reused = resources.filter((resource) => !resource.owned)
-            expect(owned.map((resource) => resource.dependencyKey).sort()).toEqual(
-                ['api', 'web']
-            )
+            expect(
+                owned.map((resource) => resource.dependencyKey).sort()
+            ).toEqual(['api', 'web'])
             expect(reused.map((resource) => resource.dependencyKey)).toEqual([
                 'db',
             ])
 
-            const jobs = (await service.listQueueJobs({ limit: 100, offset: 0 }))
-                .items
+            const jobs = (
+                await service.listQueueJobs({ limit: 100, offset: 0 })
+            ).items
             expect(jobs).toHaveLength(1)
             expect(jobs[0]?.payload.serviceId).toBe(API_SERVICE)
-            // The reused database's link is injected into the deployment that depends on it.
+            // DEPLOY-023: the job names the dependency whose links it receives; the values are
+            // resolved when the workload starts, so no credential is persisted in the row.
             expect(
                 (
                     jobs[0]?.payload.context as {
-                        runtimeConfiguration: {
-                            environment: Record<string, string>
-                        }
+                        previewDependsOnKeys?: string[]
                     }
-                ).runtimeConfiguration.environment.DATABASE_URL
-            ).toBe('postgres://staging/shared')
+                ).previewDependsOnKeys
+            ).toEqual(['db'])
+            expect(JSON.stringify(jobs[0]?.payload)).not.toContain(
+                'postgres://staging/shared'
+            )
             expect(jobs[0]?.payload.runId).toBe(result.runId)
         })
 
@@ -3464,9 +3979,9 @@ describe('DeploymentService', () => {
             const rejected = results.find(
                 (result) => result.status === 'rejected'
             )
-            expect(String((rejected as PromiseRejectedResult).reason)).toContain(
-                'already owned by another live run'
-            )
+            expect(
+                String((rejected as PromiseRejectedResult).reason)
+            ).toContain('already owned by another live run')
         })
 
         it('tears down only what the run created, idempotently', async () => {
@@ -3481,7 +3996,7 @@ describe('DeploymentService', () => {
                 'web',
             ])
 
-            const resources = await runPromiseUnwrapped(
+            const resources = await runRunLedger(
                 deploymentRuns.listResources(result.runId)
             )
             const db = resources.find(
@@ -3494,7 +4009,7 @@ describe('DeploymentService', () => {
             expect(second.alreadyTornDown).toBe(true)
             expect(second.released).toEqual([])
 
-            const run = await runPromiseUnwrapped(deploymentRuns.findRun(result.runId))
+            const run = await runRunLedger(deploymentRuns.findRun(result.runId))
             expect(run?.status).toBe('torn_down')
         })
     })

@@ -3,6 +3,8 @@
  * Pure Standard Schema implementation without Zod dependency
  */
 
+import { isRecord } from '@n0safe-labs/type-guards'
+
 import { s } from '@deployer/orpc-utils/operations/base/schema'
 import type {
     AnySchema,
@@ -13,7 +15,6 @@ import {
     CONFIG_SYMBOL,
     withConfig,
 } from '@deployer/orpc-utils/operations/base/types'
-import { isRecord } from '@n0safe-labs/type-guards'
 
 /**
  * Pagination configuration options

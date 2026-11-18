@@ -90,6 +90,12 @@ export const projectDeploymentSettingsSchema = z
         deploymentTimeout: z.number().min(60).max(3600),
         enableRollback: z.boolean(),
         requireApprovalForProduction: z.boolean(),
+        /**
+         * DEPLOY-106: may a pull request opened from a FORK build a preview? Off by
+         * default: untrusted code is never built, and never runs with this project's
+         * environment. Enabling it builds a fork preview with NO inherited variables.
+         */
+        allowForkPrPreviews: z.boolean().default(false),
     })
     .strict()
 

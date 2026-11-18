@@ -5,7 +5,6 @@ import type {
 } from '@deployer/contracts-entities'
 import { parsePlacementPolicyLabel, toSwarmPlacement } from '@deployer/swarm'
 
-import { RuntimeInvalid } from '../../../core/runtime.errors'
 import { assertExecutorLabelAllowed } from '../base/reserved-labels'
 
 import type { RuntimeExecutionInput } from '../runtime-runner.interface'
@@ -67,8 +66,7 @@ export function swarmServiceName(input: {
             .replace(/-+/g, '-')
             .replace(/^-|-$/g, '')
     const service = normalize(input.serviceId).slice(0, 12) || 'service'
-    const environment =
-        normalize(input.environment ?? '') || 'default'
+    const environment = normalize(input.environment ?? '') || 'default'
     return `deployer-${service}-${environment.slice(0, 12)}`
 }
 
@@ -81,7 +79,10 @@ export function supersededServiceNames(input: {
     readonly currentName: string
     readonly serviceId: string
     readonly environment: string | null
-    readonly services: readonly { ID?: string; Spec?: { Name?: string; Labels?: Record<string, string> | null } | null }[]
+    readonly services: readonly {
+        ID?: string
+        Spec?: { Name?: string; Labels?: Record<string, string> | null } | null
+    }[]
 }): string[] {
     return input.services
         .filter((service) => {
@@ -163,7 +164,8 @@ export function sanitizeExecutorLabels(
 
 export function sanitizeEnvironmentVariables(
     environmentVariables?: Record<string, string>
-): string[] {    if (!environmentVariables) {
+): string[] {
+    if (!environmentVariables) {
         return []
     }
     return Object.entries(environmentVariables)
@@ -173,7 +175,8 @@ export function sanitizeEnvironmentVariables(
 
 export function buildStorageMounts(
     input: RuntimeExecutionInput
-): SwarmServiceSpecInput['mounts'] {    const binding = input.storageBinding
+): SwarmServiceSpecInput['mounts'] {
+    const binding = input.storageBinding
     if (!binding) {
         return []
     }

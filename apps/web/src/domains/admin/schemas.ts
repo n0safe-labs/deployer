@@ -15,7 +15,7 @@ export const listUsersSchema = z.object({
     query: z.object({
         limit: z.number().int().positive().max(100).optional(),
         offset: z.number().int().nonnegative().optional(),
-        sortBy: z.string().optional(),
+        sortBy: z.enum(['createdAt', 'name', 'email', 'updatedAt']).optional(),
         sortDirection: z.enum(['asc', 'desc']).optional(),
     }),
 })

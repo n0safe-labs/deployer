@@ -76,21 +76,21 @@ test.describe('J4 debug a failing service @J4 @pr', () => {
         expect(detail).not.toBeNull()
     })
 
-    test('metrics history survives a reload', async () => {
+    test('metrics history survives a reload', () => {
         test.skip(
             true,
             'Blocked by OBS-045: there is no metrics-history procedure on the BFF (the page charts a stream), so "2 points, reload, still there" cannot be asserted yet'
         )
     })
 
-    test('a viewer cannot read env through the shell', async () => {
+    test('a viewer cannot read env through the shell', () => {
         test.skip(
             true,
             'Blocked by SEC-003 + JRN-016: the docker exec procedures are `requireAuth()` only today; the spec that pins the 403 is the one that lands with the authz layer (also asserted in J6)'
         )
     })
 
-    test('no page in the journey mutates with `as any` or polls where a stream exists', async () => {
+    test('no page in the journey mutates with `as any` or polls where a stream exists', () => {
         test.skip(
             true,
             'Static check belongs to the Vitest unit tier (`apps/web` has no browser-free import of these pages); tracked by JRN-006 acceptance 7 and WEB-005'

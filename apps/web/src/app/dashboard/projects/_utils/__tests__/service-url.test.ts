@@ -47,7 +47,10 @@ describe('serviceUrl', () => {
                 visibility: 'public',
                 lanes: LANES,
             })
-        ).toEqual({ url: 'https://api-shop.apps.example.com', source: 'public' })
+        ).toEqual({
+            url: 'https://api-shop.apps.example.com',
+            source: 'public',
+        })
     })
 
     it('never puts a private service on the public lane', () => {
@@ -58,7 +61,10 @@ describe('serviceUrl', () => {
                 visibility: 'private',
                 lanes: LANES,
             })
-        ).toEqual({ url: 'http://api-shop.deployer.internal', source: 'private' })
+        ).toEqual({
+            url: 'http://api-shop.deployer.internal',
+            source: 'private',
+        })
     })
 
     it('falls back to the local lane when only it is on', () => {
@@ -68,7 +74,10 @@ describe('serviceUrl', () => {
                 projectName: 'shop',
                 lanes: { ...LANES, private: null, public: null },
             })
-        ).toEqual({ url: 'http://api-shop.deployer.localhost', source: 'local' })
+        ).toEqual({
+            url: 'http://api-shop.deployer.localhost',
+            source: 'local',
+        })
     })
 
     it('names the missing backend field instead of inventing a URL', () => {

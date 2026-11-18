@@ -2,7 +2,6 @@
 
 import { Cpu, Inbox, Server } from 'lucide-react'
 
-
 import {
     PageFrame,
     PageHeader,
@@ -65,10 +64,8 @@ function SectionIntro({
 export function CapacityView() {
     const hydrated = useHydrated()
     const { data: serversData } = useFleetServersSuspense()
-    const {
-        data: allocationsData,
-        isError: allocationsError,
-    } = useFleetAllocations()
+    const { data: allocationsData, isError: allocationsError } =
+        useFleetAllocations()
     const { data: pendingData, isError: pendingError } =
         useFleetAdmissionRequests({
             status: 'pending',

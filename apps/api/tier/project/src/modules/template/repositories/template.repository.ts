@@ -3,10 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { and, desc, eq, inArray, sql, type SQL } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
-import {
-    templateListSpec,
-    type TemplateListInput,
-} from '@deployer/bff-contracts'
+import type { TemplateListInput } from '@deployer/bff-contracts'
 import type {
     DeploymentTemplate,
     TemplateCreateInput,
@@ -20,50 +17,19 @@ import {
     templateCatalogueState,
     templateInstallations,
 } from '@deployer/nest-schema/global/project/template'
-import {
-    createListQuery,
-    type SpecFilterTargets,
-    type SpecSortColumns,
-} from '@deployer/shared/core/utils/drizzle-list-query'
+import { listBuilder } from '@deployer/shared/core/utils/drizzle-filter.utils'
 
-import { ProjectConflict, ResourceNotFound } from '@/modules/project/domain/project.errors'
+import {
+    ProjectConflict,
+    ResourceNotFound,
+} from '@/modules/project/domain/project.errors'
 import { attempt } from '@/modules/project/project-effects'
 
 import { DatabasePort } from '@project/core/database/database.port'
 import { ProjectDb } from '@project/core/database/project-db'
 
-
 type TemplateRow = typeof deploymentTemplates.$inferSelect
 type InstallationRow = typeof templateInstallations.$inferSelect
-
-/**
- * The persistence view of the contract's list declaration.
- *
- * Both maps are typed as EXHAUSTIVE over `templateListSpec`: add a filter or a
- * sort field in the contract and this file stops compiling until it maps it.
- */
-const TEMPLATE_FILTER_TARGETS: SpecFilterTargets<typeof templateListSpec> = {
-    id: deploymentTemplates.id,
-    kind: deploymentTemplates.kind,
-    scope: deploymentTemplates.scope,
-    status: deploymentTemplates.status,
-    isSystem: deploymentTemplates.isSystem,
-    key: deploymentTemplates.key,
-    name: deploymentTemplates.name,
-    version: deploymentTemplates.version,
-    createdAt: deploymentTemplates.createdAt,
-    updatedAt: deploymentTemplates.updatedAt,
-}
-
-const TEMPLATE_SORT_COLUMNS: SpecSortColumns<typeof templateListSpec> = {
-    createdAt: deploymentTemplates.createdAt,
-    updatedAt: deploymentTemplates.updatedAt,
-    name: deploymentTemplates.name,
-    key: deploymentTemplates.key,
-    version: deploymentTemplates.version,
-}
-
-const runTemplateList = createListQuery(templateListSpec)
 
 export type TemplateStoreShape = TemplateStoreImpl
 
@@ -112,16 +78,36 @@ export class TemplateStoreImpl {
         return Effect.gen(function* () {
             const { db } = yield* DatabasePort
             return yield* attempt(async () => {
-                const result = await runTemplateList(
-                    db,
-                    deploymentTemplates,
-                    input,
-                    {
-                        filters: TEMPLATE_FILTER_TARGETS,
-                        sortColumns: TEMPLATE_SORT_COLUMNS,
-                        defaultSortColumn: deploymentTemplates.updatedAt,
-                    }
-                )
+                const result = await listBuilder(input.filter)
+                    .filter({
+                        id: deploymentTemplates.id,
+                        kind: deploymentTemplates.kind,
+                        scope: deploymentTemplates.scope,
+                        status: deploymentTemplates.status,
+                        isSystem: deploymentTemplates.isSystem,
+                        key: deploymentTemplates.key,
+                        name: deploymentTemplates.name,
+                        version: deploymentTemplates.version,
+                        createdAt: deploymentTemplates.createdAt,
+                        updatedAt: deploymentTemplates.updatedAt,
+                    })
+                    .order(
+                        input.sortBy,
+                        input.sortDirection,
+                        {
+                            createdAt: deploymentTemplates.createdAt,
+                            updatedAt: deploymentTemplates.updatedAt,
+                            name: deploymentTemplates.name,
+                            key: deploymentTemplates.key,
+                            version: deploymentTemplates.version,
+                        },
+                        deploymentTemplates.updatedAt
+                    )
+                    .pagination({
+                        limit: input.limit,
+                        offset: input.offset,
+                    })
+                    .execute(db, deploymentTemplates)
 
                 return {
                     data: result.data.map(toDeploymentTemplate),
@@ -207,8 +193,9 @@ export class TemplateStoreImpl {
         return Effect.gen(function* () {
             const { db } = yield* DatabasePort
             return yield* attempt(async () => {
-                const updates: Partial<typeof deploymentTemplates.$inferInsert> =
-                    { updatedAt: new Date() }
+                const updates: Partial<
+                    typeof deploymentTemplates.$inferInsert
+                > = { updatedAt: new Date() }
                 if (input.key !== undefined) updates.key = input.key
                 if (input.name !== undefined) updates.name = input.name
                 if (input.description !== undefined)
@@ -218,8 +205,7 @@ export class TemplateStoreImpl {
                 if (input.status !== undefined) updates.status = input.status
                 if (input.metadata !== undefined)
                     updates.metadata = input.metadata
-                if (input.config !== undefined)
-                    updates.config = input.config
+                if (input.config !== undefined) updates.config = input.config
 
                 const [row] = await db
                     .update(deploymentTemplates)
@@ -268,8 +254,7 @@ export class TemplateStoreImpl {
                             version: template.version,
                             status: template.status,
                             isSystem: true,
-                            metadata: (metadataByKey[template.key] ??
-                                null),
+                            metadata: metadataByKey[template.key] ?? null,
                             config: template.config,
                             createdBy: null,
                             createdAt: new Date(),
@@ -381,10 +366,7 @@ export class TemplateStoreImpl {
         })
     }
 
-    findInstallations(input: {
-        projectId?: string
-        templateId?: string
-    }) {
+    findInstallations(input: { projectId?: string; templateId?: string }) {
         return Effect.gen(function* () {
             const { db } = yield* DatabasePort
             return yield* attempt(async () => {

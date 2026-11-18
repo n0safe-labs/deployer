@@ -60,10 +60,7 @@ export function toSwarmPlacement(
         }
         case 'exclude-ingress':
             return {
-                constraints: [
-                    ...base,
-                    'node.labels.deployer.ingress != true',
-                ],
+                constraints: [...base, 'node.labels.deployer.ingress != true'],
                 preferences: [],
             }
         case 'prefer-region':

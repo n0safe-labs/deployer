@@ -141,10 +141,9 @@ describe('DoorAddresses.live', () => {
         )
 
         expect(addresses.meshAddress).toBe('10.88.4.5')
-        expect(
-            typeof addresses.lanAddress === 'string' ||
-                addresses.lanAddress === null
-        ).toBe(true)
+        // A host with a LAN interface legitimately exposes one; what matters is that the
+        // overlay address is never used as the LAN address.
+        expect(addresses.lanAddress).not.toBe('10.88.4.5')
     })
 
     it('has no private address until a WireGuard pass published one', async () => {

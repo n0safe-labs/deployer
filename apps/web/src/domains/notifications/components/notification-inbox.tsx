@@ -42,9 +42,9 @@ export function NotificationInbox() {
                         No inbox yet
                     </PopoverTitle>
                     <PopoverDescription>
-                        The API records each delivery attempt but exposes no read
-                        procedure, so unread alerts cannot be listed here. That is
-                        a backend gap, not an empty mailbox.
+                        The API records each delivery attempt but exposes no
+                        read procedure, so unread alerts cannot be listed here.
+                        That is a backend gap, not an empty mailbox.
                     </PopoverDescription>
                 </PopoverHeader>
                 <p className="text-muted-foreground text-xs">

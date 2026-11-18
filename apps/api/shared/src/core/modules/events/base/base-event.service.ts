@@ -407,25 +407,30 @@ export abstract class BaseEventService<
         options?: ReplayOptions
     ): EventSubscription<TContracts[K]> {
         const stream = this.subscribe$(eventName, input, options)
-        const iterator = Stream.toAsyncIterable(stream)[
-            Symbol.asyncIterator
-        ]() as EventSubscription<TContracts[K]> & {
-            return?: () => Promise<IteratorResult<unknown>>
-        }
+        const iterator = Stream.toAsyncIterable(stream)[Symbol.asyncIterator]()
 
         // The iterator IS the subscription: it holds one seat from the moment it exists, and gives it
         // back when the caller returns it. `subscribe$` alone is lazy and cannot know that.
-        this.adjustSubscriberCount(eventName, input, +1)
+        this.adjustSubscriberCount(eventName, input, 1)
 
-        const originalReturn = iterator.return?.bind(iterator)
-        iterator.return = async () => {
-            this.adjustSubscriberCount(eventName, input, -1)
-            return originalReturn === undefined
-                ? { value: undefined, done: true }
-                : await originalReturn()
+        // A thin wrapper, never a mutated iterator: wrapping keeps `iterator.next`/`return`/`throw`
+        // called on their own object (so `this` is right) without extracting a method reference.
+        const subscription: EventSubscription<TContracts[K]> = {
+            [Symbol.asyncIterator]: () => subscription,
+            next: () => iterator.next(),
+            return: async (value?: unknown) => {
+                this.adjustSubscriberCount(eventName, input, -1)
+                return iterator.return === undefined
+                    ? { value: undefined, done: true }
+                    : await iterator.return(value)
+            },
+            throw: async (error?: unknown) => {
+                if (iterator.throw === undefined) throw error
+                return await iterator.throw(error)
+            },
         }
 
-        return iterator
+        return subscription
     }
 
     /** Moves one seat on an event key, creating or releasing the entry as the count crosses zero. */

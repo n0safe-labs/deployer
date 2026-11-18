@@ -36,7 +36,11 @@ export type ImageDistributionShape = {
         digest: string,
         data: Uint8Array
     ) => Effect.Effect<
-        { readonly digest: string; readonly size: number; readonly stored: boolean },
+        {
+            readonly digest: string
+            readonly size: number
+            readonly stored: boolean
+        },
         ImageDigestInvalid | ImageDigestMismatch | ImageStoreUnavailable,
         ImageBlobStore
     >
@@ -44,16 +48,15 @@ export type ImageDistributionShape = {
      * Make a digest present locally, from the first reachable peer that has it. Bytes are hashed on arrival, so a
      * peer that serves a different image under the digest is refused and the next peer is tried.
      */
-    readonly acquire: (digest: string) => Effect.Effect<
+    readonly acquire: (
+        digest: string
+    ) => Effect.Effect<
         { readonly digest: string; readonly source: string },
         | ImageUnavailable
         | ImageDigestInvalid
         | ImageDigestMismatch
         | ImageStoreUnavailable,
-        | ImageBlobStore
-        | NodeAgents
-        | GossipSettings
-        | AgentLinkFactory
+        ImageBlobStore | NodeAgents | GossipSettings | AgentLinkFactory
     >
 }
 
@@ -87,61 +90,52 @@ export class ImageDistribution extends Context.Service<
             })
         }
 
-        acquire(
-            digest: string
-        ): ReturnType<ImageDistributionShape['acquire']> {
+        acquire(digest: string): ReturnType<ImageDistributionShape['acquire']> {
             return Effect.gen(function* () {
                 const blobs = yield* ImageBlobStore
                 const agents = yield* NodeAgents
                 const settings = yield* GossipSettings
 
-                if (yield* blobs.has(digest))
-                    return { digest, source: 'local' }
+                if (yield* blobs.has(digest)) return { digest, source: 'local' }
 
                 // Deterministic order: no metrics are trusted enough to prefer one peer over another yet.
                 const peers = [...(yield* agents.known())].sort((a, b) =>
                     a.nodeId.localeCompare(b.nodeId)
                 )
                 for (const peer of peers) {
-                    const fetched = yield* agents
-                        .linkTo(peer.nodeId)
-                        .pipe(
-                            Effect.flatMap((link) =>
-                                Effect.tryPromise(() =>
-                                    link.call(HAVE_PATH, {}, { context: {} })
-                                )
-                            ),
-                            Effect.timeout(settings.callTimeoutMs),
-                            Effect.map((answer) => meshImagesHaveSchema.safeParse(answer)),
-                            Effect.flatMap((parsed) =>
-                                !parsed.success ||
-                                !parsed.data.digests.includes(digest)
-                                    ? Effect.succeed(null)
-                                    : agents
-                                          .linkTo(peer.nodeId)
-                                          .pipe(
-                                              Effect.flatMap((link) =>
-                                                  Effect.tryPromise(() =>
-                                                      link.call(
-                                                          BLOB_PATH,
-                                                          { digest },
-                                                          { context: {} }
-                                                      )
-                                                  )
-                                              ),
-                                              Effect.timeout(
-                                                  settings.callTimeoutMs
-                                              ),
-                                              Effect.map((answer) =>
-                                                  meshImageBlobSchema.safeParse(
-                                                      answer
-                                                  )
+                    const fetched = yield* agents.linkTo(peer.nodeId).pipe(
+                        Effect.flatMap((link) =>
+                            Effect.tryPromise(() =>
+                                link.call(HAVE_PATH, {}, { context: {} })
+                            )
+                        ),
+                        Effect.timeout(settings.callTimeoutMs),
+                        Effect.map((answer) =>
+                            meshImagesHaveSchema.safeParse(answer)
+                        ),
+                        Effect.flatMap((parsed) =>
+                            !parsed.success ||
+                            !parsed.data.digests.includes(digest)
+                                ? Effect.succeed(null)
+                                : agents.linkTo(peer.nodeId).pipe(
+                                      Effect.flatMap((link) =>
+                                          Effect.tryPromise(() =>
+                                              link.call(
+                                                  BLOB_PATH,
+                                                  { digest },
+                                                  { context: {} }
                                               )
                                           )
-                            ),
-                            Effect.catch(() => Effect.succeed(null))
-                        )
-                    if (fetched === null || !fetched.success) continue
+                                      ),
+                                      Effect.timeout(settings.callTimeoutMs),
+                                      Effect.map((answer) =>
+                                          meshImageBlobSchema.safeParse(answer)
+                                      )
+                                  )
+                        ),
+                        Effect.catch(() => Effect.succeed(null))
+                    )
+                    if (!fetched?.success) continue
                     const stored = yield* blobs
                         .put(
                             digest,
@@ -158,8 +152,7 @@ export class ImageDistribution extends Context.Service<
                                     Effect.succeed(null),
                             })
                         )
-                    if (stored !== null)
-                        return { digest, source: peer.nodeId }
+                    if (stored !== null) return { digest, source: peer.nodeId }
                 }
                 return yield* new ImageUnavailable({ digest })
             })

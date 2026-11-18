@@ -131,10 +131,8 @@ export const EventsModule = createGlobalModule({
         },
         {
             provide: PostgresEventBus,
-            useFactory: (
-                pool: Pool,
-                outbox: LocalEventOutboxRepositoryShape
-            ) => new PostgresEventBus.live(pool, resolveNodeId(), outbox),
+            useFactory: (pool: Pool, outbox: LocalEventOutboxRepositoryShape) =>
+                new PostgresEventBus.live(pool, resolveNodeId(), outbox),
             inject: [GLOBAL_DATABASE_POOL, LocalEventOutboxRepository],
         },
         {

@@ -215,11 +215,7 @@ export function PlatformStatus({
                         />
                     </div>
                     {verdict.level === 'unknown' ? (
-                        <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={onRetry}
-                        >
+                        <Button size="sm" variant="outline" onClick={onRetry}>
                             Retry
                         </Button>
                     ) : null}

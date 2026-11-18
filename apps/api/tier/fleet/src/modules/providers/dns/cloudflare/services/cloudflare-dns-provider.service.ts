@@ -371,7 +371,10 @@ export class CloudflareDnsProviderService extends Context.Service<
                             reason: `Cloudflare did not return the created ${input.type} record for ${input.name}`,
                         })
                     )
-                return { ...shape, zoneId: input.zoneId } satisfies DnsProviderRecord
+                return {
+                    ...shape,
+                    zoneId: input.zoneId,
+                } satisfies DnsProviderRecord
             })
         }
 

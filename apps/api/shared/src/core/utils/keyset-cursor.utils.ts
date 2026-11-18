@@ -121,7 +121,7 @@ export function paginateByKeyset<T>(
     options: KeysetPageOptions<T>
 ): KeysetPage<T> | null {
     const cursor = decodeKeysetCursor(options.cursor)
-    if (!cursor || cursor.sortBy !== options.sortBy) return null
+    if (cursor?.sortBy !== options.sortBy) return null
 
     const direction = options.sortDirection === 'asc' ? 'asc' : 'desc'
     const remaining = items.filter((item) =>

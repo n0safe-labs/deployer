@@ -2,7 +2,10 @@ import { Logger } from '@nestjs/common'
 import { Context, Effect } from 'effect'
 
 import { runPromiseUnwrapped } from '@n0safe-labs/effect-core'
-import { AppLifecyclePhase, type AppLifecycleShape } from '@n0safe-labs/lifecycle'
+import {
+    AppLifecyclePhase,
+    type AppLifecycleShape,
+} from '@n0safe-labs/lifecycle'
 import type { NodeConfigRepositoryShape } from '@deployer/node-state'
 
 import { DatabaseStartupBlocked } from '../database.errors'

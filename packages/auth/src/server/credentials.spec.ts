@@ -187,10 +187,7 @@ describe('apiTokenVerifier', () => {
                         },
                         constraints: {
                             kind: 'pat',
-                            permissions: [
-                                'deployment:create',
-                                'node:revoke',
-                            ],
+                            permissions: ['deployment:create', 'node:revoke'],
                         },
                     })
                 ),

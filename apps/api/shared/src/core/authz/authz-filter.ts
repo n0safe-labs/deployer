@@ -96,7 +96,7 @@ export class AuthzFilter extends Context.Service<
             return Stream.interruptWhen(
                 source,
                 Effect.gen(function* () {
-                    while (true) {
+                    for (;;) {
                         yield* Effect.sleep(intervalMs)
                         if (!(yield* check())) return
                     }

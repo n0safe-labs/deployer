@@ -1,10 +1,6 @@
 'use client'
 
-import {
-    useMutation,
-    useQuery,
-    useQueryClient,
-} from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { previewEndpoints } from './endpoints'
 
@@ -36,7 +32,9 @@ export function useExtendPreview(projectId: string) {
     return useMutation({
         ...previewEndpoints.extend.mutationOptions(),
         onSuccess: async () => {
-            await queryClient.invalidateQueries({ queryKey: listKey(projectId) })
+            await queryClient.invalidateQueries({
+                queryKey: listKey(projectId),
+            })
         },
     })
 }
@@ -50,7 +48,9 @@ export function useDestroyPreview(projectId: string) {
     return useMutation({
         ...previewEndpoints.destroy.mutationOptions(),
         onSuccess: async () => {
-            await queryClient.invalidateQueries({ queryKey: listKey(projectId) })
+            await queryClient.invalidateQueries({
+                queryKey: listKey(projectId),
+            })
         },
     })
 }

@@ -11,7 +11,6 @@ import { testEnvService } from '@/test-support/env'
 
 import { SetupGateService } from './setup-gate.service'
 
-
 /**
  * The gate is the single point that decides whether the API may start, and it is
  * the one place the two apps share state — it WRITES the row the API READS. So
@@ -31,10 +30,12 @@ function makeRepository(initial: Partial<NodeConfigRow> | null = null) {
         initial === null ? null : ({ ...initial } as NodeConfigRow)
     // Evaluated eagerly: the real repository returns an Effect, and a spec asserting on the store
     // should not depend on who runs it.
-    const upsert = vi.fn((data: Parameters<LocalNodeConfig['Service']['upsert']>[0]) => {
-        store = { ...(store ?? ({} as NodeConfigRow)), ...data }
-        return Effect.succeed(store)
-    })
+    const upsert = vi.fn(
+        (data: Parameters<LocalNodeConfig['Service']['upsert']>[0]) => {
+            store = { ...(store ?? ({} as NodeConfigRow)), ...data }
+            return Effect.succeed(store)
+        }
+    )
     const api = {
         // The row type is the REAL `NodeConfigRow`, not a loose record: the port is a
         // `Pick` of the repository, so a stub returning the wrong shape is exactly the

@@ -28,6 +28,8 @@ describe('toggleEvent', () => {
     })
 
     it('refuses to disable the last event: the API cannot store "none"', () => {
-        expect(toggleEvent(['service.up'], 'service.up')).toEqual(['service.up'])
+        expect(toggleEvent(['service.up'], 'service.up')).toEqual([
+            'service.up',
+        ])
     })
 })

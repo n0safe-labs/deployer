@@ -566,6 +566,27 @@ export function isInstallationWebhook(
     )
 }
 
+/**
+ * Runtime type guard — narrows a `WebhookEvent` to the SDK `push` payload.
+ * Checks the event header AND the fields the gate reads (`ref`,
+ * `head_commit`, `commits`) so marker/path evaluation never sees a blind cast.
+ */
+export function isPushWebhook(
+    eventType: string,
+    payload: WebhookEvent
+): payload is WebhookEventMap['push'] {
+    return (
+        eventType === 'push' &&
+        isRecord(payload) &&
+        'ref' in payload &&
+        typeof payload.ref === 'string' &&
+        'head_commit' in payload &&
+        isRecord(payload.head_commit) &&
+        'commits' in payload &&
+        Array.isArray(payload.commits)
+    )
+}
+
 const githubWebhookOutputSchema = z.object({
     received: z.literal(true),
     deliveryId: z.string(),
@@ -596,6 +617,122 @@ type GithubWebhookInput = z.infer<
 >
 export type { GithubWebhookInput }
 
+// ─── Deployment rules (DEPLOY-097) ────────────────────────────────────────
+
+/**
+ * The per-project `github_deployment_rules` row. A rule gates an event before
+ * anything is dispatched: the first active rule (priority order) whose event,
+ * branch/tag pattern and path conditions match decides `deploy | preview | skip`.
+ */
+export const githubDeploymentRuleSchema = z.object({
+    id: z.string(),
+    projectId: z.string(),
+    name: z.string(),
+    description: z.string().nullable(),
+    priority: z.number().int(),
+    isActive: z.boolean(),
+    event: z.enum(['push', 'pull_request', 'tag']),
+    branchPattern: z.string().nullable(),
+    tagPattern: z.string().nullable(),
+    /** Glob watch paths: changed files outside `include` (or inside `exclude`) do not match. */
+    pathConditions: z
+        .object({
+            include: z.array(z.string()).optional(),
+            exclude: z.array(z.string()).optional(),
+            requireAll: z.boolean().optional(),
+        })
+        .nullable(),
+    action: z.enum(['deploy', 'preview', 'skip']),
+    deploymentStrategy: z.string().nullable(),
+    bypassCache: z.boolean(),
+    createdAt: z.string(),
+    updatedAt: z.string(),
+})
+
+const githubDeploymentRuleWriteSchema = z.object({
+    name: z.string().min(1).max(120),
+    description: z.string().max(500).nullable().optional(),
+    priority: z.number().int().min(0).optional(),
+    isActive: z.boolean().optional(),
+    event: z.enum(['push', 'pull_request', 'tag']),
+    branchPattern: z.string().min(1).nullable().optional(),
+    tagPattern: z.string().min(1).nullable().optional(),
+    pathConditions: z
+        .object({
+            include: z.array(z.string().min(1)).optional(),
+            exclude: z.array(z.string().min(1)).optional(),
+            requireAll: z.boolean().optional(),
+        })
+        .nullable()
+        .optional(),
+    action: z.enum(['deploy', 'preview', 'skip']),
+    deploymentStrategy: z
+        .enum(['standard', 'blue-green', 'canary', 'rolling', 'custom'])
+        .nullable()
+        .optional(),
+    bypassCache: z.boolean().optional(),
+})
+
+const githubDeploymentRuleListOutputSchema = z.object({
+    rules: z.array(githubDeploymentRuleSchema),
+    total: z.number(),
+})
+
+const ruleOps = standard.zod(githubDeploymentRuleSchema, 'githubDeploymentRule')
+
+/** Rules of one project, highest priority first. */
+export const githubDeploymentRuleListContract = ruleOps
+    .list()
+    .input((b) =>
+        b.params(
+            (p) =>
+                p`/github/projects/${p('projectId', z.string())}/deployment-rules`
+        )
+    )
+    .output(githubDeploymentRuleListOutputSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const githubDeploymentRuleCreateContract = ruleOps
+    .create()
+    .input((b) =>
+        b
+            .params(
+                (p) =>
+                    p`/github/projects/${p('projectId', z.string())}/deployment-rules`
+            )
+            .body(githubDeploymentRuleWriteSchema)
+    )
+    .output(githubDeploymentRuleSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const githubDeploymentRuleUpdateContract = ruleOps
+    .update()
+    .input((b) =>
+        b
+            .params(
+                (p) =>
+                    p`/github/projects/${p('projectId', z.string())}/deployment-rules/${p('ruleId', z.string())}`
+            )
+            .body(githubDeploymentRuleWriteSchema.partial())
+    )
+    .output(githubDeploymentRuleSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const githubDeploymentRuleDeleteContract = ruleOps
+    .delete()
+    .input((b) =>
+        b.params(
+            (p) =>
+                p`/github/projects/${p('projectId', z.string())}/deployment-rules/${p('ruleId', z.string())}`
+        )
+    )
+    .output(z.object({ success: z.boolean() }))
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 // ─── Aggregated Contract ─────────────────────────────────────────────────
 
 export const githubAppContract = {
@@ -614,6 +751,10 @@ export const githubAppContract = {
     manifestCallback: githubAppManifestCallbackContract,
     createFromPat: githubAppCreateFromPatContract,
     webhook: githubWebhookContract,
+    listDeploymentRules: githubDeploymentRuleListContract,
+    createDeploymentRule: githubDeploymentRuleCreateContract,
+    updateDeploymentRule: githubDeploymentRuleUpdateContract,
+    deleteDeploymentRule: githubDeploymentRuleDeleteContract,
 }
 
 export type GitHubAppContract = typeof githubAppContract

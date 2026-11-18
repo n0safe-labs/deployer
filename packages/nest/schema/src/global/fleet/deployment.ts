@@ -8,18 +8,11 @@ import {
     jsonb,
 } from 'drizzle-orm/pg-core'
 
-import { PROJECT_ROLES } from '@deployer/auth'
 import {} from '@deployer/contracts-common'
-import type { NetworkDnsRecordType } from '@deployer/contracts-entities'
 import { user } from '@deployer/nest-schema/global/identity/auth'
-import { webhooks } from '@deployer/nest-schema/global/project/deployment'
-import { environments } from '@deployer/nest-schema/global/project/environment'
-import { environmentVariables } from '@deployer/nest-schema/global/project/environment'
 import { deployments } from '@deployer/nest-schema/global/runtime/deployment'
-import { zodEnumToPgEnumValues } from '@deployer/nest-schema/global/utils/zod-enum'
 
 import { encryptedJson, encryptedText } from '../../codecs/codec-registry'
-import { traefikConfigBuilder } from '../../codecs/codec-registry'
 
 // Preview environments - temporary deployments with subdomains
 export const previewEnvironments = pgTable('preview_environments', {
@@ -44,6 +37,10 @@ export const previewEnvironments = pgTable('preview_environments', {
         branchName?: string
         lastAccessedAt?: string
         accessCount?: number
+        /** DEPLOY-107: how the preview's DNS/route provisioning ended. */
+        provisioningStatus?: 'provisioning' | 'ready' | 'failed'
+        /** DEPLOY-107: why provisioning failed, when it did. */
+        provisioningError?: string
     }>(),
     createdAt: timestamp('created_at')
         .$defaultFn(() => new Date())
@@ -85,7 +82,7 @@ export const githubInstallations = pgTable('github_installations', {
         appSlug?: string
         targetType?: string
         suspendedAt?: string
-        [key: string]: any
+        [key: string]: unknown
     }>(),
     createdAt: timestamp('created_at')
         .$defaultFn(() => new Date())

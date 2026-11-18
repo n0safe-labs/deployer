@@ -448,10 +448,7 @@ export function ActiveSessionsCard() {
                                                 {s.ipAddress ?? '—'}
                                             </TableCell>
                                             <TableCell className="text-xs">
-                                                {relativeTime(
-                                                    s.createdAt,
-                                                    '—'
-                                                )}
+                                                {relativeTime(s.createdAt, '—')}
                                             </TableCell>
                                             <TableCell className="text-xs">
                                                 {isExpired(s.expiresAt) ? (
@@ -774,8 +771,9 @@ export function ApiKeysCard() {
                                                                 authenticating
                                                                 immediately. The
                                                                 key cannot be
-                                                                recovered; issue a
-                                                                new one instead.
+                                                                recovered; issue
+                                                                a new one
+                                                                instead.
                                                             </AlertDialogDescription>
                                                         </AlertDialogHeader>
                                                         <AlertDialogFooter>

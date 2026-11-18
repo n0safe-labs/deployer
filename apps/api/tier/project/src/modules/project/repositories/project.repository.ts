@@ -28,15 +28,11 @@ import {
 } from '@deployer/nest-schema/global/project/environment'
 import { deployments } from '@deployer/nest-schema/global/runtime/deployment'
 import { localEventOutbox } from '@deployer/nest-schema/global/runtime/runtime'
+import type { ProjectListInput } from '@deployer/project-contracts/modules/project/list'
 import {
-    projectListSpec,
-    type ProjectListInput,
-} from '@deployer/project-contracts/modules/project/list'
-import {
-    createListQuery,
-    type SpecFilterTargets,
-    type SpecSortColumns,
-} from '@deployer/shared/core/utils/drizzle-list-query'
+    listBuilder,
+    existsIn,
+} from '@deployer/shared/core/utils/drizzle-filter.utils'
 
 import { DatabasePort } from '@project/core/database/database.port'
 import { ProjectDb } from '@project/core/database/project-db'
@@ -116,14 +112,6 @@ function outboxRow(
     }
 }
 
-const PROJECT_SORT_COLUMNS: SpecSortColumns<typeof projectListSpec> = {
-    createdAt: projects.createdAt,
-    name: projects.name,
-    updatedAt: projects.updatedAt,
-}
-
-const runProjectList = createListQuery(projectListSpec)
-
 /** Drizzle implementation of the projects aggregate. No constructor DI: every method yields `DatabasePort`. */
 export class ProjectStoreImpl {
     // ========================================
@@ -134,42 +122,48 @@ export class ProjectStoreImpl {
         return Effect.gen(function* () {
             const { db } = yield* DatabasePort
             return yield* attempt(async () => {
+                const sort = input.sortBy ?? 'createdAt'
+                const direction = input.sortDirection ?? 'desc'
+                const limit = input.limit
+                const offset = input.offset
+
                 // Membership = owner OR collaborator. The correlated EXISTS keeps
                 // the filter in SQL, so pagination and the count stay correct
                 // without loading every accessible id first. Built per call
                 // because the subquery needs the request's connection.
-                const filters: SpecFilterTargets<typeof projectListSpec> = {
-                    id: projects.id,
-                    name: projects.name,
-                    ownerId: projects.ownerId,
-                    memberId: ({ value }) =>
-                        or(
-                            eq(projects.ownerId, value),
-                            exists(
-                                db
-                                    .select({ id: projectCollaborators.id })
-                                    .from(projectCollaborators)
-                                    .where(
-                                        and(
-                                            eq(
-                                                projectCollaborators.projectId,
-                                                projects.id
-                                            ),
-                                            eq(
-                                                projectCollaborators.userId,
-                                                value
-                                            )
-                                        )
+                const result = await listBuilder(input.filter)
+                    .filter({
+                        id: projects.id,
+                        name: projects.name,
+                        ownerId: projects.ownerId,
+                        memberId: ({ value }) =>
+                            or(
+                                eq(projects.ownerId, value),
+                                existsIn(
+                                    db,
+                                    projectCollaborators,
+                                    and(
+                                        eq(
+                                            projectCollaborators.projectId,
+                                            projects.id
+                                        ),
+                                        eq(projectCollaborators.userId, value)
                                     )
-                            )
-                        ),
-                }
-
-                const result = await runProjectList(db, projects, input, {
-                    filters,
-                    sortColumns: PROJECT_SORT_COLUMNS,
-                    defaultSortColumn: projects.updatedAt,
-                })
+                                )
+                            ),
+                    })
+                    .order(
+                        sort,
+                        direction,
+                        {
+                            name: projects.name,
+                            createdAt: projects.createdAt,
+                            updatedAt: projects.updatedAt,
+                        },
+                        projects.createdAt
+                    )
+                    .pagination({ limit, offset })
+                    .execute(db, projects)
 
                 return {
                     data: result.data.map(transformProject),
@@ -549,17 +543,22 @@ export class ProjectStoreImpl {
             return yield* database.transaction(
                 Effect.gen(function* () {
                     const [project] = yield* database.use((tx) =>
-                        tx.select({ id: projects.id })
+                        tx
+                            .select({ id: projects.id })
                             .from(projects)
                             .where(eq(projects.id, data.projectId))
                             .for('update')
                     )
                     if (!project) {
-                        return { ok: false as const, reason: 'missing' as const }
+                        return {
+                            ok: false as const,
+                            reason: 'missing' as const,
+                        }
                     }
 
                     const existing = yield* database.use((tx) =>
-                        tx.select({ id: projectCollaborators.id })
+                        tx
+                            .select({ id: projectCollaborators.id })
                             .from(projectCollaborators)
                             .where(
                                 and(
@@ -567,10 +566,7 @@ export class ProjectStoreImpl {
                                         projectCollaborators.projectId,
                                         data.projectId
                                     ),
-                                    eq(
-                                        projectCollaborators.userId,
-                                        data.userId
-                                    )
+                                    eq(projectCollaborators.userId, data.userId)
                                 )
                             )
                             .limit(1)
@@ -583,7 +579,8 @@ export class ProjectStoreImpl {
                     }
 
                     const [total] = yield* database.use((tx) =>
-                        tx.select({ value: count() })
+                        tx
+                            .select({ value: count() })
                             .from(projectCollaborators)
                             .where(
                                 eq(
@@ -597,7 +594,8 @@ export class ProjectStoreImpl {
                     }
 
                     const [row] = yield* database.use((tx) =>
-                        tx.insert(projectCollaborators)
+                        tx
+                            .insert(projectCollaborators)
                             .values({
                                 id: randomUUID(),
                                 projectId: data.projectId,
@@ -744,9 +742,7 @@ export class ProjectStoreImpl {
                 const [row] = await db
                     .select({ count: count() })
                     .from(serviceEnvironments)
-                    .where(
-                        eq(serviceEnvironments.environmentId, environmentId)
-                    )
+                    .where(eq(serviceEnvironments.environmentId, environmentId))
                 return row?.count ?? 0
             })
         })

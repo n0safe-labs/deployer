@@ -334,4 +334,61 @@ describe('DeploymentQueueLifecycleService', () => {
             )
         ).toEqual([])
     })
+
+    describe('DEPLOY-022 pruning', () => {
+        it('prunes finished jobs past retention and keeps live ones claimable', async () => {
+            const { job: finished } = await enqueue('k-prune-finished')
+            const claim = await run(
+                service.claimQueueJobByIdempotencyKey(
+                    'k-prune-finished',
+                    claimInput
+                )
+            )
+            await run(
+                service.completeQueueJob(
+                    finished.id,
+                    'w1',
+                    claim?.lockToken ?? '',
+                    undefined
+                )
+            )
+            const { job: live } = await enqueue('k-prune-live')
+
+            // Everything "exists since now"; a cutoff just in the future puts the finished row past retention
+            // without waiting for the 7-day window.
+            const removed = await run(
+                repository.pruneTerminal(new Date(Date.now() + 1), 100)
+            )
+
+            expect(removed).toBe(1)
+            expect(await run(service.findQueueJobById(finished.id))).toBeNull()
+            expect((await run(service.findQueueJobById(live.id)))?.status).toBe(
+                'queued'
+            )
+        })
+
+        it('removes at most the batch size per call', async () => {
+            const first = await enqueue('k-prune-a')
+            const second = await enqueue('k-prune-b')
+            await run(service.cancelQueueJob(first.job.id, 'done'))
+            await run(service.cancelQueueJob(second.job.id, 'done'))
+
+            const removed = await run(
+                repository.pruneTerminal(new Date(Date.now() + 1), 1)
+            )
+
+            expect(removed).toBe(1)
+        })
+
+        it('prunes on the sweep cadence with a cutoff in the past', async () => {
+            const prune = vi.spyOn(repository, 'pruneTerminal')
+
+            await run(service.sweep())
+
+            expect(prune).toHaveBeenCalledTimes(1)
+            const [cutoff, limit] = prune.mock.calls[0] ?? []
+            expect((cutoff as Date).getTime()).toBeLessThan(Date.now())
+            expect(limit).toBe(500)
+        })
+    })
 })

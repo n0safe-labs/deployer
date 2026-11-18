@@ -4,10 +4,7 @@ import { Context, Effect } from 'effect'
 import type { StepUpMethod } from '@deployer/auth/authz'
 import { stepUpEvents } from '@deployer/nest-schema/global/identity/step-up'
 
-import {
-    DatabasePort,
-    type DatabaseShape,
-} from '@identity/core/database/database.port'
+import { DatabasePort } from '@identity/core/database/database.port'
 
 /** The newest proof one session holds, if any arrived after `since`. */
 export type StepUpProof = {

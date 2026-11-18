@@ -70,7 +70,8 @@ export type DeploymentTriggerGatewayShape = {
      * pull request names, not just its linked service.
      */
     readonly deployPreviewRun: (
-        plan: PreviewRunPlan
+        plan: PreviewRunPlan,
+        options?: { isFork?: boolean }
     ) => Effect.Effect<
         PreviewRunRelayResult,
         unknown,
@@ -165,7 +166,8 @@ export class DeploymentTriggerGateway extends Context.Service<
         }
 
         deployPreviewRun(
-            plan: PreviewRunPlan
+            plan: PreviewRunPlan,
+            options?: { isFork?: boolean }
         ): ReturnType<DeploymentTriggerGatewayShape['deployPreviewRun']> {
             return Effect.gen({ self: this }, function* () {
                 const client = yield* this.runtimeClient(
@@ -173,7 +175,10 @@ export class DeploymentTriggerGateway extends Context.Service<
                     `deploy-${plan.rootKey}`
                 )
                 return yield* attempt((): Promise<PreviewRunRelayResult> =>
-                    client.deployPreviewRun({ plan })
+                    client.deployPreviewRun({
+                        plan,
+                        isFork: options?.isFork === true,
+                    })
                 )
             })
         }
@@ -186,8 +191,9 @@ export class DeploymentTriggerGateway extends Context.Service<
                     'fleet-preview-run-teardown',
                     `teardown-run-${runId}`
                 )
-                return yield* attempt((): Promise<PreviewRunTeardownRelayResult> =>
-                    client.teardownPreviewRun({ params: { runId } })
+                return yield* attempt(
+                    (): Promise<PreviewRunTeardownRelayResult> =>
+                        client.teardownPreviewRun({ params: { runId } })
                 )
             })
         }

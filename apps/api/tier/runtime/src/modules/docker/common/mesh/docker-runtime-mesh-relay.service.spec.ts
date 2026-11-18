@@ -38,9 +38,7 @@ describe('DockerRuntimeMeshRelayService', () => {
         PubSub.publishUnsafe(event('die'))(peers)
 
         const seen = await Effect.runPromise(
-            relay
-                .observeRuntimeEvents()
-                .pipe(Stream.take(2), Stream.runCollect)
+            relay.observeRuntimeEvents().pipe(Stream.take(2), Stream.runCollect)
         )
         const events = [...seen]
 

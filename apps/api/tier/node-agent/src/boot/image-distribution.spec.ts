@@ -45,7 +45,9 @@ describe('registry-less image distribution between real agents (NET-079)', () =>
         dirs.forEach(removeDataDir)
     })
 
-    async function boot(pin?: { seeds?: readonly string[] }): Promise<BootedAgent> {
+    async function boot(pin?: {
+        seeds?: readonly string[]
+    }): Promise<BootedAgent> {
         const agent = await bootAgent({
             dataDir: freshDataDir(),
             pin: { secret: SWARM_SECRET, ...(pin ?? {}) },
@@ -77,9 +79,7 @@ describe('registry-less image distribution between real agents (NET-079)', () =>
         expect(stored).toEqual({ digest, size: image.byteLength, stored: true })
 
         // B does not have it: acquire verifies and stores, naming the peer it came from.
-        const pulled = await run(
-            adminClient(b).node.pullImage({ digest })
-        )
+        const pulled = await run(adminClient(b).node.pullImage({ digest }))
         expect(pulled).toEqual({ digest, source: aId })
         const have = await run(adminClient(b).images.have({}))
         expect(have.digests).toContain(digest)

@@ -11,8 +11,7 @@ import { ContainersView } from './containers-view'
  */
 
 export default AuthDashboardDockerContainers.Route(
-    page<typeof AuthDashboardDockerContainers.$Infer.Props>(
-        {},
-        () => <ContainersView />
-    )
+    page<typeof AuthDashboardDockerContainers.$Infer.Props>({}, () => (
+        <ContainersView />
+    ))
 )

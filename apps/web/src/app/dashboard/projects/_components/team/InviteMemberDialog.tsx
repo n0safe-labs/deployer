@@ -25,10 +25,7 @@ import {
     SelectValue,
 } from '@n0safe-labs/ui/components/shadcn/select'
 
-import {
-    RoleDescription,
-    RoleMatrix,
-} from '@/components/auth/role-matrix'
+import { RoleDescription, RoleMatrix } from '@/components/auth/role-matrix'
 
 /** What a member may be invited AS — `owner` is transferred, not invited. */
 export type ProjectRole = z.infer<typeof projectAssignableRoleSchema>

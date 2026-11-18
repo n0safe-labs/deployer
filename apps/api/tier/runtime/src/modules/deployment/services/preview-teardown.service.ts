@@ -33,12 +33,33 @@ export type PreviewTeardownResult = {
     alreadyGone: boolean
 }
 
+export type DeploymentResourcesTeardownResult = {
+    deploymentId: string
+    /** A swarm service or container carried this deployment's name and was removed. */
+    resourceRemoved: boolean
+    /** The run's image was removed because the service's retention does not keep artifacts. */
+    imageRemoved: boolean
+}
+
 export type PreviewTeardownShape = {
     readonly teardown: (
         deploymentId: string
     ) => Effect.Effect<
         PreviewTeardownResult,
         unknown,
+        DeploymentRepositoryPort | DockerEngine
+    >
+    /**
+     * DEPLOY-077: what a DELETE must destroy — the running resource always, the
+     * image only when the service's retention says artifacts are disposable
+     * (`keepArtifacts: false`; the default keeps them for rollback/restart).
+     * Idempotent; an unknown deployment removes nothing and reports so.
+     */
+    readonly teardownResources: (
+        deploymentId: string
+    ) => Effect.Effect<
+        DeploymentResourcesTeardownResult,
+        never,
         DeploymentRepositoryPort | DockerEngine
     >
 }
@@ -151,6 +172,81 @@ export class PreviewTeardownService extends Context.Service<
                     cancelled: updated !== null,
                     resourceRemoved,
                     alreadyGone: false,
+                }
+            })
+        }
+
+        /**
+         * Best-effort image removal. A missing image is already the desired
+         * state; any other engine error is logged and the DELETE still proceeds
+         * — a stuck tag must not block removing the row the operator asked to
+         * delete.
+         */
+        private removeImage(
+            imageRef: string
+        ): Effect.Effect<boolean, never, DockerEngine> {
+            return Effect.gen(function* () {
+                const docker = yield* DockerEngine
+                yield* docker.images.remove(imageRef).pipe(
+                    Effect.catchTag('DockerNotFound', () => Effect.void),
+                    Effect.catch((error) =>
+                        Effect.logWarning(
+                            `Deployment teardown: could not remove image ${imageRef}: ${String(error)}`
+                        )
+                    )
+                )
+                return true
+            })
+        }
+
+        teardownResources(
+            deploymentId: string
+        ): ReturnType<PreviewTeardownShape['teardownResources']> {
+            return Effect.gen({ self: this }, function* () {
+                const repository = yield* DeploymentRepositoryPort
+                // Both reads are best-effort: the shape promises no failure, and
+                // a repository error must not turn a DELETE into a 500 the caller
+                // cannot act on. Nothing is claimed as removed when a read fails.
+                const deployment = yield* attempt(() =>
+                    repository.findById(deploymentId)
+                ).pipe(
+                    Effect.catch((error) =>
+                        Effect.logWarning(
+                            `Deployment teardown: could not read deployment ${deploymentId}: ${String(error)}`
+                        ).pipe(Effect.as(null))
+                    )
+                )
+                if (!deployment) {
+                    return {
+                        deploymentId,
+                        resourceRemoved: false,
+                        imageRemoved: false,
+                    }
+                }
+
+                const resourceRemoved = yield* this.removeResource(
+                    deployment.containerName
+                )
+
+                const retention = yield* attempt(() =>
+                    repository.findServiceRetention(deployment.serviceId)
+                ).pipe(
+                    Effect.catch((error) =>
+                        Effect.logWarning(
+                            `Deployment teardown: could not read retention for service ${deployment.serviceId}: ${String(error)}`
+                        ).pipe(Effect.as(null))
+                    )
+                )
+                const imageRemoved =
+                    retention?.keepArtifacts === false &&
+                    deployment.containerImage
+                        ? yield* this.removeImage(deployment.containerImage)
+                        : false
+
+                return {
+                    deploymentId,
+                    resourceRemoved,
+                    imageRemoved,
                 }
             })
         }

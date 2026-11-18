@@ -10,9 +10,7 @@ describe('csvOfReportContent', () => {
         })
 
         const [header, usage, deployment] = csv.trim().split(/\r?\n/)
-        expect(header).toBe(
-            'section,timestamp,cpu,deploymentsCount'
-        )
+        expect(header).toBe('section,timestamp,cpu,deploymentsCount')
         expect(usage).toBe('resourceUsage,t1,10,')
         expect(deployment).toBe('deploymentAnalytics,t1,,1')
     })

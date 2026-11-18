@@ -239,11 +239,7 @@ describe('relationPredicates', () => {
         })
 
         it('ignores undefined members and keeps the real ones', () => {
-            const owner: string | undefined = undefined
-            const combined = allOf(
-                owner === undefined ? undefined : eq(projects.ownerId, owner),
-                eq(projects.id, 'p1')
-            )
+            const combined = allOf(undefined, eq(projects.id, 'p1'))
 
             const { sql, params } = db
                 .select()

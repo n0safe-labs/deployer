@@ -65,7 +65,10 @@ export class DeploymentRuleServiceImpl {
             const updated = yield* store.update(projectId, ruleId, input ?? {})
             if (!updated) {
                 return yield* Effect.fail(
-                    new ResourceNotFound({ entity: 'DeploymentRule', id: ruleId })
+                    new ResourceNotFound({
+                        entity: 'DeploymentRule',
+                        id: ruleId,
+                    })
                 )
             }
             return updated
@@ -79,7 +82,10 @@ export class DeploymentRuleServiceImpl {
             const deleted = yield* store.delete(projectId, ruleId)
             if (!deleted) {
                 return yield* Effect.fail(
-                    new ResourceNotFound({ entity: 'DeploymentRule', id: ruleId })
+                    new ResourceNotFound({
+                        entity: 'DeploymentRule',
+                        id: ruleId,
+                    })
                 )
             }
             return { success: true, message: 'Deployment rule deleted' }

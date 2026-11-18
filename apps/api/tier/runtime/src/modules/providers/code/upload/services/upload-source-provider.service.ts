@@ -11,7 +11,7 @@ import {
     type CodeProviderShape,
 } from '../../shared/code-provider.interface'
 
-import type { UploadBundleRegistryShape } from './upload-bundle-registry.service'
+import { UploadBundleRegistry } from './upload-bundle-registry.service'
 
 const uploadSourceContextSchema = z.object({
     sourceType: z.literal('upload'),
@@ -39,8 +39,6 @@ const uploadSourceContextSchema = z.object({
 export class UploadSourceProviderImpl implements CodeProviderShape {
     readonly sourceType = 'upload'
 
-    constructor(private readonly bundles: UploadBundleRegistryShape) {}
-
     resolveSourceCheckout(
         input: DeploymentTriggerInput
     ): ReturnType<CodeProviderShape['resolveSourceCheckout']> {
@@ -66,7 +64,8 @@ export class UploadSourceProviderImpl implements CodeProviderShape {
             // build context at an arbitrary server directory.
             const { customData, fileName, fileSize } = parsed.data
             const uploadId = customData.uploadId
-            const registryRecord = yield* this.bundles.findByUploadId(uploadId)
+            const bundles = yield* UploadBundleRegistry
+            const registryRecord = yield* bundles.findByUploadId(uploadId)
 
             if (!registryRecord) {
                 return yield* new RuntimeInvalid({

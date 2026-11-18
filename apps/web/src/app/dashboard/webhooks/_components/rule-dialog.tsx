@@ -95,12 +95,9 @@ export function RuleDialog({
             event,
             action,
             isActive,
-            priority: Number.isFinite(Number(priority))
-                ? Number(priority)
-                : 0,
-            branchPattern: branchPattern.trim() === ''
-                ? null
-                : branchPattern.trim(),
+            priority: Number.isFinite(Number(priority)) ? Number(priority) : 0,
+            branchPattern:
+                branchPattern.trim() === '' ? null : branchPattern.trim(),
             pathConditions:
                 includePaths.length === 0 && excludePaths.length === 0
                     ? null

@@ -7,7 +7,9 @@ import {
     desc,
     eq,
     inArray,
+    lt,
     notInArray,
+    or,
     sql,
     type SQL,
 } from 'drizzle-orm'
@@ -26,7 +28,11 @@ import {
     serviceDependencies,
     services,
 } from '@deployer/nest-schema/global/project/deployment'
-import { environments } from '@deployer/nest-schema/global/project/environment'
+import {
+    environmentVariables,
+    environments,
+    serviceEnvironments,
+} from '@deployer/nest-schema/global/project/environment'
 import {
     deployments,
     deploymentLogs,
@@ -42,7 +48,11 @@ import {
     type GlobalDatabaseServiceShape,
     type GlobalDatabase,
 } from '@deployer/shared/core/modules/database/services/global-database.service'
-import { listBuilder } from '@deployer/shared/core/utils/drizzle-filter.utils'
+import {
+    buildFilterCondition,
+    listBuilder,
+    type FilterResolvers,
+} from '@deployer/shared/core/utils/drizzle-filter.utils'
 import {
     decodeKeysetCursor,
     encodeKeysetCursor,
@@ -51,10 +61,12 @@ import { isRecord } from '@n0safe-labs/type-guards'
 
 import { runtimeDbOver } from '../../../core/database/runtime-db'
 import { RuntimeConflict } from '../../../core/runtime.errors'
+import { truncateLogMessage } from '../log-limits'
 
 // ─── Local types ─────────────────────────────────────────────────────────────
 
 export type DeploymentRow = typeof deployments.$inferSelect
+type EnvironmentRow = typeof environments.$inferSelect
 type DeploymentLogRow = typeof deploymentLogs.$inferSelect
 type DeploymentRollbackRow = typeof deploymentRollbacks.$inferSelect
 type DeploymentStreamRow = typeof deploymentStreams.$inferSelect
@@ -76,6 +88,16 @@ export const TERMINAL_DEPLOYMENT_STATUSES = [
 /** The `WHERE` fragment that refuses any write to a deployment already in a terminal state. */
 export function deploymentNotTerminal(): SQL {
     return notInArray(deployments.status, [...TERMINAL_DEPLOYMENT_STATUSES])
+}
+
+/**
+ * DEPLOY-019: one queue attempt owns the deployment row at a time. The claim (queue job id + lock token) is
+ * stamped into `metadata.queueClaim` when the job is claimed, and a failure write carries the token the attempt
+ * ran under. A late write from an attempt whose lease is gone then matches 0 rows instead of overwriting the
+ * retry's `building`.
+ */
+export function deploymentClaimedBy(lockToken: string): SQL {
+    return sql`${deployments.metadata}->'queueClaim'->>'lockToken' = ${lockToken}`
 }
 
 type DeploymentCreateInput = {
@@ -216,6 +238,26 @@ function toStreamDto(row: DeploymentStreamRow) {
 
 // ─── Repository ───────────────────────────────────────────────────────────────
 
+type DeploymentFilter = NonNullable<DeploymentListInput['filter']>
+
+/**
+ * Exhaustive over the deployment contract's filters. Relation-backed fields use
+ * a predicate against the joined table; the rest are plain columns, so the
+ * contract's operator is applied by the shared resolver.
+ */
+const DEPLOYMENT_FILTERS: FilterResolvers<DeploymentFilter> = {
+    serviceId: deployments.serviceId,
+    status: deployments.status,
+    environment: deployments.environment,
+    sourceType: deployments.sourceType,
+    projectId: ({ value }) => eq(services.projectId, value),
+    nodeId: ({ value }) =>
+        and(
+            eq(resourceOwnershipIndex.ownerNodeId, value),
+            eq(resourceOwnershipIndex.resourceKind, 'deployment')
+        ),
+}
+
 export class DeploymentRepository {
     constructor(private readonly databaseService: GlobalDatabaseServiceShape) {}
 
@@ -270,60 +312,18 @@ export class DeploymentRepository {
 
     async findMany(input: DeploymentListInput = {} as DeploymentListInput) {
         const db = this.databaseService.db
-        const filter = input.filter ?? {}
         const sort = input.sortBy ?? 'createdAt'
         const direction = input.sortDirection ?? 'desc'
 
-        const conditions: SQL[] = []
-
-        if (
-            filter.serviceId?.operator === 'eq' &&
-            typeof filter.serviceId.value === 'string'
-        ) {
-            conditions.push(eq(deployments.serviceId, filter.serviceId.value))
-        }
-
-        if (
-            filter.status?.operator === 'eq' &&
-            typeof filter.status.value === 'string'
-        ) {
-            conditions.push(eq(deployments.status, filter.status.value))
-        }
-
-        if (
-            filter.environment?.operator === 'eq' &&
-            typeof filter.environment.value === 'string'
-        ) {
-            conditions.push(
-                eq(deployments.environment, filter.environment.value)
-            )
-        }
-
-        if (
-            filter.sourceType?.operator === 'eq' &&
-            typeof filter.sourceType.value === 'string'
-        ) {
-            conditions.push(eq(deployments.sourceType, filter.sourceType.value))
-        }
-
-        if (
-            filter.projectId?.operator === 'eq' &&
-            typeof filter.projectId.value === 'string'
-        ) {
-            conditions.push(eq(services.projectId, filter.projectId.value))
-        }
-
-        if (
-            filter.nodeId?.operator === 'eq' &&
-            typeof filter.nodeId.value === 'string'
-        ) {
-            conditions.push(
-                eq(resourceOwnershipIndex.ownerNodeId, filter.nodeId.value)
-            )
-            conditions.push(
-                eq(resourceOwnershipIndex.resourceKind, 'deployment')
-            )
-        }
+        // The contract's filter language, resolved with the same targets the
+        // repository map declares. Relation-backed fields stay correlated.
+        const filterClause = buildFilterCondition(
+            input.filter,
+            DEPLOYMENT_FILTERS
+        )
+        const hasNodeFilter = input.filter?.nodeId !== undefined
+        const conditions: SQL[] =
+            filterClause === undefined ? [] : [filterClause]
 
         const sortColumn =
             sort === 'updatedAt'
@@ -340,8 +340,7 @@ export class DeploymentRepository {
         const keysetValue =
             decoded && sort !== 'status' ? new Date(decoded.value) : null
         const keyset =
-            decoded &&
-            decoded.sortBy === sort &&
+            decoded?.sortBy === sort &&
             (!keysetValue || !Number.isNaN(keysetValue.getTime()))
                 ? decoded
                 : null
@@ -353,12 +352,6 @@ export class DeploymentRepository {
 
         // Count what the filters match, not just what remains after the cursor: `meta.total` means
         // the same thing on every page.
-        const filterClause =
-            conditions.length === 0
-                ? undefined
-                : conditions.length === 1
-                  ? conditions[0]
-                  : and(...conditions)
 
         if (keyset && keysetBound !== null) {
             const cmp = direction === 'asc' ? sql.raw('>') : sql.raw('<')
@@ -374,49 +367,33 @@ export class DeploymentRepository {
                   ? conditions[0]
                   : and(...conditions)
 
-        const dataQuery =
-            filter.nodeId?.operator === 'eq' &&
-            typeof filter.nodeId.value === 'string'
-                ? db
-                      .select({ deployment: deployments })
-                      .from(deployments)
-                      .innerJoin(
-                          resourceOwnershipIndex,
-                          sql`${resourceOwnershipIndex.resourceKey} = ${deployments.id}::text`
-                      )
-                      .leftJoin(
-                          services,
-                          eq(services.id, deployments.serviceId)
-                      )
-                : db
-                      .select({ deployment: deployments })
-                      .from(deployments)
-                      .leftJoin(
-                          services,
-                          eq(services.id, deployments.serviceId)
-                      )
+        const dataQuery = hasNodeFilter
+            ? db
+                  .select({ deployment: deployments })
+                  .from(deployments)
+                  .innerJoin(
+                      resourceOwnershipIndex,
+                      sql`${resourceOwnershipIndex.resourceKey} = ${deployments.id}::text`
+                  )
+                  .leftJoin(services, eq(services.id, deployments.serviceId))
+            : db
+                  .select({ deployment: deployments })
+                  .from(deployments)
+                  .leftJoin(services, eq(services.id, deployments.serviceId))
 
-        const countQuery =
-            filter.nodeId?.operator === 'eq' &&
-            typeof filter.nodeId.value === 'string'
-                ? db
-                      .select({ count: count() })
-                      .from(deployments)
-                      .innerJoin(
-                          resourceOwnershipIndex,
-                          sql`${resourceOwnershipIndex.resourceKey} = ${deployments.id}::text`
-                      )
-                      .leftJoin(
-                          services,
-                          eq(services.id, deployments.serviceId)
-                      )
-                : db
-                      .select({ count: count() })
-                      .from(deployments)
-                      .leftJoin(
-                          services,
-                          eq(services.id, deployments.serviceId)
-                      )
+        const countQuery = hasNodeFilter
+            ? db
+                  .select({ count: count() })
+                  .from(deployments)
+                  .innerJoin(
+                      resourceOwnershipIndex,
+                      sql`${resourceOwnershipIndex.resourceKey} = ${deployments.id}::text`
+                  )
+                  .leftJoin(services, eq(services.id, deployments.serviceId))
+            : db
+                  .select({ count: count() })
+                  .from(deployments)
+                  .leftJoin(services, eq(services.id, deployments.serviceId))
 
         const pageLimit = keyset ? input.limit + 1 : input.limit
 
@@ -485,15 +462,16 @@ export class DeploymentRepository {
     }
 
     /**
-     * The service whose configured `providerConfig.sourceUrl` is this repository URL.
+     * The services whose configured `providerConfig.sourceUrl` is this repository URL.
      *
      * Compared normalised (trimmed, lowercased, no trailing slash) because the URL a webhook
-     * reports and the one an operator typed rarely agree on case or a trailing `/`. Selects
-     * only what the trigger path needs rather than the whole service row.
+     * reports and the one an operator typed rarely agree on case or a trailing `/`. A repository
+     * may be linked to several services (a monorepo), so every match is returned. Selects only
+     * what the trigger path needs rather than the whole service row.
      */
-    async findServiceBySourceUrl(
+    async findServicesBySourceUrl(
         sourceUrl: string
-    ): Promise<{ id: string; providerConfig: unknown } | null> {
+    ): Promise<{ id: string; providerConfig: unknown }[]> {
         const normalize = (value: string) =>
             value.trim().toLowerCase().replace(/\/+$/, '')
         const target = normalize(sourceUrl)
@@ -503,13 +481,128 @@ export class DeploymentRepository {
                 providerConfig: services.providerConfig,
             })
             .from(services)
-        const match = rows.find((row) => {
+        return rows.filter((row) => {
             const source = isRecord(row.providerConfig)
                 ? row.providerConfig.sourceUrl
                 : undefined
             return typeof source === 'string' && normalize(source) === target
         })
-        return match ?? null
+    }
+
+    /**
+     * DEPLOY-008/DEPLOY-096: what the trigger policy needs to decide whether this service may
+     * deploy at all — the target environment's pause switch, kind and rules, and the service's
+     * own link to it (`isEnabled` + `overrides`). One row, no N+1. `null` on either side is a
+     * fact the policy reasons about, not an error.
+     *
+     * `reference` is an environment id, slug or name (DEPLOY-007 resolves the trigger's
+     * environment the same way), scoped to the service's project.
+     */
+    async getDeploymentEnforcementSeed(
+        serviceId: string,
+        reference: string
+    ): Promise<{
+        environment: {
+            id: string
+            isActive: boolean
+            kind: string
+            rules: Record<string, unknown> | null
+            deploymentConfig: Record<string, unknown> | null
+        } | null
+        link: {
+            isEnabled: boolean
+            overrides: Record<string, unknown> | null
+        } | null
+    }> {
+        const isId =
+            /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+                reference
+            )
+        const [row] = await this.databaseService.db
+            .select({
+                environmentId: environments.id,
+                environmentActive: environments.isActive,
+                environmentKind: environments.kind,
+                environmentRules: environments.rules,
+                environmentDeploymentConfig: environments.deploymentConfig,
+                linkEnabled: serviceEnvironments.isEnabled,
+                linkOverrides: serviceEnvironments.overrides,
+            })
+            .from(services)
+            .innerJoin(
+                environments,
+                and(
+                    eq(environments.projectId, services.projectId),
+                    isId
+                        ? eq(environments.id, reference)
+                        : or(
+                              eq(environments.name, reference),
+                              eq(environments.slug, reference)
+                          )
+                )
+            )
+            .leftJoin(
+                serviceEnvironments,
+                and(
+                    eq(serviceEnvironments.serviceId, services.id),
+                    eq(serviceEnvironments.environmentId, environments.id)
+                )
+            )
+            .where(eq(services.id, serviceId))
+            .limit(1)
+
+        if (!row) {
+            return { environment: null, link: null }
+        }
+
+        return {
+            environment: {
+                id: row.environmentId,
+                isActive: row.environmentActive,
+                kind: row.environmentKind,
+                rules: isRecord(row.environmentRules)
+                    ? row.environmentRules
+                    : null,
+                deploymentConfig: isRecord(row.environmentDeploymentConfig)
+                    ? row.environmentDeploymentConfig
+                    : null,
+            },
+            link:
+                row.linkEnabled === null
+                    ? null
+                    : {
+                          isEnabled: row.linkEnabled,
+                          overrides: isRecord(row.linkOverrides)
+                              ? row.linkOverrides
+                              : null,
+                      },
+        }
+    }
+
+    /**
+     * Everything the deploy-hook endpoint needs to verify a call: the stored
+     * token hash (never the token) and whether the service may be deployed at all.
+     *
+     * Selected by id so a hook call costs one primary-key lookup. `null` means the
+     * service does not exist.
+     */
+    async findServiceDeployHook(serviceId: string): Promise<{
+        id: string
+        projectId: string
+        isActive: boolean
+        deployHookTokenHash: string | null
+    } | null> {
+        const [row] = await this.databaseService.db
+            .select({
+                id: services.id,
+                projectId: services.projectId,
+                isActive: services.isActive,
+                deployHookTokenHash: services.deployHookTokenHash,
+            })
+            .from(services)
+            .where(eq(services.id, serviceId))
+            .limit(1)
+        return row ?? null
     }
 
     async getRuntimeConfigurationSeed(serviceId: string): Promise<{
@@ -614,27 +707,69 @@ export class DeploymentRepository {
     }
 
     /**
-     * Resolve the environment primitive for a service + legacy env name.
-     * A deployment is created FROM an environment (its rules/kind/trigger were
-     * active). Falls back to null (no env row) instead of failing.
+     * Resolve the environment a deployment request targets (DEPLOY-007).
+     *
+     * `reference` is free-form: a project environment's id, slug or name. The
+     * lookup is scoped to the service's project, so a caller can never deploy
+     * into another project's environment. Returns null when nothing matches;
+     * the caller turns that into a typed not-found, never a fallback.
      */
-    async resolveEnvironmentId(
+    async resolveEnvironment(
         serviceId: string,
-        environment: string
-    ): Promise<string | null> {
+        reference: string
+    ): Promise<{
+        id: string
+        name: string
+        type: EnvironmentRow['type']
+        kind: EnvironmentRow['kind']
+    } | null> {
         const db = this.databaseService.db
+        const isId =
+            /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+                reference
+            )
         const [row] = await db
-            .select({ envId: environments.id })
+            .select({
+                id: environments.id,
+                name: environments.name,
+                type: environments.type,
+                kind: environments.kind,
+            })
             .from(environments)
             .innerJoin(services, eq(services.id, serviceId))
             .where(
                 and(
                     eq(environments.projectId, services.projectId),
-                    eq(environments.name, environment)
+                    isId
+                        ? eq(environments.id, reference)
+                        : or(
+                              eq(environments.name, reference),
+                              eq(environments.slug, reference)
+                          )
                 )
             )
             .limit(1)
-        return row?.envId ?? null
+        return row ?? null
+    }
+
+    /**
+     * DEPLOY-105: a preview's OWN variables. They live on the preview environment row
+     * (`environment_variables`, encrypted at rest) and are the overlay a preview applies
+     * over the service's environment. The codec decrypts here; plaintext never leaves.
+     */
+    async getEnvironmentVariables(
+        environmentId: string
+    ): Promise<Record<string, string>> {
+        const db = this.databaseService.db
+        const rows = await db
+            .select({
+                key: environmentVariables.key,
+                value: environmentVariables.value,
+            })
+            .from(environmentVariables)
+            .where(eq(environmentVariables.environmentId, environmentId))
+
+        return Object.fromEntries(rows.map((row) => [row.key, row.value]))
     }
 
     async create(data: DeploymentCreateInput) {
@@ -692,7 +827,9 @@ export class DeploymentRepository {
     async updateStatus(
         id: string,
         status: DeploymentStatus,
-        metadata?: DeploymentRow['metadata']
+        metadata?: DeploymentRow['metadata'],
+        /** Extra `WHERE` clause, e.g. the queue claim that must still own the row (DEPLOY-019). */
+        guard?: SQL
     ) {
         const updates: Partial<typeof deployments.$inferInsert> = {
             status,
@@ -705,7 +842,9 @@ export class DeploymentRepository {
             const [updated] = await tx
                 .update(deployments)
                 .set(updates)
-                .where(and(eq(deployments.id, id), deploymentNotTerminal()))
+                .where(
+                    and(eq(deployments.id, id), deploymentNotTerminal(), guard)
+                )
                 .returning()
 
             if (!updated) {
@@ -770,6 +909,8 @@ export class DeploymentRepository {
             deployStartedAt?: Date
             deployCompletedAt?: Date
             containerImage?: string | null
+            /** DEPLOY-005: the immutable digest of `containerImage` (`sha256:…`). */
+            imageDigest?: string | null
             containerName?: string | null
             domainUrl?: string | null
             healthCheckUrl?: string | null
@@ -798,6 +939,9 @@ export class DeploymentRepository {
         }
         if (data.containerImage !== undefined) {
             updates.containerImage = data.containerImage
+        }
+        if (data.imageDigest !== undefined) {
+            updates.imageDigest = data.imageDigest
         }
         if (data.containerName !== undefined) {
             updates.containerName = data.containerName
@@ -844,21 +988,25 @@ export class DeploymentRepository {
      */
     async updateMetadata(
         id: string,
-        metadata: DeploymentRow['metadata']
+        metadata: DeploymentRow['metadata'],
+        /** Extra `WHERE` clause; the queue claim uses it so a retry that took the row keeps its own state. */
+        guard?: SQL
     ): Promise<void> {
         await this.databaseService.db
             .update(deployments)
             .set({ metadata, updatedAt: new Date() })
-            .where(eq(deployments.id, id))
+            .where(and(eq(deployments.id, id), guard))
     }
 
     /**
      * Record the pushed artifact's digest inside the deployment's release manifest.
      *
      * The manifest is sealed before the build (DEPLOY-003), so the digest cannot be
-     * part of it then. It is merged here, after the push, so a rollback or an
-     * audit can read the exact `repo@sha256:…` that ran — the tag alone would not
-     * identify which image that was.
+     * part of it then. It is merged here, after the push (or, for a single-node build,
+     * after the local build), so a rollback or an audit can read the exact image that
+     * ran — the tag alone would not identify which bytes that was. The same value is
+     * written to `image_digest` (DEPLOY-005): that column is what image GC, CVE
+     * mapping and rollback pin, and it exists before the deployment goes `success`.
      */
     async recordReleaseArtifact(
         id: string,
@@ -880,6 +1028,83 @@ export class DeploymentRepository {
             .update(deployments)
             .set({
                 releaseManifest: { ...manifest, artifact },
+                imageDigest: artifact.digest,
+                updatedAt: new Date(),
+            })
+            .where(eq(deployments.id, id))
+    }
+
+    /**
+     * DEPLOY-054: the release phase (pre-deploy command) ran for this attempt, so the sealed
+     * manifest records that the schema moved with it. A rollback plan (IDEA-055) reads
+     * `schemaMigrated` to know a plain revert does not undo the migration; the command itself is
+     * recorded so the audit can say WHAT ran, and it must already be redacted by the caller.
+     */
+    async recordSchemaMigration(
+        id: string,
+        migration: { command: string; ranAt: string; exitCode: number }
+    ): Promise<void> {
+        const db = this.databaseService.db
+        const [row] = await db
+            .select({ releaseManifest: deployments.releaseManifest })
+            .from(deployments)
+            .where(eq(deployments.id, id))
+            .limit(1)
+        if (!row) {
+            return
+        }
+        const manifest = isRecord(row.releaseManifest)
+            ? row.releaseManifest
+            : {}
+        await db
+            .update(deployments)
+            .set({
+                releaseManifest: {
+                    ...manifest,
+                    schemaMigrated: true,
+                    schemaMigration: migration,
+                },
+                updatedAt: new Date(),
+            })
+            .where(eq(deployments.id, id))
+    }
+
+    /**
+     * DEPLOY-010: record which builder the checkout resolved to, and why.
+     *
+     * The plan in the sealed manifest is the request's intent; a service configured with no builder
+     * has `null` there until the checkout exists. This merges the resolved builder beside it, so a
+     * deployment names the build it actually ran and the file that decided it.
+     */
+    async recordReleaseBuilderSelection(
+        id: string,
+        selection: {
+            builder: string
+            reason: string
+            source: 'configured' | 'detected' | 'plan'
+            recordedAt: string
+        }
+    ): Promise<void> {
+        const db = this.databaseService.db
+        const [row] = await db
+            .select({ releaseManifest: deployments.releaseManifest })
+            .from(deployments)
+            .where(eq(deployments.id, id))
+            .limit(1)
+        if (!row) {
+            return
+        }
+        const manifest = isRecord(row.releaseManifest)
+            ? row.releaseManifest
+            : {}
+        const plan = isRecord(manifest.plan) ? manifest.plan : {}
+        await db
+            .update(deployments)
+            .set({
+                releaseManifest: {
+                    ...manifest,
+                    plan: { ...plan, resolvedBuilder: selection },
+                },
                 updatedAt: new Date(),
             })
             .where(eq(deployments.id, id))
@@ -971,7 +1196,10 @@ export class DeploymentRepository {
             .where(whereClause)
             .limit(limit)
             .offset(offset)
-            .orderBy(deploymentLogs.timestamp)
+            // id is the tie-break: a paged window must land on the SAME total
+            // order every time, or two lines with one timestamp can be served
+            // twice (or skipped) across pages.
+            .orderBy(deploymentLogs.timestamp, deploymentLogs.id)
         return rows.map(toLogDto)
     }
 
@@ -1041,7 +1269,9 @@ export class DeploymentRepository {
                     id: randomUUID(),
                     deploymentId,
                     level: data.level ?? 'info',
-                    message: data.message,
+                    // DEPLOY-055: one row is bounded; a container dump or a stack trace names its
+                    // own truncation instead of making the table unbounded.
+                    message: truncateLogMessage(data.message),
                     phase: data.phase ?? null,
                     step: data.step ?? null,
                     service: data.service ?? null,
@@ -1274,15 +1504,52 @@ export class DeploymentRepository {
             id: string
             deploymentRetention:
                 (typeof services.$inferSelect)['deploymentRetention'] | null
+            /** The project's settings: `autoCleanupDays` also bounds log history (DEPLOY-055). */
+            projectSettings: (typeof projects.$inferSelect)['settings'] | null
         }[]
     > {
         const rows = await this.databaseService.db
             .select({
                 id: services.id,
                 deploymentRetention: services.deploymentRetention,
+                projectSettings: projects.settings,
             })
             .from(services)
+            .innerJoin(projects, eq(projects.id, services.projectId))
         return rows
+    }
+
+    /**
+     * DEPLOY-055: deletes one service's log rows older than `cutoff`. Scoped per service (not
+     * globally) because the cutoff comes from that service's project; the count is what the sweep
+     * reports. A deployment row kept for rollback keeps its row, never its old lines.
+     */
+    async pruneLogsOlderThan(serviceId: string, cutoff: Date): Promise<number> {
+        const serviceDeployments = this.databaseService.db
+            .select({ id: deployments.id })
+            .from(deployments)
+            .where(eq(deployments.serviceId, serviceId))
+
+        const deleted = await this.databaseService.db
+            .delete(deploymentLogs)
+            .where(
+                and(
+                    inArray(deploymentLogs.deploymentId, serviceDeployments),
+                    lt(deploymentLogs.timestamp, cutoff)
+                )
+            )
+            .returning({ id: deploymentLogs.id })
+        return deleted.length
+    }
+
+    /** One service's retention policy, read when a DELETE must decide whether its image is disposable (DEPLOY-077). */
+    async findServiceRetention(serviceId: string) {
+        const [row] = await this.databaseService.db
+            .select({ deploymentRetention: services.deploymentRetention })
+            .from(services)
+            .where(eq(services.id, serviceId))
+            .limit(1)
+        return row?.deploymentRetention ?? null
     }
 
     /** Every deployment of a service, newest first: what the retention policy chooses between. */
@@ -1293,11 +1560,74 @@ export class DeploymentRepository {
                 status: deployments.status,
                 createdAt: deployments.createdAt,
                 containerImage: deployments.containerImage,
+                // DEPLOY-052: image GC prunes the digest-pinned artifact, not only the tag.
+                releaseManifest: deployments.releaseManifest,
             })
             .from(deployments)
             .where(eq(deployments.serviceId, serviceId))
             .orderBy(desc(deployments.createdAt))
         return rows
+    }
+
+    /**
+     * Which deployments of a service an operator has rolled back TO (DEPLOY-052).
+     *
+     * A rollback row stores the new attempt as `toDeploymentId` and the deployment it
+     * restores in `metadata.targetDeploymentId`; the target's image is the one the
+     * image GC must not remove, however old the row is.
+     */
+    async findRollbackTargetDeploymentIds(
+        serviceId: string
+    ): Promise<string[]> {
+        const rows = await this.databaseService.db
+            .select({ metadata: deploymentRollbacks.metadata })
+            .from(deploymentRollbacks)
+            .innerJoin(
+                deployments,
+                eq(deployments.id, deploymentRollbacks.fromDeploymentId)
+            )
+            .where(eq(deployments.serviceId, serviceId))
+        return rows.flatMap((row) => {
+            const targetId = row.metadata?.targetDeploymentId
+            return typeof targetId === 'string' && targetId.length > 0
+                ? [targetId]
+                : []
+        })
+    }
+
+    /**
+     * Record on each manifest that its image was garbage-collected (DEPLOY-052), so a
+     * later rollback or replay refuses with a reason instead of starting a container
+     * from an image the node no longer has.
+     */
+    async markImagePruned(
+        ids: readonly string[],
+        prunedAt: Date
+    ): Promise<void> {
+        if (ids.length === 0) return
+        const db = this.databaseService.db
+        const rows = await db
+            .select({
+                id: deployments.id,
+                releaseManifest: deployments.releaseManifest,
+            })
+            .from(deployments)
+            .where(inArray(deployments.id, [...ids]))
+        for (const row of rows) {
+            const manifest = isRecord(row.releaseManifest)
+                ? row.releaseManifest
+                : {}
+            await db
+                .update(deployments)
+                .set({
+                    releaseManifest: {
+                        ...manifest,
+                        imagePrunedAt: prunedAt.toISOString(),
+                    },
+                    updatedAt: new Date(),
+                })
+                .where(eq(deployments.id, row.id))
+        }
     }
 
     /** Which of `ids` still have a deployment row (orphan reconciliation, FEAT-052). */
@@ -1379,36 +1709,19 @@ export class DeploymentRepository {
         }
     }> {
         const db = this.databaseService.db
-        const filter = input?.filter ?? {}
         const sort = input?.sortBy ?? 'createdAt'
         const direction = input?.sortDirection ?? 'desc'
 
-        const result = await listBuilder(filter)
+        const result = await listBuilder(input?.filter)
             .filter({
-                name: (entry) => {
-                    switch (entry.operator) {
-                        case 'eq':
-                            return entry.common.eq(deploymentStreams.name)
-                        case 'like':
-                            return entry.common.like(deploymentStreams.name)
-                        case 'ilike':
-                            return entry.common.ilike(deploymentStreams.name)
-                    }
-                },
-                isActive: (entry) =>
-                    entry.common.eq(deploymentStreams.isActive),
-                deploymentId: (entry) =>
-                    entry.common.eq(deploymentStreams.deploymentId),
-                serviceId: (entry) =>
-                    entry.common.eq(deploymentStreams.serviceId),
-                projectId: (entry) =>
-                    entry.common.eq(deploymentStreams.projectId),
-                statusFilter: (entry) =>
-                    entry.common.eq(deploymentStreams.statusFilter),
-                environmentFilter: (entry) =>
-                    entry.common.eq(deploymentStreams.environmentFilter),
-                createdBy: (entry) =>
-                    entry.common.eq(deploymentStreams.createdBy),
+                name: deploymentStreams.name,
+                isActive: deploymentStreams.isActive,
+                deploymentId: deploymentStreams.deploymentId,
+                serviceId: deploymentStreams.serviceId,
+                projectId: deploymentStreams.projectId,
+                statusFilter: deploymentStreams.statusFilter,
+                environmentFilter: deploymentStreams.environmentFilter,
+                createdBy: deploymentStreams.createdBy,
             })
             .order(
                 sort,

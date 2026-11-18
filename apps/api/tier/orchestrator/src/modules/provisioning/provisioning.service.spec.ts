@@ -59,7 +59,9 @@ describe('ProvisioningService', () => {
 
     it('maps a provisioning failure to the typed domain error, with the reason intact', async () => {
         const service = make(
-            vi.fn().mockRejectedValue(new Error('DEPLOYER_BFF_IMAGE is required'))
+            vi
+                .fn()
+                .mockRejectedValue(new Error('DEPLOYER_BFF_IMAGE is required'))
         )
 
         const error: unknown = await run(service.provision(null)).catch(

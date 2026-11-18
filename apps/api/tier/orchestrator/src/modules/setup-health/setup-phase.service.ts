@@ -35,10 +35,7 @@ export interface SetupPhaseShape {
         detail: string,
         flags?: { apiUp?: boolean; apiReady?: boolean }
     ): void
-    fail(
-        reason: string,
-        flags?: { apiUp?: boolean; apiReady?: boolean }
-    ): void
+    fail(reason: string, flags?: { apiUp?: boolean; apiReady?: boolean }): void
     reset(): void
     isReady(): boolean
 }
@@ -81,10 +78,9 @@ const INITIAL: SetupPhaseSnapshot = {
     updatedAt: new Date(0).toISOString(),
 }
 
-export class SetupPhase extends Context.Service<
-    SetupPhase,
-    SetupPhaseShape
->()('orchestrator/SetupPhase') {
+export class SetupPhase extends Context.Service<SetupPhase, SetupPhaseShape>()(
+    'orchestrator/SetupPhase'
+) {
     static readonly live = class implements SetupPhaseShape {
         private readonly logger = new Logger('SetupPhase')
 

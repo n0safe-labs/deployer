@@ -67,11 +67,7 @@ export class DockerCommonModule extends createModuleContext({
             useFactory: (
                 events: DockerRuntimeEventsStreamShape,
                 host: EffectHostShape
-            ) =>
-                new DockerRuntimeActivityPersistenceService.live(
-                    events,
-                    host
-                ),
+            ) => new DockerRuntimeActivityPersistenceService.live(events, host),
             inject: [DockerRuntimeEventsStreamService, EffectHost],
         },
         {

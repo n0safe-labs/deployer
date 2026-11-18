@@ -37,9 +37,21 @@ export const rollbackStatusSchema = z.enum([
 export type RollbackStatus = z.infer<typeof rollbackStatusSchema>
 export const ROLLBACK_STATUS_VALUES = rollbackStatusSchema.options
 
-export const deploymentEnvironmentSchema = envNameSchema
+/**
+ * The environment a deployment targets. Free-form since DEPLOY-007: it is a
+ * project environment's id, slug or name (`qa`, `feature-x`, `production`, …),
+ * resolved and validated against the project's environments when the trigger
+ * runs. The 4-value enum is gone — storing arbitrary names is what makes custom
+ * environments deployable.
+ */
+export const deploymentEnvironmentSchema = z.string().trim().min(1).max(128)
 export type DeploymentEnvironment = z.infer<typeof deploymentEnvironmentSchema>
-export const DEPLOYMENT_ENVIRONMENT_VALUES = deploymentEnvironmentSchema.options
+/**
+ * The LEGACY built-in names every project is seeded with. Not a contract
+ * restriction: kept as the UI fallback when a project's environment rows are
+ * not loaded yet.
+ */
+export const DEPLOYMENT_ENVIRONMENT_VALUES = envNameSchema.options
 
 export const sourceTypeSchema = z.enum([
     'github',

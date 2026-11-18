@@ -81,7 +81,6 @@ the two is a label: at boot, once the node is configured, the API writes `{ "dep
 `labels[deployer.node-id] ?? agent.nodeId` (`mesh-view.service.ts:55`), so a node the API has not labelled yet still
 appears under its agent id. The label write is best-effort: a failed write logs and changes nothing else.
 
-
 The routers behind those doors are declarative: a procedure class extends `MeshController` and lists its methods in a
 `static procedures` map (door, group and contract per method), and the agent's transport
 module resolves them at boot and owns the sockets and loops. No mesh or node procedure is mounted on HTTP.
@@ -369,17 +368,17 @@ a swarm of one: it lists itself, has no replicas, and cannot issue a token (it h
 
 ## Where the code lives
 
-| What                                                         | Where                                                                                                             |
-| ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
-| The agent service                                            | `apps/api/tier/node-agent` (directory, broker, relay, roster, join tokens, local store)                           |
+| What                                                         | Where                                                                                                                                        |
+| ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| The agent service                                            | `apps/api/tier/node-agent` (directory, broker, relay, roster, join tokens, local store)                                                      |
 | Agent contracts                                              | `packages/contracts/node-agent` (`mesh/{directory,relay,roster,access}`, `node/` for the node router; errors `MESH_REDIRECT`, `MESH_DIRECT`) |
-| Caller side: pooled links, grants, relay link, `serviceLink` | `packages/mesh/client` (`@deployer/mesh-client`)                                                                  |
-| Websocket server, credential check                           | `packages/mesh/server` (`@deployer/mesh-server`)                                                                  |
-| A service joining the mesh, loopback router                  | `packages/mesh/service` (`@deployer/mesh-service`)                                                                |
-| Runtime node router, node mesh, event relay                  | `apps/api/tier/runtime/src/modules/docker/domains/containers/mesh`, `.../docker/common/mesh`, `.../core/mesh`      |
-| Dashboard view, enrollment                                   | `apps/api/tier/fleet/src/modules/{mesh-view,enrollment}`                                                           |
-| WireGuard driver, doors, Docker engine                       | `apps/api/tier/node-agent/src/network` (`wireguard.service.ts`, `doors/`)                                         |
-| Join flow on the new node                                    | `apps/api/shared/src/core/modules/setup/services/remote-initialization.service.ts`                                |
+| Caller side: pooled links, grants, relay link, `serviceLink` | `packages/mesh/client` (`@deployer/mesh-client`)                                                                                             |
+| Websocket server, credential check                           | `packages/mesh/server` (`@deployer/mesh-server`)                                                                                             |
+| A service joining the mesh, loopback router                  | `packages/mesh/service` (`@deployer/mesh-service`)                                                                                           |
+| Runtime node router, node mesh, event relay                  | `apps/api/tier/runtime/src/modules/docker/domains/containers/mesh`, `.../docker/common/mesh`, `.../core/mesh`                                |
+| Dashboard view, enrollment                                   | `apps/api/tier/fleet/src/modules/{mesh-view,enrollment}`                                                                                     |
+| WireGuard driver, doors, Docker engine                       | `apps/api/tier/node-agent/src/network` (`wireguard.service.ts`, `doors/`)                                                                    |
+| Join flow on the new node                                    | `apps/api/shared/src/core/modules/setup/services/remote-initialization.service.ts`                                                           |
 
 Design decisions and the questions behind them are recorded in `docs/qa/node-agent/`; the long design and build log is
 `docs/architecture/node-agent-service.md`.

@@ -72,20 +72,26 @@ describe('PostgresEventBus', () => {
 
         const seen: unknown[] = []
         const fiber = Effect.runFork(
-            bus.subscribe().pipe(Stream.runForEach((event) =>
-                Effect.sync(() => seen.push(event))
-            ))
+            bus
+                .subscribe()
+                .pipe(
+                    Stream.runForEach((event) =>
+                        Effect.sync(() => seen.push(event))
+                    )
+                )
         )
 
         // Wait for LISTEN to be issued before the notification arrives.
-        await vi.waitFor(() =>
+        await vi.waitFor(() => {
             expect(client.query).toHaveBeenCalledWith(
                 `LISTEN ${DOMAIN_EVENT_CHANNEL}`
             )
-        )
+        })
         client.emit('notification', { payload: EVENT_ID })
 
-        await vi.waitFor(() => expect(seen).toHaveLength(1))
+        await vi.waitFor(() => {
+            expect(seen).toHaveLength(1)
+        })
         expect(outbox.findByEventId).toHaveBeenCalledWith(EVENT_ID)
         expect(seen[0]).toEqual(envelope)
         await Effect.runPromise(Fiber.interrupt(fiber))
@@ -100,17 +106,19 @@ describe('PostgresEventBus', () => {
 
         const seen: unknown[] = []
         const fiber = Effect.runFork(
-            bus.subscribe().pipe(
-                Stream.runForEach((event) =>
-                    Effect.sync(() => seen.push(event))
+            bus
+                .subscribe()
+                .pipe(
+                    Stream.runForEach((event) =>
+                        Effect.sync(() => seen.push(event))
+                    )
                 )
-            )
         )
-        await vi.waitFor(() =>
+        await vi.waitFor(() => {
             expect(client.query).toHaveBeenCalledWith(
                 `LISTEN ${DOMAIN_EVENT_CHANNEL}`
             )
-        )
+        })
         client.emit('notification', { payload: EVENT_ID })
 
         await new Promise((resolve) => setTimeout(resolve, 50))
@@ -127,15 +135,19 @@ describe('PostgresEventBus', () => {
 
         const seen: unknown[] = []
         const fiber = Effect.runFork(
-            bus.subscribe().pipe(Stream.runForEach((event) =>
-                Effect.sync(() => seen.push(event))
-            ))
+            bus
+                .subscribe()
+                .pipe(
+                    Stream.runForEach((event) =>
+                        Effect.sync(() => seen.push(event))
+                    )
+                )
         )
-        await vi.waitFor(() =>
+        await vi.waitFor(() => {
             expect(client.query).toHaveBeenCalledWith(
                 `LISTEN ${DOMAIN_EVENT_CHANNEL}`
             )
-        )
+        })
         client.emit('notification', { payload: EVENT_ID })
 
         await new Promise((resolve) => setTimeout(resolve, 50))

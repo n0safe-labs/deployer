@@ -1,6 +1,6 @@
 'use client'
 
-import { useForm, useStore } from '@tanstack/react-form'
+import { useForm, useSelector } from '@tanstack/react-form'
 import {
     ArrowLeft,
     ArrowRight,
@@ -58,7 +58,9 @@ export function LocalDatabaseStep({
     )
     const probeDb = useProbeDatabase()
     const probeDbRef = useRef(probeDb)
-    probeDbRef.current = probeDb
+    useEffect(() => {
+        probeDbRef.current = probeDb
+    }, [probeDb])
 
     const dbForm = useForm({
         defaultValues: { dbUrl: initial.dbUrl },
@@ -67,10 +69,11 @@ export function LocalDatabaseStep({
     // useFormStore subscribes to the TanStack store reactively — store.state
     // alone is NOT a React state and never triggers re-renders, so the
     // debounced probe effect never fires.
-    const dbUrl = useStore(dbForm.store, (s) => s.values.dbUrl)
+    const dbUrl = useSelector(dbForm.store, (s) => s.values.dbUrl)
 
     useEffect(() => {
         if (!useExisting) {
+            // eslint-disable-next-line react-hooks/set-state-in-effect -- the probe UI must reset when the user switches away from an existing DB
             setState('idle')
             setDetail(undefined)
             return
@@ -98,7 +101,7 @@ export function LocalDatabaseStep({
                         setState('reachable')
                         setDetail(
                             result.latencyMs
-                                ? `${result.latencyMs}ms latency`
+                                ? `${String(result.latencyMs)}ms latency`
                                 : 'Connected'
                         )
                     } else {
@@ -122,7 +125,7 @@ export function LocalDatabaseStep({
             cancelled = true
             clearTimeout(handle)
         }
-    }, [useExisting, dbUrl])
+    }, [useExisting, dbUrl, getErrorMessage])
 
     const dbMode: 'managed' | 'existing' = useExisting ? 'existing' : 'managed'
     // The probe is ADVISORY: the check runs from the API's network context, and

@@ -164,7 +164,11 @@ describe('deployer.yaml schema', () => {
                     {
                         ...API,
                         dependencies: [
-                            { service: 'db', mode: 'shared', link: { URL: 'x' } },
+                            {
+                                service: 'db',
+                                mode: 'shared',
+                                link: { URL: 'x' },
+                            },
                         ],
                     },
                     DB,
@@ -227,7 +231,11 @@ describe('config levels', () => {
 describe('diff', () => {
     it('is a noop when live state already matches, and apply writes nothing', () => {
         const manifest = parsed()
-        const diff = diffManifest(convergedState(manifest), manifest, context(manifest))
+        const diff = diffManifest(
+            convergedState(manifest),
+            manifest,
+            context(manifest)
+        )
         expect(diff.view.noop).toBe(true)
         expect(diff.view.summary.create).toBe(0)
         expect(diff.view.summary.update).toBe(0)
@@ -262,11 +270,8 @@ describe('diff', () => {
         )
         expect(second.view.noop).toBe(true)
         expect(second.view.planHash).toBe(
-            diffManifest(
-                convergedState(manifest),
-                manifest,
-                context(manifest)
-            ).view.planHash
+            diffManifest(convergedState(manifest), manifest, context(manifest))
+                .view.planHash
         )
     })
 
@@ -300,9 +305,9 @@ describe('diff', () => {
                     change.action === 'remove'
             )
         ).toBeDefined()
-        expect(
-            diff.view.issues.map((issue) => issue.path)
-        ).toContain('services.db')
+        expect(diff.view.issues.map((issue) => issue.path)).toContain(
+            'services.db'
+        )
         expect(diff.serviceWrites.some((write) => write.name === 'db')).toBe(
             false
         )
@@ -370,7 +375,10 @@ describe('diff', () => {
 describe('generate', () => {
     it('round-trips live state with placeholder secrets by default', () => {
         const manifest = parsed()
-        const generated = generateManifest(convergedState(manifest), 'placeholder')
+        const generated = generateManifest(
+            convergedState(manifest),
+            'placeholder'
+        )
         expect(generated.manifest.services[0]?.env?.LOG_LEVEL).toEqual({
             sync: false,
         })

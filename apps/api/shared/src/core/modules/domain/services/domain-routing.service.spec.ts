@@ -107,10 +107,7 @@ describe('DomainRoutingService', () => {
                 getServiceConfigByServiceId: () =>
                     Effect.succeed({ id: 'c1' } as never),
                 getDomainRoutesByConfigId: () =>
-                    Effect.succeed([
-                        { id: 'r1' },
-                        { id: 'r2' },
-                    ] as never),
+                    Effect.succeed([{ id: 'r1' }, { id: 'r2' }] as never),
                 updateDomainRoute: (id: string) => {
                     retired.push(id)
                     return Effect.succeed({} as never)

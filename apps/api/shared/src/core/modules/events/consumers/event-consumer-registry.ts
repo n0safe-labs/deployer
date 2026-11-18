@@ -104,13 +104,15 @@ export class EventConsumerRegistry extends Context.Service<
                         Effect.andThen(
                             options.delivered === undefined
                                 ? Effect.void
-                                : options.delivered(consumer.name).pipe(
-                                      Effect.catchCause((cause) =>
-                                          Effect.logWarning(
-                                              `consumer '${consumer.name}' handled '${event.eventId}' but its cursor was not saved: ${String(cause)}`
+                                : options
+                                      .delivered(consumer.name)
+                                      .pipe(
+                                          Effect.catchCause((cause) =>
+                                              Effect.logWarning(
+                                                  `consumer '${consumer.name}' handled '${event.eventId}' but its cursor was not saved: ${String(cause)}`
+                                              )
                                           )
                                       )
-                                  )
                         ),
                         Effect.catchCause((cause) =>
                             Effect.logError(

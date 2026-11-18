@@ -56,7 +56,7 @@ function cleanupOrphanedDeployerContainers(): void {
 
         if (containerIds.length > 0) {
             logGlobalTeardown(
-                `global Docker safety net: force-removing ${containerIds.length} orphaned container(s)`
+                `global Docker safety net: force-removing ${String(containerIds.length)} orphaned container(s)`
             )
             execSync(
                 `docker rm -f ${containerIds.join(' ')} 2>/dev/null || true`,
@@ -65,7 +65,7 @@ function cleanupOrphanedDeployerContainers(): void {
                 }
             )
             logGlobalTeardown(
-                `global Docker safety net: removed ${containerIds.length} container(s)`
+                `global Docker safety net: removed ${String(containerIds.length)} container(s)`
             )
         }
     } catch (error) {

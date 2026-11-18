@@ -64,6 +64,44 @@ describe('provider-schema catalog integrity', () => {
         }
     })
 
+    /**
+     * Every builder/provider a catalog entry claims must exist, and must claim it back.
+     *
+     * Self-consistency cannot catch a catalog that names a feature nobody implements; the
+     * kind-level parity lives in fleet (`provider-catalog.parity.spec.ts`, against the deployment
+     * enums) and `provider-schema.catalog.spec.ts` (against the registered providers). This one
+     * catches the cross-direction drift: `getCompatibleBuilders(provider)` and
+     * `getCompatibleProviders(builder)` are two reads of the same relation.
+     */
+    it('only names builders and providers that exist, and names them symmetrically', () => {
+        const providerIds = new Set(
+            providersCatalog.map((provider) => provider.id)
+        )
+        const builderIds = new Set(buildersCatalog.map((builder) => builder.id))
+
+        for (const provider of providersCatalog) {
+            for (const builderId of provider.supportedBuilders) {
+                expect(builderIds.has(builderId)).toBe(true)
+                const builder = buildersCatalog.find(
+                    (entry) => entry.id === builderId
+                )
+                // A provider that advertises a builder which does not list it would make the
+                // compatible-builders read disagree with the provider read.
+                expect(builder?.compatibleProviders).toContain(provider.id)
+            }
+        }
+
+        for (const builder of buildersCatalog) {
+            for (const providerId of builder.compatibleProviders) {
+                expect(providerIds.has(providerId)).toBe(true)
+                const provider = providersCatalog.find(
+                    (entry) => entry.id === providerId
+                )
+                expect(provider?.supportedBuilders).toContain(builder.id)
+            }
+        }
+    })
+
     it('validates known valid provider config', () => {
         const githubValidator = providerConfigValidators.github
         expect(githubValidator).toBeDefined()

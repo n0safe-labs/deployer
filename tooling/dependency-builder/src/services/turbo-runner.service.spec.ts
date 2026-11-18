@@ -383,21 +383,30 @@ describe('TurboRunner', () => {
     describe('linkOutputs publishes a resolvable tree', () => {
         it('puts package.json next to the published dist, so its exports map applies', () => {
             const root = repo({
-                'packages/infrastructure/logger': { name: '@n0safe-labs/logger' },
+                'packages/infrastructure/logger': {
+                    name: '@n0safe-labs/logger',
+                },
             })
             const out = join(root, 'out')
             const runner = new TurboRunner()
 
             runner.linkOutputs(
                 root,
-                [member('@n0safe-labs/logger', 'packages/infrastructure/logger')],
+                [
+                    member(
+                        '@n0safe-labs/logger',
+                        'packages/infrastructure/logger'
+                    ),
+                ],
                 out
             )
 
             // Without the manifest the published .mjs resolves nothing: the
             // exports map that maps subpaths onto files lives in this file.
             expect(
-                existsSync(join(out, 'packages/@n0safe-labs/logger/package.json'))
+                existsSync(
+                    join(out, 'packages/@n0safe-labs/logger/package.json')
+                )
             ).toBe(true)
             // The package's own dist is now a link into the volume. The volume
             // target starts empty — Turbo fills it — so assert the link, not
@@ -409,7 +418,9 @@ describe('TurboRunner', () => {
 
         it('links the package tree into the volume so bare imports resolve', () => {
             const root = repo({
-                'packages/infrastructure/logger': { name: '@n0safe-labs/logger' },
+                'packages/infrastructure/logger': {
+                    name: '@n0safe-labs/logger',
+                },
             })
             mkdirSync(
                 join(root, 'packages/infrastructure/logger/node_modules'),
@@ -422,13 +433,21 @@ describe('TurboRunner', () => {
 
             runner.linkOutputs(
                 root,
-                [member('@n0safe-labs/logger', 'packages/infrastructure/logger')],
+                [
+                    member(
+                        '@n0safe-labs/logger',
+                        'packages/infrastructure/logger'
+                    ),
+                ],
                 out
             )
 
             // A published file importing `rxjs` walks UP from its own directory;
             // this link is what makes that walk find the package's own tree.
-            const linked = join(out, 'packages/@n0safe-labs/logger/node_modules')
+            const linked = join(
+                out,
+                'packages/@n0safe-labs/logger/node_modules'
+            )
             expect(existsSync(linked)).toBe(true)
             expect(
                 readFileSync(
@@ -450,7 +469,12 @@ describe('TurboRunner', () => {
 
             runner.linkOutputs(
                 root,
-                [member('@n0safe-labs/config-typescript', 'tooling/typescript')],
+                [
+                    member(
+                        '@n0safe-labs/config-typescript',
+                        'tooling/typescript'
+                    ),
+                ],
                 out
             )
 
@@ -463,7 +487,9 @@ describe('TurboRunner', () => {
 
         it('keeps dist a symlink into the volume across runs', () => {
             const root = repo({
-                'packages/infrastructure/logger': { name: '@n0safe-labs/logger' },
+                'packages/infrastructure/logger': {
+                    name: '@n0safe-labs/logger',
+                },
             })
             const out = join(root, 'out')
             const runner = new TurboRunner()
@@ -489,7 +515,9 @@ describe('TurboRunner', () => {
     describe('adopting the image-built output', () => {
         it('copies a real dist into the volume instead of discarding it', () => {
             const root = repo({
-                'packages/infrastructure/logger': { name: '@n0safe-labs/logger' },
+                'packages/infrastructure/logger': {
+                    name: '@n0safe-labs/logger',
+                },
             })
             const out = join(root, 'out')
             const runner = new TurboRunner()
@@ -499,7 +527,12 @@ describe('TurboRunner', () => {
             // finished build and force the operator's first run to redo it.
             runner.linkOutputs(
                 root,
-                [member('@n0safe-labs/logger', 'packages/infrastructure/logger')],
+                [
+                    member(
+                        '@n0safe-labs/logger',
+                        'packages/infrastructure/logger'
+                    ),
+                ],
                 out
             )
 

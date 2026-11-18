@@ -25,9 +25,7 @@ function node(
 
 function edge(
     dependsOnServiceId: string,
-    target: Partial<
-        ReturnType<typeof readServiceDependencyTargetConfig>
-    > = {}
+    target: Partial<ReturnType<typeof readServiceDependencyTargetConfig>> = {}
 ): EnvDependencyEdge {
     return {
         dependsOnServiceId,
@@ -64,7 +62,10 @@ describe('env resolution: layer precedence (project < dependency < environment <
 
     it('keeps the highest layer per key and reports which layers applied', () => {
         const result = ok(
-            resolveEnvironmentGraph('svc-root', new Map([[root.serviceId, root]]))
+            resolveEnvironmentGraph(
+                'svc-root',
+                new Map([[root.serviceId, root]])
+            )
         )
         const values = Object.fromEntries(
             result.entries.map((entry) => [entry.key, entry.value])
@@ -131,7 +132,10 @@ describe('env resolution: masking and never-plaintext guarantees', () => {
             },
         })
         const result = ok(
-            resolveEnvironmentGraph('svc-root', new Map([[root.serviceId, root]]))
+            resolveEnvironmentGraph(
+                'svc-root',
+                new Map([[root.serviceId, root]])
+            )
         )
         const secret = result.entries.find(
             (entry) => entry.key === 'DATABASE_URL'
@@ -197,10 +201,11 @@ describe('env resolution: missing and required keys are reported, never defaulte
 
     it('reports absent required keys and empty values', () => {
         const result = ok(
-            resolveEnvironmentGraph('svc-root', new Map([[root.serviceId, root]]), [
-                'EMPTY_REQUIRED',
-                'ABSENT_REQUIRED',
-            ])
+            resolveEnvironmentGraph(
+                'svc-root',
+                new Map([[root.serviceId, root]]),
+                ['EMPTY_REQUIRED', 'ABSENT_REQUIRED']
+            )
         )
         expect(result.missing).toEqual(
             expect.arrayContaining([
@@ -247,9 +252,7 @@ describe('env resolution: dependency links (${{dep.<service>.<field>}})', () => 
         customDomains: ['api.example.com'],
         edges: [edge('svc-db', { mode: 'isolated' })],
         layers: {
-            service: [
-                { key: 'UPSTREAM', value: '${{dep.db.DATABASE_URL}}' },
-            ],
+            service: [{ key: 'UPSTREAM', value: '${{dep.db.DATABASE_URL}}' }],
         },
     })
     const web = node({
@@ -286,9 +289,7 @@ describe('env resolution: dependency links (${{dep.<service>.<field>}})', () => 
             ref: 'dep:api:internalUrl',
             masked: '••••••',
         })
-        expect(entries.API_BASE?.hash).toBe(
-            sha256('http://api:8080')
-        )
+        expect(entries.API_BASE?.hash).toBe(sha256('http://api:8080'))
         // The nested secret is referenced, never inlined.
         expect(entries.DB_VIA_API).toMatchObject({
             value: null,
@@ -466,7 +467,11 @@ describe('env resolution: dependency links (${{dep.<service>.<field>}})', () => 
         )
         expect(
             inherited.entries.find((entry) => entry.key === 'DATABASE_URL')
-        ).toMatchObject({ source: 'dependency', value: null, ref: 'env:db-row' })
+        ).toMatchObject({
+            source: 'dependency',
+            value: null,
+            ref: 'env:db-row',
+        })
 
         const explicit = ok(
             resolveEnvironmentGraph(
@@ -507,7 +512,11 @@ describe('env resolution: dependency links (${{dep.<service>.<field>}})', () => 
         )
         expect(
             resolved.entries.find((entry) => entry.key === 'DATABASE_URL')
-        ).toMatchObject({ source: 'dependency', value: null, ref: 'env:db-row' })
+        ).toMatchObject({
+            source: 'dependency',
+            value: null,
+            ref: 'env:db-row',
+        })
     })
 
     it('does not walk external targets, and a reference into one fails', () => {
@@ -613,7 +622,9 @@ describe('manifest projection (types imported from project-contracts, never copi
             port: 8080,
             edges: [edge('svc-db')],
             layers: {
-                environment: [{ key: 'TOKEN', value: 'secret', isSecret: true }],
+                environment: [
+                    { key: 'TOKEN', value: 'secret', isSecret: true },
+                ],
                 service: [
                     { key: 'PLAIN', value: 'plain' },
                     { key: 'DSN', value: '${{dep.db.DATABASE_URL}}' },

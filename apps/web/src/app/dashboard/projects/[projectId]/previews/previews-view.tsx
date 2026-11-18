@@ -42,13 +42,15 @@ import { ConfirmDialog } from '../../_components/ConfirmDialog'
 import { IdChip } from '../../_components/workload/CopyButton'
 import { InlineError } from '../../_components/workload/WorkloadStates'
 
-type ProjectPreview = {
+interface ProjectPreview {
     id: string
     subdomain: string
     fullDomain: string
     serviceName: string
     deploymentId: string
     deploymentStatus: string
+    provisioningStatus: 'provisioning' | 'ready' | 'failed'
+    provisioningError: string | null
     containerName: string | null
     containerImage: string | null
     pullRequestUrl: string | null
@@ -73,7 +75,7 @@ function imageLabel(image: string | null): string {
     if (!image) return 'no image'
     const [path] = image.split('@')
     const parts = (path ?? '').split('/')
-    return parts[parts.length - 1] || image
+    return parts[parts.length - 1] ?? image
 }
 
 export function DashboardProjectPreviewsView() {
@@ -84,8 +86,9 @@ export function DashboardProjectPreviewsView() {
     const { data, error, isLoading, refetch } = useProjectPreviews(projectId)
     const extend = useExtendPreview(projectId)
     const destroy = useDestroyPreview(projectId)
-    const [pendingDestroy, setPendingDestroy] =
-        useState<ProjectPreview | null>(null)
+    const [pendingDestroy, setPendingDestroy] = useState<ProjectPreview | null>(
+        null
+    )
 
     if (isLoading) {
         return (
@@ -162,9 +165,9 @@ export function DashboardProjectPreviewsView() {
                     <CardTitle>Preview environments</CardTitle>
                     <CardDescription>
                         Every PR/branch preview of this project, with its TTL,
-                        pull request, backing deployment and container.
-                        Previews are created by the provider webhook; creating
-                        one on demand is not exposed by the API yet.
+                        pull request, backing deployment and container. Previews
+                        are created by the provider webhook; creating one on
+                        demand is not exposed by the API yet.
                     </CardDescription>
                 </CardHeader>
                 <CardContent>
@@ -191,15 +194,15 @@ export function DashboardProjectPreviewsView() {
                             <TableBody>
                                 {previews.map((preview) => {
                                     const expired = preview.expiresAt
-                                        ? new Date(preview.expiresAt).getTime() <
-                                          now
+                                        ? new Date(
+                                              preview.expiresAt
+                                          ).getTime() < now
                                         : false
                                     const remaining = daysLeft(
                                         preview.expiresAt,
                                         now
                                     )
-                                    const live =
-                                        preview.isActive && !expired
+                                    const live = preview.isActive && !expired
                                     return (
                                         <TableRow key={preview.id}>
                                             <TableCell>
@@ -223,7 +226,23 @@ export function DashboardProjectPreviewsView() {
                                                 />
                                             </TableCell>
                                             <TableCell>
-                                                {live ? (
+                                                {preview.provisioningStatus ===
+                                                'failed' ? (
+                                                    <Badge
+                                                        variant="destructive"
+                                                        title={
+                                                            preview.provisioningError ??
+                                                            undefined
+                                                        }
+                                                    >
+                                                        Provisioning failed
+                                                    </Badge>
+                                                ) : preview.provisioningStatus ===
+                                                  'provisioning' ? (
+                                                    <Badge variant="secondary">
+                                                        Provisioning…
+                                                    </Badge>
+                                                ) : live ? (
                                                     <StatusBadge
                                                         status={
                                                             preview.deploymentStatus
@@ -301,11 +320,11 @@ export function DashboardProjectPreviewsView() {
                                                         disabled={
                                                             destroy.isPending
                                                         }
-                                                        onClick={() =>
+                                                        onClick={() => {
                                                             setPendingDestroy(
                                                                 preview
                                                             )
-                                                        }
+                                                        }}
                                                     >
                                                         <Trash2 className="size-3.5" />
                                                         Destroy
@@ -329,7 +348,9 @@ export function DashboardProjectPreviewsView() {
                     confirmLabel="Destroy preview"
                     pending={destroy.isPending}
                     onConfirm={() => void handleDestroy(pendingDestroy)}
-                    onClose={() => setPendingDestroy(null)}
+                    onClose={() => {
+                        setPendingDestroy(null)
+                    }}
                 />
             ) : null}
         </div>

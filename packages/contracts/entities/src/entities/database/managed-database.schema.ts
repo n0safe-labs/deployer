@@ -8,9 +8,7 @@ export const managedDatabaseEngineSchema = z.enum([
     'mongodb',
     'redis',
 ])
-export type ManagedDatabaseEngine = z.infer<
-    typeof managedDatabaseEngineSchema
->
+export type ManagedDatabaseEngine = z.infer<typeof managedDatabaseEngineSchema>
 
 export const MANAGED_DATABASE_ENGINES = Object.freeze([
     ...managedDatabaseEngineSchema.options,
@@ -60,9 +58,7 @@ export const managedDatabaseStatusSchema = z.enum([
     'failed',
     'removing',
 ])
-export type ManagedDatabaseStatus = z.infer<
-    typeof managedDatabaseStatusSchema
->
+export type ManagedDatabaseStatus = z.infer<typeof managedDatabaseStatusSchema>
 
 /**
  * What a caller sees. The password is NOT here: the connection string is a

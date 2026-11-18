@@ -43,12 +43,7 @@ export interface Confirmation {
 }
 
 export type NodeLifecycleAction =
-    | 'drain'
-    | 'activate'
-    | 'pause'
-    | 'promote'
-    | 'demote'
-    | 'remove'
+    'drain' | 'activate' | 'pause' | 'promote' | 'demote' | 'remove'
 
 /** The task fields the confirmation needs to name what moves. */
 export interface GuardTask {
@@ -192,7 +187,9 @@ export function lifecycleConfirmationFor(
             'This is the last manager: nothing could change the cluster afterwards.'
         )
     if (node.isMaster)
-        lines.push('It is the controlling master, so a new master will be elected.')
+        lines.push(
+            'It is the controlling master, so a new master will be elected.'
+        )
     return {
         title: `Demote ${name} to worker?`,
         consequence: lines.join(' '),

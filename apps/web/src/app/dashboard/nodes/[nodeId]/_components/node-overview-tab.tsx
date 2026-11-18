@@ -116,7 +116,10 @@ export function NodeOverviewTab({
                 </CardHeader>
                 <CardContent>
                     {allocations === undefined ? (
-                        <p role="status" className="text-muted-foreground text-sm">
+                        <p
+                            role="status"
+                            className="text-muted-foreground text-sm"
+                        >
                             Allocation data is unavailable — it has not loaded,
                             or the fleet read failed.{' '}
                             <Button

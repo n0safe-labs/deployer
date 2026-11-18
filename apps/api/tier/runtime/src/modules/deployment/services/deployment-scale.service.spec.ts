@@ -2,8 +2,13 @@ import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
 import { DockerEngine } from '@deployer/docker'
+import { RuntimeConfigurationAccessorService } from '@deployer/shared/core/modules/configuration/services/runtime-configuration-accessor.service'
 
-import { RuntimeConflict, RuntimeNotFound } from '../../../core/runtime.errors'
+import {
+    RuntimeConflict,
+    RuntimeInvalid,
+    RuntimeNotFound,
+} from '../../../core/runtime.errors'
 import { DeploymentRepositoryPort } from '../deployment.ports'
 
 import { DeploymentService } from './deployment.service'
@@ -21,11 +26,22 @@ const latest = {
 function setup(overrides?: {
     latest?: unknown
     scale?: ReturnType<typeof vi.fn>
+    /** Per-environment replica bounds the fake resolver reports. */
+    replicas?: { min: number; desired: number; max: number }
 }) {
     const assertServiceWriteAccess = vi.fn(() => Effect.void)
     const repository = {
         findLatestSuccessfulDeployment: vi.fn(() =>
-            Promise.resolve(overrides?.latest === undefined ? latest : overrides.latest)
+            Promise.resolve(
+                overrides?.latest === undefined ? latest : overrides.latest
+            )
+        ),
+        getRuntimeConfigurationSeed: vi.fn(() =>
+            Promise.resolve({
+                projectId: '22222222-2222-4222-8222-222222222222',
+                projectSettings: null,
+                service: { providerId: 'github' },
+            })
         ),
     }
     const scale = overrides?.scale ?? vi.fn(() => Effect.void)
@@ -34,10 +50,16 @@ function setup(overrides?: {
         swarmServices: {
             scale,
             inspect: vi.fn(() => Effect.succeed({ ID: 'svc-1' })),
-            listTasks: vi.fn(() =>
-                Effect.succeed([runningTask, runningTask])
-            ),
+            listTasks: vi.fn(() => Effect.succeed([runningTask, runningTask])),
         },
+    }
+    const bounds = overrides?.replicas ?? { min: 0, desired: 1, max: 10 }
+    const accessor = {
+        resolveForDeployment: vi.fn(() =>
+            Effect.succeed({
+                effective: { replicas: bounds },
+            })
+        ),
     }
 
     const run = (replicas = 2) =>
@@ -62,11 +84,15 @@ function setup(overrides?: {
                     DeploymentRepositoryPort,
                     repository as never
                 ),
+                Effect.provideService(
+                    RuntimeConfigurationAccessorService,
+                    accessor as never
+                ),
                 Effect.provideService(DockerEngine, docker as never)
             )
         )
 
-    return { run, scale, assertServiceWriteAccess }
+    return { run, scale, assertServiceWriteAccess, accessor }
 }
 
 describe('resolveSwarmServiceName', () => {
@@ -116,5 +142,27 @@ describe('DeploymentScaleService', () => {
         })
 
         await expect(run()).rejects.toBeInstanceOf(RuntimeConflict)
+    })
+
+    it('refuses a replica count outside the environment rules (DEPLOY-060)', async () => {
+        const { run, scale, accessor } = setup({
+            latest: { ...latest, environment: 'production' },
+            replicas: { min: 1, desired: 1, max: 3 },
+        })
+
+        await expect(run(9)).rejects.toBeInstanceOf(RuntimeInvalid)
+        expect(accessor.resolveForDeployment).toHaveBeenCalledOnce()
+        expect(scale).not.toHaveBeenCalled()
+    })
+
+    it('scales within the environment rules (DEPLOY-060)', async () => {
+        const { run, scale } = setup({
+            latest: { ...latest, environment: 'production' },
+            replicas: { min: 1, desired: 1, max: 3 },
+        })
+
+        await run(3)
+
+        expect(scale).toHaveBeenCalledWith('deployer-p-s', 3)
     })
 })

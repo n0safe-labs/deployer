@@ -18,10 +18,7 @@ export {
     SwarmJoinConfigService,
     SwarmParticipationDefaultsService,
 } from './config'
-export type {
-    SwarmJoinConfig,
-    SwarmParticipationDefaults,
-} from './config'
+export type { SwarmJoinConfig, SwarmParticipationDefaults } from './config'
 export type { SwarmBootstrapPorts } from './bootstrap/swarm-bootstrap'
 export type { SwarmJoinGrantPorts } from './join/swarm-join-grant'
 export type { SwarmParticipationPorts } from './participation/swarm-participation'
@@ -60,9 +57,6 @@ export type {
     SwarmPlacementPlan,
 } from './placement/node-placement'
 
-export {
-    SwarmLifecycle,
-    SwarmLifecycleLive,
-} from './bootstrap/swarm-lifecycle'
+export { SwarmLifecycle, SwarmLifecycleLive } from './bootstrap/swarm-lifecycle'
 export type { SwarmLifecycleShape } from './bootstrap/swarm-lifecycle'
 export { isQuorumIntact } from './cluster/quorum'

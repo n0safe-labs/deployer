@@ -90,9 +90,9 @@ describe('GithubAppsStore', () => {
         it('selects the secret of the app named by the target-id header', async () => {
             const { run } = fakeDb([[{ secret: 'app-secret' }]])
 
-            expect(
-                await run(GithubAppsStore.live.getWebhookSecret('42'))
-            ).toBe('app-secret')
+            expect(await run(GithubAppsStore.live.getWebhookSecret('42'))).toBe(
+                'app-secret'
+            )
         })
 
         it('falls back to the single active app when the header is absent', async () => {
@@ -126,16 +126,14 @@ describe('GithubAppsStore', () => {
                 )
             ).toBeNull()
             expect(
-                await fakeDb([
-                    [],
-                    [{ value: JSON.stringify({}) }],
-                ]).run(GithubAppsStore.live.getWebhookSecret())
+                await fakeDb([[], [{ value: JSON.stringify({}) }]]).run(
+                    GithubAppsStore.live.getWebhookSecret()
+                )
             ).toBeNull()
             expect(
-                await fakeDb([
-                    [],
-                    [{ value: '{not json' }],
-                ]).run(GithubAppsStore.live.getWebhookSecret())
+                await fakeDb([[], [{ value: '{not json' }]]).run(
+                    GithubAppsStore.live.getWebhookSecret()
+                )
             ).toBeNull()
         })
 
@@ -148,7 +146,7 @@ describe('GithubAppsStore', () => {
         })
     })
 
-    describe('findServiceBySourceUrl', () => {
+    describe('findServicesBySourceUrl', () => {
         const serviceRow = (id: string, sourceUrl: string | null) => ({
             id,
             providerConfig: sourceUrl === null ? null : { sourceUrl },
@@ -164,14 +162,32 @@ describe('GithubAppsStore', () => {
 
             expect(
                 await run(
-                    GithubAppsStore.live.findServiceBySourceUrl(
+                    GithubAppsStore.live.findServicesBySourceUrl(
                         'https://github.com/org/repo/'
                     )
                 )
-            ).toMatchObject({ id: 'svc-b' })
+            ).toMatchObject([{ id: 'svc-b' }])
         })
 
-        it('is null when no service is linked to the repository', async () => {
+        it('returns EVERY service linked to one repository (a monorepo)', async () => {
+            const { run } = fakeDb([
+                [
+                    serviceRow('svc-a', 'https://github.com/org/repo'),
+                    serviceRow('svc-b', 'https://github.com/org/repo/'),
+                    serviceRow('svc-c', 'https://github.com/other/repo'),
+                ],
+            ])
+
+            const found = await run(
+                GithubAppsStore.live.findServicesBySourceUrl(
+                    'https://github.com/org/repo'
+                )
+            )
+
+            expect(found.map((row) => row.id)).toEqual(['svc-a', 'svc-b'])
+        })
+
+        it('is empty when no service is linked to the repository', async () => {
             const { run } = fakeDb([
                 [
                     serviceRow('svc-a', null),
@@ -181,11 +197,11 @@ describe('GithubAppsStore', () => {
 
             expect(
                 await run(
-                    GithubAppsStore.live.findServiceBySourceUrl(
+                    GithubAppsStore.live.findServicesBySourceUrl(
                         'https://github.com/org/repo'
                     )
                 )
-            ).toBeNull()
+            ).toEqual([])
         })
     })
 

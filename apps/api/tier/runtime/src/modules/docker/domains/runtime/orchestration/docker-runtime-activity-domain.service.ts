@@ -24,8 +24,8 @@ export class DockerRuntimeActivityDomainService {
     }
 
     streamActivities(input: DockerRuntimeActivityStreamInput = {}) {
-        const sourceFilter = input?.source
-        const actionFilter = input?.action
+        const sourceFilter = input.source
+        const actionFilter = input.action
         // Push the source/action filter down to the runtime stream so we
         // don't pay the cost of every event on the wire. We still apply a
         // client-side filter as a safety net (the stream filter is

@@ -38,12 +38,15 @@ describe('OrchestratorService', () => {
         expect(run(orchestrator.gate('bff')).allowed).toBe(false)
     })
 
-    it('releases the BFF only in running, and withdraws setup there', () => {
+    it('releases the BFF with the services at ready, and withdraws setup there', () => {
         const { orchestrator } = make('setup_done')
         run(orchestrator.boot())
         run(orchestrator.advance('ready', 'services up'))
         expect(run(orchestrator.gate('health')).allowed).toBe(true)
-        expect(run(orchestrator.gate('bff')).allowed).toBe(false)
+        // The BFF runs the schema migrations every service waits for, so it is
+        // released with the services, not after them (packages/orchestrator/gate.ts).
+        expect(run(orchestrator.gate('bff')).allowed).toBe(true)
+        expect(run(orchestrator.gate('setup')).allowed).toBe(false)
 
         run(orchestrator.advance('running', 'bff up'))
         expect(run(orchestrator.gate('bff')).allowed).toBe(true)
@@ -62,22 +65,24 @@ describe('OrchestratorService', () => {
         const { orchestrator, file } = make('setup_done')
         run(orchestrator.boot())
         run(orchestrator.advance('ready'))
-        expect(run(new OrchestratorService.live(file, 'swarm').status()).phase).toBe(
-            'ready'
-        )
+        expect(
+            run(new OrchestratorService.live(file, 'swarm').status()).phase
+        ).toBe('ready')
     })
 
     it('boots in compose mode ready: compose already started the infra', () => {
         const dir = mkdtempSync(join(tmpdir(), 'orchestrator-'))
         const file = join(dir, 'state.json')
-        run(new OrchestratorService.live(file, 'compose').handover('setup_done'))
+        run(
+            new OrchestratorService.live(file, 'compose').handover('setup_done')
+        )
         const orchestrator = new OrchestratorService.live(file, 'compose')
         expect(run(orchestrator.boot())).toMatchObject({
             mode: 'compose',
             phase: 'ready',
         })
         expect(run(orchestrator.gate('health')).allowed).toBe(true)
-        expect(run(orchestrator.gate('bff')).allowed).toBe(false)
+        expect(run(orchestrator.gate('bff')).allowed).toBe(true)
     })
 
     it('keeps a configured swarm node in launching', () => {
@@ -108,7 +113,7 @@ describe('OrchestratorService', () => {
         setupState = 'setup_done'
         expect(run(orchestrator.reconcile()).phase).toBe('ready')
         expect(run(orchestrator.gate('health')).allowed).toBe(true)
-        expect(run(orchestrator.gate('bff')).allowed).toBe(false)
+        expect(run(orchestrator.gate('bff')).allowed).toBe(true)
     })
 
     it('never reopens the wizard when the phase file is lost', () => {

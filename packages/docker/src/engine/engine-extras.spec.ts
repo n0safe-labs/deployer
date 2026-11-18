@@ -10,6 +10,7 @@ import {
 } from '../errors/errors'
 
 import { makeDockerEngine } from './docker-engine'
+import { imageDigestFromReference, imageDigestOf } from './images/images'
 
 async function run<A, E>(effect: Effect.Effect<A, E>): Promise<A> {
     const exit = await Effect.runPromiseExit(effect)
@@ -300,14 +301,16 @@ describe('engine.swarmServices registry auth', () => {
         // adapter inspects the new service by name — the summary the runtime
         // converges on must come from the engine.
         const createService = vi.fn().mockResolvedValue({ id: 'new-id' })
-        const inspect = vi.fn().mockResolvedValue({ ID: 'new-id', Version: { Index: 1 } })
+        const inspect = vi
+            .fn()
+            .mockResolvedValue({ ID: 'new-id', Version: { Index: 1 } })
         const engine = makeDockerEngine({
             createService,
             getService: () => ({ inspect }),
         } as never)
 
         const summary = await run(
-            engine.swarmServices.create({ Name: 'svc' } as never, auth)
+            engine.swarmServices.create({ Name: 'svc' }, auth)
         )
 
         expect(createService).toHaveBeenCalledWith(auth, { Name: 'svc' })
@@ -345,5 +348,32 @@ describe('engine.images.prune', () => {
             reclaimedBytes: 2048,
             deleted: ['app:old', 'sha256:dead'],
         })
+    })
+})
+
+describe('image digest helpers (DEPLOY-005)', () => {
+    it('pins a pushed/pulled image on its repo digest, else on its local id', () => {
+        const digest = `sha256:${'d'.repeat(64)}`
+        expect(
+            imageDigestOf({
+                Id: `sha256:${'e'.repeat(64)}`,
+                RepoDigests: [`ghcr.io/acme/app@${digest}`],
+            })
+        ).toBe(digest)
+        expect(
+            imageDigestOf({ Id: `sha256:${'e'.repeat(64)}`, RepoDigests: [] })
+        ).toBe(`sha256:${'e'.repeat(64)}`)
+    })
+
+    it('reads a digest from a pinned reference and refuses a mutable tag', () => {
+        const digest = `sha256:${'f'.repeat(64)}`
+        expect(imageDigestFromReference(`ghcr.io/acme/app@${digest}`)).toBe(
+            digest
+        )
+        expect(imageDigestFromReference(digest)).toBe(digest)
+        expect(imageDigestFromReference('ghcr.io/acme/app:latest')).toBeNull()
+        expect(
+            imageDigestFromReference('ghcr.io/acme/app@sha256:nothex')
+        ).toBeNull()
     })
 })

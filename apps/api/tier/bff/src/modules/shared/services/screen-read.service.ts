@@ -1,5 +1,10 @@
 import { Context, Effect } from 'effect'
 
+import type { DeploymentListInput } from '@deployer/runtime-contracts/modules/deployment/list'
+import type { UserListInput } from '@deployer/identity-contracts/modules/user/list'
+import type { ProjectListInput } from '@deployer/project-contracts'
+import type { ServiceListInput } from '@deployer/project-contracts/modules/service/list'
+
 import {
     IdentityReadsPort,
     ProjectReadsPort,
@@ -61,7 +66,9 @@ export function optional<A, E, R>(
  * read the same four things. The ARGUMENT SHAPES are why this is central: the query
  * builder expects `{ query: { limit, offset, filter, sortBy } }` with filters shaped
  * `{ field: { operator, value } }`. That is easy to get subtly wrong in a way that
- * still compiles and silently returns UNFILTERED rows, so it is written once here.
+ * still compiles and silently returns UNFILTERED rows, so the client call is written
+ * once here. The SCREEN's filter language is NOT translated here: each screen module
+ * does that before calling, so this reader stays reusable.
  *
  * ── WHY THE READS ARE `Effect`s, NOT PROMISES ───────────────────────────────
  * The callers are `.effect()` procedures, and a Promise-returning read would force
@@ -77,26 +84,17 @@ export function optional<A, E, R>(
  * separate type is one more place for the two to drift.
  */
 class ScreenReadServiceImpl {
-    /** Projects, paginated. `meta` carries `total` and `hasMore`. */
-    listProjects(input: { limit: number; offset: number; search?: string }) {
+    /**
+     * Projects, paginated.
+     *
+     * A READ, not a translation: the CALLER (a screen module) decides what the
+     * browser may filter and hands the already-translated service query here.
+     * That keeps the screen's filter language out of the shared read path.
+     */
+    listProjects(query: ProjectListInput) {
         return Effect.gen(function* () {
             const projects = yield* ProjectReadsPort
-            return yield* projects.effect.project.list({
-                query: {
-                    limit: input.limit,
-                    offset: input.offset,
-                    ...(input.search === undefined
-                        ? {}
-                        : {
-                              filter: {
-                                  name: {
-                                      operator: 'ilike' as const,
-                                      value: input.search,
-                                  },
-                              },
-                          }),
-                },
-            })
+            return yield* projects.effect.project.list({ query })
         })
     }
 
@@ -107,6 +105,19 @@ class ScreenReadServiceImpl {
             return yield* projects.effect.project.findById({
                 params: { id: projectId },
             })
+        })
+    }
+
+    /**
+     * Services, paginated and filtered by the caller's translated query.
+     *
+     * Like `listProjects`, this is a READ: the screen module owns the filter
+     * language and hands an already-translated `ServiceListInput` here.
+     */
+    listServices(query: ServiceListInput) {
+        return Effect.gen(function* () {
+            const projects = yield* ProjectReadsPort
+            return yield* projects.effect.service.crud.list({ query })
         })
     }
 
@@ -139,30 +150,16 @@ class ScreenReadServiceImpl {
         })
     }
 
-    /** Deployments of a project or a service, newest first. */
-    listDeployments(
-        filter: { projectId?: string; serviceId?: string },
-        limit: number
-    ) {
+    /**
+     * Deployments, filtered and paged by the caller's translated query.
+     *
+     * Same contract as the runtime service; the screen module owns the mapping
+     * from its own filter language.
+     */
+    listDeployments(query: DeploymentListInput) {
         return Effect.gen(function* () {
             const runtime = yield* RuntimeReadsPort
-            const field =
-                filter.projectId !== undefined ? 'projectId' : 'serviceId'
-            const value = filter.projectId ?? filter.serviceId
-
-            return yield* runtime.effect.deployment.list({
-                query: {
-                    limit,
-                    offset: 0,
-                    ...(value === undefined
-                        ? {}
-                        : {
-                              filter: {
-                                  [field]: { operator: 'eq' as const, value },
-                              },
-                          }),
-                },
-            })
+            return yield* runtime.effect.deployment.list({ query })
         })
     }
 
@@ -183,6 +180,14 @@ class ScreenReadServiceImpl {
             return yield* projects.effect.domain.listServiceDomains({
                 params: { serviceId },
             })
+        })
+    }
+
+    /** Users, filtered and paged by the caller's translated query. */
+    listUsers(query: UserListInput) {
+        return Effect.gen(function* () {
+            const identity = yield* IdentityReadsPort
+            return yield* identity.effect.user.list({ query })
         })
     }
 

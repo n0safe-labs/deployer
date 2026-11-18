@@ -2,6 +2,7 @@ import { Controller } from '@nestjs/common'
 import { Implement } from '@orpc/nest'
 
 import { userContract } from '@deployer/identity-contracts'
+import type { UserListInput } from '@deployer/identity-contracts/modules/user/list'
 import {
     accessPublic,
     accessRequired,
@@ -12,8 +13,6 @@ import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares
 
 import { Session, User } from '../access/user.resource'
 import { UserService } from '../services/user.service'
-
-import { readFilter, readSortField } from './user.filters'
 
 import type { UserPatch } from '../domain/user.types'
 
@@ -37,13 +36,7 @@ export class UserController {
                 const limit = input.query.limit
                 const offset = input.query.offset
 
-                const page = yield* users.list({
-                    limit,
-                    offset,
-                    sortField: readSortField(input.query.sortBy),
-                    sortDirection: input.query.sortDirection ?? 'desc',
-                    filter: readFilter(input.query.filter),
-                })
+                const page = yield* users.list(input.query)
 
                 return {
                     data: page.data,
@@ -275,15 +268,10 @@ export class UserController {
             .effect(function* ({ input }) {
                 const users = yield* UserService
 
-                const query: unknown = input.query
-                const filter =
-                    typeof query === 'object' &&
-                    query !== null &&
-                    'filter' in query
-                        ? (query as { filter?: unknown }).filter
-                        : undefined
-
-                const count = yield* users.count(readFilter(filter))
+                const query = input.query as {
+                    filter?: NonNullable<UserListInput['filter']>
+                }
+                const count = yield* users.count(query.filter ?? {})
                 return { count }
             })
     }

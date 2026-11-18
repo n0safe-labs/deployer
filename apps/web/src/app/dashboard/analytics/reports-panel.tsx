@@ -23,15 +23,9 @@ import {
     SelectValue,
 } from '@n0safe-labs/ui/components/shadcn/select'
 
-import {
-    useDownloadReport,
-    useGenerateReport,
-} from '@/domains/analytics/hooks'
+import { useDownloadReport, useGenerateReport } from '@/domains/analytics/hooks'
 import { getApiUrl } from '@/lib/api-url'
-import {
-    getErrorMessage,
-    isDefinedORPCError,
-} from '@/lib/orpc/typed-errors'
+import { getErrorMessage, isDefinedORPCError } from '@/lib/orpc/typed-errors'
 
 import { RelativeTime } from '../_components/relative-time'
 
@@ -114,8 +108,12 @@ export function DeploymentReportsPanel({
 
     // Defaults are set after mount: this app must not read the clock during render.
     useEffect(() => {
-        setStart(isoDay(-7))
-        setEnd(isoDay(0))
+        // Deferred one microtask: two synchronous setState calls in the mount
+        // effect cascade a render (react-hooks/set-state-in-effect).
+        queueMicrotask(() => {
+            setStart(isoDay(-7))
+            setEnd(isoDay(0))
+        })
     }, [])
 
     const create = async () => {

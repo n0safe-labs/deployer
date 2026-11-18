@@ -1,17 +1,23 @@
 import { and, eq, isNull } from 'drizzle-orm'
-import { Context, type Effect } from 'effect'
+import { Context, Effect } from 'effect'
 
-import type { DbError, DbShape } from '@deployer/effect-infra'
+import type { DbError } from '@deployer/effect-infra'
 import {
     deploymentRunResources,
     deploymentRuns,
 } from '@deployer/nest-schema/global/runtime/deployment-run'
 import type { GlobalDatabase } from '@deployer/shared/core/modules/database/services/global-database.service'
 
+import {
+    RuntimeDatabasePort,
+    RuntimeDb,
+} from '../../../core/database/runtime-db'
+
 type RunRow = typeof deploymentRuns.$inferSelect
 type ResourceRow = typeof deploymentRunResources.$inferSelect
 
-export type DeploymentRunStatus = 'running' | 'succeeded' | 'failed' | 'torn_down'
+export type DeploymentRunStatus =
+    'running' | 'succeeded' | 'failed' | 'torn_down'
 
 export type DeploymentRun = {
     readonly id: string
@@ -72,6 +78,10 @@ const toResource = (row: ResourceRow): DeploymentRunResource => ({
  * impossible for two previews to be routed to one owned resource, and `claimResource` reports the
  * loser as `null` instead of throwing.
  */
+/** The database tags a method yields when it runs. */
+export type DeploymentRunRepositoryRequirements =
+    RuntimeDb | RuntimeDatabasePort
+
 export type DeploymentRunRepositoryShape = {
     readonly createRun: (input: {
         /** The caller may pin the id: a run's resource names embed it, before the row exists. */
@@ -81,7 +91,11 @@ export type DeploymentRunRepositoryShape = {
         readonly environment: string
         readonly plan: Record<string, unknown>
         readonly actor: Record<string, unknown> | null
-    }) => Effect.Effect<DeploymentRun, DbError>
+    }) => Effect.Effect<
+        DeploymentRun,
+        DbError,
+        DeploymentRunRepositoryRequirements
+    >
     /** Null when another live run already owns `resourceId` (the database refused the claim). */
     readonly claimResource: (input: {
         readonly runId: string
@@ -90,17 +104,33 @@ export type DeploymentRunRepositoryShape = {
         readonly owned: boolean
         readonly resourceId: string | null
         readonly deploymentId: string | null
-    }) => Effect.Effect<DeploymentRunResource | null, DbError>
+    }) => Effect.Effect<
+        DeploymentRunResource | null,
+        DbError,
+        DeploymentRunRepositoryRequirements
+    >
     readonly listResources: (
         runId: string
-    ) => Effect.Effect<DeploymentRunResource[], DbError>
+    ) => Effect.Effect<
+        DeploymentRunResource[],
+        DbError,
+        DeploymentRunRepositoryRequirements
+    >
     /** Releases every owned resource still held by the run; returns the rows it released. */
     readonly releaseOwnedResources: (
         runId: string
-    ) => Effect.Effect<DeploymentRunResource[], DbError>
+    ) => Effect.Effect<
+        DeploymentRunResource[],
+        DbError,
+        DeploymentRunRepositoryRequirements
+    >
     readonly findRun: (
         runId: string
-    ) => Effect.Effect<DeploymentRun | null, DbError>
+    ) => Effect.Effect<
+        DeploymentRun | null,
+        DbError,
+        DeploymentRunRepositoryRequirements
+    >
     readonly updateRun: (
         runId: string,
         patch: {
@@ -108,17 +138,27 @@ export type DeploymentRunRepositoryShape = {
             readonly error?: string | null
             readonly plan?: Record<string, unknown>
         }
-    ) => Effect.Effect<DeploymentRun | null, DbError>
+    ) => Effect.Effect<
+        DeploymentRun | null,
+        DbError,
+        DeploymentRunRepositoryRequirements
+    >
 }
 
 export class DeploymentRunRepositoryImpl implements DeploymentRunRepositoryShape {
-    constructor(private readonly database: DbShape<GlobalDatabase>) {}
+    private use<A>(
+        run: (db: GlobalDatabase) => Promise<A>
+    ): Effect.Effect<A, DbError, DeploymentRunRepositoryRequirements> {
+        return Effect.gen(function* () {
+            const database = yield* RuntimeDb
+            return yield* database.use(run)
+        })
+    }
 
     createRun(
         input: Parameters<DeploymentRunRepositoryShape['createRun']>[0]
     ): ReturnType<DeploymentRunRepositoryShape['createRun']> {
-        const { use } = this.database
-        return use(async (db) => {
+        return this.use(async (db) => {
             const [row] = await db
                 .insert(deploymentRuns)
                 .values({
@@ -130,7 +170,8 @@ export class DeploymentRunRepositoryImpl implements DeploymentRunRepositoryShape
                     actor: input.actor,
                 })
                 .returning()
-            if (row === undefined) throw new Error('deployment run wrote no row')
+            if (row === undefined)
+                throw new Error('deployment run wrote no row')
             return toRun(row)
         })
     }
@@ -138,8 +179,7 @@ export class DeploymentRunRepositoryImpl implements DeploymentRunRepositoryShape
     claimResource(
         input: Parameters<DeploymentRunRepositoryShape['claimResource']>[0]
     ): ReturnType<DeploymentRunRepositoryShape['claimResource']> {
-        const { use } = this.database
-        return use(async (db) => {
+        return this.use(async (db) => {
             const rows = await db
                 .insert(deploymentRunResources)
                 .values({
@@ -162,8 +202,7 @@ export class DeploymentRunRepositoryImpl implements DeploymentRunRepositoryShape
     listResources(
         runId: string
     ): ReturnType<DeploymentRunRepositoryShape['listResources']> {
-        const { use } = this.database
-        return use(async (db) => {
+        return this.use(async (db) => {
             const rows = await db
                 .select()
                 .from(deploymentRunResources)
@@ -175,8 +214,7 @@ export class DeploymentRunRepositoryImpl implements DeploymentRunRepositoryShape
     releaseOwnedResources(
         runId: string
     ): ReturnType<DeploymentRunRepositoryShape['releaseOwnedResources']> {
-        const { use } = this.database
-        return use(async (db) => {
+        return this.use(async (db) => {
             const now = new Date()
             const rows = await db
                 .update(deploymentRunResources)
@@ -196,8 +234,7 @@ export class DeploymentRunRepositoryImpl implements DeploymentRunRepositoryShape
     findRun(
         runId: string
     ): ReturnType<DeploymentRunRepositoryShape['findRun']> {
-        const { use } = this.database
-        return use(async (db) => {
+        return this.use(async (db) => {
             const [row] = await db
                 .select()
                 .from(deploymentRuns)
@@ -211,8 +248,7 @@ export class DeploymentRunRepositoryImpl implements DeploymentRunRepositoryShape
         runId: string,
         patch: Parameters<DeploymentRunRepositoryShape['updateRun']>[1]
     ): ReturnType<DeploymentRunRepositoryShape['updateRun']> {
-        const { use } = this.database
-        return use(async (db) => {
+        return this.use(async (db) => {
             const [row] = await db
                 .update(deploymentRuns)
                 .set({

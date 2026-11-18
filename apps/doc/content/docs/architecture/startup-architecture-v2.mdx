@@ -10,14 +10,15 @@ order: 12
 />
 
 <DocCallout title="Migrated" tone="info">
-    The samples below have been migrated to the current primitives: a service is an Effect
-    tag (`Context.Service`) whose `static live` is its implementation class, a controller
-    handler is `procedure(contract).effect(...)` from `@deployer/nest-effect`, and shared
-    code lives under `apps/api/shared`. The sub-app trigger chain itself never shipped in
-    this shape — today `apps/api/shared/src/server/bootstrap.ts` boots one Nest graph per
-    app in a fixed order (see [How Startup Works Now](#how-startup-works-now)). The
-    ordering reasoning is kept because it is why that order is what it is. Service form:
-    [Services and `.live`](/docs/effect/services); handler form:
+    The samples below have been migrated to the current primitives: a service is
+    an Effect tag (`Context.Service`) whose `static live` is its implementation
+    class, a controller handler is `procedure(contract).effect(...)` from
+    `@deployer/nest-effect`, and shared code lives under `apps/api/shared`. The
+    sub-app trigger chain itself never shipped in this shape — today
+    `apps/api/shared/src/server/bootstrap.ts` boots one Nest graph per app in a
+    fixed order (see [How Startup Works Now](#how-startup-works-now)). The
+    ordering reasoning is kept because it is why that order is what it is.
+    Service form: [Services and `.live`](/docs/effect/services); handler form:
     [Effect Procedures](/docs/effect/procedures).
 </DocCallout>
 
@@ -34,7 +35,7 @@ see:
 - [Onboarding & lifecycle](../deployment/onboarding-and-lifecycle.mdx) — the two-app handover
 - [API-centric deployment architecture](../deployment/api-centric-deployment-architecture.mdx)
 - `docs/setup-app-refactor-plan.md` — the refactor that replaced it
-</DocCallout>
+      </DocCallout>
 
 # Startup Architecture v2 — Sub-App Trigger Chain
 
@@ -1423,23 +1424,23 @@ Paths are normalized to today's layout (`apps/api/shared`); the sub-app tree was
 here but never shipped. What exists today is the result: `bootstrapApiServer` plus the
 per-app `PreflightModule`, not a sub-app runner.
 
-| File                                                                    | Purpose                                                |
-| ----------------------------------------------------------------------- | ------------------------------------------------------ |
-| `apps/api/shared/src/core/modules/triggers/trigger.ts`                  | `Trigger&lt;T&gt;` class                               |
-| `apps/api/shared/src/core/modules/triggers/trigger-registry.ts`         | `TriggerRegistry` with all trigger instances           |
-| `apps/api/shared/src/core/modules/triggers/triggers.module.ts`          | NestJS module providing `TriggerRegistry`              |
-| `apps/api/shared/src/core/modules/sub-app-runner/sub-app.interface.ts`  | `SubApp&lt;T&gt;`, `SubAppContext&lt;T&gt;` interfaces |
-| `apps/api/shared/src/core/modules/sub-app-runner/sub-app-context.module.ts` | `SubAppContextModule.forRoot()`                    |
-| `apps/api/shared/src/core/modules/sub-app-runner/tokens.ts`             | `SUB_APP_CONTEXT` token                                |
-| `apps/api/shared/src/core/modules/sub-app-orchestrator/sub-app-orchestrator.service.ts` | `SubAppOrchestrator`                   |
-| `apps/api/shared/src/sub-apps/registry.ts`                              | `ALL_SUB_APPS` list                                    |
-| `apps/api/shared/src/sub-apps/config/*.ts`                              | Config sub-app                                         |
-| `apps/api/shared/src/sub-apps/database/*.ts`                            | Database sub-app                                       |
-| `apps/api/shared/src/sub-apps/auth/*.ts`                                | Auth sub-app                                           |
-| `apps/api/shared/src/sub-apps/mesh/*.ts`                                | Mesh sub-app                                           |
-| `apps/api/shared/src/sub-apps/events/*.ts`                              | Events sub-app                                         |
-| `apps/api/shared/src/sub-apps/docker/*.ts`                              | Docker sub-app                                         |
-| `apps/api/shared/src/sub-apps/setup-wizard/*.ts`                        | Setup wizard sub-app                                   |
+| File                                                                                    | Purpose                                                |
+| --------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| `apps/api/shared/src/core/modules/triggers/trigger.ts`                                  | `Trigger&lt;T&gt;` class                               |
+| `apps/api/shared/src/core/modules/triggers/trigger-registry.ts`                         | `TriggerRegistry` with all trigger instances           |
+| `apps/api/shared/src/core/modules/triggers/triggers.module.ts`                          | NestJS module providing `TriggerRegistry`              |
+| `apps/api/shared/src/core/modules/sub-app-runner/sub-app.interface.ts`                  | `SubApp&lt;T&gt;`, `SubAppContext&lt;T&gt;` interfaces |
+| `apps/api/shared/src/core/modules/sub-app-runner/sub-app-context.module.ts`             | `SubAppContextModule.forRoot()`                        |
+| `apps/api/shared/src/core/modules/sub-app-runner/tokens.ts`                             | `SUB_APP_CONTEXT` token                                |
+| `apps/api/shared/src/core/modules/sub-app-orchestrator/sub-app-orchestrator.service.ts` | `SubAppOrchestrator`                                   |
+| `apps/api/shared/src/sub-apps/registry.ts`                                              | `ALL_SUB_APPS` list                                    |
+| `apps/api/shared/src/sub-apps/config/*.ts`                                              | Config sub-app                                         |
+| `apps/api/shared/src/sub-apps/database/*.ts`                                            | Database sub-app                                       |
+| `apps/api/shared/src/sub-apps/auth/*.ts`                                                | Auth sub-app                                           |
+| `apps/api/shared/src/sub-apps/mesh/*.ts`                                                | Mesh sub-app                                           |
+| `apps/api/shared/src/sub-apps/events/*.ts`                                              | Events sub-app                                         |
+| `apps/api/shared/src/sub-apps/docker/*.ts`                                              | Docker sub-app                                         |
+| `apps/api/shared/src/sub-apps/setup-wizard/*.ts`                                        | Setup wizard sub-app                                   |
 
 ---
 

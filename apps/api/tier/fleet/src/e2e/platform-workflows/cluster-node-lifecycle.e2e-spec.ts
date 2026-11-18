@@ -155,9 +155,9 @@ describe('cluster node lifecycle e2e', () => {
                 .set('cookie', admin.cookie)
                 .expect(200)
             const roster = response.body as NodeRow[]
-            expect(
-                roster.some((node) => node.availability !== 'active')
-            ).toBe(true)
+            expect(roster.some((node) => node.availability !== 'active')).toBe(
+                true
+            )
 
             const master = await context.http
                 .get('/cluster/master')

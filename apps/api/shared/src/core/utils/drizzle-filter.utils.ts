@@ -8,28 +8,25 @@
  * ```typescript
  * return listBuilder(input.filter)
  *     .filter({
- *         // Classic style — destructure operator/value manually
- *         email: ({ operator, value }) => {
- *             switch (operator) {
- *                 case "eq":   return eq(user.email, value);
- *                 case "like": return like(user.email, `%${value}%`);
- *             }
- *         },
- *         // Modern style — use `entry.common` helpers (value is bound from context)
- *         name: (entry) => {
- *             switch (entry.operator) {
- *                 case "eq":    return entry.common.eq(user.name);
- *                 case "like":  return entry.common.like(user.name);
- *                 case "ilike": return entry.common.ilike(user.name);
- *             }
- *         },
+ *         // Common case: the contract's operator is applied generically.
+ *         email: user.email,
+ *         // Custom predicate: a relation, a JSON path, a computed expression.
+ *         memberId: ({ value }) =>
+ *             or(
+ *                 eq(project.ownerId, value),
+ *                 exists(db.select(...).from(collaborators)...),
+ *             ),
  *     })
  *     .order(input.sortBy, input.sortDirection, {
  *         name: user.name, email: user.email, createdAt: user.createdAt,
  *     }, user.createdAt)
  *     .pagination({ limit: input.limit, offset: input.offset })
- *     .execute(db, user);
+ *     .execute(db, user)
  * ```
+ *
+ * Every field of the input filter must appear in the map; adding a filter to
+ * the contract breaks the query until it is mapped. A resolver that does not
+ * implement the advertised operator throws instead of dropping the condition.
  */
 import {
     and,
@@ -45,6 +42,13 @@ import {
     gte,
     lt,
     lte,
+    inArray,
+    notInArray,
+    isNull,
+    isNotNull,
+    arrayContains,
+    exists,
+    notExists,
     type AnyColumn,
     type SQL,
     type InferSelectModel,
@@ -52,6 +56,8 @@ import {
 
 import { AppError, BadRequestError } from '@n0safe-labs/errors'
 import { isRecord } from '@n0safe-labs/type-guards'
+
+import type { FilterOperator } from '@deployer/orpc-utils'
 
 import type { GlobalDatabase as Database } from '../modules/database/services/global-database.service'
 import type { PgTable } from 'drizzle-orm/pg-core'
@@ -133,14 +139,130 @@ export function createCommonOperators(value: unknown): CommonOperators {
 }
 
 /**
- * Per-field resolver map. Each key maps to a function that receives
- * the fully-typed { operator, value } discriminated union entry for that field,
- * enriched with a `common` helper object for concise column-only calls.
+ * Apply one contract operator to a column — the ONE implementation every
+ * filter target shares.
+ *
+ * Exhaustive over `FilterOperator`: a new operator cannot be added to the
+ * contract without being implemented here.
+ */
+export function applyFilterOperator(
+    column: AnyColumn,
+    operator: FilterOperator,
+    value: unknown
+): SQL {
+    switch (operator) {
+        case 'eq':
+            return eq(column, value)
+        case 'ne':
+            return ne(column, value)
+        case 'like':
+            return like(column, `%${String(value)}%`)
+        case 'ilike':
+            return ilike(column, `%${String(value)}%`)
+        case 'startsWith':
+            return like(column, `${String(value)}%`)
+        case 'endsWith':
+            return like(column, `%${String(value)}`)
+        case 'gt':
+            return gt(column, value)
+        case 'gte':
+            return gte(column, value)
+        case 'lt':
+            return lt(column, value)
+        case 'lte':
+            return lte(column, value)
+        case 'in':
+            return inArray(column, value as readonly unknown[] as never[])
+        case 'notIn':
+            return notInArray(column, value as readonly unknown[] as never[])
+        case 'between': {
+            const [from, to] = value as [unknown, unknown]
+            const condition = and(gte(column, from), lte(column, to))
+            if (!condition) {
+                throw new AppError(
+                    '[IllogicalState] gte+lte always produce SQL',
+                    'INTERNAL_ERROR'
+                )
+            }
+            return condition
+        }
+        case 'isNull':
+            return value ? isNull(column) : isNotNull(column)
+        case 'isNotNull':
+            return value ? isNotNull(column) : isNull(column)
+        case 'contains':
+            return arrayContains(column, value as never)
+        default: {
+            const unknownOperator: never = operator
+            throw new AppError(
+                `Unsupported filter operator: ${String(unknownOperator)}`,
+                'INTERNAL_ERROR'
+            )
+        }
+    }
+}
+
+/**
+ * A correlated EXISTS over another table — a subquery without raw SQL.
+ *
+ * Use it as a custom filter target when the contract field lives on a relation:
+ *
+ * ```ts
+ * memberId: ({ value }) =>
+ *     or(
+ *         eq(projects.ownerId, value),
+ *         existsIn(db, projectCollaborators, and(
+ *             eq(projectCollaborators.projectId, projects.id),
+ *             eq(projectCollaborators.userId, value),
+ *         )),
+ *     )
+ * ```
+ *
+ * The `where` clause receives the outer query's columns, so it stays correlated.
+ */
+export function existsIn(
+    db: Database,
+    table: PgTable,
+    where: SQL | undefined
+): SQL | undefined {
+    return where === undefined
+        ? undefined
+        : exists(db.select().from(table).where(where))
+}
+
+/** The inverse of `existsIn`. */
+export function notExistsIn(
+    db: Database,
+    table: PgTable,
+    where: SQL | undefined
+): SQL | undefined {
+    return where === undefined
+        ? undefined
+        : notExists(db.select().from(table).where(where))
+}
+
+/** The `{ operator, value }` entry for one field, enriched with bound helpers. */
+export type FilterEntry<TEntry> = TEntry & { common: CommonOperators }
+
+/**
+ * A filter field is either a column — the common case, where the contract's own
+ * operator is applied generically — or a custom predicate (relation, JSON path,
+ * computed expression).
+ */
+export type FilterTarget<TEntry> =
+    AnyColumn | ((entry: FilterEntry<TEntry>) => SQL | undefined)
+
+/**
+ * Per-field resolver map.
+ *
+ * Every non-logical field of the contract's filter is REQUIRED: adding a field
+ * to the contract is a compile error until the query maps it to a column or a
+ * resolver, so a contract field can no longer be accepted and silently ignored.
  */
 export type FilterResolvers<TFilter> = {
-    [K in Exclude<keyof TFilter, '_and' | '_or'>]?: (
-        entry: NonNullable<TFilter[K]> & { common: CommonOperators }
-    ) => SQL | undefined
+    [K in Exclude<keyof TFilter, '_and' | '_or'>]-?: FilterTarget<
+        NonNullable<TFilter[K]>
+    >
 }
 
 // ---------------------------------------------------------------------------
@@ -158,17 +280,36 @@ function resolveFilter<TFilter extends Record<string, unknown>>(
 
     const resolverEntries = Object.entries(resolvers) as [
         string,
-        (entry: never) => SQL | undefined,
+        FilterTarget<never>,
     ][]
     const filterRecord: Record<string, unknown> = isRecord(filter) ? filter : {}
-    for (const [key, resolver] of resolverEntries) {
+    for (const [key, target] of resolverEntries) {
         const entry = filterRecord[key]
         if (entry != null) {
-            const entryValue = Reflect.get(entry, 'value')
+            const entryValue = Reflect.get(entry, 'value') as unknown
             const enriched = Object.assign({}, entry, {
                 common: createCommonOperators(entryValue),
             })
-            parts.push(resolver(enriched as never))
+            const resolved =
+                typeof target === 'function'
+                    ? target(enriched as never)
+                    : applyFilterOperator(
+                          target,
+                          (entry as { operator: FilterOperator }).operator,
+                          entryValue
+                      )
+            if (resolved === undefined) {
+                // A resolver that does not implement the operator the contract
+                // advertised would otherwise drop the condition and widen the
+                // result silently.
+                throw new AppError(
+                    `Filter field "${key}" does not implement operator "${String(
+                        (entry as { operator?: unknown }).operator
+                    )}"`,
+                    'INTERNAL_ERROR'
+                )
+            }
+            parts.push(resolved)
         }
     }
 
@@ -203,6 +344,18 @@ function resolveFilter<TFilter extends Record<string, unknown>>(
     return and(...defined)
 }
 
+/**
+ * Resolve a contract filter to a WHERE clause, using the same targets
+ * `listBuilder.filter()` would use. For `count`-only reads that do not need a
+ * page of rows.
+ */
+export function buildFilterCondition<TFilter extends Record<string, unknown>>(
+    filter: TFilter | undefined | null,
+    resolvers: FilterResolvers<TFilter>
+): SQL | undefined {
+    return resolveFilter(filter, resolvers)
+}
+
 function resolveSort<TField extends string>(
     sortBy: TField | undefined,
     sortDirection: 'asc' | 'desc' | undefined,
@@ -219,15 +372,6 @@ function resolveSort<TField extends string>(
     }
     return dirFn(columns[sortBy])
 }
-
-/**
- * Type-safe bypass for Drizzle's `from()` conditional type.
- *
- * `TableLikeHasEmptySelection<PgTable>` is always `false`
- * (it only checks `Subquery`), but TypeScript cannot evaluate
- * the conditional with a generic `TTable extends PgTable`.
- */
-type FromParam = Parameters<ReturnType<Database['select']>['from']>[0]
 
 type DynamicCapableQuery = {
     $dynamic?: () => DynamicCapableQuery

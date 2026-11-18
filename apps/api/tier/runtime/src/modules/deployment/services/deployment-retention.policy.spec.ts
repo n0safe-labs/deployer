@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+    DEFAULT_LOG_RETENTION_DAYS,
+    logRetentionCutoff,
     retentionLimit,
     selectDeploymentsToPrune,
     type RetentionCandidate,
@@ -24,7 +26,9 @@ describe('retentionLimit', () => {
     })
 
     it('is 0 when autoCleanup is off', () => {
-        expect(retentionLimit({ autoCleanup: false, maxSuccessfulDeployments: 3 })).toBe(0)
+        expect(
+            retentionLimit({ autoCleanup: false, maxSuccessfulDeployments: 3 })
+        ).toBe(0)
     })
 
     it('floors and never goes below zero', () => {
@@ -49,9 +53,9 @@ describe('selectDeploymentsToPrune', () => {
             run('1', 'success', 1),
         ]
 
-        expect(selectDeploymentsToPrune(candidates, 3).map((row) => row.id)).toEqual(
-            ['3', '2', '1']
-        )
+        expect(
+            selectDeploymentsToPrune(candidates, 3).map((row) => row.id)
+        ).toEqual(['3', '2', '1'])
     })
 
     it('leaves exactly N records after six successes (done-when)', () => {
@@ -79,12 +83,38 @@ describe('selectDeploymentsToPrune', () => {
             run('1', 'success', 1),
         ]
 
-        expect(selectDeploymentsToPrune(candidates, 1).map((row) => row.id)).toEqual(
-            ['2', '1']
-        )
+        expect(
+            selectDeploymentsToPrune(candidates, 1).map((row) => row.id)
+        ).toEqual(['2', '1'])
     })
 
     it('is a no-op for a zero limit', () => {
-        expect(selectDeploymentsToPrune([run('1', 'success', 1)], 0)).toEqual([])
+        expect(selectDeploymentsToPrune([run('1', 'success', 1)], 0)).toEqual(
+            []
+        )
+    })
+})
+
+describe('log retention cutoff (DEPLOY-055)', () => {
+    const now = new Date(Date.UTC(2026, 5, 1))
+
+    it('uses the project autoCleanupDays', () => {
+        expect(logRetentionCutoff({ autoCleanupDays: 7 }, now)).toEqual(
+            new Date(Date.UTC(2026, 5, 1) - 7 * 24 * 60 * 60 * 1000)
+        )
+    })
+
+    it('falls back to the default for an unset or unusable value', () => {
+        const expected = new Date(
+            now.getTime() - DEFAULT_LOG_RETENTION_DAYS * 24 * 60 * 60 * 1000
+        )
+
+        expect(logRetentionCutoff(null, now)).toEqual(expected)
+        expect(logRetentionCutoff({ autoCleanupDays: 0 }, now)).toEqual(
+            expected
+        )
+        expect(logRetentionCutoff({ autoCleanupDays: 'soon' }, now)).toEqual(
+            expected
+        )
     })
 })

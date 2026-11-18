@@ -10,9 +10,7 @@ import type { CapabilitySet } from '@deployer/auth/authz'
  * this tag too. Same plugin model as `ScopeResolver` (design §4), one axis over.
  */
 export type SubjectCapabilitiesShape = {
-    readonly capabilities: (
-        actorId: string
-    ) => Effect.Effect<CapabilitySet, never, never>
+    readonly capabilities: (actorId: string) => Effect.Effect<CapabilitySet>
 }
 
 export class SubjectCapabilities extends Context.Service<

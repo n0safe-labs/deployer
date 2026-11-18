@@ -150,3 +150,21 @@ Validation status:
 - Full app contract metadata scan reports `duplicates=0` across method/path pairs.
 - `@deployer/contracts-entities` type-check passes.
 - Focused API tests for impacted modules pass (`docker`, `organization`, `deployment`).
+
+## Per-service deploy hooks (`DEPLOY-081`)
+
+### Added: 2026-11-18
+
+Two procedures, one on each side of the trigger seam:
+
+- `service.deployHook` (`svc-project`) — `status` (GET), `create` (POST, also rotates)
+  and `revoke` (DELETE) on `/services/{serviceId}/deploy-hook`. `create` answers the raw
+  token exactly once; `status` answers whether one is configured plus its display prefix.
+  Only the token's SHA-256 is stored (`services.deploy_hook_token_hash`).
+- `deployment.deployHook` (`svc-runtime`) — `POST /deployments/hooks/{serviceId}?token=…`
+  (also `X-Deploy-Hook-Token`). The handler verifies the token in constant time, is
+  rate-limited per service and per client, then dispatches through the trigger registry
+  (`deploy-hook` source) as the system actor. `?tag=…` is recorded with the deployment.
+
+Both are declared on the same path for different methods, so the method/path pair stays
+unique; a wrong and a revoked token answer identically (403).

@@ -1,6 +1,6 @@
 import * as crypto from 'node:crypto'
 
-import { and, eq, ilike, asc, isNull, inArray } from 'drizzle-orm'
+import { and, eq, ilike, asc, inArray } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import { isRecord } from '@n0safe-labs/type-guards'
@@ -27,17 +27,10 @@ import {
     defaultServiceDependencyTargetConfig,
     readServiceDependencyTargetConfig,
 } from '@deployer/project-contracts/modules/service/dependencies/shared'
-import {
-    serviceListSpec,
-    type ServiceListInput,
-} from '@deployer/project-contracts/modules/service/list'
+import type { ServiceListInput } from '@deployer/project-contracts/modules/service/list'
 import type { GlobalDatabase } from '@deployer/shared/core/modules/database/global/global-database.service'
 import { TraefikConfigBuilder } from '@deployer/shared/core/modules/traefik/config-builder/builders/index'
-import {
-    createListQuery,
-    type SpecFilterTargets,
-    type SpecSortColumns,
-} from '@deployer/shared/core/utils/drizzle-list-query'
+import { listBuilder } from '@deployer/shared/core/utils/drizzle-filter.utils'
 
 import { ProjectConflict } from '@/modules/project/domain/project.errors'
 import { attempt } from '@/modules/project/project-effects'
@@ -88,6 +81,12 @@ function toDto(row: ServiceRow) {
         : null
     return {
         ...row,
+        // DEPLOY-081: the deploy-hook HASH never enters the read model — it is always
+        // null here, whatever the row holds. The contract wouldn't return it either
+        // (its schema has no field for it), but a service row is copied into events,
+        // `effectiveConfig` and logs; withholding it at the DTO is the guarantee that
+        // holds regardless of the caller.
+        deployHookTokenHash: null,
         // PROJ-021: the ONLY read seam for a service row. Secrets leave masked,
         // and the key list says which entries are masked; every internal
         // consumer that needs values reads the table directly (svc-runtime).
@@ -426,40 +425,21 @@ export class ServiceStoreImpl {
         return Effect.gen(function* () {
             const { db } = yield* DatabasePort
             return yield* attempt(async () => {
-                const filter = input.filter ?? {}
                 const sort = input.sortBy ?? 'createdAt'
                 const direction = input.sortDirection ?? 'desc'
                 const limit = input.limit
                 const offset = input.offset
 
-                const result = await listBuilder(filter)
+                // Column targets: the contract's advertised operators are
+                // applied generically (`eq`/`in` for projectId, `eq`/`isNull`
+                // for parentId), so no per-field switch can drift from it.
+                const result = await listBuilder(input.filter)
                     .filter({
-                        projectId: ({ operator, value }) => {
-                            if (operator === 'in')
-                                return inArray(services.projectId, value)
-                            return eq(services.projectId, value)
-                        },
-                        name: ({ operator, value }) => {
-                            switch (operator) {
-                                case 'eq':
-                                    return eq(services.name, value)
-                                case 'like':
-                                    return ilike(services.name, `%${value}%`)
-                                case 'ilike':
-                                    return ilike(services.name, `%${value}%`)
-                            }
-                        },
-                        type: ({ value }) => {
-                            return eq(services.type, value)
-                        },
-                        parentId: ({ operator, value }) => {
-                            switch (operator) {
-                                case 'eq':
-                                    return eq(services.parentId, value)
-                                case 'isNull':
-                                    return isNull(services.parentId)
-                            }
-                        },
+                        projectId: services.projectId,
+                        name: services.name,
+                        type: services.type,
+                        isActive: services.isActive,
+                        parentId: services.parentId,
                     })
                     .order(
                         sort,
@@ -996,6 +976,84 @@ export class ServiceStoreImpl {
                 })
             )
             return row ? toDto(row) : null
+        })
+    }
+
+    // -------------------------
+    // Deploy hook (DEPLOY-081)
+    // -------------------------
+
+    /**
+     * Store a freshly generated hook: its hash plus the display prefix. Rotating is
+     * the same write, so an old token stops matching the instant this commits.
+     */
+    setDeployHook(serviceId: string, tokenHash: string, tokenPrefix: string) {
+        return Effect.gen(function* () {
+            const { db } = yield* DatabasePort
+            return yield* attempt(async () => {
+                const [row] = await db
+                    .update(services)
+                    .set({
+                        deployHookTokenHash: tokenHash,
+                        deployHookTokenPrefix: tokenPrefix,
+                        deployHookRotatedAt: new Date(),
+                        updatedAt: new Date(),
+                    })
+                    .where(eq(services.id, serviceId))
+                    .returning({
+                        deployHookTokenPrefix: services.deployHookTokenPrefix,
+                        deployHookRotatedAt: services.deployHookRotatedAt,
+                    })
+                return row ?? null
+            })
+        })
+    }
+
+    /**
+     * The stored hook state, read OUTSIDE the DTO (which deliberately withholds the
+     * hash): `enabled` is "a hash is stored", the only place that question is answered.
+     * The hash never leaves this method's caller.
+     */
+    findDeployHook(serviceId: string) {
+        return Effect.gen(function* () {
+            const { db } = yield* DatabasePort
+            return yield* attempt(async () => {
+                const [row] = await db
+                    .select({
+                        tokenHash: services.deployHookTokenHash,
+                        tokenPrefix: services.deployHookTokenPrefix,
+                        rotatedAt: services.deployHookRotatedAt,
+                    })
+                    .from(services)
+                    .where(eq(services.id, serviceId))
+                    .limit(1)
+                if (!row) return null
+                return {
+                    enabled: row.tokenHash !== null,
+                    prefix: row.tokenPrefix ?? null,
+                    rotatedAt: row.rotatedAt ?? null,
+                }
+            })
+        })
+    }
+
+    /** Revoke: with no hash stored, every token for this service fails verification. */
+    clearDeployHook(serviceId: string) {
+        return Effect.gen(function* () {
+            const { db } = yield* DatabasePort
+            return yield* attempt(async () => {
+                const [row] = await db
+                    .update(services)
+                    .set({
+                        deployHookTokenHash: null,
+                        deployHookTokenPrefix: null,
+                        deployHookRotatedAt: null,
+                        updatedAt: new Date(),
+                    })
+                    .where(eq(services.id, serviceId))
+                    .returning({ id: services.id })
+                return row !== undefined
+            })
         })
     }
 

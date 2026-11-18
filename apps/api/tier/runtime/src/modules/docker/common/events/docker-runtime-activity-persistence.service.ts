@@ -16,8 +16,7 @@ import { DockerRuntimeActivities } from '../../repositories/runtime/docker-runti
  * event with "Service not found".
  */
 type ActivityRequirements =
-    | DockerRuntimeActivities
-    | DockerRuntimeActivitiesRequirements
+    DockerRuntimeActivities | DockerRuntimeActivitiesRequirements
 
 import type { DockerRuntimeActivitiesRequirements } from '../../repositories/runtime/docker-runtime-activities'
 import type { DockerRuntimeEventsStreamShape } from './docker-runtime-events-stream.service'
@@ -80,11 +79,7 @@ class DockerRuntimeActivityPersistenceImpl implements DockerRuntimeActivityPersi
         private readonly host: EffectHostShape
     ) {}
 
-    onModuleInit(): Effect.Effect<
-        void,
-        never,
-        ActivityRequirements
-    > {
+    onModuleInit(): Effect.Effect<void, never, ActivityRequirements> {
         return Effect.sync(() => {
             if (this.stop !== null) return
             // `EffectHost.fork` is the capability for exactly this: a long-lived program that

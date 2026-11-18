@@ -20,6 +20,11 @@ import type { DbError } from '@deployer/effect-infra'
 import type { ServiceLifecycleShape } from '@deployer/nest-effect'
 
 import { RuntimeNotFound } from '../../../core/runtime.errors'
+import {
+    maskDeadLetterForRead,
+    maskQueueJobForRead,
+    referencedQueueJobPayload,
+} from '../services/environment-references'
 
 import type { DeploymentQueueEventService } from './deployment-queue-event.service'
 import type {
@@ -37,6 +42,20 @@ type QueueListOutput = {
 const SWEEP_INTERVAL = '15 seconds'
 /** How many claimable jobs one sweep announces. */
 const SWEEP_BATCH = 100
+/**
+ * DEPLOY-022: how long a finished job row is kept. The deployment row and its release manifest are the durable
+ * history; the queue row is only needed while an operator might inspect/replay it.
+ */
+const DEFAULT_QUEUE_JOB_RETENTION_MS = 7 * 24 * 60 * 60 * 1000
+/** Finished rows removed per sweep, so the delete never holds a long lock. */
+const PRUNE_BATCH = 500
+
+function resolveQueueJobRetentionMs(): number {
+    const parsed = Number(process.env.DEPLOYMENT_QUEUE_JOB_RETENTION_MS)
+    return Number.isFinite(parsed) && parsed > 0
+        ? parsed
+        : DEFAULT_QUEUE_JOB_RETENTION_MS
+}
 
 /**
  * The deployment queue's lifecycle, over the durable `deployment_queue_jobs` table.
@@ -175,7 +194,7 @@ export class DeploymentQueueLifecycleImpl implements DeploymentQueueLifecycleSha
                 {
                     ...this.eventFields(job),
                     claimedCount: 1,
-                    job,
+                    job: maskQueueJobForRead(job),
                     timestamp: job.updatedAt,
                 }
             )
@@ -235,7 +254,7 @@ export class DeploymentQueueLifecycleImpl implements DeploymentQueueLifecycleSha
                         ...this.eventFields(job),
                         error: 'Execution lease expired — worker lost; job released for re-execution',
                         movedToDeadLetter: false,
-                        job,
+                        job: maskQueueJobForRead(job),
                         deadLetterJob: null,
                         timestamp: job.updatedAt,
                     }
@@ -259,6 +278,20 @@ export class DeploymentQueueLifecycleImpl implements DeploymentQueueLifecycleSha
                 if (new Date(job.availableAt).getTime() <= now)
                     PubSub.publishUnsafe(job)(this.queuedChannel)
             }
+            // DEPLOY-022: terminal rows are pruned on a cadence. After the announce pass, so a prune failure
+            // can only lose its own tick, never a claimable job's announcement.
+            yield* this.queue
+                .pruneTerminal(
+                    new Date(now - resolveQueueJobRetentionMs()),
+                    PRUNE_BATCH
+                )
+                .pipe(
+                    Effect.catchCause((cause) =>
+                        Effect.logWarning(
+                            `Queue prune failed: ${Cause.pretty(cause)}`
+                        )
+                    )
+                )
         }).pipe(
             Effect.catchCause((cause) =>
                 Effect.logWarning(`Queue sweep failed: ${Cause.pretty(cause)}`)
@@ -306,7 +339,16 @@ export class DeploymentQueueLifecycleImpl implements DeploymentQueueLifecycleSha
         input: DeploymentQueueEnqueueInput
     ): ReturnType<DeploymentQueueLifecycleShape['enqueueQueueJob']> {
         return Effect.gen({ self: this }, function* () {
-            const { job, deduplicated } = yield* this.queue.enqueue(input)
+            // DEPLOY-023: the payload holds references, never values — this is the seam every
+            // enqueue path (trigger, cascade wave, retry, rollback, operator) goes through.
+            const stored: DeploymentQueueEnqueueInput = {
+                ...input,
+                payload: referencedQueueJobPayload(input.payload),
+                ...(input.metadata === undefined
+                    ? {}
+                    : { metadata: referencedQueueJobPayload(input.metadata) }),
+            }
+            const { job, deduplicated } = yield* this.queue.enqueue(stored)
             if (deduplicated) return { enqueued: true, deduplicated: true, job }
 
             PubSub.publishUnsafe(job)(this.queuedChannel)
@@ -316,7 +358,7 @@ export class DeploymentQueueLifecycleImpl implements DeploymentQueueLifecycleSha
                 {
                     ...this.eventFields(job),
                     deduplicated: false,
-                    job,
+                    job: maskQueueJobForRead(job),
                     timestamp: job.updatedAt,
                 }
             )
@@ -396,7 +438,11 @@ export class DeploymentQueueLifecycleImpl implements DeploymentQueueLifecycleSha
             this.events.emit(
                 'jobCompleted',
                 { queue: 'deployment' },
-                { ...this.eventFields(job), job, timestamp: job.updatedAt }
+                {
+                    ...this.eventFields(job),
+                    job: maskQueueJobForRead(job),
+                    timestamp: job.updatedAt,
+                }
             )
             return { updated: true as const, job }
         })
@@ -418,8 +464,11 @@ export class DeploymentQueueLifecycleImpl implements DeploymentQueueLifecycleSha
                     ...this.eventFields(job),
                     error: input.error,
                     movedToDeadLetter,
-                    job,
-                    deadLetterJob,
+                    job: maskQueueJobForRead(job),
+                    deadLetterJob:
+                        deadLetterJob === null
+                            ? null
+                            : maskDeadLetterForRead(deadLetterJob),
                     timestamp: job.updatedAt,
                 }
             )
@@ -491,10 +540,11 @@ export class DeploymentQueueLifecycleImpl implements DeploymentQueueLifecycleSha
                 })
             }
 
-            const payload =
+            const payload = referencedQueueJobPayload(
                 input.replayMode === 'patched_payload'
                     ? { ...item.payload, ...(input.payloadPatch ?? {}) }
                     : item.payload
+            )
             const replayed = yield* this.queue.replayDeadLetter(item.id, {
                 payload,
                 availableAt: input.scheduledAt,

@@ -126,8 +126,7 @@ export const guardGithubWebhook = Effect.fn('githubWebhookAuth')(function* (
     const eventType = input.headers?.['x-github-event'] ?? ''
     const deliveryId = input.headers?.['x-github-delivery'] ?? ''
     const signature = input.headers?.['x-hub-signature-256']
-    const targetAppId =
-        input.headers?.['x-github-hook-installation-target-id']
+    const targetAppId = input.headers?.['x-github-hook-installation-target-id']
 
     // Verify the GitHub challenge (HMAC-SHA256 over the RAW body) with the
     // official Octokit SDK. FAIL CLOSED: when no webhook secret is available

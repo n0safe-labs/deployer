@@ -3,10 +3,8 @@ import type {
     DockerImageLayerEfficiency,
     DockerImageScannerResult,
     DockerImageSecurityScanEvent,
-    DockerImageSecurityScanSummary,
     DockerVulnerabilityEntry,
 } from '@deployer/contracts-entities'
-import type { ScannerType } from '@deployer/docker'
 
 export const VULNERABILITY_SCAN_TIMEOUT_MS = 120_000
 export const VULNERABILITY_LOG_POLL_INTERVAL_MS = 500

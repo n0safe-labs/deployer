@@ -24,7 +24,7 @@ await identityService.user.getById({ ... });
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
 | `BaseClient`            | Copies a contract's **leaf** procedures onto the instance as bound, non-enumerable methods, keyed by their path in the router. |
 | `ServiceClientRegistry` | Caches one client per service, and sets auth headers **per request** via a fetch hook rather than per client.                  |
-| `callService`           | One attempt: a deadline (`ServiceTimeout`), a typed unreachable failure, and a retry policy that only replays safe calls.       |
+| `callService`           | One attempt: a deadline (`ServiceTimeout`), a typed unreachable failure, and a retry policy that only replays safe calls.      |
 
 ## Rules
 

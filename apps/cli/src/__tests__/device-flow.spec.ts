@@ -24,13 +24,15 @@ describe('loginWithDeviceFlow', () => {
             const url = urlOf(input)
             calls.push(url)
             if (url.endsWith('/device/code')) {
-                return Promise.resolve(jsonResponse({
-                    device_code: 'dev-1',
-                    user_code: 'ABCD',
-                    verification_uri: 'https://api/device',
-                    expires_in: 600,
-                    interval: 1,
-                }))
+                return Promise.resolve(
+                    jsonResponse({
+                        device_code: 'dev-1',
+                        user_code: 'ABCD',
+                        verification_uri: 'https://api/device',
+                        expires_in: 600,
+                        interval: 1,
+                    })
+                )
             }
             tokenPolls += 1
             if (tokenPolls === 1) {
@@ -58,9 +60,9 @@ describe('loginWithDeviceFlow', () => {
         })
 
         expect(prompts).toEqual(['ABCD'])
-        expect(calls.filter((url) => url.endsWith('/device/token'))).toHaveLength(
-            2
-        )
+        expect(
+            calls.filter((url) => url.endsWith('/device/token'))
+        ).toHaveLength(2)
         expect(credentials.token).toBe('tok')
         expect(credentials.cookie).toBe('better-auth.session=sess-1')
     })
@@ -77,7 +79,9 @@ describe('loginWithDeviceFlow', () => {
                           interval: 1,
                       })
                   )
-                : Promise.resolve(jsonResponse({ error: 'access_denied' }))) as typeof fetch
+                : Promise.resolve(
+                      jsonResponse({ error: 'access_denied' })
+                  )) as typeof fetch
 
         await expect(
             loginWithDeviceFlow({
@@ -93,10 +97,7 @@ describe('request', () => {
     it('sends the stored credentials and surfaces the API message', async () => {
         const seen: { url: string; headers: Headers }[] = []
         const originalFetch = globalThis.fetch
-        globalThis.fetch = ((
-            input: RequestInfo | URL,
-            init?: RequestInit
-        ) =>
+        globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) =>
             Promise.resolve(
                 new Response(JSON.stringify({ message: 'not allowed' }), {
                     status: 403,

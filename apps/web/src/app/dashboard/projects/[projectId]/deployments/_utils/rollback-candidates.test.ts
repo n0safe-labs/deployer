@@ -19,9 +19,9 @@ describe('rollbackCandidatesFor', () => {
             row('e', 'other', 'success', '2026-01-05T00:00:00Z'),
         ]
 
-        expect(rollbackCandidatesFor(deployments, 'd').map((x) => x.id)).toEqual(
-            ['c', 'a']
-        )
+        expect(
+            rollbackCandidatesFor(deployments, 'd').map((x) => x.id)
+        ).toEqual(['c', 'a'])
     })
 
     it('never crosses the clicked row, a later run, a failure or a missing row', () => {

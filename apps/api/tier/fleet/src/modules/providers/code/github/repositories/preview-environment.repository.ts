@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, lt } from 'drizzle-orm'
+import { and, desc, eq, inArray, isNull, lt, or } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import { previewEnvironments } from '@deployer/nest-schema/global/fleet/deployment'
@@ -19,6 +19,9 @@ import type { PreviewDependencyEdge } from '@/modules/previews/preview-run-plan'
 /** Fallback only: the project's `autoCleanupDays` wins when it is set (PROJ-071). */
 const DEFAULT_PREVIEW_TTL_HOURS = 7 * 24
 
+/** DEPLOY-107: how a preview's own provisioning ended (the deployment is a separate status). */
+export type PreviewProvisioningStatus = 'provisioning' | 'ready' | 'failed'
+
 /** One row of the project previews read model (WEB-048 / PROJ-073). */
 export type ProjectPreviewRow = {
     id: string
@@ -34,6 +37,10 @@ export type ProjectPreviewRow = {
     pullRequestUrl: string | null
     /** Runtime state of the deployment behind the preview (resource chip). */
     deploymentStatus: string
+    /** Provisioning state of the preview itself: DNS + route + row. */
+    provisioningStatus: PreviewProvisioningStatus
+    /** Why provisioning failed, when it did. */
+    provisioningError: string | null
     containerName: string | null
     containerImage: string | null
     createdAt: Date
@@ -61,6 +68,28 @@ function runIdOf(metadata: unknown): string | null {
     if (metadata === null || typeof metadata !== 'object') return null
     const value = Reflect.get(metadata, 'runId')
     return typeof value === 'string' ? value : null
+}
+
+/**
+ * DEPLOY-107: the provisioning state stored in the row's metadata. Rows written
+ * before this existed were provisioned best effort, so an absent status reads
+ * as `ready` instead of inventing a failure.
+ */
+function provisioningOf(metadata: unknown): {
+    status: PreviewProvisioningStatus
+    error: string | null
+} {
+    const record =
+        metadata !== null && typeof metadata === 'object'
+            ? (metadata as Record<string, unknown>)
+            : {}
+    const status = record['provisioningStatus']
+    const error = record['provisioningError']
+    return {
+        status:
+            status === 'provisioning' || status === 'failed' ? status : 'ready',
+        error: typeof error === 'string' ? error : null,
+    }
 }
 
 /** One stored edge, narrowed from JSONB so a legacy/partial `target_config` cannot reach the planner. */
@@ -184,6 +213,46 @@ export class PreviewEnvironmentStoreImpl {
         })
     }
 
+    /**
+     * DEPLOY-107: settle a preview row's provisioning state. The webhook answers
+     * before the queued job runs, so this is how its outcome becomes visible.
+     * Merges the metadata: the branch, PR link and run id stay.
+     */
+    markProvisioningStatus(
+        subdomain: string,
+        status: PreviewProvisioningStatus,
+        error?: string
+    ) {
+        return Effect.gen(function* () {
+            const database = yield* FleetDb
+            return yield* database.use(async (db) => {
+                const [row] = await db
+                    .select({
+                        id: previewEnvironments.id,
+                        metadata: previewEnvironments.metadata,
+                    })
+                    .from(previewEnvironments)
+                    .where(eq(previewEnvironments.subdomain, subdomain))
+                    .limit(1)
+                if (row === undefined) return null
+                const metadata: PreviewMetadata = {
+                    ...(row.metadata ?? {}),
+                    provisioningStatus: status,
+                }
+                if (error === undefined) {
+                    delete metadata.provisioningError
+                } else {
+                    metadata.provisioningError = error
+                }
+                await db
+                    .update(previewEnvironments)
+                    .set({ metadata, updatedAt: new Date() })
+                    .where(eq(previewEnvironments.id, row.id))
+                return row.id
+            })
+        })
+    }
+
     /** Mark one preview inactive (destroy). Idempotent. */
     deactivateById(previewId: string) {
         return Effect.gen(function* () {
@@ -231,6 +300,44 @@ export class PreviewEnvironmentStoreImpl {
                         and(
                             eq(previewEnvironments.isActive, true),
                             lt(previewEnvironments.expiresAt, now)
+                        )
+                    )
+            )
+        })
+    }
+
+    /**
+     * DEPLOY-104: active rows nothing serves any more — their deployment failed
+     * or was cancelled, or the row never got an expiry (so the TTL sweep, which
+     * only looks at `expiresAt`, can never see it). Asks for no `now`: unlike
+     * expiry, orphanhood is not a point in time.
+     */
+    findOrphaned() {
+        return Effect.gen(function* () {
+            const database = yield* FleetDb
+            return yield* database.use(async (db) =>
+                db
+                    .select({
+                        id: previewEnvironments.id,
+                        serviceId: deployments.serviceId,
+                        subdomain: previewEnvironments.subdomain,
+                        fullDomain: previewEnvironments.fullDomain,
+                    })
+                    .from(previewEnvironments)
+                    .innerJoin(
+                        deployments,
+                        eq(deployments.id, previewEnvironments.deploymentId)
+                    )
+                    .where(
+                        and(
+                            eq(previewEnvironments.isActive, true),
+                            or(
+                                inArray(deployments.status, [
+                                    'failed',
+                                    'cancelled',
+                                ]),
+                                isNull(previewEnvironments.expiresAt)
+                            )
                         )
                     )
             )
@@ -308,7 +415,7 @@ export class PreviewEnvironmentStoreImpl {
         })
     }
 
-    /** Insert (or upsert on subdomain conflict) a preview environment row. */    upsertPreview(input: {
+    /** Insert (or upsert on subdomain conflict) a preview environment row. */ upsertPreview(input: {
         deploymentId: string
         subdomain: string
         fullDomain: string
@@ -318,6 +425,8 @@ export class PreviewEnvironmentStoreImpl {
         ttlHours?: number
         /** PROJ-164: the preview RUN this row belongs to, so teardown releases the whole run. */
         runId?: string
+        /** DEPLOY-107: the state the row starts in, before its steps run. */
+        provisioningStatus?: PreviewProvisioningStatus
     }) {
         return Effect.gen(function* () {
             const database = yield* FleetDb
@@ -328,7 +437,11 @@ export class PreviewEnvironmentStoreImpl {
                 const metadata = {
                     branchName: input.branchName ?? undefined,
                     pullRequestUrl: input.pullRequestUrl ?? undefined,
-                    ...(input.runId === undefined ? {} : { runId: input.runId }),
+                    provisioningStatus:
+                        input.provisioningStatus ?? 'provisioning',
+                    ...(input.runId === undefined
+                        ? {}
+                        : { runId: input.runId }),
                 } as PreviewMetadata
 
                 await db
@@ -453,7 +566,7 @@ export class PreviewEnvironmentStoreImpl {
                             deploymentId: previewEnvironments.deploymentId,
                             serviceId: deployments.serviceId,
                             serviceName: services.name,
-                            deploymentsMetadata: previewEnvironments.metadata,
+                            previewMetadata: previewEnvironments.metadata,
                             deploymentStatus: deployments.status,
                             containerName: deployments.containerName,
                             containerImage: deployments.containerImage,
@@ -472,25 +585,30 @@ export class PreviewEnvironmentStoreImpl {
                         .where(eq(services.projectId, projectId))
                         .orderBy(desc(previewEnvironments.createdAt))
 
-                    return rows.map((row) => ({
-                        id: row.id,
-                        subdomain: row.subdomain,
-                        fullDomain: row.fullDomain,
-                        isActive: row.isActive,
-                        webhookTriggered: row.webhookTriggered,
-                        expiresAt: row.expiresAt,
-                        deploymentId: row.deploymentId,
-                        serviceId: row.serviceId,
-                        serviceName: row.serviceName,
-                        branchName: row.deploymentsMetadata?.branchName ?? null,
-                        pullRequestUrl:
-                            row.deploymentsMetadata?.pullRequestUrl ?? null,
-                        deploymentStatus: row.deploymentStatus,
-                        containerName: row.containerName ?? null,
-                        containerImage: row.containerImage ?? null,
-                        createdAt: row.createdAt,
-                        updatedAt: row.updatedAt,
-                    }))
+                    return rows.map((row) => {
+                        const provisioning = provisioningOf(row.previewMetadata)
+                        return {
+                            id: row.id,
+                            subdomain: row.subdomain,
+                            fullDomain: row.fullDomain,
+                            isActive: row.isActive,
+                            webhookTriggered: row.webhookTriggered,
+                            expiresAt: row.expiresAt,
+                            deploymentId: row.deploymentId,
+                            serviceId: row.serviceId,
+                            serviceName: row.serviceName,
+                            branchName: row.previewMetadata?.branchName ?? null,
+                            pullRequestUrl:
+                                row.previewMetadata?.pullRequestUrl ?? null,
+                            deploymentStatus: row.deploymentStatus,
+                            provisioningStatus: provisioning.status,
+                            provisioningError: provisioning.error,
+                            containerName: row.containerName ?? null,
+                            containerImage: row.containerImage ?? null,
+                            createdAt: row.createdAt,
+                            updatedAt: row.updatedAt,
+                        }
+                    })
                 }
             )
         })

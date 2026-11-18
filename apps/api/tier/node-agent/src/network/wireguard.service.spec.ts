@@ -50,7 +50,7 @@ const withPorts = <A, E>(
                 runWithInput: (command, args) => run(command, args),
             }),
             Effect.provideService(WireguardPaths, paths)
-        ) as Effect.Effect<A, E>
+        )
     )
 
 describe('WireguardDriver.kernel', () => {
@@ -92,9 +92,9 @@ describe('WireguardDriver.kernel', () => {
             fake.run
         )
 
-        expect(
-            fake.calls.map(([command, args]) => args.join(' '))
-        ).not.toContain('address flush dev wg-test')
+        expect(fake.calls.map(([, args]) => args.join(' '))).not.toContain(
+            'address flush dev wg-test'
+        )
     })
 
     it('applies a config with syncconf and writes it 0600', async () => {

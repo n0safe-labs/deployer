@@ -53,13 +53,12 @@ export const manifestConfigSchema = z
          * in v1: a manifest that does not want the lock should not be applied.
          */
         managedBy: z.literal('file').default('file'),
-        organization: z.record(z.string(), manifestConfigValueSchema).default({}),
+        organization: z
+            .record(z.string(), manifestConfigValueSchema)
+            .default({}),
         project: z.record(z.string(), manifestConfigValueSchema).default({}),
         services: z
-            .record(
-                z.string(),
-                z.record(z.string(), manifestConfigValueSchema)
-            )
+            .record(z.string(), z.record(z.string(), manifestConfigValueSchema))
             .default({}),
     })
     .strict()
@@ -83,7 +82,11 @@ export const manifestPreviewSchema = z
         strategy: manifestPreviewStrategySchema.default('per-pr'),
         /** Whether a dependency is reused or created for a new preview. */
         dependencyMode: z.enum(['reuse', 'create']).default('create'),
-        ttlHours: z.int().positive().max(24 * 30).default(72),
+        ttlHours: z
+            .int()
+            .positive()
+            .max(24 * 30)
+            .default(72),
         quota: z
             .object({
                 maxEnvironments: z.int().positive().optional(),
@@ -153,10 +156,12 @@ export const manifestDependencyQuotaSchema = z
  */
 export const manifestDependencyLinkSchema = z.record(
     z.string().min(1),
-    z.string().regex(
-        /^\$\{\{[^{}]+\}\}$/,
-        'link values must be references like ${{db.url}}, never plaintext'
-    )
+    z
+        .string()
+        .regex(
+            /^\$\{\{[^{}]+\}\}$/,
+            'link values must be references like ${{db.url}}, never plaintext'
+        )
 )
 
 export const manifestDependencySchema = z
@@ -175,14 +180,17 @@ export const manifestDependencySchema = z
     .superRefine((dependency, ctx) => {
         if (dependency.mode === 'staging' && !dependency.environment) {
             ctx.addIssue({
-                code: z.ZodIssueCode.custom,
+                code: 'custom',
                 path: ['environment'],
                 message: "mode 'staging' requires the environment to reuse.",
             })
         }
-        if (dependency.mode === 'external' && dependency.lifecycle === 'destroy') {
+        if (
+            dependency.mode === 'external' &&
+            dependency.lifecycle === 'destroy'
+        ) {
             ctx.addIssue({
-                code: z.ZodIssueCode.custom,
+                code: 'custom',
                 path: ['lifecycle'],
                 message:
                     "mode 'external' cannot own teardown: set lifecycle 'keep'.",
@@ -291,7 +299,7 @@ export const manifestServiceSchema = z
         for (const dependency of service.dependencies) {
             if (seen.has(dependency.service)) {
                 ctx.addIssue({
-                    code: z.ZodIssueCode.custom,
+                    code: 'custom',
                     path: ['dependencies'],
                     message: `Duplicate dependency on "${dependency.service}".`,
                 })
@@ -299,7 +307,7 @@ export const manifestServiceSchema = z
             seen.add(dependency.service)
             if (dependency.service === service.name) {
                 ctx.addIssue({
-                    code: z.ZodIssueCode.custom,
+                    code: 'custom',
                     path: ['dependencies'],
                     message: 'A service cannot depend on itself.',
                 })
@@ -308,7 +316,7 @@ export const manifestServiceSchema = z
         for (const name of service.dependsOn) {
             if (name === service.name) {
                 ctx.addIssue({
-                    code: z.ZodIssueCode.custom,
+                    code: 'custom',
                     path: ['dependsOn'],
                     message: 'A service cannot depend on itself.',
                 })
@@ -323,7 +331,7 @@ export const manifestServiceSchema = z
                     !entry.service
                 ) {
                     ctx.addIssue({
-                        code: z.ZodIssueCode.custom,
+                        code: 'custom',
                         path: ['env', key],
                         message:
                             'An env ref to a service must name the source service.',
@@ -385,7 +393,7 @@ export const deployerManifestSchema = z
         for (const service of manifest.services) {
             if (names.has(service.name)) {
                 ctx.addIssue({
-                    code: z.ZodIssueCode.custom,
+                    code: 'custom',
                     path: ['services'],
                     message: `Duplicate service "${service.name}".`,
                 })
@@ -399,7 +407,7 @@ export const deployerManifestSchema = z
                     !names.has(dependency.service)
                 ) {
                     ctx.addIssue({
-                        code: z.ZodIssueCode.custom,
+                        code: 'custom',
                         path: ['services'],
                         message: `"${service.name}" depends on unknown service "${dependency.service}".`,
                     })
@@ -408,7 +416,7 @@ export const deployerManifestSchema = z
             for (const name of service.dependsOn) {
                 if (!names.has(name)) {
                     ctx.addIssue({
-                        code: z.ZodIssueCode.custom,
+                        code: 'custom',
                         path: ['services'],
                         message: `"${service.name}" depends on unknown service "${name}".`,
                     })
@@ -417,7 +425,7 @@ export const deployerManifestSchema = z
             for (const name of Object.keys(manifest.config.services)) {
                 if (!names.has(name)) {
                     ctx.addIssue({
-                        code: z.ZodIssueCode.custom,
+                        code: 'custom',
                         path: ['config', 'services'],
                         message: `Config override for unknown service "${name}".`,
                     })

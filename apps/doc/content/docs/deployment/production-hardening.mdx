@@ -34,14 +34,14 @@ order: 21
 
 ## 2. Network exposure
 
-| Port | Protocol | Where | Rule |
-| --- | --- | --- | --- |
-| 80, 443 | TCP | Node public interface | Only with the `direct` edge provider. A tunnel provider needs **no** inbound ports. |
-| 2377 | TCP | Mesh interface only | Swarm control plane. Never publish publicly. |
-| 7946 | TCP/UDP | Mesh interface only | Swarm gossip. Never publish publicly. |
-| 4789 | UDP | Mesh interface only | VXLAN, carried inside WireGuard. Never publish publicly. |
-| 51820 | UDP | Mesh interface | WireGuard peers. Restrict by source address if the host firewall supports it. |
-| 5432, 6379 | TCP | Overlay only | Global Postgres and Redis are not published. |
+| Port       | Protocol | Where                 | Rule                                                                                |
+| ---------- | -------- | --------------------- | ----------------------------------------------------------------------------------- |
+| 80, 443    | TCP      | Node public interface | Only with the `direct` edge provider. A tunnel provider needs **no** inbound ports. |
+| 2377       | TCP      | Mesh interface only   | Swarm control plane. Never publish publicly.                                        |
+| 7946       | TCP/UDP  | Mesh interface only   | Swarm gossip. Never publish publicly.                                               |
+| 4789       | UDP      | Mesh interface only   | VXLAN, carried inside WireGuard. Never publish publicly.                            |
+| 51820      | UDP      | Mesh interface        | WireGuard peers. Restrict by source address if the host firewall supports it.       |
+| 5432, 6379 | TCP      | Overlay only          | Global Postgres and Redis are not published.                                        |
 
 - Setup publishes **no** ports: it is reachable only through Traefik. Keep it
   that way.

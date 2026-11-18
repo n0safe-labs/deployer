@@ -79,9 +79,7 @@ const DEFAULT_TTL_MS = 30_000
 const rolesOf = (
     roles: PermissionCatalogue['roles']
 ): Readonly<Record<string, readonly string[]>> =>
-    Object.fromEntries(
-        roles.map((role) => [role.name, role.permissions])
-    )
+    Object.fromEntries(roles.map((role) => [role.name, role.permissions]))
 
 const scopeKey = (scope: Scope): string =>
     `${scope.kind}${scope.id === undefined ? '' : `:${scope.id}`}`
@@ -176,9 +174,7 @@ export class PermissionResolver {
         return resolved
     }
 
-    private async resolve(
-        request: ResolutionRequest
-    ): Promise<{
+    private async resolve(request: ResolutionRequest): Promise<{
         snapshot: PermissionSnapshot
         roles: Readonly<Record<string, readonly string[]>>
         facts: Facts

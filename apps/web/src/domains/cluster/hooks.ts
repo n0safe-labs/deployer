@@ -226,11 +226,7 @@ export function usePruneImages() {
 }
 
 export type ClusterNodeLifecycleAction =
-    | 'drain'
-    | 'activate'
-    | 'pause'
-    | 'promote'
-    | 'demote'
+    'drain' | 'activate' | 'pause' | 'promote' | 'demote'
 
 const lifecycleEndpoint = {
     drain: clusterEndpoints.drainNode,
@@ -254,8 +250,7 @@ export function useUpdateClusterNodeLifecycle() {
         }: {
             nodeId: string
             action: ClusterNodeLifecycleAction
-        }) =>
-            lifecycleEndpoint[action].call({ params: { nodeId } }),
+        }) => lifecycleEndpoint[action].call({ params: { nodeId } }),
     })
 }
 

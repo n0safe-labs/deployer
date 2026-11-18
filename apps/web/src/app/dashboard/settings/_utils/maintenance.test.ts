@@ -30,9 +30,7 @@ describe('retentionRows', () => {
             'autoCleanup',
             'cleanupSchedule',
         ])
-        expect(
-            rows.map((row) => [row.id, row.enforced] as const)
-        ).toEqual([
+        expect(rows.map((row) => [row.id, row.enforced] as const)).toEqual([
             ['maxSuccessfulDeployments', true],
             ['keepArtifacts', true],
             ['autoCleanup', true],

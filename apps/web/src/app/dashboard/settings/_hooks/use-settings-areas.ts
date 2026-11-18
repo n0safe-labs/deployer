@@ -183,15 +183,12 @@ const AREAS: readonly SettingsAreaDefinition[] = [
 export function useSettingsAreas(): readonly SettingsArea[] {
     const capabilities = useCapabilities()
     return AREAS.map(({ permission, ...area }) => {
-        const visible =
-            permission === null || can(capabilities, permission)
+        const visible = permission === null || can(capabilities, permission)
         return {
             ...area,
             href: area.route(),
             visible,
-            reason: visible
-                ? null
-                : `Needs the ${permission} capability.`,
+            reason: visible ? null : `Needs the ${permission} capability.`,
         }
     })
 }

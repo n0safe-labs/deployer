@@ -1,9 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import {
-    MASKED_ENV_VALUE,
-    environmentVariableInputSchema,
-} from './shared'
+import { MASKED_ENV_VALUE, environmentVariableInputSchema } from './shared'
 
 /**
  * The write boundary for a secret: a clear-text secret can never be persisted.
@@ -15,9 +12,9 @@ describe('environment variable input', () => {
         environmentVariableInputSchema.safeParse(value).success
 
     it('accepts a real secret value, and null to keep the stored one', () => {
-        expect(accept({ key: 'TOKEN', value: 'tok_live', isSecret: true })).toBe(
-            true
-        )
+        expect(
+            accept({ key: 'TOKEN', value: 'tok_live', isSecret: true })
+        ).toBe(true)
         expect(accept({ key: 'TOKEN', value: null, isSecret: true })).toBe(true)
     })
 
@@ -33,7 +30,11 @@ describe('environment variable input', () => {
 
     it('leaves a non-secret value alone', () => {
         expect(
-            accept({ key: 'LOG_LEVEL', value: MASKED_ENV_VALUE, isSecret: false })
+            accept({
+                key: 'LOG_LEVEL',
+                value: MASKED_ENV_VALUE,
+                isSecret: false,
+            })
         ).toBe(true)
     })
 })

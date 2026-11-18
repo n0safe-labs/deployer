@@ -29,7 +29,7 @@ import { ApiReadinessWatcherService } from './api-readiness-watcher.service'
  * would make the spec depend on a running API.
  */
 function makeWatcher(
-    responses:  { status: number }[] ,
+    responses: { status: number }[],
     options: {
         tiers?: ({ status: number; body?: unknown } | 'repeat' | 'absent')[]
     } = {}

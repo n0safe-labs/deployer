@@ -490,21 +490,6 @@ function uploadWithWorker(
 }
 
 /**
- * Check if input contains File objects
- */
-function containsFile(input: unknown): boolean {
-    if (!input || typeof input !== 'object') return false
-
-    if (input instanceof File) return true
-
-    if (Array.isArray(input)) {
-        return input.some((item) => containsFile(item))
-    }
-
-    return Object.values(input).some((value) => containsFile(value))
-}
-
-/**
  * Type-level detection of File in TypeScript types
  * Returns true if the type contains File at any level
  * Note: This checks the INFERRED TypeScript type, not the Zod schema
@@ -546,8 +531,9 @@ export class FileUploadOpenAPILink<
         contract: AnyContractRouter,
         options: ConstructorParameters<typeof OpenAPILink<TContext>>[1]
     ) {
-        // Store original fetch function
-        const originalFetch = options?.fetch
+        // Store the original fetch, bound to its owner: calling a bare method
+        // reference loses `this`.
+        const originalFetch = options?.fetch?.bind(options)
 
         // Create wrapped fetch function.
         //

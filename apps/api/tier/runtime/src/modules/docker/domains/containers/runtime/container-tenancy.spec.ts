@@ -25,7 +25,9 @@ const runWith = (
     projectAccess: {
         assertProjectAccess: ReturnType<typeof vi.fn>
     },
-    input: Parameters<InstanceType<typeof ContainerTenancy.live>['assertAccess']>[0]
+    input: Parameters<
+        InstanceType<typeof ContainerTenancy.live>['assertAccess']
+    >[0]
 ) =>
     Effect.runPromise(
         new ContainerTenancy.live()
@@ -122,7 +124,10 @@ describe('ContainerTenancy', () => {
         const engine = {
             containers: {
                 inspect: vi.fn(() =>
-                    Effect.fail({ _tag: 'DockerNotFound', resource: 'container' })
+                    Effect.fail({
+                        _tag: 'DockerNotFound',
+                        resource: 'container',
+                    })
                 ),
             },
         }

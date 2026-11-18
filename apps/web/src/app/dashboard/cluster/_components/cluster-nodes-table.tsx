@@ -183,10 +183,7 @@ export function ClusterNodesTable({
         )
     }
 
-    const applyLifecycle = (
-        nodeId: string,
-        action: NodeLifecycleAction
-    ) => {
+    const applyLifecycle = (nodeId: string, action: NodeLifecycleAction) => {
         if (action === 'remove') {
             remove.mutate(
                 { params: { nodeId }, body: {} },
@@ -247,10 +244,7 @@ export function ClusterNodesTable({
         else setPending({ kind: 'change', node, change, confirmation })
     }
 
-    const requestLifecycle = (
-        node: GuardNode,
-        action: NodeLifecycleAction
-    ) => {
+    const requestLifecycle = (node: GuardNode, action: NodeLifecycleAction) => {
         setPending({
             kind: 'lifecycle',
             node,
@@ -554,8 +548,8 @@ export function ClusterNodesTable({
                                                             )
                                                         }}
                                                     >
-                                                        <ChevronDown /> Demote to
-                                                        worker…
+                                                        <ChevronDown /> Demote
+                                                        to worker…
                                                     </DropdownMenuItem>
                                                     <DropdownMenuSeparator />
                                                     <DropdownMenuItem
@@ -592,11 +586,7 @@ export function ClusterNodesTable({
                         if (!pending) return
                         if (pending.kind === 'change')
                             apply(pending.node.nodeId, pending.change)
-                        else
-                            applyLifecycle(
-                                pending.node.nodeId,
-                                pending.action
-                            )
+                        else applyLifecycle(pending.node.nodeId, pending.action)
                     }}
                 />
             </CardContent>

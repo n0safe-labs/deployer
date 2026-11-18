@@ -79,7 +79,9 @@ export class SealedBoxError extends Error {
 const encoder = new TextEncoder()
 
 function aad(kind: 'body' | 'wrap', id: string, subject: string): Uint8Array {
-    return encoder.encode(`${kind}:${String(SEALED_BOX_VERSION)}:${id}:${subject}`)
+    return encoder.encode(
+        `${kind}:${String(SEALED_BOX_VERSION)}:${id}:${subject}`
+    )
 }
 
 const importPrivateKey = (privateKey: string): Promise<CryptoKey> =>
@@ -99,9 +101,7 @@ async function wrapKey(
     nodeId: string
 ): Promise<CryptoKey> {
     return hkdfAesGcmKey({
-        secret: new Uint8Array(
-            await x25519SharedSecret(privateKey, publicKey)
-        ),
+        secret: new Uint8Array(await x25519SharedSecret(privateKey, publicKey)),
         salt: Uint8Array.from(SALT),
         info: Uint8Array.from(aad('wrap', id, nodeId)),
     })
@@ -182,7 +182,7 @@ export async function sealBox(input: {
             { name: 'X25519' },
             true,
             ['deriveBits']
-        )) as unknown as CryptoKeyPair
+        )) as CryptoKey & CryptoKeyPair // lib typing says CryptoKey; X25519 returns a pair at runtime
         const ephemeralPublicKey = await crypto.subtle.exportKey(
             'raw',
             ephemeral.publicKey

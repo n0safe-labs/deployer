@@ -43,7 +43,8 @@ export class ApiTriggerSource implements DeploymentTriggerSource {
     }
 
     toTriggerInput(event: DeploymentTriggerEvent) {
-        return Effect.succeed(this.cast(event.payload))
+        const input = this.cast(event.payload)
+        return Effect.succeed(input === null ? null : [input])
     }
 
     /**

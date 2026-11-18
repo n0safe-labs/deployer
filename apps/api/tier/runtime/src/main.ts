@@ -46,21 +46,23 @@ const rootModule = assertRequirementsMet(RuntimeServiceModule)
  */
 const gateUrl = process.env.ORCHESTRATOR_URL
 
-void (gateUrl === undefined
-    ? bootstrapApiServer({
-          rootModule,
-          port: PORT,
-          name: NAME,
-          dependencies: DEPENDENCIES.platform,
-      })
-    : waitForGate({ baseUrl: gateUrl, service: 'runtime' }).then(() =>
-          bootstrapApiServer({
+void (
+    gateUrl === undefined
+        ? bootstrapApiServer({
               rootModule,
               port: PORT,
               name: NAME,
               dependencies: DEPENDENCIES.platform,
           })
-      ))
+        : waitForGate({ baseUrl: gateUrl, service: 'runtime' }).then(() =>
+              bootstrapApiServer({
+                  rootModule,
+                  port: PORT,
+                  name: NAME,
+                  dependencies: DEPENDENCIES.platform,
+              })
+          )
+)
     .then((app) => {
         // The port is bound and the dependencies are proven: take the runtime into the mesh of its node, if it has an agent.
         const membership = joinRuntimeMesh(app)

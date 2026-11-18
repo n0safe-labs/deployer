@@ -13,16 +13,18 @@ import type { TriggerServiceLinkPort } from './deployment-trigger.ports'
 /** What the sources read while they run. */
 export type TriggerSourceServices = TriggerServiceLinkPort
 
+/** One deployment the registry can queue — a source answers a list of these. */
 type TriggerInput = NonNullable<
     Effect.Success<ReturnType<DeploymentTriggerSource['toTriggerInput']>>
->
+>[number]
 
 /**
  * The single public entry point for trigger dispatch.
  *
  * Ask it "which source owns this event?" and it answers with a source (or nothing), then
- * "what input does it produce?". Every origin — API, GitHub push, GitHub PR, a schedule —
- * is a `DeploymentTriggerSource`, so a new one is a file plus an entry in the module's list.
+ * "what inputs does it produce?". Every origin — API, GitHub push, GitHub PR, a deploy hook,
+ * a schedule — is a `DeploymentTriggerSource`, so a new one is a file plus an entry in the
+ * module's list.
  *
  * ── WHY `toTriggerInput()` ANSWERS NULL INSTEAD OF FAILING ────────────────
  * "No source matched" is a NORMAL outcome for a webhook endpoint, which receives every
@@ -42,17 +44,18 @@ export type DeploymentTriggerRegistryShape = ServiceLifecycleShape & {
         event: DeploymentTriggerEvent
     ) => DeploymentTriggerSource<TriggerSourceServices> | null
     /**
-     * Resolve and translate in one step. `null` when no source matched (a normal webhook delivery); `input` is
-     * `null` when the matched source declined (a well-formed event that is not deployable, e.g. a PR from a fork).
+     * Resolve and translate in one step. `null` when no source matched (a normal webhook delivery); `inputs` is
+     * empty when the matched source declined (a well-formed event that is not deployable, e.g. a push to a
+     * branch no service tracks). One event may deploy several services, so this is a list.
      */
     readonly toTriggerInput: (
         event: DeploymentTriggerEvent
     ) => Effect.Effect<
-        { sourceId: string; input: TriggerInput | null } | null,
+        { sourceId: string; inputs: readonly TriggerInput[] } | null,
         unknown,
         TriggerSourceServices
     >
-    /** Strict form: fails with `RuntimeInvalid` when nothing matched. For callers that expected a match. */
+    /** Strict form: fails with `RuntimeInvalid` when nothing matched. Answers the first input. */
     readonly requireInput: (
         event: DeploymentTriggerEvent
     ) => Effect.Effect<TriggerInput, unknown, TriggerSourceServices>
@@ -142,8 +145,11 @@ export class DeploymentTriggerRegistryImpl implements DeploymentTriggerRegistryS
         return Effect.gen({ self: this }, function* () {
             const source = this.resolve(event)
             if (!source) return null
-            const input = yield* source.toTriggerInput(event)
-            return { sourceId: source.sourceId, input }
+            const inputs = yield* source.toTriggerInput(event)
+            return {
+                sourceId: source.sourceId,
+                inputs: inputs ?? [],
+            }
         })
     }
 
@@ -152,19 +158,21 @@ export class DeploymentTriggerRegistryImpl implements DeploymentTriggerRegistryS
     ): ReturnType<DeploymentTriggerRegistryShape['requireInput']> {
         return Effect.gen({ self: this }, function* () {
             const result = yield* this.toTriggerInput(event)
-            if (!result?.input) {
+            const first = result?.inputs[0]
+            if (!result || !first) {
                 return yield* Effect.fail(
                     new RuntimeInvalid({
-                        reason:
-                            `No deployment trigger source matched event '${event.provider}/${event.eventName}'. ` +
-                            `Enabled sources: ${this.ordered
-                                .filter((s) => s.isEnabled())
-                                .map((s) => s.sourceId)
-                                .join(', ')}`,
+                        reason: result
+                            ? `Trigger source '${result.sourceId}' matched event '${event.provider}/${event.eventName}' but produced no deployment`
+                            : `No deployment trigger source matched event '${event.provider}/${event.eventName}'. ` +
+                              `Enabled sources: ${this.ordered
+                                  .filter((s) => s.isEnabled())
+                                  .map((s) => s.sourceId)
+                                  .join(', ')}`,
                     })
                 )
             }
-            return result.input
+            return first
         })
     }
 }

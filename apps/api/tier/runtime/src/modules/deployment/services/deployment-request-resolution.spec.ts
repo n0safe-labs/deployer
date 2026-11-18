@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest'
 
 import { RuntimeInvalid } from '../../../core/runtime.errors'
 import {
+    applyResolvedExecutionRules,
     buildReleaseManifest,
+    resolveBuildInputs,
     resolveDeploymentRequest,
     type SavedServiceConfig,
 } from './deployment-request-resolution'
@@ -140,6 +142,37 @@ describe('resolveDeploymentRequest (DEPLOY-002)', () => {
         expect(JSON.stringify(settings.source)).not.toContain('/etc')
     })
 
+    it('resolves the release phase (DEPLOY-054) from the saved builder config', () => {
+        const settings = resolveDeploymentRequest({
+            service: {
+                ...savedService(),
+                builderConfig: {
+                    ...(savedService().builderConfig ?? {}),
+                    preDeployCommand: 'bun run migrate',
+                    postDeployCommand: 'bun run seed',
+                    lifecycleCommandTimeoutSeconds: 900,
+                },
+            },
+        })
+
+        expect(settings.lifecycleCommands).toEqual({
+            preDeployCommand: 'bun run migrate',
+            postDeployCommand: 'bun run seed',
+            timeoutSeconds: 900,
+        })
+        // The sealed plan carries the commands, so the executor runs what was resolved at trigger time.
+        expect(settings.effectiveConfig.lifecycleCommands).toEqual(
+            settings.lifecycleCommands
+        )
+    })
+
+    it('has no release phase when the service configures none', () => {
+        const settings = resolveDeploymentRequest({ service: savedService() })
+
+        expect(settings.lifecycleCommands).toBeNull()
+        expect(settings.effectiveConfig.lifecycleCommands).toBeNull()
+    })
+
     it('fails with an actionable reason when the saved service has no source', () => {
         expect(() =>
             resolveDeploymentRequest({
@@ -150,6 +183,79 @@ describe('resolveDeploymentRequest (DEPLOY-002)', () => {
                 },
             })
         ).toThrow(RuntimeInvalid)
+    })
+})
+
+describe('resolveBuildInputs (DEPLOY-048)', () => {
+    it('takes literal build args and resolves declared build secrets from the environment', () => {
+        expect(
+            resolveBuildInputs({
+                builderConfig: {
+                    buildArgs: { PUBLIC_FLAG: '1', PORT: 8080 },
+                    buildSecrets: ['NPM_TOKEN'],
+                },
+                environment: { NPM_TOKEN: 's3cret-value' },
+            })
+        ).toEqual({
+            // A non-string arg value is dropped, not stringified into the image.
+            buildArgs: { PUBLIC_FLAG: '1' },
+            buildSecrets: { NPM_TOKEN: 's3cret-value' },
+        })
+    })
+
+    it('refuses a declared build secret that the environment does not provide', () => {
+        expect(() =>
+            resolveBuildInputs({
+                builderConfig: { buildSecrets: ['NPM_TOKEN'] },
+                environment: {},
+            })
+        ).toThrow(RuntimeInvalid)
+    })
+})
+
+describe('applyResolvedExecutionRules (DEPLOY-060/061)', () => {
+    it('replaces the plan replicas and resource limits with the resolved values', () => {
+        const settings = resolveDeploymentRequest({ service: savedService() })
+
+        const applied = applyResolvedExecutionRules(settings, {
+            replicas: { min: 1, desired: 3, max: 5 },
+            resources: { cpuMillicores: 1500, memoryMb: 1024 },
+        })
+
+        expect(applied.runtimeRunnerOptions).toMatchObject({
+            replicas: 3,
+            cpuShares: 1.5,
+            memoryLimitBytes: 1024 * 1024 * 1024,
+        })
+    })
+
+    it('keeps the service limits when no project default applies', () => {
+        const settings = resolveDeploymentRequest({ service: savedService() })
+
+        const applied = applyResolvedExecutionRules(settings, {
+            replicas: { min: 1, desired: 2, max: 5 },
+            resources: null,
+        })
+
+        expect(applied.runtimeRunnerOptions).toMatchObject({
+            replicas: 2,
+            cpuShares: 0.5,
+            memoryLimitBytes: 512 * 1024 * 1024,
+        })
+    })
+
+    it('leaves a plan with no runtime options untouched', () => {
+        const settings = {
+            ...resolveDeploymentRequest({ service: savedService() }),
+        }
+        const withoutOptions = { ...settings, runtimeRunnerOptions: null }
+
+        expect(
+            applyResolvedExecutionRules(withoutOptions, {
+                replicas: { min: 1, desired: 2, max: 5 },
+                resources: null,
+            })
+        ).toBe(withoutOptions)
     })
 })
 

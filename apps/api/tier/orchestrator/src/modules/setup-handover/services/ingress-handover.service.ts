@@ -321,8 +321,8 @@ class IngressHandoverServiceImpl {
         // API answers `Cannot GET /` with a 404 on the operator's bookmark. The
         // rewrite is explicit, so ANY path on this hostname lands on the page.
         const contents =
-            "# Written by the boot authority. Setup is withdrawn: this hostname now\n" +
-            '# serves the API\'s done page, wherever the operator points it.\n' +
+            '# Written by the boot authority. Setup is withdrawn: this hostname now\n' +
+            "# serves the API's done page, wherever the operator points it.\n" +
             'http:\n' +
             '  routers:\n' +
             '    platform-setup:\n' +
@@ -436,4 +436,3 @@ export class IngressHandoverService extends Context.Service<
 >()('orchestrator/IngressHandoverService') {
     static readonly live = IngressHandoverServiceImpl
 }
-

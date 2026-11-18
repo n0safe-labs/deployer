@@ -179,14 +179,11 @@ function NetworkForm({
     // no zone list to show — do not call the Cloudflare endpoint with its id.
     const selectedProvider = providers.find((p) => p.id === providerId)
     const zonesProviderId =
-        selectedProvider?.providerType === 'cloudflare'
-            ? providerId
-            : undefined
+        selectedProvider?.providerType === 'cloudflare' ? providerId : undefined
     const zoneListUnavailable =
         Boolean(providerId) && selectedProvider?.providerType !== 'cloudflare'
-    const { data: zonesData, isLoading: zonesLoading } = useCloudflareZones(
-        zonesProviderId
-    )
+    const { data: zonesData, isLoading: zonesLoading } =
+        useCloudflareZones(zonesProviderId)
     const zones = useMemo(() => zonesData?.zones ?? [], [zonesData])
 
     const records = view.records
@@ -248,437 +245,464 @@ function NetworkForm({
             </div>
 
             <fieldset disabled={!canUpdate} className="min-w-0 space-y-6">
-            {/* ── 1. Visibility ── */}
-            <Card className="border-border/60 bg-card/40 backdrop-blur-xl">
-                <CardHeader>
-                    <CardTitle className="flex items-center gap-2 text-sm">
-                        <Network className="text-muted-foreground size-4" /> 1.
-                        Visibility
-                    </CardTitle>
-                    <CardDescription className="text-xs">
-                        Who can reach this service. This decides whether it gets
-                        a public route at all.
-                    </CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-4">
-                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                        <div className="space-y-1.5">
-                            <Label>Visibility</Label>
-                            <Select
-                                value={visibility}
-                                onValueChange={(v) => {
-                                    setVisibility(v as RouteVisibility)
-                                }}
-                            >
-                                <SelectTrigger>
-                                    <SelectValue />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    <SelectItem value="public">
-                                        Public — also reachable from the
-                                        internet
-                                    </SelectItem>
-                                    <SelectItem value="private">
-                                        Private — this machine and the mesh
-                                    </SelectItem>
-                                </SelectContent>
-                            </Select>
-                            <p className="text-muted-foreground text-sm">
-                                Private: reachable from this machine and mesh
-                                members only. Public: also served on the public
-                                lane. Neither option publishes a host port.
-                                Stack-wide lanes are managed under Network →
-                                Ingress &amp; edge.
-                            </p>
-                        </div>
-                        <div
-                            className={`flex items-center justify-between rounded-lg border p-3 ${visibility === 'public' ? '' : 'opacity-50'}`}
-                        >
-                            <div>
-                                <p className="flex items-center gap-1.5 text-sm font-medium">
-                                    <Lock className="size-3.5" /> TLS
-                                    termination
-                                </p>
-                                <p className="text-muted-foreground text-sm">
-                                    Terminate HTTPS at the edge. Public services
-                                    only.
-                                </p>
-                            </div>
-                            <Switch
-                                checked={visibility === 'public' && tlsEnabled}
-                                onCheckedChange={(v) => {
-                                    setTlsEnabled(v)
-                                    if (v) setVisibility('public')
-                                }}
-                                disabled={visibility !== 'public'}
-                            />
-                        </div>
-                        <div
-                            className={`flex items-center justify-between rounded-lg border p-3 ${visibility === 'public' && tlsEnabled ? '' : 'opacity-50'}`}
-                        >
-                            <div>
-                                <p className="text-sm font-medium">
-                                    Redirect HTTP → HTTPS
-                                </p>
-                                <p className="text-muted-foreground text-sm">
-                                    Answered by the edge for this service. Needs
-                                    TLS termination above.
-                                </p>
-                            </div>
-                            <Switch
-                                checked={
-                                    visibility === 'public' &&
-                                    tlsEnabled &&
-                                    httpRedirect
-                                }
-                                onCheckedChange={setHttpRedirect}
-                                disabled={
-                                    visibility !== 'public' || !tlsEnabled
-                                }
-                            />
-                        </div>
-                    </div>
-                </CardContent>
-            </Card>
-
-            {/* ── Edge toggles ── */}
-            <Card className="border-border/60 bg-card/40 backdrop-blur-xl">
-                <CardHeader>
-                    <CardTitle className="flex items-center gap-2 text-sm">
-                        <SlidersHorizontal className="text-muted-foreground size-4" />{' '}
-                        Edge toggles
-                    </CardTitle>
-                    <CardDescription className="text-xs">
-                        Route-level behaviour. Only the settings the network
-                        contract can store are editable; the rest are named as
-                        unavailable instead of pretending to work.
-                    </CardDescription>
-                </CardHeader>
-                <CardContent>
-                    <p className="text-muted-foreground text-sm">
-                        www↔apex redirects, basic auth, gzip compression, path
-                        stripping and IP allowlists have no contract field yet,
-                        so this page cannot change them. Public / mesh-only is
-                        set by Visibility above.
-                    </p>
-                </CardContent>
-            </Card>
-
-            {/* ── Registered Domains ── */}
-            <Card className="border-border/60 bg-card/40 backdrop-blur-xl">
-                <CardHeader>
-                    <CardTitle className="flex items-center gap-2 text-sm">
-                        <ShieldCheck className="text-muted-foreground size-4" />{' '}
-                        2. Domains
-                    </CardTitle>
-                    <CardDescription className="text-xs">
-                        The addresses people type to open this service. Pick one
-                        of the project&apos;s registered domains, then choose a
-                        subdomain and an optional path. Domains themselves are
-                        registered at project level.
-                    </CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-4">
-                    {projectDomains.length === 0 ? (
-                        <p className="text-muted-foreground py-3 text-sm">
-                            No project domains registered yet. Register one on
-                            the project&apos;s Domains tab, then bind it here.
-                        </p>
-                    ) : (
-                        <div className="space-y-3">
-                            {projectDomains.map((pd) => (
-                                <div
-                                    key={pd.id}
-                                    className="bg-background/40 rounded-lg border p-3"
+                {/* ── 1. Visibility ── */}
+                <Card className="border-border/60 bg-card/40 backdrop-blur-xl">
+                    <CardHeader>
+                        <CardTitle className="flex items-center gap-2 text-sm">
+                            <Network className="text-muted-foreground size-4" />{' '}
+                            1. Visibility
+                        </CardTitle>
+                        <CardDescription className="text-xs">
+                            Who can reach this service. This decides whether it
+                            gets a public route at all.
+                        </CardDescription>
+                    </CardHeader>
+                    <CardContent className="space-y-4">
+                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                            <div className="space-y-1.5">
+                                <Label>Visibility</Label>
+                                <Select
+                                    value={visibility}
+                                    onValueChange={(v) => {
+                                        setVisibility(v as RouteVisibility)
+                                    }}
                                 >
-                                    <div className="flex flex-wrap items-center gap-2">
-                                        <span className="font-mono text-sm font-medium">
-                                            {pd.domain}
-                                        </span>
-                                        {pd.isPrimary ? (
-                                            <Badge
-                                                variant="secondary"
-                                                className="text-xs"
-                                            >
-                                                primary
-                                            </Badge>
-                                        ) : null}
-                                        <div className="ml-auto flex flex-wrap gap-1">
-                                            {pd.allowedSubdomains.map((s) => (
-                                                <Badge
-                                                    key={s}
-                                                    variant="outline"
-                                                    className="font-mono text-xs"
-                                                >
-                                                    {s}
-                                                </Badge>
-                                            ))}
-                                        </div>
-                                    </div>
-                                    {pd.existingMappings.length > 0 ? (
-                                        <div className="mt-2 space-y-1 border-t pt-2">
-                                            <p className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
-                                                Existing bindings
-                                            </p>
-                                            {pd.existingMappings.map((m) => (
-                                                <div
-                                                    key={`${m.serviceId}-${m.fullUrl}`}
-                                                    className="flex items-center gap-2 text-xs"
-                                                >
-                                                    <Badge
-                                                        variant="outline"
-                                                        className="text-xs"
-                                                    >
-                                                        {m.serviceName}
-                                                    </Badge>
-                                                    <ArrowRight className="text-muted-foreground size-3" />
-                                                    <span className="text-muted-foreground font-mono">
-                                                        {m.fullUrl}
-                                                    </span>
-                                                </div>
-                                            ))}
-                                        </div>
-                                    ) : null}
+                                    <SelectTrigger>
+                                        <SelectValue />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="public">
+                                            Public — also reachable from the
+                                            internet
+                                        </SelectItem>
+                                        <SelectItem value="private">
+                                            Private — this machine and the mesh
+                                        </SelectItem>
+                                    </SelectContent>
+                                </Select>
+                                <p className="text-muted-foreground text-sm">
+                                    Private: reachable from this machine and
+                                    mesh members only. Public: also served on
+                                    the public lane. Neither option publishes a
+                                    host port. Stack-wide lanes are managed
+                                    under Network → Ingress &amp; edge.
+                                </p>
+                            </div>
+                            <div
+                                className={`flex items-center justify-between rounded-lg border p-3 ${visibility === 'public' ? '' : 'opacity-50'}`}
+                            >
+                                <div>
+                                    <p className="flex items-center gap-1.5 text-sm font-medium">
+                                        <Lock className="size-3.5" /> TLS
+                                        termination
+                                    </p>
+                                    <p className="text-muted-foreground text-sm">
+                                        Terminate HTTPS at the edge. Public
+                                        services only.
+                                    </p>
                                 </div>
-                            ))}
+                                <Switch
+                                    checked={
+                                        visibility === 'public' && tlsEnabled
+                                    }
+                                    onCheckedChange={(v) => {
+                                        setTlsEnabled(v)
+                                        if (v) setVisibility('public')
+                                    }}
+                                    disabled={visibility !== 'public'}
+                                />
+                            </div>
+                            <div
+                                className={`flex items-center justify-between rounded-lg border p-3 ${visibility === 'public' && tlsEnabled ? '' : 'opacity-50'}`}
+                            >
+                                <div>
+                                    <p className="text-sm font-medium">
+                                        Redirect HTTP → HTTPS
+                                    </p>
+                                    <p className="text-muted-foreground text-sm">
+                                        Answered by the edge for this service.
+                                        Needs TLS termination above.
+                                    </p>
+                                </div>
+                                <Switch
+                                    checked={
+                                        visibility === 'public' &&
+                                        tlsEnabled &&
+                                        httpRedirect
+                                    }
+                                    onCheckedChange={setHttpRedirect}
+                                    disabled={
+                                        visibility !== 'public' || !tlsEnabled
+                                    }
+                                />
+                            </div>
                         </div>
-                    )}
+                    </CardContent>
+                </Card>
 
-                    {/* Bindings management (subdomain + basePath, conflict-aware) */}
-                    <div className="border-t pt-4">
-                        <ServiceDomainConfig
-                            projectId={projectId}
-                            serviceId={serviceId}
-                        />
-                    </div>
-                </CardContent>
-            </Card>
+                {/* ── Edge toggles ── */}
+                <Card className="border-border/60 bg-card/40 backdrop-blur-xl">
+                    <CardHeader>
+                        <CardTitle className="flex items-center gap-2 text-sm">
+                            <SlidersHorizontal className="text-muted-foreground size-4" />{' '}
+                            Edge toggles
+                        </CardTitle>
+                        <CardDescription className="text-xs">
+                            Route-level behaviour. Only the settings the network
+                            contract can store are editable; the rest are named
+                            as unavailable instead of pretending to work.
+                        </CardDescription>
+                    </CardHeader>
+                    <CardContent>
+                        <p className="text-muted-foreground text-sm">
+                            www↔apex redirects, basic auth, gzip compression,
+                            path stripping and IP allowlists have no contract
+                            field yet, so this page cannot change them. Public /
+                            mesh-only is set by Visibility above.
+                        </p>
+                    </CardContent>
+                </Card>
 
-            {/* ── DNS Provider & Zone ── */}
-            <Card className="border-border/60 bg-card/40 backdrop-blur-xl">
-                <CardHeader>
-                    <CardTitle className="flex items-center gap-2 text-sm">
-                        <Cloud className="text-muted-foreground size-4" /> 3.
-                        DNS provider &amp; zone
-                    </CardTitle>
-                    <CardDescription className="text-xs">
-                        Where DNS records for this service&apos;s domains are
-                        created. Inherits the project&apos;s provider and zone
-                        unless you override them; the zone name is the base
-                        domain.
-                    </CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-4">
-                    {/* Resolved context (inherited) */}
-                    {resolvedProviderId && !overridesProvider ? (
-                        <div className="bg-background/40 flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2 text-xs">
-                            <ShieldCheck className="size-3.5 text-emerald-500" />
-                            <span className="text-muted-foreground">
-                                Resolved (inherited from project):
-                            </span>
-                            <Badge variant="outline">
-                                {providerName(resolvedProviderId)}
-                            </Badge>
-                            {resolvedZoneName ? (
+                {/* ── Registered Domains ── */}
+                <Card className="border-border/60 bg-card/40 backdrop-blur-xl">
+                    <CardHeader>
+                        <CardTitle className="flex items-center gap-2 text-sm">
+                            <ShieldCheck className="text-muted-foreground size-4" />{' '}
+                            2. Domains
+                        </CardTitle>
+                        <CardDescription className="text-xs">
+                            The addresses people type to open this service. Pick
+                            one of the project&apos;s registered domains, then
+                            choose a subdomain and an optional path. Domains
+                            themselves are registered at project level.
+                        </CardDescription>
+                    </CardHeader>
+                    <CardContent className="space-y-4">
+                        {projectDomains.length === 0 ? (
+                            <p className="text-muted-foreground py-3 text-sm">
+                                No project domains registered yet. Register one
+                                on the project&apos;s Domains tab, then bind it
+                                here.
+                            </p>
+                        ) : (
+                            <div className="space-y-3">
+                                {projectDomains.map((pd) => (
+                                    <div
+                                        key={pd.id}
+                                        className="bg-background/40 rounded-lg border p-3"
+                                    >
+                                        <div className="flex flex-wrap items-center gap-2">
+                                            <span className="font-mono text-sm font-medium">
+                                                {pd.domain}
+                                            </span>
+                                            {pd.isPrimary ? (
+                                                <Badge
+                                                    variant="secondary"
+                                                    className="text-xs"
+                                                >
+                                                    primary
+                                                </Badge>
+                                            ) : null}
+                                            <div className="ml-auto flex flex-wrap gap-1">
+                                                {pd.allowedSubdomains.map(
+                                                    (s) => (
+                                                        <Badge
+                                                            key={s}
+                                                            variant="outline"
+                                                            className="font-mono text-xs"
+                                                        >
+                                                            {s}
+                                                        </Badge>
+                                                    )
+                                                )}
+                                            </div>
+                                        </div>
+                                        {pd.existingMappings.length > 0 ? (
+                                            <div className="mt-2 space-y-1 border-t pt-2">
+                                                <p className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
+                                                    Existing bindings
+                                                </p>
+                                                {pd.existingMappings.map(
+                                                    (m) => (
+                                                        <div
+                                                            key={`${m.serviceId}-${m.fullUrl}`}
+                                                            className="flex items-center gap-2 text-xs"
+                                                        >
+                                                            <Badge
+                                                                variant="outline"
+                                                                className="text-xs"
+                                                            >
+                                                                {m.serviceName}
+                                                            </Badge>
+                                                            <ArrowRight className="text-muted-foreground size-3" />
+                                                            <span className="text-muted-foreground font-mono">
+                                                                {m.fullUrl}
+                                                            </span>
+                                                        </div>
+                                                    )
+                                                )}
+                                            </div>
+                                        ) : null}
+                                    </div>
+                                ))}
+                            </div>
+                        )}
+
+                        {/* Bindings management (subdomain + basePath, conflict-aware) */}
+                        <div className="border-t pt-4">
+                            <ServiceDomainConfig
+                                projectId={projectId}
+                                serviceId={serviceId}
+                            />
+                        </div>
+                    </CardContent>
+                </Card>
+
+                {/* ── DNS Provider & Zone ── */}
+                <Card className="border-border/60 bg-card/40 backdrop-blur-xl">
+                    <CardHeader>
+                        <CardTitle className="flex items-center gap-2 text-sm">
+                            <Cloud className="text-muted-foreground size-4" />{' '}
+                            3. DNS provider &amp; zone
+                        </CardTitle>
+                        <CardDescription className="text-xs">
+                            Where DNS records for this service&apos;s domains
+                            are created. Inherits the project&apos;s provider
+                            and zone unless you override them; the zone name is
+                            the base domain.
+                        </CardDescription>
+                    </CardHeader>
+                    <CardContent className="space-y-4">
+                        {/* Resolved context (inherited) */}
+                        {resolvedProviderId && !overridesProvider ? (
+                            <div className="bg-background/40 flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2 text-xs">
+                                <ShieldCheck className="size-3.5 text-emerald-500" />
+                                <span className="text-muted-foreground">
+                                    Resolved (inherited from project):
+                                </span>
                                 <Badge variant="outline">
-                                    {resolvedZoneName}
+                                    {providerName(resolvedProviderId)}
                                 </Badge>
-                            ) : null}
-                        </div>
-                    ) : null}
+                                {resolvedZoneName ? (
+                                    <Badge variant="outline">
+                                        {resolvedZoneName}
+                                    </Badge>
+                                ) : null}
+                            </div>
+                        ) : null}
 
-                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                        <div className="space-y-1.5">
-                            <Label>Provider account</Label>
-                            <Select
-                                value={overridesProvider ? providerId : INHERIT}
-                                onValueChange={(v) => {
-                                    if (v === INHERIT) {
-                                        setProviderId('')
-                                        setZoneId('')
-                                        setZoneName('')
-                                    } else {
-                                        setProviderId(v)
-                                        setZoneId('')
-                                        setZoneName('')
+                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                            <div className="space-y-1.5">
+                                <Label>Provider account</Label>
+                                <Select
+                                    value={
+                                        overridesProvider ? providerId : INHERIT
                                     }
-                                }}
-                            >
-                                <SelectTrigger>
-                                    <SelectValue placeholder="Select a DNS provider…" />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    <SelectItem value={INHERIT}>
-                                        Inherit (project default)
-                                    </SelectItem>
-                                    {providers.length === 0 ? (
-                                        <SelectItem value="__none__" disabled>
-                                            No active providers
-                                        </SelectItem>
-                                    ) : (
-                                        providers.map((p) => (
-                                            <SelectItem key={p.id} value={p.id}>
-                                                {p.name} ({p.providerType})
-                                            </SelectItem>
-                                        ))
-                                    )}
-                                </SelectContent>
-                            </Select>
-                            {overridesProvider ? (
-                                <Badge variant="secondary" className="text-xs">
-                                    overriding project
-                                </Badge>
-                            ) : null}
-                        </div>
-                        <div className="space-y-1.5">
-                            <Label>Zone</Label>
-                            <Select
-                                value={overridesZone ? zoneId : INHERIT}
-                                onValueChange={(v) => {
-                                    if (v === INHERIT) {
-                                        setZoneId('')
-                                        setZoneName('')
-                                    } else {
-                                        const z = zones.find(
-                                            (zone) => zone.id === v
-                                        )
-                                        setZoneId(v)
-                                        setZoneName(z?.name ?? '')
-                                    }
-                                }}
-                            >
-                                <SelectTrigger>
-                                    <SelectValue
-                                        placeholder={
-                                            zonesLoading
-                                                ? 'Loading zones…'
-                                                : !providerId
-                                                  ? 'Pick a provider first'
-                                                  : zoneListUnavailable
-                                                    ? 'Zone listing is Cloudflare-only'
-                                                    : 'Select a zone…'
+                                    onValueChange={(v) => {
+                                        if (v === INHERIT) {
+                                            setProviderId('')
+                                            setZoneId('')
+                                            setZoneName('')
+                                        } else {
+                                            setProviderId(v)
+                                            setZoneId('')
+                                            setZoneName('')
                                         }
-                                    />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    <SelectItem value={INHERIT}>
-                                        Inherit (project default)
-                                    </SelectItem>
-                                    {zones.length === 0 ? (
-                                        <SelectItem value="__none__" disabled>
-                                            {zonesLoading
-                                                ? 'Loading…'
-                                                : 'No zones on this account'}
+                                    }}
+                                >
+                                    <SelectTrigger>
+                                        <SelectValue placeholder="Select a DNS provider…" />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value={INHERIT}>
+                                            Inherit (project default)
                                         </SelectItem>
-                                    ) : (
-                                        zones.map((z) => (
-                                            <SelectItem key={z.id} value={z.id}>
-                                                {z.name}
+                                        {providers.length === 0 ? (
+                                            <SelectItem
+                                                value="__none__"
+                                                disabled
+                                            >
+                                                No active providers
                                             </SelectItem>
-                                        ))
-                                    )}
-                                </SelectContent>
-                            </Select>
-                            {overridesZone ? (
-                                <Badge variant="secondary" className="text-xs">
-                                    overriding project
-                                </Badge>
-                            ) : null}
-                        </div>
-                    </div>
-                </CardContent>
-            </Card>
-
-            <DnsRecordsCard
-                serviceId={serviceId}
-                zoneId={zoneId}
-                zoneName={zoneName}
-                records={records}
-            />
-
-            {/* ── DNS record defaults ── */}
-            <Card className="border-border/60 bg-card/40 backdrop-blur-xl">
-                <CardHeader>
-                    <CardTitle className="flex items-center gap-2 text-sm">
-                        <Plus className="text-muted-foreground size-4" /> DNS
-                        record defaults
-                    </CardTitle>
-                    <CardDescription className="text-xs">
-                        What gets created in the zone when a domain is bound to
-                        this service.
-                    </CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-4">
-                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-                        <div className="space-y-1.5">
-                            <Label>Record type</Label>
-                            <Select
-                                value={recordType}
-                                onValueChange={(v) => {
-                                    if (isRecordType(v)) setRecordType(v)
-                                }}
-                            >
-                                <SelectTrigger>
-                                    <SelectValue />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    {RECORD_TYPES.map((t) => (
-                                        <SelectItem key={t} value={t}>
-                                            {t}
+                                        ) : (
+                                            providers.map((p) => (
+                                                <SelectItem
+                                                    key={p.id}
+                                                    value={p.id}
+                                                >
+                                                    {p.name} ({p.providerType})
+                                                </SelectItem>
+                                            ))
+                                        )}
+                                    </SelectContent>
+                                </Select>
+                                {overridesProvider ? (
+                                    <Badge
+                                        variant="secondary"
+                                        className="text-xs"
+                                    >
+                                        overriding project
+                                    </Badge>
+                                ) : null}
+                            </div>
+                            <div className="space-y-1.5">
+                                <Label>Zone</Label>
+                                <Select
+                                    value={overridesZone ? zoneId : INHERIT}
+                                    onValueChange={(v) => {
+                                        if (v === INHERIT) {
+                                            setZoneId('')
+                                            setZoneName('')
+                                        } else {
+                                            const z = zones.find(
+                                                (zone) => zone.id === v
+                                            )
+                                            setZoneId(v)
+                                            setZoneName(z?.name ?? '')
+                                        }
+                                    }}
+                                >
+                                    <SelectTrigger>
+                                        <SelectValue
+                                            placeholder={
+                                                zonesLoading
+                                                    ? 'Loading zones…'
+                                                    : !providerId
+                                                      ? 'Pick a provider first'
+                                                      : zoneListUnavailable
+                                                        ? 'Zone listing is Cloudflare-only'
+                                                        : 'Select a zone…'
+                                            }
+                                        />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value={INHERIT}>
+                                            Inherit (project default)
                                         </SelectItem>
-                                    ))}
-                                </SelectContent>
-                            </Select>
+                                        {zones.length === 0 ? (
+                                            <SelectItem
+                                                value="__none__"
+                                                disabled
+                                            >
+                                                {zonesLoading
+                                                    ? 'Loading…'
+                                                    : 'No zones on this account'}
+                                            </SelectItem>
+                                        ) : (
+                                            zones.map((z) => (
+                                                <SelectItem
+                                                    key={z.id}
+                                                    value={z.id}
+                                                >
+                                                    {z.name}
+                                                </SelectItem>
+                                            ))
+                                        )}
+                                    </SelectContent>
+                                </Select>
+                                {overridesZone ? (
+                                    <Badge
+                                        variant="secondary"
+                                        className="text-xs"
+                                    >
+                                        overriding project
+                                    </Badge>
+                                ) : null}
+                            </div>
                         </div>
-                        <div className="space-y-1.5 sm:col-span-2">
-                            <Label>Record content</Label>
-                            <AutocompleteField
-                                value={recordContent}
-                                onChange={setRecordContent}
-                                options={[
-                                    'lb.internal',
-                                    'traefik.internal',
-                                    'localhost',
-                                ]}
-                                placeholder="Target for the provisioned record (e.g. load balancer hostname)"
-                            />
-                        </div>
-                    </div>
+                    </CardContent>
+                </Card>
 
-                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                        <div className="flex items-center justify-between rounded-lg border p-3">
-                            <div>
-                                <p className="text-sm font-medium">
-                                    Proxy through provider
-                                </p>
-                                <p className="text-muted-foreground text-sm">
-                                    Cloudflare orange-cloud on provisioned
-                                    records.
-                                </p>
+                <DnsRecordsCard
+                    serviceId={serviceId}
+                    zoneId={zoneId}
+                    zoneName={zoneName}
+                    records={records}
+                />
+
+                {/* ── DNS record defaults ── */}
+                <Card className="border-border/60 bg-card/40 backdrop-blur-xl">
+                    <CardHeader>
+                        <CardTitle className="flex items-center gap-2 text-sm">
+                            <Plus className="text-muted-foreground size-4" />{' '}
+                            DNS record defaults
+                        </CardTitle>
+                        <CardDescription className="text-xs">
+                            What gets created in the zone when a domain is bound
+                            to this service.
+                        </CardDescription>
+                    </CardHeader>
+                    <CardContent className="space-y-4">
+                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                            <div className="space-y-1.5">
+                                <Label>Record type</Label>
+                                <Select
+                                    value={recordType}
+                                    onValueChange={(v) => {
+                                        if (isRecordType(v)) setRecordType(v)
+                                    }}
+                                >
+                                    <SelectTrigger>
+                                        <SelectValue />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        {RECORD_TYPES.map((t) => (
+                                            <SelectItem key={t} value={t}>
+                                                {t}
+                                            </SelectItem>
+                                        ))}
+                                    </SelectContent>
+                                </Select>
                             </div>
-                            <Switch
-                                checked={proxied}
-                                onCheckedChange={setProxied}
-                            />
-                        </div>
-                        <div className="flex items-center justify-between rounded-lg border p-3">
-                            <div>
-                                <p className="text-sm font-medium">
-                                    Auto-provision DNS
-                                </p>
-                                <p className="text-muted-foreground text-sm">
-                                    Create the record automatically when a
-                                    binding is saved.
-                                </p>
+                            <div className="space-y-1.5 sm:col-span-2">
+                                <Label>Record content</Label>
+                                <AutocompleteField
+                                    value={recordContent}
+                                    onChange={setRecordContent}
+                                    options={[
+                                        'lb.internal',
+                                        'traefik.internal',
+                                        'localhost',
+                                    ]}
+                                    placeholder="Target for the provisioned record (e.g. load balancer hostname)"
+                                />
                             </div>
-                            <Switch
-                                checked={autoProvision}
-                                onCheckedChange={setAutoProvision}
-                            />
                         </div>
-                    </div>
-                </CardContent>
-            </Card>
+
+                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                            <div className="flex items-center justify-between rounded-lg border p-3">
+                                <div>
+                                    <p className="text-sm font-medium">
+                                        Proxy through provider
+                                    </p>
+                                    <p className="text-muted-foreground text-sm">
+                                        Cloudflare orange-cloud on provisioned
+                                        records.
+                                    </p>
+                                </div>
+                                <Switch
+                                    checked={proxied}
+                                    onCheckedChange={setProxied}
+                                />
+                            </div>
+                            <div className="flex items-center justify-between rounded-lg border p-3">
+                                <div>
+                                    <p className="text-sm font-medium">
+                                        Auto-provision DNS
+                                    </p>
+                                    <p className="text-muted-foreground text-sm">
+                                        Create the record automatically when a
+                                        binding is saved.
+                                    </p>
+                                </div>
+                                <Switch
+                                    checked={autoProvision}
+                                    onCheckedChange={setAutoProvision}
+                                />
+                            </div>
+                        </div>
+                    </CardContent>
+                </Card>
             </fieldset>
 
             <Card className="border-border/60 bg-card/20 border-dashed">
@@ -732,4 +756,3 @@ function NetworkForm({
         </div>
     )
 }
-

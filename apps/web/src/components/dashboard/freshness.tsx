@@ -127,12 +127,12 @@ export function StreamReconnectBanner({
         <div
             role="status"
             className={cn(
-                'flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md border border-warning-border bg-warning-bg px-3 py-2 text-xs text-warning',
+                'border-warning-border bg-warning-bg text-warning flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md border px-3 py-2 text-xs',
                 className
             )}
         >
             <span
-                className="size-2 animate-pulse rounded-full bg-warning motion-reduce:animate-none"
+                className="bg-warning size-2 animate-pulse rounded-full motion-reduce:animate-none"
                 aria-hidden
             />
             <span className="font-medium">

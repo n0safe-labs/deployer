@@ -75,6 +75,8 @@ export const deploymentSchema = z.object({
         .nullable(),
     containerName: z.string().nullable(),
     containerImage: z.string().nullable(),
+    /** DEPLOY-005: the immutable `sha256:…` the deployment ran; null for pre-schema rows. */
+    imageDigest: z.string().nullable(),
     domainUrl: z.string().nullable(),
     healthCheckUrl: z.string().nullable(),
     errorMessage: z.string().nullable(),

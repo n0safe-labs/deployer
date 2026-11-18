@@ -16,14 +16,14 @@ import { Context, Effect } from 'effect'
 
 import type { ProjectRole } from '@deployer/auth'
 import { DockerEngine } from '@deployer/docker'
-import {
-    ProjectAccessDenied,
-    ProjectAccessService,
-    ProjectNotFound,
-} from '@deployer/shared/core/modules/project/services/project-access.service'
+import { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
 import type { ProjectAccessRepository } from '@deployer/shared/core/modules/project/repositories/project-access.repository'
 
-import { RuntimeForbidden, RuntimeInvalid, RuntimeNotFound } from '../../../../../core/runtime.errors'
+import {
+    RuntimeForbidden,
+    RuntimeInvalid,
+    RuntimeNotFound,
+} from '../../../../../core/runtime.errors'
 
 /** Platform roles that already hold the docker surface; tenancy does not narrow them. */
 export const CONTAINER_TENANCY_BYPASS_ROLES: readonly string[] = [
@@ -116,7 +116,7 @@ export class ContainerTenancy extends Context.Service<
                 if (!inspected.found) return
 
                 const labels: Record<string, string> =
-                    inspected.info.Config?.Labels ?? {}
+                    inspected.info.Config.Labels ?? {}
                 const projectId = labels['deployer.project_id']
                 if (!projectId) {
                     return yield* new RuntimeForbidden({

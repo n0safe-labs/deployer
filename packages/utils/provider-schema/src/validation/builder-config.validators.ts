@@ -7,6 +7,12 @@ export const builderConfigValidators: Record<
     dockerfile: z.object({
         dockerfilePath: z.string().optional(),
         buildArgs: z.record(z.string(), z.unknown()).optional(),
+        /**
+         * Names of environment variables exposed to the build as BuildKit secret mounts
+         * (`RUN --mount=type=secret,id=NAME,env=NAME`). The value never becomes a build
+         * arg, so it is absent from the image history.
+         */
+        buildSecrets: z.array(z.string()).optional(),
     }),
     nixpacks: z.object({
         installCommand: z.string().optional(),

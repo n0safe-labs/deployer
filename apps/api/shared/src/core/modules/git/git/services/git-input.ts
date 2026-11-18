@@ -53,7 +53,7 @@ export function repositoryUrlProblem(url: string): string | undefined {
     if (url.startsWith('-')) {
         return 'it starts with "-"'
     }
-    if (/[\s\u0000-\u001f\u007f]/.test(url)) {
+    if (/[\s\p{Cc}]/u.test(url)) {
         return 'it contains whitespace or control characters'
     }
     if (!URL_SHAPES.some((shape) => shape.test(url))) {

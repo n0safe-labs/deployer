@@ -2,13 +2,18 @@
  * Preview TTL Cleanup Service
  *
  * Periodically expires preview environments whose `expiresAt` has passed
- * (default TTL set at provision time — 7 days). For each expired preview it
- * deactivates the traefik route, removes the DNS record, and marks the row
- * inactive via PreviewProvisioningService.
+ * (TTL from the project's `autoCleanupDays`, set at provision time). For each
+ * expired preview it deactivates the traefik route, removes the DNS record, stops
+ * the runner resource and marks the row inactive via PreviewProvisioningService.
  *
- * `runCleanup` is the Effect service; the cadence is a registration (`startPreviewTtlCleanup`) the
- * module calls once when it is built: one fiber on the app's `EffectHost`, matching
- * `startIngressDnsReconciler`. Interval is fixed at 10 minutes.
+ * A second, daily sweep collects the orphans: active rows whose deployment failed
+ * or was cancelled, or whose row never got an expiry (so the TTL sweep cannot see
+ * them). Both go through the same teardown as a PR close.
+ *
+ * `runCleanup` / `runOrphanGc` are the Effect service; the cadence is a registration
+ * (`startPreviewTtlCleanup`) the module calls once when it is built: two fibers on the
+ * app's `EffectHost`, matching `startIngressDnsReconciler`. TTL is every 10 minutes,
+ * orphan GC once a day.
  */
 import { Context, Effect, Schedule } from 'effect'
 
@@ -25,14 +30,16 @@ import {
 } from './preview-provisioning.service'
 
 export const TTL_CLEANUP_INTERVAL_MS = 10 * 60 * 1000 // 10 minutes
+export const ORPHAN_GC_INTERVAL_MS = 24 * 60 * 60 * 1000 // daily
 
 /** What expiring a preview reads: the provisioning service and what its operations read in turn. */
 type CleanupRequirements =
     PreviewProvisioningService | RequirementsOf<PreviewProvisioningServiceShape>
 
-/** The scheduled sweep: expire every preview whose TTL has passed. */
+/** The scheduled sweeps: expire every preview past its TTL, and collect the daily orphans. */
 export type PreviewTtlCleanupServiceShape = {
     readonly runCleanup: () => Effect.Effect<void, never, CleanupRequirements>
+    readonly runOrphanGc: () => Effect.Effect<void, never, CleanupRequirements>
 }
 
 /** Tag and implementation together: the tag is the contract, `live` the one implementation. */
@@ -76,6 +83,43 @@ export class PreviewTtlCleanupService extends Context.Service<
                 )
             )
         }
+
+        /**
+         * Destroy every active preview nothing serves any more. Same shape as the TTL sweep: one
+         * preview failing does not stop the run, and the run never fails its caller.
+         */
+        runOrphanGc(): ReturnType<
+            PreviewTtlCleanupServiceShape['runOrphanGc']
+        > {
+            return Effect.asVoid(
+                recover(
+                    Effect.gen(function* () {
+                        const provisioning = yield* PreviewProvisioningService
+                        const orphans =
+                            yield* provisioning.findOrphanedPreviews()
+                        for (const preview of orphans) {
+                            yield* recover(
+                                provisioning.destroyPreview(
+                                    preview.id,
+                                    'orphan_gc'
+                                ),
+                                (error) =>
+                                    Effect.logWarning(
+                                        `Failed to collect orphaned preview ${preview.fullDomain}: ${describeFailure(error)}`
+                                    )
+                            )
+                            yield* Effect.logInfo(
+                                `Orphaned preview collected: ${preview.fullDomain}`
+                            )
+                        }
+                    }),
+                    (error) =>
+                        Effect.logWarning(
+                            `Preview orphan GC run failed: ${describeFailure(error)}`
+                        )
+                )
+            )
+        }
     }
 }
 
@@ -89,9 +133,9 @@ export const PREVIEW_TTL_CLEANUP = Symbol('fleet:preview-ttl-cleanup')
 const STARTUP_DELAY_MS = 10_000
 
 /**
- * Schedules the cleanup when the module is built and stops it with the application. The handle it
+ * Schedules the sweeps when the module is built and stops them with the application. The handle it
  * returns carries the shutdown hook, which Nest calls on a provider's instance whatever built it;
- * stopping interrupts the fiber and awaits it.
+ * stopping interrupts the fibers and awaits them.
  */
 export function startPreviewTtlCleanup(
     host: EffectHostShape,
@@ -99,35 +143,56 @@ export function startPreviewTtlCleanup(
     initialDelayMs: number = STARTUP_DELAY_MS
 ) {
     const logger = new Logger('PreviewTtlCleanup')
-    const stop = host.fork(
-        'fleet/preview-ttl-cleanup',
-        Effect.sleep(initialDelayMs).pipe(
-            Effect.andThen(
-                Effect.repeat(
-                    recover(
-                        Effect.gen(function* () {
-                            const cleanup = yield* PreviewTtlCleanupService
-                            yield* cleanup.runCleanup()
-                        }),
-                        (error) =>
+    const schedule = (
+        label: string,
+        everyMs: number,
+        sweep: Effect.Effect<
+            void,
+            never,
+            PreviewTtlCleanupService | CleanupRequirements
+        >
+    ) =>
+        host.fork(
+            label,
+            Effect.sleep(initialDelayMs).pipe(
+                Effect.andThen(
+                    Effect.repeat(
+                        recover(sweep, (error) =>
                             Effect.sync(() => {
                                 logger.warn(
-                                    `Preview TTL cleanup run failed: ${describeFailure(error)}`
+                                    `${label} run failed: ${describeFailure(error)}`
                                 )
                             })
-                    ),
-                    Schedule.spaced(intervalMs)
+                        ),
+                        Schedule.spaced(everyMs)
+                    )
                 )
             )
         )
+
+    const stopTtl = schedule(
+        'fleet/preview-ttl-cleanup',
+        intervalMs,
+        Effect.gen(function* () {
+            const cleanup = yield* PreviewTtlCleanupService
+            yield* cleanup.runCleanup()
+        })
+    )
+    const stopOrphans = schedule(
+        'fleet/preview-orphan-gc',
+        ORPHAN_GC_INTERVAL_MS,
+        Effect.gen(function* () {
+            const cleanup = yield* PreviewTtlCleanupService
+            yield* cleanup.runOrphanGc()
+        })
     )
     logger.log(
-        `Preview TTL cleanup scheduled every ${String(intervalMs / 60000)} minutes`
+        `Preview TTL cleanup scheduled every ${String(intervalMs / 60000)} minutes; orphan GC daily`
     )
 
     return {
         async onModuleDestroy(): Promise<void> {
-            await stop()
+            await Promise.all([stopTtl(), stopOrphans()])
         },
     }
 }

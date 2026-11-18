@@ -14,10 +14,13 @@ function registryWithChanges(): {
     registry: HealthRegistry['Service']
     publish: (snapshot: HealthSnapshot) => void
 } {
-    const changes = Effect.runSync(PubSub.unbounded<HealthSnapshot>({ replay: 1 }))
+    const changes = Effect.runSync(
+        PubSub.unbounded<HealthSnapshot>({ replay: 1 })
+    )
     return {
-        registry: { changes: Stream.fromPubSub(changes) } as unknown as
-            HealthRegistry['Service'],
+        registry: {
+            changes: Stream.fromPubSub(changes),
+        } as unknown as HealthRegistry['Service'],
         publish: (snapshot) => {
             PubSub.publishUnsafe(snapshot)(changes)
         },
@@ -80,10 +83,14 @@ describe('HealthStreamController', () => {
         expect(events.some((event) => 'heartbeat' in event.data)).toBe(false)
 
         await vi.advanceTimersByTimeAsync(1)
-        expect(events.filter((event) => 'heartbeat' in event.data)).toHaveLength(1)
+        expect(
+            events.filter((event) => 'heartbeat' in event.data)
+        ).toHaveLength(1)
 
         await vi.advanceTimersByTimeAsync(15_001)
-        expect(events.filter((event) => 'heartbeat' in event.data)).toHaveLength(2)
+        expect(
+            events.filter((event) => 'heartbeat' in event.data)
+        ).toHaveLength(2)
 
         subscription.unsubscribe()
     })

@@ -59,6 +59,26 @@ const executionShape = {
     secretRefs: z.array(z.string()).default([]),
     networkMode: runnerNetworkModeSchema,
     gracefulShutdownSeconds: z.int().min(0),
+    /**
+     * DEPLOY-054 release phase: a command run ONCE in a one-shot container from the
+     * deployment image BEFORE the new version is started or routed (migrations). A
+     * non-zero exit aborts the attempt and the previous version keeps serving.
+     */
+    preDeployCommand: z.string().min(1).optional(),
+    /** DEPLOY-054: runs in a one-shot container after the new version passed its health gate; a failure fails the deployment. */
+    postDeployCommand: z.string().min(1).optional(),
+    /** DEPLOY-054: wall-clock budget for each pre/post-deploy command. Defaults to 600s. */
+    lifecycleCommandTimeoutSeconds: z.int().positive().optional(),
+    /**
+     * DEPLOY-048: build-time variables (`ARG`) for an image build. They are visible in the
+     * image history, so a secret must never be stored here — `buildSecrets` exists for that.
+     */
+    buildArgs: z.record(z.string(), z.string()).optional(),
+    /**
+     * DEPLOY-048: names of environment variables exposed to the build as BuildKit secret
+     * mounts. The value is resolved at build time and never becomes a build arg.
+     */
+    buildSecrets: z.array(z.string()).optional(),
 } as const
 
 export const kubernetesRunnerConfigSchema = z

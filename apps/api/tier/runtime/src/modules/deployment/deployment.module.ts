@@ -7,6 +7,7 @@ import {
     serviceLifecycle,
     type EffectHostShape,
 } from '@deployer/nest-effect'
+import { EnvModule, EnvService } from '@deployer/shared/config/env/env.module'
 import { ApprovalGuard } from '@deployer/shared/core/modules/approval/approval.guard'
 import { ConfigurationCoreModule } from '@deployer/shared/core/modules/configuration/configuration-core.module'
 import { RuntimeConfigurationAccessorService } from '@deployer/shared/core/modules/configuration/services/runtime-configuration-accessor.service'
@@ -15,6 +16,7 @@ import {
     GlobalDatabaseService,
     type GlobalDatabaseServiceShape,
 } from '@deployer/shared/core/modules/database/services/global-database.service'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { DeploymentCoreModule } from '@deployer/shared/core/modules/deployment/deployment-core.module'
 import {
     DeploymentProviderBuilderRunnerStateMachineService,
@@ -29,6 +31,8 @@ import {
     CoreEventStreamPoolService,
     type CoreEventStreamPoolServiceShape,
 } from '@deployer/shared/core/modules/events/base/index'
+import { EventConsumerRegistry } from '@deployer/shared/core/modules/events/consumers/event-consumer-registry'
+import type { EventConsumerRegistryShape } from '@deployer/shared/core/modules/events/consumers/event-consumer-registry'
 import { EventsModule } from '@deployer/shared/core/modules/events/events.module'
 import { CoreEventSyncService } from '@deployer/shared/core/modules/events/index'
 import { LocalEventOutboxRepository } from '@deployer/shared/core/modules/events/outbox/local-event-outbox.repository'
@@ -36,6 +40,8 @@ import { GitModule } from '@deployer/shared/core/modules/git/git/git.module'
 import { GitService } from '@deployer/shared/core/modules/git/git/services/git.service'
 import { ProjectCoreModule } from '@deployer/shared/core/modules/project/project-core.module'
 import { ProjectAccessService } from '@deployer/shared/core/modules/project/services/project-access.service'
+import { TraefikRepository } from '@deployer/shared/core/modules/traefik/repositories/traefik.repository'
+import type { TraefikRepositoryShape } from '@deployer/shared/core/modules/traefik/repositories/traefik.repository'
 import {
     TraefikConfigRefresher,
     type TraefikConfigRefresherShape,
@@ -47,6 +53,7 @@ import { RuntimeDb, runtimeDbOver } from '../../core/database/runtime-db'
 import { CodeProviderRegistry } from '../providers/code/shared/code-provider-registry.service'
 import { UploadBundleRegistry } from '../providers/code/upload/services/upload-bundle-registry.service'
 import { ProviderDomainsModule } from '../providers/providers.module'
+import { RunnerEnvPort } from '../runners/runners.ports'
 import { RunnersDomainModule } from '../runners/runners.module'
 import { RuntimeRunnerRegistry } from '../runners/runtime-runner-registry.service'
 
@@ -57,6 +64,7 @@ import {
 import {
     BuilderGitPort,
     BuilderStateMachinePort,
+    BuildCacheProbePort,
 } from './builders/builders.ports'
 import { DeploymentArtifactBuilder } from './builders/deployment-artifact-builder.service'
 import { RegistryPublisher } from './builders/registry-publisher'
@@ -76,6 +84,10 @@ import {
 } from './deployment.ports'
 import { DeploymentEventService } from './events/deployment-event.service'
 import { DeploymentReadModelProjectorService } from './events/deployment-read-model-projector.service'
+import {
+    registerServiceDeletionConsumer,
+    SERVICE_DELETION_CONSUMER_NAME,
+} from './events/service-deletion.consumer'
 import { DeploymentStreamOrchestratorService } from './mesh/services/deployment-stream-orchestrator.service'
 import { DeploymentQueueEventService } from './queue/deployment-queue-event.service'
 import { DeploymentQueueLifecycle } from './queue/deployment-queue-lifecycle.service'
@@ -90,13 +102,20 @@ import {
     DeploymentRetentionService,
     startDeploymentRetention,
 } from './services/deployment-retention.service'
+import {
+    IMAGE_GARBAGE_COLLECTION,
+    ImageGarbageCollectionService,
+    startImageGarbageCollection,
+} from './services/image-garbage-collection.service'
 import { DeploymentScaleService } from './services/deployment-scale.service'
 import { PreviewTeardownService } from './services/preview-teardown.service'
+import { ServiceTeardownService } from './services/service-teardown.service'
 import {
     ORPHAN_RECONCILIATION,
     OrphanReconciliationService,
     startOrphanReconciliation,
 } from './services/orphan-reconciliation.service'
+import { DeploymentCommand } from './services/deployment-command.service'
 import {
     DeploymentExecutionWorkflow,
     makeDeploymentExecutionWorkflow,
@@ -109,16 +128,22 @@ import { StoragePolicyResolverRegistry } from './storage/policy/storage-policy-r
 import { StorageProviderRegistry } from './storage/storage-provider-registry.service'
 import { DeploymentStorageProvidersModule } from './storage/storage-providers.module'
 import { ApiTriggerSource } from './triggers/api-trigger.source'
+import { DeployHookService } from './triggers/deploy-hook.service'
+import { DeployHookTriggerSource } from './triggers/deploy-hook-trigger.source'
 import { DeploymentEventTriggerService } from './triggers/deployment-event-trigger.service'
 import { DeploymentTriggerRegistry } from './triggers/deployment-trigger-registry.service'
 import {
+    DeployHookLookupPort,
     SystemDeploymentsPort,
     TriggerServiceLinkPort,
 } from './triggers/deployment-trigger.ports'
+import { GithubPullRequestTriggerSource } from './triggers/github-pull-request-trigger.source'
 import { GithubPushTriggerSource } from './triggers/github-push-trigger.source'
 
 import type { BuilderStrategy } from './builders/base/builder-strategy.interface'
-import type { Context } from 'effect'
+import { Effect, type Context } from 'effect'
+
+const SERVICE_DELETION_CONSUMER = Symbol('runtime/ServiceDeletionConsumer')
 
 export class DeploymentDomainModule extends createModuleContext({
     imports: [
@@ -141,6 +166,7 @@ export class DeploymentDomainModule extends createModuleContext({
         ProjectCoreModule,
         ProviderDomainsModule,
         RunnersDomainModule,
+        EnvModule,
         DeploymentStorageProvidersModule,
         GitModule,
         EventsModule,
@@ -190,7 +216,10 @@ export class DeploymentDomainModule extends createModuleContext({
                 domainRoutingService: Context.Service.Shape<
                     typeof DomainRoutingService
                 >,
-                egress: Context.Service.Shape<typeof EgressService>
+                egress: Context.Service.Shape<typeof EgressService>,
+                deploymentCommand: Context.Service.Shape<
+                    typeof DeploymentCommand
+                >
             ) =>
                 makeDeploymentExecutionWorkflow({
                     deploymentRepository,
@@ -199,6 +228,7 @@ export class DeploymentDomainModule extends createModuleContext({
                     deploymentEventService,
                     domainRoutingService,
                     egress,
+                    deploymentCommand,
                 }),
             inject: [
                 DeploymentRepositoryPort,
@@ -207,13 +237,17 @@ export class DeploymentDomainModule extends createModuleContext({
                 DeploymentEventService,
                 DomainRoutingService,
                 EgressService,
+                DeploymentCommand,
             ],
         },
+        // DEPLOY-054: the one-shot container executor for the release-phase commands.
+        { provide: DeploymentCommand, useClass: DeploymentCommand.live },
+        // The command container joins the workload's network, and that default (the platform
+        // overlay) is resolved from the same env the docker runner reads.
+        { provide: RunnerEnvPort, useExisting: EnvService },
         {
             provide: DeploymentRunRepository,
-            useFactory: (database: GlobalDatabaseServiceShape) =>
-                new DeploymentRunRepository.live(runtimeDbOver(database)),
-            inject: [GlobalDatabaseService],
+            useClass: DeploymentRunRepository.live,
         },
         {
             provide: DeploymentService,
@@ -254,6 +288,9 @@ export class DeploymentDomainModule extends createModuleContext({
                 runtimeConfigurationAccessor: Context.Service.Shape<
                     typeof RuntimeConfigurationAccessorService
                 >,
+                previewEnvOverlay: Context.Service.Shape<
+                    typeof PreviewEnvOverlayService
+                >,
                 ingressRefresher: TraefikConfigRefresherShape,
                 host: EffectHostShape,
                 approvalGuard: Context.Service.Shape<typeof ApprovalGuard>
@@ -273,6 +310,7 @@ export class DeploymentDomainModule extends createModuleContext({
                     projectAccessService,
                     domainRoutingService,
                     runtimeConfigurationAccessor,
+                    previewEnvOverlay,
                     ingressRefresher,
                     host,
                     approvalGuard,
@@ -292,6 +330,7 @@ export class DeploymentDomainModule extends createModuleContext({
                 ProjectAccessService,
                 DomainRoutingService,
                 RuntimeConfigurationAccessorService,
+                PreviewEnvOverlayService,
                 TraefikConfigRefresher,
                 EffectHost,
                 ApprovalGuard,
@@ -354,17 +393,20 @@ export class DeploymentDomainModule extends createModuleContext({
                     typeof OrphanedDeploymentsPort
                 >,
                 queue: Context.Service.Shape<typeof DeploymentQueueLifecycle>,
-                swarm?: Context.Service.Shape<typeof SwarmCluster>
+                swarm: Context.Service.Shape<typeof SwarmCluster> | undefined,
+                git: Context.Service.Shape<typeof GitService>
             ) =>
                 new DeploymentQueueReconciliation.live(
                     deployments,
                     queue,
-                    swarm
+                    swarm,
+                    git
                 ),
             inject: [
                 OrphanedDeploymentsPort,
                 DeploymentQueueLifecycle,
                 { token: SwarmCluster, optional: true },
+                GitService,
             ],
         },
         serviceLifecycle(DeploymentQueueReconciliation),
@@ -377,6 +419,15 @@ export class DeploymentDomainModule extends createModuleContext({
         {
             provide: BuilderStateMachinePort,
             useExisting: DeploymentProviderBuilderRunnerStateMachineService,
+        },
+        // DEPLOY-050: whether a commit's image is already on this node, answered by the engine without
+        // widening the builder's requirement channel to the whole engine.
+        {
+            provide: BuildCacheProbePort,
+            useFactory: (engine: DockerEngineShape) => ({
+                exists: (image: string) => engine.images.exists(image),
+            }),
+            inject: [DockerEngine],
         },
         {
             provide: DeploymentArtifactBuilder,
@@ -440,10 +491,18 @@ export class DeploymentDomainModule extends createModuleContext({
                 new DeploymentTriggerRegistry.live([
                     new ApiTriggerSource(),
                     new GithubPushTriggerSource(),
+                    // DEPLOY-103: fleet relays `pull_request`; without this source the event has
+                    // no owner and a PR preview never builds the PR's code.
+                    new GithubPullRequestTriggerSource(),
+                    // DEPLOY-081: a tokenised call from CI. The token is verified in
+                    // `DeployHookService` before this source is asked.
+                    new DeployHookTriggerSource(),
                 ]),
         },
         serviceLifecycle(DeploymentTriggerRegistry),
         { provide: TriggerServiceLinkPort, useExisting: DeploymentRepository },
+        { provide: DeployHookLookupPort, useExisting: DeploymentRepository },
+        { provide: DeployHookService, useClass: DeployHookService.live },
         { provide: RuntimeDb, useValue: RuntimeDb.live },
         // One read of the `registries` rows serves the build (base images), the push, and every runner
         // (pull/apply). Fleet owns the table and the CRUD surface; the runtime consumes the same rows.
@@ -465,6 +524,42 @@ export class DeploymentDomainModule extends createModuleContext({
             provide: PreviewTeardownService,
             useClass: PreviewTeardownService.live,
         },
+        // DEPLOY-079: the DEPLOY side of a delete. The handler is registered at
+        // module construction (like the audit consumer) because the outbox
+        // dispatcher starts its fiber afterwards; delivery is durable and
+        // retried, so a failure here does not lose the deletion.
+        {
+            provide: ServiceTeardownService,
+            useClass: ServiceTeardownService.live,
+        },
+        {
+            provide: SERVICE_DELETION_CONSUMER,
+            useFactory: (
+                consumers: EventConsumerRegistryShape,
+                teardown: Context.Service.Shape<typeof ServiceTeardownService>,
+                docker: DockerEngineShape,
+                traefik: TraefikRepositoryShape,
+                database: Context.Service.Shape<typeof DatabasePort>
+            ) => {
+                Effect.runSync(
+                    registerServiceDeletionConsumer(
+                        consumers,
+                        teardown,
+                        docker,
+                        traefik,
+                        database
+                    )
+                )
+                return { name: SERVICE_DELETION_CONSUMER_NAME }
+            },
+            inject: [
+                EventConsumerRegistry,
+                ServiceTeardownService,
+                DockerEngine,
+                TraefikRepository,
+                DatabasePort,
+            ],
+        },
         // FEAT-034: manual replica scaling over the swarm service.
         {
             provide: DeploymentScaleService,
@@ -479,6 +574,16 @@ export class DeploymentDomainModule extends createModuleContext({
         {
             provide: DEPLOYMENT_RETENTION,
             useFactory: startDeploymentRetention,
+            inject: [EffectHost],
+        },
+        // DEPLOY-052: image GC (keep N images per service, pinned by manifests).
+        {
+            provide: ImageGarbageCollectionService,
+            useClass: ImageGarbageCollectionService.live,
+        },
+        {
+            provide: IMAGE_GARBAGE_COLLECTION,
+            useFactory: startImageGarbageCollection,
             inject: [EffectHost],
         },
         {

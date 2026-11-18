@@ -2,26 +2,44 @@ import { existsSync } from 'node:fs'
 import { stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 
-import { Context, Effect } from 'effect'
+import { Context, Duration, Effect } from 'effect'
 
 import type { DeploymentSourceCheckoutContext } from '@deployer/contracts-entities'
 import { toRegistryConfig } from '@deployer/docker'
+import type { DeploymentBuilderKind } from '@deployer/shared/core/modules/deployment/services/deployment-provider-builder-runner-state-machine.service'
+import type { GitHubService } from '@deployer/shared/core/modules/git/github/services/github.service'
 import { beginHeavyWork } from '@deployer/shared/core/utils/heavy-work.registry'
 
+import type {
+    RuntimeDatabasePort,
+    RuntimeDb,
+} from '../../../core/database/runtime-db'
 import { attempt } from '../../../core/effects'
 import { RuntimeInvalid } from '../../../core/runtime.errors'
+import { GithubCredentials } from '../../providers/code/github/services/github-credentials.service'
+import { GitlabCredentials } from '../../providers/code/gitlab/services/gitlab-credentials.service'
 import { RegistryCredentials } from '../../runners/registry-credentials.service'
+import { deploymentTimeout } from '../deployment-timeout.error'
 
 import { BuilderRegistry } from './builder-registry.service'
-import { BuilderGitPort, BuilderStateMachinePort } from './builders.ports'
+import {
+    BuilderGitPort,
+    BuilderStateMachinePort,
+    BuildCacheProbePort,
+} from './builders.ports'
+import { buildCacheRefs, createCommitImageTag } from './build-cache'
+import { registryPushConfig } from './registry-config'
+import {
+    detectBuilder,
+    type BuilderSelection,
+} from './detect/builder-detection'
 
-export type DeploymentBuilderKind =
-    | 'dockerfile'
-    | 'docker_compose'
-    | 'nixpacks'
-    | 'buildpack'
-    | 'railpack'
-    | 'external'
+/** Nothing in the checkout names a builder; the reason lists every signal detection looked for. */
+const NO_BUILDABLE_SIGNAL =
+    'No builder could be detected: the repository root has no Dockerfile, compose file, ' +
+    'nixpacks/railpack config, or recognised language manifest (package.json, requirements.txt, ' +
+    'pyproject.toml, Pipfile, go.mod, Cargo.toml). Add a Dockerfile, choose a builder explicitly, ' +
+    'or provide a prebuilt container image.'
 
 type CliEnablement = {
     node?: boolean
@@ -44,8 +62,27 @@ export type BuildArtifactInput = {
     sourceCheckout: DeploymentSourceCheckoutContext | null
     fallbackContainerImage: string | null
     customCommands?: CustomCommandsConfig | null
+    /**
+     * Build-time variables (`ARG`) saved on the service. They are visible in the image history,
+     * so this must never carry a secret: `buildSecrets` exists for that.
+     */
+    buildArgs?: Readonly<Record<string, string>> | null
+    /**
+     * BuildKit secrets, name → value, resolved for this deployment. Mounted per
+     * `RUN --mount=type=secret,id=<name>,env=<name>`; never a build arg and never logged.
+     */
+    buildSecrets?: Readonly<Record<string, string>> | null
     /** One line of build output; the caller persists it (DEPLOY-044). */
     onProgressLine?: ((line: string) => void) | undefined
+    /**
+     * Called once the builder is resolved, with the evidence that decided it (DEPLOY-010).
+     *
+     * An Effect rather than a callback so the queue worker can record the choice in the deployment
+     * log and on the sealed manifest without leaving a floating Promise behind a build.
+     */
+    onBuilderSelected?:
+        | ((selection: BuilderSelection) => Effect.Effect<void, never>)
+        | undefined
     /** Aborts the build (cancel, lost lease). */
     signal?: AbortSignal | undefined
 }
@@ -56,6 +93,13 @@ export type DeploymentArtifactBuilderRequirements =
     | BuilderStateMachinePort
     | BuilderRegistry
     | RegistryCredentials
+    | BuildCacheProbePort
+    | GitlabCredentials
+    | GithubCredentials
+    // Both credential services read the global database and the GitHub App registry when they run.
+    | GitHubService
+    | RuntimeDb
+    | RuntimeDatabasePort
 
 export type DeploymentArtifactBuilderShape = {
     /**
@@ -125,6 +169,16 @@ export class DeploymentArtifactBuilder extends Context.Service<
                     !input.builder && hasCustomCommands
                 let effectiveBuilder: DeploymentBuilderKind | null =
                     stateMachine.normalizedBuilder
+                // Why the builder is what it is. `null` means "not decided yet": a configured builder
+                // already explains itself, a detected one gets its evidence below.
+                let selection: BuilderSelection | null =
+                    input.builder !== null && effectiveBuilder !== null
+                        ? {
+                              builder: effectiveBuilder,
+                              reason: `Builder '${input.builder}' was configured on the deployment plan`,
+                              source: 'configured',
+                          }
+                        : null
 
                 if (effectiveBuilder === 'external') {
                     if (hasCustomCommands) {
@@ -140,6 +194,14 @@ export class DeploymentArtifactBuilder extends Context.Service<
                             reason: "Builder 'external' requires an explicit prebuilt container image",
                         })
                     }
+                    yield* reportBuilderSelection(
+                        input,
+                        selection ?? {
+                            builder: 'external',
+                            reason: 'The source is a prebuilt container image, so no build runs',
+                            source: 'plan',
+                        }
+                    )
                     return input.fallbackContainerImage
                 }
 
@@ -156,11 +218,22 @@ export class DeploymentArtifactBuilder extends Context.Service<
                     // GitLab used to fall into the "unsupported provider" branch, so every GitLab deploy
                     // failed at the build stage after a successful checkout.
                     const gitService = yield* BuilderGitPort
+                    // A private repository clones with the credential stored for it (DEPLOY-028/034);
+                    // the git port keeps it out of the URL, the argv and every log line.
+                    const credential =
+                        sourceCheckout.provider === 'gitlab'
+                            ? yield* (yield* GitlabCredentials).forRepository(
+                                  sourceCheckout.repositoryUrl
+                              )
+                            : yield* (yield* GithubCredentials).forService(
+                                  input.serviceId
+                              )
                     buildContextPath = yield* gitService.cloneRepository({
                         url: sourceCheckout.repositoryUrl,
                         branch: sourceCheckout.branch,
                         commit: sourceCheckout.commitSha,
                         deploymentId: input.deploymentId,
+                        ...(credential === null ? {} : { credential }),
                     })
                 } else if (sourceCheckout?.provider === 'upload') {
                     if (!sourceCheckout.uploadPath?.trim()) {
@@ -189,25 +262,36 @@ export class DeploymentArtifactBuilder extends Context.Service<
                     })
                 }
 
-                // With no builder configured, a context that ships a Dockerfile is a
-                // Dockerfile build — not a reason to give up. Before this, `undefined`
-                // builder fell straight through to the (then-`nginx:alpine`) runner.
-                if (
-                    !effectiveBuilder &&
-                    existsSync(path.join(buildContextPath, 'Dockerfile'))
-                ) {
-                    effectiveBuilder = 'dockerfile'
+                // No configured builder: the checkout decides, and the reason travels with the choice.
+                // Before this, the only signal was a root Dockerfile and a Node or static repository
+                // failed with a sentence that named nothing it had.
+                if (!effectiveBuilder) {
+                    const detected = detectBuilder(buildContextPath)
+                    if (detected === null || detected.kind === 'unsupported') {
+                        if (input.fallbackContainerImage?.trim()) {
+                            yield* reportBuilderSelection(input, {
+                                builder: 'external',
+                                reason: 'The checkout names no builder, so the prebuilt container image the deployment provided is used',
+                                source: 'plan',
+                            })
+                            return input.fallbackContainerImage
+                        }
+                        return yield* new RuntimeInvalid({
+                            reason: detected?.reason ?? NO_BUILDABLE_SIGNAL,
+                        })
+                    }
+                    effectiveBuilder = detected.builder
+                    selection = {
+                        builder: detected.builder,
+                        reason: detected.reason,
+                        source: 'detected',
+                    }
                 }
 
-                if (!effectiveBuilder) {
-                    if (input.fallbackContainerImage?.trim()) {
-                        return input.fallbackContainerImage
-                    }
-                    return yield* new RuntimeInvalid({
-                        reason:
-                            'No builder could be resolved and the build context has no Dockerfile at its root. ' +
-                            'Add a Dockerfile, choose a builder explicitly, or provide a prebuilt container image.',
-                    })
+                const builderSelection: BuilderSelection = selection ?? {
+                    builder: effectiveBuilder,
+                    reason: 'Custom build/run commands are compiled into a generated Dockerfile',
+                    source: 'plan',
                 }
 
                 yield* assertBuilderContextGuards(
@@ -218,25 +302,55 @@ export class DeploymentArtifactBuilder extends Context.Service<
                     }
                 )
 
+                // Build inputs are validated before anything is rendered from them, so a rejected
+                // name never reaches a Dockerfile or the engine.
+                const buildArgs = yield* normalizeBuildArgs(
+                    input.buildArgs ?? null
+                )
+                const buildSecrets = yield* normalizeBuildSecrets(
+                    input.buildSecrets ?? null
+                )
+                for (const key of Object.keys(buildArgs)) {
+                    if (key in buildSecrets) {
+                        return yield* new RuntimeInvalid({
+                            reason: `build arg '${key}' is also declared as a build secret; a secret must never be passed as a build arg because build args are visible in the image history`,
+                        })
+                    }
+                }
+
                 const customDockerfileName =
                     yield* prepareCustomBuilderDockerfileIfNeeded({
                         builder: effectiveBuilder,
                         buildContextPath,
                         customCommands: input.customCommands ?? null,
+                        buildArgNames: Object.keys(buildArgs),
+                        buildSecretIds: Object.keys(buildSecrets),
                     })
+
+                // Recorded before dispatch: a build that then fails still says which builder was
+                // chosen and what in the checkout decided it.
+                yield* reportBuilderSelection(input, builderSelection)
 
                 // Dispatch goes through the registry, not an if-chain: the old chain sent nixpacks/
                 // buildpack/railpack to `buildImage` with no Dockerfile and threw "Dockerfile not found".
                 // Everything above is builder-independent (checkout, extraction, guard, custom-command
                 // Dockerfile); only artifact production lives in a strategy.
                 const builderRegistry = yield* BuilderRegistry
-                const strategy = yield* builderRegistry.resolve(
-                    effectiveBuilder,
-                    {
+                const strategy = yield* builderRegistry
+                    .resolve(effectiveBuilder, {
                         // A generated Dockerfile does not need the builder's toolchain.
                         allowUnavailable: customDockerfileName !== null,
-                    }
-                )
+                    })
+                    // The registry knows whether the toolchain is installed; the caller knows WHY this
+                    // builder was picked. One message answers both ("detected Node… installed?").
+                    .pipe(
+                        Effect.mapError(
+                            (error) =>
+                                new RuntimeInvalid({
+                                    reason: `${builderSelection.reason}. ${error.reason}`,
+                                })
+                        )
+                    )
 
                 const builder = effectiveBuilder
                 // Read once: the build's base images resolve against every credential, and the push
@@ -244,29 +358,123 @@ export class DeploymentArtifactBuilder extends Context.Service<
                 const credentialSource = yield* RegistryCredentials
                 const credentials = yield* credentialSource.list()
 
+                // DEPLOY-048: build inputs are validated once, here, where both the strategy and the
+                // saved config are known — never inline in a generated Dockerfile.
+                const dockerfileBuild =
+                    effectiveBuilder === 'dockerfile' ||
+                    customDockerfileName !== null
+                if (
+                    !dockerfileBuild &&
+                    (Object.keys(buildArgs).length > 0 ||
+                        Object.keys(buildSecrets).length > 0)
+                ) {
+                    return yield* new RuntimeInvalid({
+                        reason: `build args and build secrets are only supported by the dockerfile builder and the generated custom-command Dockerfile, not by '${effectiveBuilder}'`,
+                    })
+                }
+
                 // An image build is CPU/IO heavy and long-lived; report it so an image scan
                 // started meanwhile plans itself serial (see `docker/services/scan-concurrency.ts`).
+                // DEPLOY-050: the cache identity of this build. On one node the service's own image
+                // tag is the cache; with a registry it is exported/imported per service AND branch,
+                // so a pruned image or a different build node does not throw the layers away.
+                const registry = registryPushConfig()
+                const branch = sourceBranchOf(input.sourceCheckout)
+                const cacheRefs = buildCacheRefs({
+                    registry,
+                    serviceId: input.serviceId,
+                    branch,
+                })
+                // The tag records builder and custom commands too: a switch changes the image even
+                // though the commit did not, and reusing the old one would run something else.
+                const commitSha = sourceCommitShaOf(input.sourceCheckout)
+                const commitTag =
+                    commitSha !== null
+                        ? createCommitImageTag({
+                              serviceId: input.serviceId,
+                              commitSha,
+                              builder,
+                              customCommands: input.customCommands ?? null,
+                              buildArgs,
+                          })
+                        : null
+                // A registry deploy is pinned by digest, so it never skips: the digest must come from
+                // a push this run. A single-node deploy of a commit that already produced this exact
+                // image has nothing to build (compose addresses a project, not an image).
+                if (
+                    registry === null &&
+                    commitTag !== null &&
+                    effectiveBuilder !== 'docker_compose'
+                ) {
+                    const probe = yield* BuildCacheProbePort
+                    if (yield* probe.exists(commitTag)) {
+                        yield* Effect.logInfo(
+                            `Reusing ${commitTag}: this commit already produced that image`
+                        )
+                        input.onProgressLine?.(
+                            `Reusing the image built for this commit; nothing to rebuild (${commitTag})`
+                        )
+                        return commitTag
+                    }
+                }
+
                 const result = yield* Effect.acquireUseRelease(
                     Effect.sync(() => beginHeavyWork('build')),
                     () =>
-                        strategy.build({
-                            buildContextPath,
-                            deploymentId: input.deploymentId,
-                            serviceId: input.serviceId,
-                            dockerfileName: customDockerfileName,
-                            imageTag: createImageTag({
-                                serviceId: input.serviceId,
+                        strategy
+                            .build({
+                                buildContextPath,
                                 deploymentId: input.deploymentId,
-                                builder,
-                            }),
-                            // The publisher re-points this tag at every successful build; without it here
-                            // the cache was seeded and never read, so every redeploy rebuilt from scratch.
-                            cacheFrom: [createImageCacheTag(input.serviceId)],
-                            registryConfig: toRegistryConfig(credentials),
-                            registryCredentials: credentials,
-                            onProgressLine: input.onProgressLine,
-                            signal: input.signal,
-                        }),
+                                serviceId: input.serviceId,
+                                dockerfileName: customDockerfileName,
+                                imageTag: createImageTag({
+                                    serviceId: input.serviceId,
+                                    deploymentId: input.deploymentId,
+                                    builder,
+                                }),
+                                // The publisher re-points this tag at every successful build; without it here
+                                // the cache was seeded and never read, so every redeploy rebuilt from scratch.
+                                cacheFrom: [
+                                    createImageCacheTag(input.serviceId),
+                                    ...cacheRefs.importRefs,
+                                ],
+                                ...(cacheRefs.exportRefs.length > 0
+                                    ? { cacheTo: cacheRefs.exportRefs }
+                                    : {}),
+                                ...(commitTag !== null ? { commitTag } : {}),
+                                registryConfig: toRegistryConfig(credentials),
+                                registryCredentials: credentials,
+                                ...(Object.keys(buildArgs).length > 0
+                                    ? { buildArgs }
+                                    : {}),
+                                ...(Object.keys(buildSecrets).length > 0
+                                    ? { buildSecrets }
+                                    : {}),
+                                onProgressLine: input.onProgressLine,
+                                signal: input.signal,
+                            })
+                            // DEPLOY-049: a build that never ends starves the node. The ceiling is
+                            // configurable, and hitting it is a failure with an actionable reason.
+                            .pipe(
+                                Effect.timeoutOrElse({
+                                    duration: Duration.millis(
+                                        resolveBuildTimeoutMs()
+                                    ),
+                                    orElse: () =>
+                                        Effect.fail(
+                                            // DEPLOY-021: typed, and classified as infrastructure by
+                                            // the queue, so a hung build is retried instead of being
+                                            // reported as a validation failure.
+                                            deploymentTimeout({
+                                                phase: 'build',
+                                                deploymentId:
+                                                    input.deploymentId,
+                                                timeoutMs:
+                                                    resolveBuildTimeoutMs(),
+                                            })
+                                        ),
+                                })
+                            ),
                     (release) => Effect.sync(release)
                 )
 
@@ -275,6 +483,15 @@ export class DeploymentArtifactBuilder extends Context.Service<
             })
         }
     }
+}
+
+function reportBuilderSelection(
+    input: BuildArtifactInput,
+    selection: BuilderSelection
+): Effect.Effect<void> {
+    return input.onBuilderSelected === undefined
+        ? Effect.void
+        : input.onBuilderSelected(selection)
 }
 
 function hasCustomCommandsIn(
@@ -287,12 +504,17 @@ function hasCustomCommandsIn(
 
 function resolveProviderKind(
     sourceCheckout: DeploymentSourceCheckoutContext | null
-): 'github' | 'upload' | 'custom' {
+): 'github' | 'gitlab' | 'upload' | 'custom' {
     if (!sourceCheckout) {
         return 'upload'
     }
     if (sourceCheckout.provider === 'github') {
         return 'github'
+    }
+    if (sourceCheckout.provider === 'gitlab') {
+        // A GitLab checkout used to be labelled `upload` here: the state machine then evaluated a
+        // different provider than the one the deployment came from.
+        return 'gitlab'
     }
     if (sourceCheckout.provider === 'custom') {
         return 'custom'
@@ -300,10 +522,97 @@ function resolveProviderKind(
     return 'upload'
 }
 
+/**
+ * DEPLOY-050: only the git providers (github/gitlab) carry a `branch` and a `commitSha`; the
+ * upload and custom arms of the checkout union do not. Read them through `in` guards instead of a
+ * cast, so a new provider arm cannot silently read an absent field as `undefined`.
+ */
+function sourceBranchOf(
+    sourceCheckout: DeploymentSourceCheckoutContext | null
+): string | null {
+    if (sourceCheckout === null) return null
+    return 'branch' in sourceCheckout ? sourceCheckout.branch : null
+}
+
+function sourceCommitShaOf(
+    sourceCheckout: DeploymentSourceCheckoutContext | null
+): string | null {
+    if (sourceCheckout === null) return null
+    return 'commitSha' in sourceCheckout
+        ? (sourceCheckout.commitSha ?? null)
+        : null
+}
+
+/** `ARG`/secret ids are Dockerfile identifiers: anything else is refused, never escaped. */
+const BUILD_INPUT_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/
+/** A custom command is a build instruction, not a script file; both ends are bounded. */
+const MAX_CUSTOM_COMMAND_CHARS = 4_096
+/** One build may not run forever; a build that hits this is cancelled and failed. */
+const DEFAULT_BUILD_TIMEOUT_MS = 30 * 60 * 1000
+
+/** Build args by the saved service; an invalid `ARG` name is refused before it reaches a Dockerfile. */
+function normalizeBuildArgs(
+    args: Readonly<Record<string, string>> | null
+): Effect.Effect<Record<string, string>, RuntimeInvalid> {
+    return Effect.gen(function* () {
+        const normalized: Record<string, string> = {}
+        for (const [key, value] of Object.entries(args ?? {})) {
+            if (!BUILD_INPUT_NAME.test(key)) {
+                return yield* new RuntimeInvalid({
+                    reason: `build arg name '${key}' is not a valid ARG identifier`,
+                })
+            }
+            normalized[key] = value
+        }
+        return normalized
+    })
+}
+
+/** Build secrets by the saved service; the ids become BuildKit secret mounts. */
+function normalizeBuildSecrets(
+    secrets: Readonly<Record<string, string>> | null
+): Effect.Effect<Record<string, string>, RuntimeInvalid> {
+    return Effect.gen(function* () {
+        const normalized: Record<string, string> = {}
+        for (const [key, value] of Object.entries(secrets ?? {})) {
+            if (!BUILD_INPUT_NAME.test(key)) {
+                return yield* new RuntimeInvalid({
+                    reason: `build secret name '${key}' is not a valid BuildKit secret id`,
+                })
+            }
+            normalized[key] = value
+        }
+        return normalized
+    })
+}
+
+function resolveBuildTimeoutMs(): number {
+    const parsed = Number(
+        process.env.DEPLOYER_BUILD_TIMEOUT_MS ?? DEFAULT_BUILD_TIMEOUT_MS
+    )
+    return Number.isFinite(parsed) && parsed > 0
+        ? parsed
+        : DEFAULT_BUILD_TIMEOUT_MS
+}
+
+/** Executables the CLI policy knows, by basename, so `/root/.bun/bin/bun` is not a bypass. */
+const CLI_BY_EXECUTABLE: Record<string, keyof CliEnablement> = {
+    node: 'node',
+    npm: 'npm',
+    npx: 'npm',
+    pnpm: 'pnpm',
+    pnpx: 'pnpm',
+    yarn: 'yarn',
+    bun: 'bun',
+    bunx: 'bun',
+}
+
 function prepareCustomBuilderDockerfileIfNeeded(input: {
     builder: DeploymentBuilderKind
     buildContextPath: string
     customCommands: CustomCommandsConfig | null | undefined
+    buildArgNames: readonly string[]
+    buildSecretIds: readonly string[]
 }) {
     return Effect.gen(function* () {
         const buildCommand = input.customCommands?.buildCommand?.trim()
@@ -313,7 +622,7 @@ function prepareCustomBuilderDockerfileIfNeeded(input: {
             return null
         }
 
-        yield* assertCommandCliPolicy({
+        yield* assertCustomCommandsSafe({
             buildCommand,
             runCommand,
             cli: input.customCommands?.cli,
@@ -326,68 +635,139 @@ function prepareCustomBuilderDockerfileIfNeeded(input: {
             buildCommand,
             runCommand,
             cli: input.customCommands?.cli,
+            buildArgNames: input.buildArgNames,
+            buildSecretIds: input.buildSecretIds,
         })
         yield* attempt(() => writeFile(dockerfilePath, content, 'utf8'))
         return dockerfileName
     })
 }
 
-function assertCommandCliPolicy(input: {
+/**
+ * Why a token scanner and not a regex: the regex matched only `bun` at a word boundary, so
+ * `/root/.bun/bin/bun`, `bunx` and `; bun` all slipped a disabled CLI through. Commands are
+ * split into segments and their argv[0] basename is checked; a command substitution is refused
+ * outright instead of being handed to a shell inside the image.
+ */
+function assertCustomCommandsSafe(input: {
     buildCommand?: string | undefined
     runCommand?: string | undefined
     cli?: CliEnablement | undefined
 }) {
     return Effect.gen(function* () {
-        const combined = `${input.buildCommand ?? ''}\n${input.runCommand ?? ''}`
-        const normalized = combined.toLowerCase()
         const cli = input.cli ?? {}
+        if (cli.bun && (cli.node || cli.npm || cli.pnpm || cli.yarn)) {
+            return yield* new RuntimeInvalid({
+                reason: 'custom command CLI policy enables bun together with node/npm/pnpm/yarn; the generated image carries one runtime from a pinned official image, so enable bun or node, not both',
+            })
+        }
+        const commands = [
+            ['build', input.buildCommand],
+            ['run', input.runCommand],
+        ] as const
 
-        for (const tool of ['bun', 'node', 'npm', 'pnpm', 'yarn'] as const) {
-            const used = new RegExp(`(^|\\s|&&|\\|\\|)${tool}(\\s|$)`).test(
-                normalized
-            )
-            if (used && !cli[tool]) {
+        for (const [phase, command] of commands) {
+            const trimmed = command?.trim()
+            if (!trimmed) {
+                continue
+            }
+            if (trimmed.length > MAX_CUSTOM_COMMAND_CHARS) {
                 return yield* new RuntimeInvalid({
-                    reason: `custom command uses '${tool}' but execution.customCommands.cli.${tool} is disabled`,
+                    reason: `custom ${phase} command is longer than ${String(MAX_CUSTOM_COMMAND_CHARS)} characters`,
                 })
+            }
+            if (/[\0\r\n]/.test(trimmed) || /[$]\(|`/.test(trimmed)) {
+                return yield* new RuntimeInvalid({
+                    reason: `custom ${phase} command contains command substitution or a line break, which is not executed at build time`,
+                })
+            }
+            for (const executable of executablesIn(trimmed)) {
+                const tool = CLI_BY_EXECUTABLE[executable]
+                if (tool && !cli[tool]) {
+                    return yield* new RuntimeInvalid({
+                        reason: `custom command uses '${tool}' but execution.customCommands.cli.${tool} is disabled`,
+                    })
+                }
             }
         }
     })
 }
 
+/** argv[0] of every `&&`/`||`/`;`/`|` segment, with leading `KEY=value` assignments skipped. */
+function executablesIn(command: string): string[] {
+    const executables: string[] = []
+    for (const segment of command.split(/&&|\|\||;|\||&/)) {
+        const words = segment.trim().split(/\s+/).filter(Boolean)
+        let index = 0
+        while (
+            index < words.length &&
+            /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[index] ?? '')
+        ) {
+            index += 1
+        }
+        const executable = words[index]
+        if (executable) {
+            executables.push(path.basename(executable))
+        }
+    }
+    return executables
+}
+
+/**
+ * The generated Dockerfile for custom build/run commands.
+ *
+ * DEPLOY-049: the toolchain comes from a pinned official image (never a `curl | bash`
+ * installer), the user's build runs as the unprivileged `deployer` user, and the run command
+ * is the container command. Only `apk add` runs as root, because package installation is image
+ * setup rather than the operator's code. A build that needs root is refused at runtime by the
+ * OS: that is the point, and the failure is the operator's to see.
+ */
 function renderCustomBuilderDockerfile(input: {
     builder: DeploymentBuilderKind
     buildCommand?: string
     runCommand?: string
     cli?: CliEnablement
+    buildArgNames: readonly string[]
+    buildSecretIds: readonly string[]
 }): string {
     const cli = input.cli ?? {}
     const buildCommand =
         input.buildCommand ?? "echo 'no custom build command provided'"
     const runCommand = input.runCommand ?? 'npm start'
 
-    const installLines = [
-        'RUN apk add --no-cache bash curl git',
-        ...(cli.node || cli.npm || cli.pnpm || cli.yarn
-            ? ['RUN apk add --no-cache nodejs npm']
-            : []),
-        ...(cli.bun
-            ? [
-                  'RUN curl -fsSL https://bun.sh/install | bash',
-                  'ENV BUN_INSTALL="/root/.bun"',
-                  'ENV PATH="$BUN_INSTALL/bin:$PATH"',
-              ]
-            : []),
-        ...(cli.pnpm ? ['RUN npm install -g pnpm'] : []),
-        ...(cli.yarn ? ['RUN npm install -g yarn'] : []),
-    ]
+    // Pinned official images: bun and node ship their own runtime, so nothing is downloaded
+    // from a script host at build time. `corepack` is bundled with node.
+    const baseImage = cli.bun
+        ? 'oven/bun:1-alpine'
+        : cli.node || cli.npm || cli.pnpm || cli.yarn
+          ? 'node:22-alpine'
+          : 'alpine:3.20'
+
+    const secretMounts = input.buildSecretIds.map(
+        (id) => `--mount=type=secret,id=${id},env=${id}`
+    )
+    const buildRun =
+        secretMounts.length === 0
+            ? `RUN sh -lc ${JSON.stringify(buildCommand)}`
+            : [
+                  `RUN ${secretMounts[0] ?? ''}`,
+                  ...secretMounts.slice(1),
+                  `    sh -lc ${JSON.stringify(buildCommand)}`,
+              ].join(' \\\n    ')
 
     return [
-        'FROM alpine:3.20',
+        `FROM ${baseImage}`,
+        // Explicit: a base image that already defaults to an unprivileged user could not run
+        // `apk add`; the steps after the user switch are the unprivileged ones.
+        'USER root',
+        'RUN apk add --no-cache bash git',
+        ...(cli.pnpm || cli.yarn ? ['RUN corepack enable'] : []),
+        'RUN addgroup -S -g 10001 deployer && adduser -S -u 10001 -G deployer deployer && mkdir -p /app && chown -R deployer:deployer /app',
         'WORKDIR /app',
-        ...installLines,
-        'COPY . .',
-        `RUN sh -lc ${JSON.stringify(buildCommand)}`,
+        'COPY --chown=deployer:deployer . .',
+        ...input.buildArgNames.map((name) => `ARG ${name}`),
+        'USER deployer',
+        buildRun,
         `CMD ["sh", "-lc", ${JSON.stringify(runCommand)}]`,
         `LABEL deployer.builder=${JSON.stringify(input.builder)}`,
     ].join('\n')
@@ -436,6 +816,22 @@ function assertBuilderContextGuards(
     })
 }
 
+/**
+ * The engine repository every image of a service lives under (`deployer/<service>`).
+ * Exported so image GC can find a service's tags on the engine even after row
+ * retention deleted the deployments that named them (DEPLOY-052).
+ */
+export function createImageRepository(serviceId: string): string {
+    const servicePart =
+        serviceId
+            .toLowerCase()
+            .replace(/[^a-z0-9_.-]/g, '-')
+            .slice(0, 24)
+            // A sliced UUID can end on a separator; Docker rejects `name-:tag`.
+            .replace(/[-_.]+$/, '') || 'x'
+    return `deployer/${servicePart}`
+}
+
 /** The image tag scheme, in one place so every builder derives the same tag. */
 export function createImageTag(input: {
     serviceId: string
@@ -446,11 +842,12 @@ export function createImageTag(input: {
         value.toLowerCase().replace(/[^a-z0-9_.-]/g, '-')
     // A sliced UUID can end on a separator; Docker rejects `name-:tag` ("invalid reference format").
     const cut = (value: string, max: number) =>
-        normalize(value).slice(0, max).replace(/[-_.]+$/, '') || 'x'
-    const servicePart = cut(input.serviceId, 24)
+        normalize(value)
+            .slice(0, max)
+            .replace(/[-_.]+$/, '') || 'x'
     const deploymentPart = cut(input.deploymentId, 32)
     const builderPart = cut(input.builder, 24)
-    return `deployer/${servicePart}:${deploymentPart}-${builderPart}`
+    return `${createImageRepository(input.serviceId)}:${deploymentPart}-${builderPart}`
 }
 
 /**
@@ -459,13 +856,5 @@ export function createImageTag(input: {
  * Keyed by service (not deployment) on purpose — a redeploy is the whole point.
  */
 export function createImageCacheTag(serviceId: string): string {
-    const servicePart =
-        serviceId
-            .toLowerCase()
-            .replace(/[^a-z0-9_.-]/g, '-')
-            .slice(0, 24)
-            // Same reason as `createImageTag`: a sliced id can end on a separator, and Docker
-            // rejects `name-:cache` as an invalid reference format.
-            .replace(/[-_.]+$/, '') || 'x'
-    return `deployer/${servicePart}:cache`
+    return `${createImageRepository(serviceId)}:cache`
 }

@@ -27,7 +27,11 @@ const policy = (capabilities: Record<string, string[]>, quorum = 1) =>
 const cosigningPeer = (nodeId: string, approve: boolean): Link => ({
     call: (path) =>
         path[1] === 'cosign'
-            ? Promise.resolve({ approve, nodeId, reason: approve ? null : 'no' })
+            ? Promise.resolve({
+                  approve,
+                  nodeId,
+                  reason: approve ? null : 'no',
+              })
             : Promise.reject(new Error('not a cosign')),
 })
 

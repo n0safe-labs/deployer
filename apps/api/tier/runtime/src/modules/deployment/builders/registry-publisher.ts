@@ -2,6 +2,7 @@ import { Effect } from 'effect'
 
 import {
     findRegistryCredential,
+    imageDigestOf,
     splitImageReference,
     toRegistryAuthConfig,
     type DockerEngineShape,
@@ -21,6 +22,11 @@ export type PublishArtifactInput = {
     readonly image: string
     /** Cache tag to re-point at this image after a successful build. */
     readonly cacheTag?: string | undefined
+    /**
+     * DEPLOY-050: the tag a repeat build of the same commit/builder/commands looks for, so it can
+     * skip the build. Local only — a registry deploy is pinned by digest and never skips.
+     */
+    readonly commitTag?: string | undefined
     /**
      * The stored registry credentials. The push authenticates with the one serving the configured
      * registry's host — the SAME row the swarm tasks and the pull path use.
@@ -51,8 +57,9 @@ export type ReleaseArtifactRecorder = {
  *
  * ── WHY null IS NOT A FAKE SUCCESS ─────────────────────────────────────────
  * No `DEPLOYER_REGISTRY` means the platform is single-node and images never
- * need to move; the local tag is the artifact. A push that fails is an ERROR,
- * never a silent null.
+ * need to move; the local tag is the artifact, and its digest is the engine's
+ * answer for that image (repo digest, or its local id). A push that fails is an
+ * ERROR, never a silent null.
  *
  * A plain collaborator, not an Effect tag: the builder's Effect requirements are
  * fixed by the queue worker's context, so it takes the engine and the recorder
@@ -74,14 +81,17 @@ export class RegistryPublisher {
         input: PublishArtifactInput
     ): Effect.Effect<string, DockerError | RuntimeInvalid> {
         return Effect.gen({ self: this }, function* () {
-            if (input.cacheTag !== undefined) {
-                const { repository, tag } = splitImageReference(input.cacheTag)
+            // Both tags point at the image THIS build produced: the next build imports its layers
+            // (`cacheTag`) and recognises a repeat build of the same commit (`commitTag`).
+            for (const seed of [input.cacheTag, input.commitTag]) {
+                if (seed === undefined) continue
+                const { repository, tag } = splitImageReference(seed)
                 yield* this.engine.images
                     .tag(input.image, { repository, tag })
                     .pipe(
                         Effect.catch((error) =>
                             Effect.logWarning(
-                                `Could not seed the build cache ${input.cacheTag}: ${error._tag}`
+                                `Could not seed the build cache ${seed}: ${error._tag}`
                             )
                         )
                     )
@@ -89,6 +99,14 @@ export class RegistryPublisher {
 
             const config = this.config
             if (config === null) {
+                // Single node: the tag is the artifact, and the engine can still name the exact
+                // bytes (repo digest when the base was pulled, else the local image id), so the
+                // row gets a digest without a registry.
+                const info = yield* this.engine.images.inspect(input.image)
+                yield* this.record(input.deploymentId, {
+                    image: input.image,
+                    digest: imageDigestOf(info),
+                })
                 return input.image
             }
 
@@ -112,19 +130,27 @@ export class RegistryPublisher {
                     : {}),
                 ...(input.signal ? { signal: input.signal } : {}),
             })
-            yield* Effect.tryPromise({
-                try: () =>
-                    this.recorder.recordReleaseArtifact(input.deploymentId, {
-                        image: pushed.image,
-                        digest: pushed.digest,
-                        recordedAt: new Date().toISOString(),
-                    }),
-                catch: (cause) =>
-                    new RuntimeInvalid({
-                        reason: `Image ${pushed.image} was pushed but its digest could not be recorded in the release manifest: ${cause instanceof Error ? cause.message : String(cause)}`,
-                    }),
-            })
+            yield* this.record(input.deploymentId, pushed)
             return pushed.image
+        })
+    }
+
+    /** The digest is written down BEFORE the deployment runs, so a failure to record it fails the deploy. */
+    private record(
+        deploymentId: string,
+        artifact: { image: string; digest: string }
+    ): Effect.Effect<void, RuntimeInvalid> {
+        return Effect.tryPromise({
+            try: () =>
+                this.recorder.recordReleaseArtifact(deploymentId, {
+                    image: artifact.image,
+                    digest: artifact.digest,
+                    recordedAt: new Date().toISOString(),
+                }),
+            catch: (cause) =>
+                new RuntimeInvalid({
+                    reason: `Image ${artifact.image} was produced but its digest could not be recorded in the release manifest: ${cause instanceof Error ? cause.message : String(cause)}`,
+                }),
         })
     }
 }

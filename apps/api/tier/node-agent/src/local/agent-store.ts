@@ -370,7 +370,7 @@ export function agentStoreOver(
                     .prepare(
                         'SELECT 1 AS revoked FROM revoked_tokens WHERE token = ?'
                     )
-                    .get(token) as { revoked: number } | undefined
+                    .get(token) as { revoked: number } | null | undefined
                 // `bun:sqlite` returns null for no row, `node:sqlite` undefined: both mean "not revoked".
                 return row !== null && row !== undefined
             }),

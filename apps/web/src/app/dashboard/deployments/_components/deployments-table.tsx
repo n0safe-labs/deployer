@@ -55,11 +55,10 @@ export function deploymentDetailsHref(input: {
     serviceId: string
     deploymentId: string
 }): string {
-    const base =
-        AuthDashboardProjectsProjectIdServicesServiceIdDeployments({
-            projectId: input.projectId,
-            serviceId: input.serviceId,
-        })
+    const base = AuthDashboardProjectsProjectIdServicesServiceIdDeployments({
+        projectId: input.projectId,
+        serviceId: input.serviceId,
+    })
     const separator = base.includes('?') ? '&' : '?'
     return `${base}${separator}deploymentId=${encodeURIComponent(input.deploymentId)}`
 }
@@ -187,7 +186,6 @@ function DeploymentActions({
         </div>
     )
 }
-
 
 export function DeploymentsTable({
     rows,
@@ -334,153 +332,164 @@ export function DeploymentsTable({
 
             <div className="hidden overflow-x-auto rounded-lg border md:block">
                 <Table aria-label="Deployments">
-                <TableHeader className="bg-card sticky top-0">
-                    <TableRow>
-                        <TableHead className="w-8">
-                            <span className="sr-only">Starred</span>
-                        </TableHead>
-                        <TableHead hidden={!shows('service')}>
-                            Service
-                        </TableHead>
-                        <TableHead hidden={!shows('status')}>Status</TableHead>
-                        <TableHead hidden={!shows('environment')}>
-                            Environment
-                        </TableHead>
-                        <TableHead hidden={!shows('started')}>
-                            Started
-                        </TableHead>
-                        <TableHead
-                            className="text-right"
-                            hidden={!shows('duration')}
-                        >
-                            Duration
-                        </TableHead>
-                        <TableHead hidden={!shows('initiatedBy')}>
-                            Initiated by
-                        </TableHead>
-                        <TableHead hidden={!shows('deployment')}>
-                            Deployment
-                        </TableHead>
-                        <TableHead className="text-right">Actions</TableHead>
-                    </TableRow>
-                </TableHeader>
-                <TableBody>
-                    {rows.map((d) => {
-                        const svc = services.get(d.serviceId)
-                        const durationMs = deploymentDurationMs(
-                            d,
-                            d.status,
-                            now
-                        )
-                        const starred = favourites.has(d.id)
-                        return (
-                            <TableRow key={d.id} className="hover:bg-muted/40">
-                                <TableCell className="w-8">
-                                    <StarButton
-                                        starred={starred}
-                                        onToggle={() => {
-                                            onToggleFavourite(d.id)
-                                        }}
-                                    />
-                                </TableCell>
-                                <TableCell
-                                    className="font-medium"
-                                    hidden={!shows('service')}
+                    <TableHeader className="bg-card sticky top-0">
+                        <TableRow>
+                            <TableHead className="w-8">
+                                <span className="sr-only">Starred</span>
+                            </TableHead>
+                            <TableHead hidden={!shows('service')}>
+                                Service
+                            </TableHead>
+                            <TableHead hidden={!shows('status')}>
+                                Status
+                            </TableHead>
+                            <TableHead hidden={!shows('environment')}>
+                                Environment
+                            </TableHead>
+                            <TableHead hidden={!shows('started')}>
+                                Started
+                            </TableHead>
+                            <TableHead
+                                className="text-right"
+                                hidden={!shows('duration')}
+                            >
+                                Duration
+                            </TableHead>
+                            <TableHead hidden={!shows('initiatedBy')}>
+                                Initiated by
+                            </TableHead>
+                            <TableHead hidden={!shows('deployment')}>
+                                Deployment
+                            </TableHead>
+                            <TableHead className="text-right">
+                                Actions
+                            </TableHead>
+                        </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                        {rows.map((d) => {
+                            const svc = services.get(d.serviceId)
+                            const durationMs = deploymentDurationMs(
+                                d,
+                                d.status,
+                                now
+                            )
+                            const starred = favourites.has(d.id)
+                            return (
+                                <TableRow
+                                    key={d.id}
+                                    className="hover:bg-muted/40"
                                 >
-                                    {svc ? (
-                                        <AuthDashboardProjectsProjectIdServicesServiceId.Link
-                                            projectId={svc.projectId}
-                                            serviceId={d.serviceId}
-                                            className="hover:underline"
-                                        >
-                                            {svc.name}
-                                        </AuthDashboardProjectsProjectIdServicesServiceId.Link>
-                                    ) : (
-                                        <span
-                                            className="text-muted-foreground"
-                                            title={d.serviceId}
-                                        >
-                                            Service unavailable
-                                        </span>
-                                    )}
-                                    {d.domainUrl ? (
-                                        <a
-                                            href={d.domainUrl}
-                                            target="_blank"
-                                            rel="noopener noreferrer"
-                                            className="text-primary flex max-w-56 items-center gap-1 truncate font-mono text-xs font-normal hover:underline"
-                                        >
-                                            <span className="truncate">
-                                                {d.domainUrl.replace(
-                                                    /^https?:\/\//,
-                                                    ''
-                                                )}
+                                    <TableCell className="w-8">
+                                        <StarButton
+                                            starred={starred}
+                                            onToggle={() => {
+                                                onToggleFavourite(d.id)
+                                            }}
+                                        />
+                                    </TableCell>
+                                    <TableCell
+                                        className="font-medium"
+                                        hidden={!shows('service')}
+                                    >
+                                        {svc ? (
+                                            <AuthDashboardProjectsProjectIdServicesServiceId.Link
+                                                projectId={svc.projectId}
+                                                serviceId={d.serviceId}
+                                                className="hover:underline"
+                                            >
+                                                {svc.name}
+                                            </AuthDashboardProjectsProjectIdServicesServiceId.Link>
+                                        ) : (
+                                            <span
+                                                className="text-muted-foreground"
+                                                title={d.serviceId}
+                                            >
+                                                Service unavailable
                                             </span>
-                                            <ExternalLink
-                                                className="size-3 shrink-0"
-                                                aria-hidden
-                                            />
-                                            <span className="sr-only">
-                                                (opens in a new tab)
-                                            </span>
-                                        </a>
-                                    ) : null}
-                                </TableCell>
-                                <TableCell hidden={!shows('status')}>
-                                    <StatusBadge status={d.status} />
-                                </TableCell>
-                                <TableCell hidden={!shows('environment')}>
-                                    <EnvironmentBadge
-                                        environment={d.environment}
-                                    />
-                                </TableCell>
-                                <TableCell hidden={!shows('started')}>
-                                    <RelativeTime
-                                        value={deploymentStartedAt(d)}
-                                        className="text-muted-foreground text-sm"
-                                    />
-                                    <span className="sr-only">
-                                        {formatDateTime(deploymentStartedAt(d))}
-                                    </span>
-                                </TableCell>
-                                <TableCell
-                                    className="text-right text-sm tabular-nums"
-                                    hidden={!shows('duration')}
-                                >
-                                    {formatDuration(durationMs)}
-                                </TableCell>
-                                <TableCell
-                                    className="text-sm"
-                                    hidden={!shows('initiatedBy')}
-                                >
-                                    {d.triggeredBy ?? (
-                                        <span className="text-muted-foreground">
-                                            —
+                                        )}
+                                        {d.domainUrl ? (
+                                            <a
+                                                href={d.domainUrl}
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                                className="text-primary flex max-w-56 items-center gap-1 truncate font-mono text-xs font-normal hover:underline"
+                                            >
+                                                <span className="truncate">
+                                                    {d.domainUrl.replace(
+                                                        /^https?:\/\//,
+                                                        ''
+                                                    )}
+                                                </span>
+                                                <ExternalLink
+                                                    className="size-3 shrink-0"
+                                                    aria-hidden
+                                                />
+                                                <span className="sr-only">
+                                                    (opens in a new tab)
+                                                </span>
+                                            </a>
+                                        ) : null}
+                                    </TableCell>
+                                    <TableCell hidden={!shows('status')}>
+                                        <StatusBadge status={d.status} />
+                                    </TableCell>
+                                    <TableCell hidden={!shows('environment')}>
+                                        <EnvironmentBadge
+                                            environment={d.environment}
+                                        />
+                                    </TableCell>
+                                    <TableCell hidden={!shows('started')}>
+                                        <RelativeTime
+                                            value={deploymentStartedAt(d)}
+                                            className="text-muted-foreground text-sm"
+                                        />
+                                        <span className="sr-only">
+                                            {formatDateTime(
+                                                deploymentStartedAt(d)
+                                            )}
                                         </span>
-                                    )}
-                                </TableCell>
-                                <TableCell hidden={!shows('deployment')}>
-                                    <IdChip
-                                        id={d.id}
-                                        label="Copy deployment id"
-                                    />
-                                </TableCell>
-                                <TableCell>
-                                    <DeploymentActions
-                                        row={d}
-                                        svc={svc}
-                                        actionPending={actionPending}
-                                        rollbackable={rollbackable.has(d.id)}
-                                        permissions={permissions}
-                                        onRetry={onRetry}
-                                        onCancel={onCancel}
-                                        onRollback={onRollback}
-                                    />
-                                </TableCell>
-                            </TableRow>
-                        )
-                    })}
-                </TableBody>
+                                    </TableCell>
+                                    <TableCell
+                                        className="text-right text-sm tabular-nums"
+                                        hidden={!shows('duration')}
+                                    >
+                                        {formatDuration(durationMs)}
+                                    </TableCell>
+                                    <TableCell
+                                        className="text-sm"
+                                        hidden={!shows('initiatedBy')}
+                                    >
+                                        {d.triggeredBy ?? (
+                                            <span className="text-muted-foreground">
+                                                —
+                                            </span>
+                                        )}
+                                    </TableCell>
+                                    <TableCell hidden={!shows('deployment')}>
+                                        <IdChip
+                                            id={d.id}
+                                            label="Copy deployment id"
+                                        />
+                                    </TableCell>
+                                    <TableCell>
+                                        <DeploymentActions
+                                            row={d}
+                                            svc={svc}
+                                            actionPending={actionPending}
+                                            rollbackable={rollbackable.has(
+                                                d.id
+                                            )}
+                                            permissions={permissions}
+                                            onRetry={onRetry}
+                                            onCancel={onCancel}
+                                            onRollback={onRollback}
+                                        />
+                                    </TableCell>
+                                </TableRow>
+                            )
+                        })}
+                    </TableBody>
                 </Table>
             </div>
         </>

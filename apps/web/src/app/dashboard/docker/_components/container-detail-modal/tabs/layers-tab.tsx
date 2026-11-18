@@ -94,9 +94,7 @@ export function DockerContainerLayersTab({
                                         </div>
                                         <div className="flex items-center gap-1.5">
                                             <Badge
-                                                variant={
-                                                    STATUS_VARIANT[status]
-                                                }
+                                                variant={STATUS_VARIANT[status]}
                                             >
                                                 {STATUS_LABEL[status]}
                                             </Badge>
@@ -149,8 +147,8 @@ export function DockerContainerLayersTab({
                                                     </p>
                                                 ) : hasCompletedScan ? (
                                                     <p>
-                                                        No finding was mapped
-                                                        to this layer.
+                                                        No finding was mapped to
+                                                        this layer.
                                                     </p>
                                                 ) : (
                                                     <p>

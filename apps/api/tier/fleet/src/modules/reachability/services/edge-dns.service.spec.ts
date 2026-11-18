@@ -257,7 +257,9 @@ describe('EdgeDnsService', () => {
         const before = [record('keep', 'A', '1.1.1.1')]
         ;(
             service.listRecords as unknown as {
-                mockImplementation(fn: () => Effect.Effect<DnsProviderRecord[]>): void
+                mockImplementation(
+                    fn: () => Effect.Effect<DnsProviderRecord[]>
+                ): void
             }
         ).mockImplementation(() => Effect.succeed(before))
         const [result] = await Effect.runPromise(
@@ -271,13 +273,9 @@ describe('EdgeDnsService', () => {
         const { service } = registry([])
         ;(
             service.createRecord as unknown as {
-                mockReturnValueOnce(
-                    e: Effect.Effect<DnsProviderRecord>
-                ): void
+                mockReturnValueOnce(e: Effect.Effect<DnsProviderRecord>): void
             }
-        ).mockReturnValueOnce(
-            Effect.succeed({ id: '' } as DnsProviderRecord)
-        )
+        ).mockReturnValueOnce(Effect.succeed({ id: '' } as DnsProviderRecord))
         const [result] = await Effect.runPromise(
             makeEdgeDnsService(service).reconcile([plan])
         )

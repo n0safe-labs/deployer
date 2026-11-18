@@ -5,8 +5,9 @@ import {
 } from '@orpc/tanstack-query'
 import { Observable as RxjsObservable } from 'rxjs'
 
-import { reconstructObservableFromEventIterator } from '@deployer/orpc-utils/observable/event-iterator'
 import { isObjectLike } from '@n0safe-labs/type-guards'
+
+import { reconstructObservableFromEventIterator } from '@deployer/orpc-utils/observable/event-iterator'
 
 import type { Client, ClientContext, NestedClient } from '@orpc/client'
 import type {

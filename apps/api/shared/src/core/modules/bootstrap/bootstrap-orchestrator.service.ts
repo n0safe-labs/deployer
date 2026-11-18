@@ -52,7 +52,10 @@ import { Cause, Context, Effect } from 'effect'
 // finding nothing (see `resolveMigrationsFolder`).
 import { resolveManagedGlobalDbUrl, splitManagedEnv } from '@deployer/env'
 import { AppError } from '@n0safe-labs/errors'
-import { AppLifecyclePhase, type AppLifecycleShape } from '@n0safe-labs/lifecycle'
+import {
+    AppLifecyclePhase,
+    type AppLifecycleShape,
+} from '@n0safe-labs/lifecycle'
 import type { ServiceLifecycleShape } from '@deployer/nest-effect'
 import { GLOBAL_MIGRATIONS_DIR } from '@deployer/nest-schema'
 import type { NodeConfigRepositoryShape } from '@deployer/node-state'

@@ -33,7 +33,7 @@ export class ResetCommand extends CommandRunner {
         return true
     }
 
-    async run(_passedParams: string[], options?: ResetOptions): Promise<void> {
+    run(_passedParams: string[], options?: ResetOptions): Promise<void> {
         // A destructive command must be asked for twice: once by name, once by
         // `--yes`. `bun run db:reset` (or any script-shaped invocation) is a typo
         // away from a wiped node config, and there is no undo.
@@ -42,7 +42,7 @@ export class ResetCommand extends CommandRunner {
                 `❌ Refusing to reset without --yes. This DROPS every table in ${this.localDatabase.client.filename}, including the migration state table. Nothing was changed. Re-run as \`reset --yes\` once you mean it.`
             )
             process.exitCode = 1
-            return
+            return Promise.resolve()
         }
 
         try {
@@ -51,7 +51,10 @@ export class ResetCommand extends CommandRunner {
             this.logger.log(`✅ Finished reset operation`)
         } catch (error) {
             this.logger.error('❌ Reset failed:', error)
-            throw error
+            return Promise.reject(
+                error instanceof Error ? error : new Error(String(error))
+            )
         }
+        return Promise.resolve()
     }
 }

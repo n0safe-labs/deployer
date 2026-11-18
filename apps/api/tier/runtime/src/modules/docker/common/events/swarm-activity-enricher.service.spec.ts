@@ -27,18 +27,24 @@ function task(state: string, err: string | null) {
 }
 
 function makeDockerService() {
-    const listAllSwarmTasks = vi.fn(async () => [task('running', null)])
-    const listSwarmServices = vi.fn(async () => [
-        {
-            ID: 'svc-1',
-            Spec: {
-                Name: 'deployer-api',
-                Mode: { Replicated: { Replicas: 2 } },
-                TaskTemplate: { ContainerSpec: { Image: 'deployer-api:dev' } },
+    const listAllSwarmTasks = vi.fn(() =>
+        Promise.resolve([task('running', null)])
+    )
+    const listSwarmServices = vi.fn(() =>
+        Promise.resolve([
+            {
+                ID: 'svc-1',
+                Spec: {
+                    Name: 'deployer-api',
+                    Mode: { Replicated: { Replicas: 2 } },
+                    TaskTemplate: {
+                        ContainerSpec: { Image: 'deployer-api:dev' },
+                    },
+                },
+                UpdateStatus: { Message: null },
             },
-            UpdateStatus: { Message: null },
-        },
-    ])
+        ])
+    )
     // The enricher reads through the engine; the mocks stay the spec's handles on what was asked, and a
     // test may replace one on the returned object (the engine reads it at call time).
     const dockerService = {
@@ -134,9 +140,9 @@ describe('SwarmActivityEnricherService', () => {
         // The exact reason from the ingress incident.
         const portError =
             'no suitable node (host-mode port already in use on 1 node)'
-        dockerService.listAllSwarmTasks = vi.fn(async () => [
-            task('pending', portError),
-        ])
+        dockerService.listAllSwarmTasks = vi.fn(() =>
+            Promise.resolve([task('pending', portError)])
+        )
 
         const result = await enricher.enrichEvent(serviceEvent())
 
@@ -161,7 +167,7 @@ describe('SwarmActivityEnricherService', () => {
         const { dockerService } = makeDockerService()
         // A non-swarm node throws `This node is not a swarm manager` rather than
         // returning empty — that must not swallow the event itself.
-        dockerService.listAllSwarmTasks = vi.fn(async () => {
+        dockerService.listAllSwarmTasks = vi.fn(() => {
             throw new Error('This node is not a swarm manager')
         })
         const enricher = new SwarmActivityEnricherService(dockerService)

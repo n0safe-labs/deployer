@@ -25,6 +25,17 @@ export const builderSchemasCatalog: Record<string, ConfigSchema> = {
                 schema: { type: 'object' },
                 ui: { order: 2, fullWidth: true },
             },
+            {
+                key: 'buildSecrets',
+                label: 'Build Secrets (env var names)',
+                description:
+                    'Environment variables exposed to the build as BuildKit secret mounts, never as build args.',
+                type: 'json',
+                required: false,
+                defaultValue: [],
+                schema: { type: 'array', items: { type: 'string' } },
+                ui: { order: 3, fullWidth: true },
+            },
         ],
     },
     nixpacks: {

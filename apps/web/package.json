@@ -34,7 +34,7 @@
         "clean": "rimraf .next",
         "dr:build": "bun --bun scripts/run-declarative-routing.ts build",
         "dr:build:watch": "bun --bun scripts/run-declarative-routing.ts build --watch",
-        "openapi": "bun --bun dr:build && bun --bun openapi:yaml && bun --bun openapi:html",
+        "openapi": "bun --bun dr:build && bun --bun openapi:yaml",
         "openapi:yaml": "bun run ./src/routes/openapi.ts",
         "openapi:html": "bun x --yes @redocly/cli build-docs openapi-docs.yml"
     },

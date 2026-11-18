@@ -119,7 +119,7 @@ describe('betterAuthFactory', () => {
         it('installs no hook when no sink is supplied', () => {
             const result = betterAuthFactory(mockDb, mockEnv)
 
-            expect(result.auth.config.hooks?.after).toBeUndefined()
+            expect(result.auth.config.hooks.after).toBeUndefined()
         })
 
         it('installs the audit hook when a sink is supplied', () => {
@@ -127,7 +127,7 @@ describe('betterAuthFactory', () => {
                 audit: { record: vi.fn() },
             })
 
-            expect(result.auth.config.hooks?.after).toBeTypeOf('function')
+            expect(result.auth.config.hooks.after).toBeTypeOf('function')
         })
     })
 

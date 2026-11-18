@@ -84,7 +84,7 @@ describe('preview teardown e2e: no dangling runner resource', () => {
             Effect.runPromise(harness.docker.containers.list({ all: true }))
         const isRunning = async (): Promise<boolean> =>
             (await listContainers()).some((container) =>
-                container.Names?.includes(containerName)
+                container.Names.includes(containerName)
             )
 
         expect(await isRunning()).toBe(true)

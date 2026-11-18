@@ -76,12 +76,13 @@ describe('BaseEventService persistence retry', () => {
         const inserted: unknown[] = []
         let callCount = 0
         const adapter: EventLogPersistenceAdapter = {
-            insertMany: vi.fn(async (logs) => {
+            insertMany: vi.fn((logs: PersistedEventLog[]) => {
                 callCount += 1
                 if (callCount === 1) {
                     throw new Error('relation "core_event_logs" does not exist')
                 }
                 inserted.push(...logs)
+                return Promise.resolve()
             }),
             findRecentByEventKey: emptyFind,
             findRecentByEventName: emptyFind,

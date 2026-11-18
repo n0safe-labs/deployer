@@ -260,25 +260,24 @@ export class DockerContainerAccess extends Context.Service<
                 return pollSnapshot(local, input.refreshIntervalMs).pipe(
                     Stream.catchIf(isContainerNotFoundLikeError, () =>
                         streamMeshSnapshots<Snapshot>(async () => {
-                                  const snapshot = (
-                                      await firstResponse(
-                                          mesh.listContainerProcessesSnapshotAcrossInstances(
-                                              {
-                                                  query: {
-                                                      containerId:
-                                                          input.containerId,
-                                                  },
-                                              },
-                                              MESH_FIRST_RESPONSE
-                                          )
-                                      )
-                                  )?.snapshot
-                                  return snapshot
-                                      ? {
-                                            generatedAt: snapshot.generatedAt,
-                                            data: snapshot.data,
-                                        }
-                                      : null
+                            const snapshot = (
+                                await firstResponse(
+                                    mesh.listContainerProcessesSnapshotAcrossInstances(
+                                        {
+                                            query: {
+                                                containerId: input.containerId,
+                                            },
+                                        },
+                                        MESH_FIRST_RESPONSE
+                                    )
+                                )
+                            )?.snapshot
+                            return snapshot
+                                ? {
+                                      generatedAt: snapshot.generatedAt,
+                                      data: snapshot.data,
+                                  }
+                                : null
                         }, input.refreshIntervalMs)
                     )
                 )
@@ -446,8 +445,7 @@ export class DockerContainerAccess extends Context.Service<
                                         mesh.listContainerTerminalSessionEventsAcrossInstances(
                                             {
                                                 query: {
-                                                    sessionId:
-                                                        input.sessionId,
+                                                    sessionId: input.sessionId,
                                                     afterSequence,
                                                 },
                                             },

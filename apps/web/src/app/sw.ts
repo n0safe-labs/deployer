@@ -16,11 +16,13 @@ serwist.addEventListeners()
 
 // Auto-activate on message
 self.addEventListener('message', (event: ExtendableMessageEvent) => {
+    // `ExtendableMessageEvent.data` is `any`; narrow it once here.
+    const data: unknown = event.data
     if (
-        event.data &&
-        typeof event.data === 'object' &&
-        'type' in event.data &&
-        event.data.type === 'SKIP_WAITING'
+        typeof data === 'object' &&
+        data !== null &&
+        'type' in data &&
+        data.type === 'SKIP_WAITING'
     ) {
         void self.skipWaiting()
     }

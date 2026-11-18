@@ -1,8 +1,10 @@
 import { Effect } from 'effect'
 
 import type { DeploymentTriggerInput } from '@deployer/runtime-contracts/modules/deployment/crud'
+import { isRecord } from '@n0safe-labs/type-guards'
 
 import { attempt } from '../../../core/effects'
+import { evaluateDeploymentTriggerPolicy } from '../services/deployment-trigger.policy'
 
 import { TriggerServiceLinkPort } from './deployment-trigger.ports'
 
@@ -29,12 +31,13 @@ import type {
  * had `isEnabled()` return `typeof repo.findServiceBySourceUrl === "function"` through a
  * duck-typed cast. That was wrong in a way that made a working feature inert:
  *
- *   DeploymentRepository.findServiceBySourceUrl(sourceUrl)
- *     → selects services, matches normalized `providerConfig.sourceUrl`, returns the row
+ *   DeploymentRepository.findServicesBySourceUrl(sourceUrl)
+ *     → selects services, matches normalized `providerConfig.sourceUrl`, returns every linked row
  *
  * It is fully implemented and has been all along. The source therefore reports ENABLED,
  * and whether a particular push deploys depends on whether a service has a `sourceUrl`
- * configured — a normal runtime condition (logged and skipped), not a capability gap.
+ * configured (and tracks the pushed branch) — a normal runtime condition (logged and
+ * skipped), not a capability gap.
  */
 export class GithubPushTriggerSource implements DeploymentTriggerSource<TriggerServiceLinkPort> {
     readonly sourceId = 'github-push'
@@ -71,51 +74,108 @@ export class GithubPushTriggerSource implements DeploymentTriggerSource<TriggerS
 
         const repositoryUrl = payload.repository?.html_url
         if (typeof repositoryUrl !== 'string') return Effect.succeed(null)
+        const defaultBranch =
+            typeof payload.repository?.default_branch === 'string'
+                ? payload.repository.default_branch
+                : null
 
-        const findLinkedService = this.findLinkedService
+        const findLinkedServices = this.findLinkedServices
         return Effect.gen(function* () {
-            const linked = yield* findLinkedService(repositoryUrl)
-            if (!linked) {
+            const links = yield* TriggerServiceLinkPort
+            const linked = yield* findLinkedServices(repositoryUrl)
+            if (linked.length === 0) {
                 yield* Effect.logWarning(
                     `push to ${repositoryUrl} ignored: no service is linked to this repository (branch ${branch}, ${commitSha.slice(0, 7)})`
                 )
                 return null
             }
 
-            return {
-                serviceId: linked.serviceId,
-                environment: linked.environment,
-                source: {
-                    sourceType: 'github',
-                    repositoryUrl,
+            const inputs: DeploymentTriggerInput[] = []
+            for (const service of linked) {
+                // A service tracks ONE branch (`providerConfig.branch`, falling back to the
+                // repository's default). A push to anything else is not that service's
+                // deployment — deploying it would ship untracked code to production.
+                const tracked = service.branch ?? defaultBranch
+                if (tracked !== null && tracked !== branch) {
+                    yield* Effect.logInfo(
+                        `push to ${repositoryUrl}@${branch} does not deploy service ${service.serviceId}: it tracks ${tracked}`
+                    )
+                    continue
+                }
+
+                // DEPLOY-096: a tracked branch is necessary, not sufficient. The environment may
+                // be paused, the service↔environment link disabled, and the saved provider flags
+                // (auto-deploy / webhook / auto-sync) may all say "do not deploy this by itself".
+                // Refusing HERE keeps the webhook a 2xx skip GitHub will not retry; the same
+                // policy runs again in the trigger resolution, so nothing can route around it.
+                const enforcement = yield* attempt(() =>
+                    links.getDeploymentEnforcementSeed(
+                        service.serviceId,
+                        service.environment
+                    )
+                )
+                const decision = evaluateDeploymentTriggerPolicy({
+                    origin: 'event',
+                    environmentName: service.environment,
+                    environment: enforcement.environment,
+                    link: enforcement.link,
+                    providerConfig: service.providerConfig,
                     branch,
-                    commitSha,
-                },
-            } as DeploymentTriggerInput
+                })
+                if (!decision.allowed) {
+                    yield* Effect.logInfo(
+                        `push to ${repositoryUrl}@${branch} does not deploy service ${service.serviceId}: ${decision.reason} (${decision.code})`
+                    )
+                    continue
+                }
+
+                inputs.push({
+                    serviceId: service.serviceId,
+                    environment: service.environment,
+                    source: {
+                        sourceType: 'github',
+                        repositoryUrl,
+                        branch,
+                        commitSha,
+                    },
+                } as DeploymentTriggerInput)
+            }
+            // Every linked service tracks another branch: nothing to deploy, not an error.
+            return inputs.length === 0 ? null : inputs
         })
     }
 
     /** The bridge to repo→service mapping, kept in one place so the shape is type-checked. */
-    private readonly findLinkedService = (repositoryUrl: string) => {
+    private readonly findLinkedServices = (repositoryUrl: string) => {
         return Effect.gen(function* () {
             const links = yield* TriggerServiceLinkPort
             const found = yield* attempt(() =>
-                links.findServiceBySourceUrl(repositoryUrl)
+                links.findServicesBySourceUrl(repositoryUrl)
             )
-            if (!found) return null
             // `services` has no `environment` column — environments are separate rows. The
             // target environment for a push is therefore the default, unless the service's
-            // provider config pins one.
-            const pinnedEnvironment = (
-                found.providerConfig as { environment?: string } | null
-            )?.environment
-            return {
-                serviceId: found.id,
-                environment:
-                    typeof pinnedEnvironment === 'string'
-                        ? pinnedEnvironment
-                        : 'production',
-            }
+            // provider config pins one. `branch` is the branch the service tracks.
+            return found.map((service) => {
+                const config = service.providerConfig as {
+                    branch?: unknown
+                    environment?: unknown
+                } | null
+                return {
+                    serviceId: service.id,
+                    branch:
+                        typeof config?.branch === 'string' &&
+                        config.branch.length > 0
+                            ? config.branch
+                            : null,
+                    environment:
+                        typeof config?.environment === 'string'
+                            ? config.environment
+                            : 'production',
+                    providerConfig: isRecord(service.providerConfig)
+                        ? service.providerConfig
+                        : null,
+                }
+            })
         })
     }
 
@@ -124,7 +184,10 @@ export class GithubPushTriggerSource implements DeploymentTriggerSource<TriggerS
         after?: unknown
         deleted?: unknown
         head_commit?: { id?: unknown } | null
-        repository?: { html_url?: unknown } | null
+        repository?: {
+            html_url?: unknown
+            default_branch?: unknown
+        } | null
     } | null {
         if (payload === null || typeof payload !== 'object') return null
         return payload

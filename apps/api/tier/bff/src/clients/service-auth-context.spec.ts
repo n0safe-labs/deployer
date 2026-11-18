@@ -75,14 +75,17 @@ describe('serviceAuthHeaders', () => {
             () => serviceAuthHeaders('project')
         )
 
-        const claim = await verifyClaim(headers['x-actor-claim']!, {
+        const token = headers['x-actor-claim']
+        if (token === undefined) throw new Error('the leg carried no claim')
+
+        const claim = await verifyClaim(token, {
             audience: 'project',
             publicKey: key.publicKey,
         })
         expect(claim).toMatchObject({ sub: 'u-1', aud: 'project' })
 
         expect(
-            await verifyClaim(headers['x-actor-claim']!, {
+            await verifyClaim(token, {
                 audience: 'fleet',
                 publicKey: key.publicKey,
             })

@@ -13,7 +13,10 @@ import { ProvisioningService } from '../provisioning/provisioning.service'
 import { ServicesTierProvisioner } from '../provisioning/services-tier-provisioner.service'
 
 import { OrchestratorController } from './orchestrator.controller'
-import { OrchestratorService, type OrchestratorShape } from './orchestrator.service'
+import {
+    OrchestratorService,
+    type OrchestratorShape,
+} from './orchestrator.service'
 import { PhaseRunner } from './phase-runner'
 import { SetupCompletionService } from './setup-completion.service'
 
@@ -32,7 +35,9 @@ function mode(): RuntimeMode {
  * It is the wizard's durable record and the only authority on whether this node
  * is configured; anything unrecognised is "no answer", not a guess.
  */
-function asSetupState(value: string | null | undefined): PersistedSetupState | null {
+function asSetupState(
+    value: string | null | undefined
+): PersistedSetupState | null {
     return value === 'not_started' ||
         value === 'setup_in_progress' ||
         value === 'setup_done'
@@ -54,11 +59,8 @@ export class OrchestratorDomainModule extends createModuleContext(
                 provide: OrchestratorService,
                 useFactory: (nodeConfig: LocalNodeConfig['Service']) =>
                     new OrchestratorService.live(
-                        process.env.ORCHESTRATOR_STATE_FILE ??
-                            resolve(
-                                process.cwd(),
-                                '.orchestrator-state.json'
-                            ),
+                        process.env.ORCHESTRATOR_STATE_PATH ??
+                            resolve(process.cwd(), '.orchestrator-state.json'),
                         mode(),
                         // Synchronous on purpose: the local driver is
                         // better-sqlite3, and the gate must answer in a request.
@@ -111,7 +113,9 @@ export class OrchestratorDomainModule extends createModuleContext(
             {
                 provide: ProvisioningService,
                 useFactory: (
-                    ...deps: ConstructorParameters<typeof ProvisioningService.live>
+                    ...deps: ConstructorParameters<
+                        typeof ProvisioningService.live
+                    >
                 ) => new ProvisioningService.live(...deps),
                 inject: [ApiServiceProvisioner],
             },

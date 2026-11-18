@@ -25,7 +25,9 @@ describe('template catalogue', () => {
         const engines = new Set(
             TEMPLATE_CATALOGUE.filter(
                 (entry) => entry.template.kind === 'database'
-            ).map((entry) => (entry.template.config as { engine: string }).engine)
+            ).map(
+                (entry) => (entry.template.config as { engine: string }).engine
+            )
         )
         expect([...engines].sort()).toEqual([
             'mariadb',
@@ -113,7 +115,14 @@ describe('resolveTemplateChain', () => {
         status: 'active' as const,
         isSystem: true,
         metadata: null,
-        config: { image: 'a:1', env: { A: '1' }, generatedSecrets: {}, mounts: [], command: [], args: [] },
+        config: {
+            image: 'a:1',
+            env: { A: '1' },
+            generatedSecrets: {},
+            mounts: [],
+            command: [],
+            args: [],
+        },
         createdBy: null,
         createdAt: new Date(),
         updatedAt: new Date(),
@@ -122,7 +131,14 @@ describe('resolveTemplateChain', () => {
         ...base,
         id: '22222222-2222-4222-8222-222222222222',
         key: 'k2',
-        config: { image: 'b:2', env: { A: '2' }, generatedSecrets: {}, mounts: [], command: [], args: [] },
+        config: {
+            image: 'b:2',
+            env: { A: '2' },
+            generatedSecrets: {},
+            mounts: [],
+            command: [],
+            args: [],
+        },
     }
 
     it('applies the later layer over the earlier one and explains the trace', () => {
@@ -141,9 +157,7 @@ describe('resolveTemplateChain', () => {
             ])
         )
         expect(result.resolved).toBe(true)
-        expect(
-            (result.resolvedConfig as { image: string }).image
-        ).toBe('b:2')
+        expect((result.resolvedConfig as { image: string }).image).toBe('b:2')
         expect(result.chainTrace.map((layer) => layer.source)).toEqual([
             'template',
             'none',
@@ -157,7 +171,9 @@ describe('resolveTemplateChain', () => {
         const result = resolveTemplateChain(
             {
                 kind: 'app',
-                chain: { globalTemplateId: '33333333-3333-4333-8333-333333333333' },
+                chain: {
+                    globalTemplateId: '33333333-3333-4333-8333-333333333333',
+                },
                 strict: true,
             },
             new Map()
@@ -205,6 +221,8 @@ describe('version migrations', () => {
         })
         expect(preview.canMigrate).toBe(false)
         expect(preview.issues[0]?.code).toBe('template.migration.missing')
-        expect(preview.issues[0]?.message).toContain('TEMPLATE_VERSION_TRANSFORMS')
+        expect(preview.issues[0]?.message).toContain(
+            'TEMPLATE_VERSION_TRANSFORMS'
+        )
     })
 })

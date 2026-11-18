@@ -213,7 +213,6 @@ describe('WithAuth middleware', () => {
             const group = (outer.and ?? []).find(
                 (item): item is MatcherCondition =>
                     typeof item === 'object' &&
-                    item !== null &&
                     !(item instanceof RegExp) &&
                     'or' in item
             )

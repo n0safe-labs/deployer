@@ -23,6 +23,7 @@ function pool(
         config?: Partial<ScannerConfig>
         running?: boolean
         imageExists?: boolean
+        buildFails?: boolean
     } = {}
 ) {
     const create = vi.fn(() => Effect.succeed({ id: 'container-1' }))
@@ -49,7 +50,17 @@ function pool(
         },
         images: { exists: () => Effect.succeed(overrides.imageExists ?? true) },
         exec: { capture },
-        build: { image: vi.fn(() => Effect.void) },
+        build: {
+            image: vi.fn(() =>
+                overrides.buildFails === true
+                    ? Effect.fail(
+                          new DockerInvalid({
+                              reason: 'the scanner-runner build failed',
+                          })
+                      )
+                    : Effect.void
+            ),
+        },
     }
     return {
         create,
@@ -101,7 +112,10 @@ describe('ScannerPool', () => {
     })
 
     it('reports false when the runner image is missing and cannot be built', async () => {
-        const { pool: p, create } = pool({ imageExists: false })
+        const { pool: p, create } = pool({
+            imageExists: false,
+            buildFails: true,
+        })
 
         expect(await run(p.ensureRunning('dive'))).toBe(false)
         expect(create).not.toHaveBeenCalled()

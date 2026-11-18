@@ -76,6 +76,33 @@ describe('toDockerServiceSpec', () => {
         expect(spec.Mode).toEqual({ Global: {} })
     })
 
+    it('maps the restart policy and its ms windows to nanoseconds (DEPLOY-061)', () => {
+        const spec = toDockerServiceSpec({
+            ...baseInput,
+            restartPolicy: {
+                condition: 'on-failure',
+                delayMs: 5_000,
+                maxAttempts: 3,
+                windowMs: 60_000,
+            },
+        })
+
+        expect(spec.TaskTemplate).toMatchObject({
+            RestartPolicy: {
+                Condition: 'on-failure',
+                Delay: 5_000 * 1_000_000,
+                MaxAttempts: 3,
+                Window: 60_000 * 1_000_000,
+            },
+        })
+    })
+
+    it('omits RestartPolicy when the spec does not set one', () => {
+        const task = toDockerServiceSpec(baseInput).TaskTemplate
+
+        expect(task).not.toHaveProperty('RestartPolicy')
+    })
+
     it('converts health intervals from ms to nanoseconds', () => {
         const spec = toDockerServiceSpec(baseInput)
         expect(containerSpec(spec)?.HealthCheck).toMatchObject({

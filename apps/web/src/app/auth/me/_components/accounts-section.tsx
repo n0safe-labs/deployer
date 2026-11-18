@@ -19,9 +19,15 @@ import {
 import * as React from 'react'
 
 import { Spinner } from '@n0safe-labs/ui/components/atomics/atoms/Icon'
-import { Avatar, AvatarFallback } from '@n0safe-labs/ui/components/shadcn/avatar'
+import {
+    Avatar,
+    AvatarFallback,
+} from '@n0safe-labs/ui/components/shadcn/avatar'
 import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
-import { Button, buttonVariants } from '@n0safe-labs/ui/components/shadcn/button'
+import {
+    Button,
+    buttonVariants,
+} from '@n0safe-labs/ui/components/shadcn/button'
 import {
     Card,
     CardContent,

@@ -387,7 +387,10 @@ export function dockerNodeMeshOver(holder: NodeAgent) {
                 const queue = yield* Queue.unbounded<DockerRuntimeEvent>()
                 const following = new Map<string, { stop: () => void }>()
 
-                const follow = (link: ClientLink<ClientContext>, node: string) => {
+                const follow = (
+                    link: ClientLink<ClientContext>,
+                    node: string
+                ) => {
                     let stopped = false
                     let current: AsyncIterator<unknown> | undefined
 
@@ -467,7 +470,9 @@ export function dockerNodeMeshOver(holder: NodeAgent) {
                 // The node set is re-read on an interval; the stream itself is the queue.
                 yield* Effect.forkScoped(
                     refresh.pipe(
-                        Effect.repeat(Schedule.spaced(Duration.millis(EVENTS_REFRESH_MS)))
+                        Effect.repeat(
+                            Schedule.spaced(Duration.millis(EVENTS_REFRESH_MS))
+                        )
                     )
                 )
 
@@ -475,7 +480,8 @@ export function dockerNodeMeshOver(holder: NodeAgent) {
                 // reader stops calling the mesh instead of leaving loops running.
                 yield* Effect.addFinalizer(() =>
                     Effect.sync(() => {
-                        for (const follower of following.values()) follower.stop()
+                        for (const follower of following.values())
+                            follower.stop()
                         following.clear()
                     })
                 )

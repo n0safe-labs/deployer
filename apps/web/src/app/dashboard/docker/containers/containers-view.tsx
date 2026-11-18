@@ -62,15 +62,15 @@ const CLEARED_FILTERS = {
 
 function resolveQuery(raw: Partial<ContainerListQuery>): ContainerListQuery {
     return {
-    q: raw.q ?? '',
-    view: raw.view ?? 'all',
-    status: raw.status ?? 'all',
-    environment: raw.environment ?? 'all',
-    ownership: raw.ownership ?? 'all',
-    sortBy: raw.sortBy ?? 'updated',
-    sortDirection: raw.sortDirection ?? 'desc',
-    page: raw.page ?? 1,
-    pageSize: raw.pageSize ?? 20,
+        q: raw.q ?? '',
+        view: raw.view ?? 'all',
+        status: raw.status ?? 'all',
+        environment: raw.environment ?? 'all',
+        ownership: raw.ownership ?? 'all',
+        sortBy: raw.sortBy ?? 'updated',
+        sortDirection: raw.sortDirection ?? 'desc',
+        page: raw.page ?? 1,
+        pageSize: raw.pageSize ?? 20,
     }
 }
 
@@ -134,12 +134,15 @@ export function ContainersView() {
         [filtered, selectedIds]
     )
 
-    const removeFromSelection = useCallback((ids: string[]) => {
-        setSelectedIds(
-            (previous) =>
-                new Set([...previous].filter((id) => !ids.includes(id)))
-        )
-    }, [setSelectedIds])
+    const removeFromSelection = useCallback(
+        (ids: string[]) => {
+            setSelectedIds(
+                (previous) =>
+                    new Set([...previous].filter((id) => !ids.includes(id)))
+            )
+        },
+        [setSelectedIds]
+    )
     const refresh = useCallback(async () => {
         try {
             await refetch()
@@ -167,16 +170,14 @@ export function ContainersView() {
     )
 
     const exportRows = useMemo(
-        () =>
-            filtered.map((row) => ({ ...row, ports: row.ports.join(' ') })),
+        () => filtered.map((row) => ({ ...row, ports: row.ports.join(' ') })),
         [filtered]
     )
 
     const handleSort = (key: ContainerSortKey) => {
         if (query.sortBy === key)
             setQuery({
-                sortDirection:
-                    query.sortDirection === 'asc' ? 'desc' : 'asc',
+                sortDirection: query.sortDirection === 'asc' ? 'desc' : 'asc',
                 page: 1,
             })
         else

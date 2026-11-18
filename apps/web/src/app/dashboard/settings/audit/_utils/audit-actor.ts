@@ -52,7 +52,7 @@ export function auditActor(
     row: Pick<AuthAuditEventRow, 'actorId' | 'detail'>
 ): AuditActor {
     const id = text(row.actorId)
-    const detail = row.detail ?? {}
+    const detail = row.detail
     const explicit = text(detail.actorKind) ?? text(detail.actorType)
     const namedNode = text(detail.nodeId) ?? text(detail.node)
     const memberHint = text(detail.memberId)

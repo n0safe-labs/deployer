@@ -12,14 +12,13 @@ export function csvOfReportContent(content: unknown): string {
     const sections = sectionRowsOf(content)
     if (sections.length === 0) return 'section\r\n'
 
-    const columns = [...new Set(sections.flatMap(({ row }) => Object.keys(row)))]
+    const columns = [
+        ...new Set(sections.flatMap(({ row }) => Object.keys(row))),
+    ]
     const lines = [
         ['section', ...columns].map(escape).join(','),
         ...sections.map(({ section, row }) =>
-            [
-                section,
-                ...columns.map((column) => cellOf(row[column])),
-            ]
+            [section, ...columns.map((column) => cellOf(row[column]))]
                 .map(escape)
                 .join(',')
         ),

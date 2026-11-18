@@ -50,6 +50,16 @@ function setup() {
                 }[]
             )
         ),
+        findOrphaned: vi.fn(() =>
+            Effect.succeed(
+                [] as {
+                    id: string
+                    serviceId: string
+                    subdomain: string
+                    fullDomain: string
+                }[]
+            )
+        ),
         findLatestDeploymentByService: vi.fn(() =>
             Effect.succeed<{ id: string } | null>({ id: 'dep-1' })
         ),
@@ -92,6 +102,7 @@ function setup() {
             })
         ),
         extendExpiry: vi.fn(() => Effect.succeed({ id: 'pv-1' })),
+        markProvisioningStatus: vi.fn(() => Effect.succeed('pv-1')),
         deactivateById: vi.fn(() => Effect.void),
         listByProject: vi.fn(() => Effect.succeed([])),
     }
@@ -146,19 +157,7 @@ function setup() {
                 record: { name: string; type: string; content: string }
             ) => Effect.succeed({ ...record, id: 'rec-1' })
         ),
-        listRecords: vi.fn(() =>
-            Effect.succeed([
-                {
-                    id: 'rec-1',
-                    zoneId: 'z1',
-                    name: 'pr-7.example.com',
-                    type: 'CNAME',
-                    content: 'tun.cfargotunnel.com',
-                    ttl: 1,
-                    proxied: true,
-                },
-            ])
-        ),
+        listRecords: vi.fn(() => Effect.succeed([])),
         deleteRecord: vi.fn(() => Effect.void),
     }
     // The fakes need nothing from the context beyond what is provided here.
@@ -329,10 +328,143 @@ describe('PreviewProvisioningService', () => {
             expect(result).toMatchObject({ recorded: false })
             expect(t.store.upsertPreview).not.toHaveBeenCalled()
         })
+
+        it('writes the row before the steps run and settles it ready', async () => {
+            const result = await Effect.runPromise(
+                t.service.provisionPreview(input)
+            )
+
+            expect(result).toMatchObject({ recorded: true })
+            expect(t.store.upsertPreview).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    subdomain: 'pr-7',
+                    provisioningStatus: 'provisioning',
+                })
+            )
+            expect(t.store.markProvisioningStatus).toHaveBeenCalledWith(
+                'pr-7',
+                'ready',
+                undefined
+            )
+        })
+
+        it('retries a failing step and settles the row failed with the reason', async () => {
+            t.dns.createRecord.mockReturnValue(
+                Effect.fail(new Error('cloudflare down')) as never
+            )
+
+            const result = await Effect.runPromise(
+                t.service.provisionPreview(input)
+            )
+
+            expect(result).toMatchObject({
+                reason: 'preview_provisioning_failed',
+                dnsRecord: null,
+                routeApplied: true,
+            })
+            // Three attempts: the first plus the two bounded retries.
+            expect(t.dns.createRecord).toHaveBeenCalledTimes(3)
+            expect(t.store.markProvisioningStatus).toHaveBeenCalledWith(
+                'pr-7',
+                'failed',
+                expect.stringContaining('cloudflare down')
+            )
+        })
+
+        it('refuses a NEW preview above the project cap before provisioning anything', async () => {
+            t.store.findActiveBySubdomain.mockReturnValue(Effect.succeed(null))
+            t.store.findPolicyForService.mockReturnValue(
+                Effect.succeed({ ttlHours: 72, maxPreviews: 3 })
+            )
+            t.store.countActiveForServiceProject.mockReturnValue(
+                Effect.succeed(3)
+            )
+
+            const result = await Effect.runPromise(
+                t.service.provisionPreview(input)
+            )
+
+            expect(result).toMatchObject({
+                action: 'skipped',
+                reason: 'preview_cap_reached',
+                host: null,
+            })
+            expect(t.routing.addPreviewRoute).not.toHaveBeenCalled()
+            expect(t.dns.createRecord).not.toHaveBeenCalled()
+            expect(t.store.upsertPreview).not.toHaveBeenCalled()
+        })
+
+        it('admits a refresh of an existing preview even at the cap', async () => {
+            t.store.findPolicyForService.mockReturnValue(
+                Effect.succeed({ ttlHours: 72, maxPreviews: 3 })
+            )
+            t.store.countActiveForServiceProject.mockReturnValue(
+                Effect.succeed(3)
+            )
+
+            const result = await Effect.runPromise(
+                t.service.provisionPreview(input)
+            )
+
+            expect(result).toMatchObject({ action: 'provisioned' })
+            expect(t.store.countActiveForServiceProject).not.toHaveBeenCalled()
+        })
+    })
+
+    describe('enqueuePreview', () => {
+        it('answers accepted and settles the row in the background', async () => {
+            const enqueued = await Effect.runPromise(
+                t.service.enqueuePreview(input)
+            )
+            expect(enqueued).toEqual({
+                accepted: true,
+                reason: 'preview_provisioning_queued',
+            })
+
+            await new Promise((resolve) => setTimeout(resolve, 0))
+            expect(t.store.markProvisioningStatus).toHaveBeenCalledWith(
+                'pr-7',
+                'ready',
+                undefined
+            )
+        })
+
+        it('does not queue a preview the quota refuses', async () => {
+            t.store.findActiveBySubdomain.mockReturnValue(Effect.succeed(null))
+            t.store.findPolicyForService.mockReturnValue(
+                Effect.succeed({ ttlHours: 72, maxPreviews: 3 })
+            )
+            t.store.countActiveForServiceProject.mockReturnValue(
+                Effect.succeed(3)
+            )
+
+            const enqueued = await Effect.runPromise(
+                t.service.enqueuePreview(input)
+            )
+
+            expect(enqueued).toEqual({
+                accepted: false,
+                reason: 'preview_cap_reached',
+            })
+            expect(t.routing.addPreviewRoute).not.toHaveBeenCalled()
+        })
     })
 
     describe('cleanupPreview', () => {
+        const dnsRecord = {
+            id: 'rec-1',
+            zoneId: 'z1',
+            name: 'pr-7.example.com',
+            type: 'CNAME',
+            content: 'tun.cfargotunnel.com',
+            ttl: 1,
+            proxied: true,
+        }
+
         it('removes the route and the DNS record and marks the row inactive', async () => {
+            t.dns.listRecords.mockReturnValue(
+                Effect.succeed([dnsRecord]) as never
+            )
             const result = await Effect.runPromise(
                 t.service.cleanupPreview({ ...input, reason: 'pr_closed' })
             )
@@ -415,6 +547,30 @@ describe('PreviewProvisioningService', () => {
                     serviceId: 'svc-1',
                     previewName: 'pr-7',
                     fullDomain: 'pr-7.example.com',
+                },
+            ])
+        })
+
+        it('lists the orphaned previews (failed deployment, no expiry) for the daily GC', async () => {
+            t.store.findOrphaned.mockReturnValue(
+                Effect.succeed([
+                    {
+                        id: 'o1',
+                        serviceId: 'svc-1',
+                        subdomain: 'pr-9',
+                        fullDomain: 'pr-9.example.com',
+                    },
+                ])
+            )
+
+            expect(
+                await Effect.runPromise(t.service.findOrphanedPreviews())
+            ).toEqual([
+                {
+                    id: 'o1',
+                    serviceId: 'svc-1',
+                    previewName: 'pr-9',
+                    fullDomain: 'pr-9.example.com',
                 },
             ])
         })

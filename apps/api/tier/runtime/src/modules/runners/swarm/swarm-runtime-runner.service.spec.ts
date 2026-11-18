@@ -3,10 +3,16 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { TimeoutError } from '@n0safe-labs/errors'
 
+import type Docker from 'dockerode'
+
 import { DockerNotFound, DockerEngine } from '@deployer/docker'
 import { SwarmCluster } from '@deployer/swarm'
 
-import { RuntimeConflict, RuntimeInvalid } from '../../../core/runtime.errors'
+import { RuntimeConflict } from '../../../core/runtime.errors'
+import {
+    RuntimeDatabasePort,
+    RuntimeDb,
+} from '../../../core/database/runtime-db'
 import { RegistryCredentials } from '../registry-credentials.service'
 import { RunnerEnvPort } from '../runners.ports'
 import { provideTo, run } from '../testing'
@@ -103,6 +109,7 @@ describe('SwarmRuntimeRunner', () => {
     let swarmSecrets: { list: ReturnType<typeof vi.fn> }
     let swarmConfigs: { list: ReturnType<typeof vi.fn> }
     let networks: { ensureOverlay: ReturnType<typeof vi.fn> }
+    let containers: { isHealthy: ReturnType<typeof vi.fn> }
     let clusterService: {
         assertClusterReady: ReturnType<typeof vi.fn>
     }
@@ -139,6 +146,7 @@ describe('SwarmRuntimeRunner', () => {
         swarmSecrets = { list: vi.fn(() => Effect.succeed([])) }
         swarmConfigs = { list: vi.fn(() => Effect.succeed([])) }
         networks = { ensureOverlay: vi.fn(() => Effect.void) }
+        containers = { isHealthy: vi.fn(() => Effect.succeed(true)) }
         clusterService = {
             assertClusterReady: vi.fn(() => Effect.void),
         }
@@ -147,6 +155,7 @@ describe('SwarmRuntimeRunner', () => {
                 Effect.provideService(DockerEngine, {
                     swarmServices,
                     networks,
+                    containers,
                     swarmSecrets,
                     swarmConfigs,
                 } as never),
@@ -159,7 +168,10 @@ describe('SwarmRuntimeRunner', () => {
                 Effect.provideService(RegistryCredentials, {
                     list: () => Effect.succeed([]),
                     authForImage: () => Effect.succeed(registryAuth),
-                } as never)
+                } as never),
+                // The credential service yields these when it runs; this fake does not read them.
+                Effect.provideService(RuntimeDb, {} as never),
+                Effect.provideService(RuntimeDatabasePort, {} as never)
             )
         )
     })
@@ -200,6 +212,152 @@ describe('SwarmRuntimeRunner', () => {
         expect(result.healthGate.passed).toBe(true)
         expect(result.routeVerification.applied).toBe(true)
         expect(result.managedRuntime?.managedBy).toBe('deployment_service')
+    })
+
+    it('installs the saved health config as the service healthcheck, endpoint port and labels (DEPLOY-059/069)', async () => {
+        // A task that is Running but whose container is still starting: the gate
+        // must wait for the configured healthcheck before calling it converged.
+        swarmServices.listTasks.mockReturnValue(
+            Effect.succeed([
+                {
+                    ...runningTask,
+                    Status: {
+                        State: 'running',
+                        ContainerStatus: { ContainerID: 'container-1' },
+                    },
+                },
+            ])
+        )
+
+        const result = await run(
+            service.executeRuntime({
+                ...baseInput,
+                deployment: {
+                    ...baseInput.deployment,
+                    healthCheckUrl: null,
+                    projectId: null,
+                },
+                healthCheck: {
+                    path: '/healthz',
+                    port: 8080,
+                    intervalSeconds: 5,
+                    timeoutSeconds: 4,
+                    retries: 6,
+                },
+            })
+        )
+
+        const spec = swarmServices.create.mock.calls[0]?.[0] as {
+            TaskTemplate: { ContainerSpec: { HealthCheck: unknown } }
+            EndpointSpec: unknown
+            Labels: Record<string, string>
+        }
+        expect(spec.TaskTemplate.ContainerSpec.HealthCheck).toEqual({
+            Test: [
+                'CMD-SHELL',
+                'wget --no-verbose --tries=1 --spider "http://127.0.0.1:8080/healthz" || exit 1',
+            ],
+            Interval: 5_000_000_000,
+            Timeout: 4_000_000_000,
+            Retries: 6,
+        })
+        expect(spec.EndpointSpec).toEqual({
+            Mode: 'vip',
+            Ports: [{ TargetPort: 8080, Protocol: 'tcp' }],
+        })
+        expect(spec.Labels).toEqual(
+            expect.objectContaining({
+                'deployer.health_check_path': '/healthz',
+                'deployer.health_check_interval_s': '5',
+                'deployer.health_check_timeout_s': '4',
+                'deployer.health_check_retries': '6',
+                'deployer.service_port': '8080',
+            })
+        )
+        expect(containers.isHealthy).toHaveBeenCalledWith('container-1')
+        // The gate reports what it verified: task state, not a loopback URL.
+        expect(result.healthGate).toEqual(
+            expect.objectContaining({
+                mode: 'swarm_task',
+                healthCheckPath: '/healthz',
+                healthCheckUrl: null,
+            })
+        )
+    })
+
+    it('never converges when the configured healthcheck says unhealthy (DEPLOY-059)', async () => {
+        swarmServices.listTasks.mockReturnValue(
+            Effect.succeed([
+                {
+                    ...runningTask,
+                    Status: {
+                        State: 'running',
+                        ContainerStatus: { ContainerID: 'container-1' },
+                    },
+                },
+            ])
+        )
+        containers.isHealthy.mockReturnValue(Effect.succeed(false))
+
+        await expect(
+            run(
+                service.executeRuntime({
+                    ...baseInput,
+                    deployment: {
+                        ...baseInput.deployment,
+                        healthCheckUrl: null,
+                    },
+                    healthCheck: {
+                        path: '/health',
+                        port: 3000,
+                        // Fractional seconds keep the poll budget (and the real
+                        // Effect.sleep) short in this test.
+                        intervalSeconds: 0.01,
+                        timeoutSeconds: 0.01,
+                        retries: 1,
+                    },
+                    healthGateConfig: { maxRetries: 2, retryIntervalMs: 1 },
+                })
+            )
+        ).rejects.toBeInstanceOf(TimeoutError)
+        expect(containers.isHealthy).toHaveBeenCalled()
+        // The failed CREATE has nothing to roll back to.
+        expect(swarmServices.rollback).not.toHaveBeenCalled()
+    })
+
+    it('produces the resolved replicas, limits/reservations and restart policy in the service spec (DEPLOY-060/061)', async () => {
+        await run(
+            service.executeRuntime({
+                ...baseInput,
+                deployment: { ...baseInput.deployment, replicas: 3 },
+            })
+        )
+        // No resolved count: a service config that says nothing still runs one task.
+        await run(service.executeRuntime(baseInput))
+
+        const specs = swarmServices.create.mock.calls.map(
+            (call) => call[0] as Docker.ServiceSpec
+        )
+        const resources = {
+            Limits: {
+                NanoCPUs: 1_000_000_000,
+                MemoryBytes: 512 * 1024 * 1024,
+            },
+            Reservations: {
+                NanoCPUs: 1_000_000_000,
+                MemoryBytes: 512 * 1024 * 1024,
+            },
+        }
+        expect(specs[0]).toMatchObject({
+            Mode: { Replicated: { Replicas: 3 } },
+            TaskTemplate: {
+                Resources: resources,
+                RestartPolicy: { Condition: 'any' },
+            },
+        })
+        expect(specs[1]).toMatchObject({
+            Mode: { Replicated: { Replicas: 1 } },
+        })
     })
 
     it('fails loudly instead of running nginx when the build produced no image', async () => {
@@ -527,8 +685,13 @@ describe('SwarmRuntimeRunner', () => {
 
         const sources = swarmServices.create.mock.calls.map(
             ([spec]) =>
-                (spec as { TaskTemplate: { ContainerSpec: { Mounts: { Source: string }[] } } })
-                    .TaskTemplate.ContainerSpec.Mounts[0]?.Source
+                (
+                    spec as {
+                        TaskTemplate: {
+                            ContainerSpec: { Mounts: { Source: string }[] }
+                        }
+                    }
+                ).TaskTemplate.ContainerSpec.Mounts[0]?.Source
         )
         expect(sources).toEqual([
             'deployer-storage-service-1',

@@ -91,11 +91,15 @@ export class StaticSiteBuilderStrategy implements BuilderStrategy {
     constructor(private readonly engine: DockerEngineShape) {}
 
     isAvailable(): boolean {
-        return true
+        // Implemented, but not reachable from a deployment: nothing in the deploy path builds the
+        // `staticSite` input this strategy requires (build command + publish dir), and the static
+        // runtime runner is still missing (DEPLOY-039). Reporting it as available is what made the
+        // catalog offer a choice that could only fail, so it is reported unavailable with the reason.
+        return false
     }
 
     unavailableReason(): string {
-        return ''
+        return "the 'static' builder needs a build command and a publish directory that no deploy path supplies yet, and the static runtime runner is not implemented (DEPLOY-039) — add a Dockerfile or use the dockerfile builder to serve static files"
     }
 
     build(
@@ -148,7 +152,14 @@ export class StaticSiteBuilderStrategy implements BuilderStrategy {
                     ...(context.onProgressLine
                         ? { onProgressLine: context.onProgressLine }
                         : {}),
-                    ...(context.registryConfig && Object.keys(context.registryConfig).length > 0
+                    ...(context.cacheFrom && context.cacheFrom.length > 0
+                        ? { cacheFrom: context.cacheFrom }
+                        : {}),
+                    ...(context.cacheTo && context.cacheTo.length > 0
+                        ? { cacheTo: context.cacheTo }
+                        : {}),
+                    ...(context.registryConfig &&
+                    Object.keys(context.registryConfig).length > 0
                         ? { registryConfig: context.registryConfig }
                         : {}),
                 }

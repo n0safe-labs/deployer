@@ -5,7 +5,11 @@ import { GithubDeploymentRulesRepository } from '@deployer/shared/core/modules/g
 
 import { DatabasePort } from '@project/core/database/database.port'
 
-import { ProjectForbidden, ProjectInvalid, ResourceNotFound } from '../domain/project.errors'
+import {
+    ProjectForbidden,
+    ProjectInvalid,
+    ResourceNotFound,
+} from '../domain/project.errors'
 import { DeploymentRuleStore } from '../repositories/deployment-rule.repository'
 import { ProjectStore } from '../repositories/project.repository'
 
@@ -39,7 +43,10 @@ const project = { id: 'proj-1', ownerId: 'user-1' }
 describe('DeploymentRuleService', () => {
     let service: DeploymentRuleServiceImpl
     let rules: Fakes<typeof DeploymentRuleStore.live>
-    let projects: Pick<Fakes<typeof ProjectStore.live>, 'findById' | 'findCollaboratorByUserAndProject'>
+    let projects: Pick<
+        Fakes<typeof ProjectStore.live>,
+        'findById' | 'findCollaboratorByUserAndProject'
+    >
 
     const run = <A, E>(
         effect: Effect.Effect<
@@ -93,11 +100,13 @@ describe('DeploymentRuleService', () => {
     })
 
     it('refuses a caller who is neither owner nor collaborator', async () => {
-        projects.findById.mockReturnValue(Effect.succeed({ ...project, ownerId: 'someone-else' }))
-
-        await expect(run(service.list('proj-1', 'user-1'))).rejects.toBeInstanceOf(
-            ProjectForbidden
+        projects.findById.mockReturnValue(
+            Effect.succeed({ ...project, ownerId: 'someone-else' })
         )
+
+        await expect(
+            run(service.list('proj-1', 'user-1'))
+        ).rejects.toBeInstanceOf(ProjectForbidden)
         expect(rules.findByProject).not.toHaveBeenCalled()
     })
 

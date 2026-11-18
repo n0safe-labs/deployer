@@ -104,7 +104,9 @@ describe('activity feed stream', () => {
             wrapper: Wrapper,
         })
 
-        act(() => result.current.pause())
+        act(() => {
+            result.current.pause()
+        })
         act(() => {
             client.setQueryData(
                 STREAM_KEY,
@@ -112,10 +114,14 @@ describe('activity feed stream', () => {
             )
         })
 
-        await waitFor(() => expect(result.current.bufferedCount).toBe(1))
+        await waitFor(() => {
+            expect(result.current.bufferedCount).toBe(1)
+        })
         expect(result.current.activities).toEqual([])
 
-        act(() => result.current.resume())
+        act(() => {
+            result.current.resume()
+        })
 
         await waitFor(() => {
             expect(result.current.activities.map((a) => a.id)).toEqual([
@@ -136,26 +142,41 @@ describe('activity feed stream', () => {
             wrapper: Wrapper,
         })
 
-        await waitFor(() => expect(result.current.connection).toBe('error'), {
-            timeout: 3_000,
-        })
+        await waitFor(
+            () => {
+                expect(result.current.connection).toBe('error')
+            },
+            {
+                timeout: 3_000,
+            }
+        )
 
-        act(() => result.current.reconnect())
+        act(() => {
+            result.current.reconnect()
+        })
 
         await waitFor(
-            () => expect(hoisted.streamQueryFn).toHaveBeenCalledTimes(2),
+            () => {
+                expect(hoisted.streamQueryFn).toHaveBeenCalledTimes(2)
+            },
             { timeout: 3_000 }
         )
-        await waitFor(() => expect(result.current.connection).toBe('live'), {
-            timeout: 3_000,
-        })
+        await waitFor(
+            () => {
+                expect(result.current.connection).toBe('live')
+            },
+            {
+                timeout: 3_000,
+            }
+        )
         // `live` means the stream is attached; the first frame is consumed on a
         // later microtask, so the activity list is not synchronously populated.
         await waitFor(
-            () =>
+            () => {
                 expect(result.current.activities.map((a) => a.id)).toEqual([
                     'live:evt-3',
-                ]),
+                ])
+            },
             { timeout: 3_000 }
         )
     })

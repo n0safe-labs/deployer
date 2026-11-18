@@ -25,7 +25,9 @@ describe('checkEnvironmentDeployable', () => {
     })
 
     it('blocks a service with no membership row instead of deploying it', () => {
-        expect(checkEnvironmentDeployable({ ...base, link: null })).toMatchObject({
+        expect(
+            checkEnvironmentDeployable({ ...base, link: null })
+        ).toMatchObject({
             code: 'service_not_linked',
         })
     })

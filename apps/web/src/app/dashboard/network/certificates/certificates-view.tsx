@@ -130,9 +130,7 @@ export function CertificatesView() {
                                             const status =
                                                 STATUS[certificate.status]
                                             return (
-                                                <TableRow
-                                                    key={certificate.id}
-                                                >
+                                                <TableRow key={certificate.id}>
                                                     <TableCell className="font-mono text-sm">
                                                         {certificate.host}
                                                     </TableCell>

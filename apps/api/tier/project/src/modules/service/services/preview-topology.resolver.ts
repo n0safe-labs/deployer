@@ -202,7 +202,8 @@ export function resolvePreviewTopology(
                         child.reason = `Linked service reuses "${child.serviceName}" in staging`
                         break
                     case 'isolated':
-                        child.reason = 'Linked service created for this preview (mode: isolated)'
+                        child.reason =
+                            'Linked service created for this preview (mode: isolated)'
                         break
                     case 'ephemeral':
                         child.resolution = 'ephemeral'
@@ -505,9 +506,9 @@ export function resolvePreviewTopology(
             } else if (!depContract) {
                 reason = `Mock swap skipped — "${dep?.name}" declares no contract`
             } else if (mockContract === depContract) {
-                reason = `DI swap valid: "${mock.name}" implements ${mockContract} (same as "${dep?.name}")`
+                reason = `DI swap valid: "${mock.name}" implements ${mockContract} (same as "${dep.name}")`
             } else {
-                reason = `CONTRACT MISMATCH: "${mock.name}" implements ${mockContract ?? 'none'}, "${dep?.name}" needs ${depContract}`
+                reason = `CONTRACT MISMATCH: "${mock.name}" implements ${mockContract ?? 'none'}, "${dep.name}" needs ${depContract}`
             }
 
             emit({

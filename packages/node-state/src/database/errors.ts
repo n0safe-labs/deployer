@@ -26,9 +26,7 @@ export const isMissingTable = (error: unknown, table: string): boolean => {
         // `JSON.stringify` rather than `String`: the latter stringifies an object as `[object Object]`,
         // which can never contain the needle and hides the real message from the log.
         const message =
-            current instanceof Error
-                ? current.message
-                : (JSON.stringify(current) ?? '')
+            current instanceof Error ? current.message : JSON.stringify(current)
         if (message.includes(needle)) return true
         current =
             current instanceof Error

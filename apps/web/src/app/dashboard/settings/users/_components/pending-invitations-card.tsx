@@ -96,7 +96,9 @@ export function PendingInvitationsCard() {
 
     const copy = async (invite: PendingInvite) => {
         await navigator.clipboard.writeText(inviteLink(invite.token))
-        toast.success(`Invitation link for ${invite.email ?? 'the invitee'} copied`)
+        toast.success(
+            `Invitation link for ${invite.email ?? 'the invitee'} copied`
+        )
     }
 
     return (
@@ -139,8 +141,8 @@ export function PendingInvitationsCard() {
                     </p>
                 ) : pending.data.length === 0 ? (
                     <p className="text-muted-foreground text-sm">
-                        No pending invitations. Invite someone with the
-                        “Invite user” button.
+                        No pending invitations. Invite someone with the “Invite
+                        user” button.
                     </p>
                 ) : (
                     <ul className="divide-border/50 divide-y">

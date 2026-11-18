@@ -34,7 +34,7 @@ export class GithubSourceProviderService extends Context.Service<
         > {
             return Effect.gen(function* () {
                 const source = input.source
-                if (!source || source.sourceType !== 'github') return null
+                if (source?.sourceType !== 'github') return null
 
                 const parsed = githubSourceContextSchema.safeParse({
                     repositoryUrl: source.repositoryUrl,

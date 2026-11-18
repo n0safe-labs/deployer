@@ -119,20 +119,17 @@ export function makeSwarmServices(client: Docker): SwarmServicesShape {
          * refused the deploy with "inspected without an ID". The engine is the
          * source of truth for the created service: inspect it once.
          */
-        return yield* engineCall(
-            'inspect created Swarm service',
-            async () => {
-                const name = spec.Name
-                if (name === undefined || name.length === 0) {
-                    throw new Error(
-                        'the service spec has no name to inspect after create'
-                    )
-                }
-                return dockerodeServiceSummarySchema.parse(
-                    await client.getService(name).inspect()
+        return yield* engineCall('inspect created Swarm service', async () => {
+            const name = spec.Name
+            if (name === undefined || name.length === 0) {
+                throw new Error(
+                    'the service spec has no name to inspect after create'
                 )
             }
-        )
+            return dockerodeServiceSummarySchema.parse(
+                await client.getService(name).inspect()
+            )
+        })
     })
 
     const update: SwarmServicesShape['update'] = Effect.fn(

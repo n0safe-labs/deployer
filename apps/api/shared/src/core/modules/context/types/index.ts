@@ -24,7 +24,7 @@ export type ServiceDomainMapping = {
     isPrimary: boolean
     sslEnabled: boolean
     sslProvider: 'letsencrypt' | 'custom' | 'none'
-    metadata: Record<string, any> | null
+    metadata: Record<string, unknown> | null
     createdAt: Date
     updatedAt: Date
 
@@ -164,7 +164,7 @@ export type ProjectContext = {
         updatedAt?: Date
         createdBy?: string
         tags?: string[]
-        custom?: Record<string, any>
+        custom?: Record<string, unknown>
     }
 }
 
@@ -347,12 +347,16 @@ export class ProjectContextBuilder {
 
                     // Create a proxy that overrides getProjectContext to return this project
                     return new Proxy(serviceContext, {
-                        get: (serviceTarget, prop) => {
+                        get: (serviceTarget, prop): unknown => {
                             if (prop === 'getProjectContext') {
                                 return () => projectContext
                             }
-                            const value: unknown =
-                                serviceTarget[prop as keyof ServiceContext]
+                            const serviceTargetRecord =
+                                serviceTarget as unknown as Record<
+                                    PropertyKey,
+                                    unknown
+                                >
+                            const value = serviceTargetRecord[prop]
                             // Methods are bound to the target: returning them unbound loses `this` at the call site.
                             return typeof value === 'function'
                                 ? (
