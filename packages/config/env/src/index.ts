@@ -173,6 +173,15 @@ export const apiEnvSchema = zod.object({
     // `roles` tables it shares with identity; `identity` asks identity's catalogue endpoint instead, which is what
     // a service must use once it has its OWN database. Identity itself, which owns the tables, stays on `database`.
     ROLE_CATALOGUE_SOURCE: zod.enum(['database', 'identity']).default('database'),
+    // Database-per-service. `shared` (default) keeps every process on the one global database; `split` gives THIS process
+    // its own (`<service>_db`, role `<service>`), derived from `DB_SERVICE` and the credentials below. A container holds
+    // only its OWN credentials, never another service's. The names match `DB_SERVICES` in `service-database.ts`.
+    SERVICE_DB_MODE: zod.enum(['shared', 'split']).default('shared'),
+    DB_SERVICE: zod
+        .enum(['identity', 'project', 'runtime', 'fleet', 'health'])
+        .optional(),
+    SERVICE_DB_URL: zod.string().min(1).optional(),
+    SERVICE_DB_PASSWORD: zod.string().min(1).optional(),
 
     // ─── Config repository (FEAT-160) ──────────────────────────────────
     // A local git repository on a volume. `apply` reads it; nothing writes

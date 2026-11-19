@@ -32,7 +32,7 @@ import { drizzle } from 'drizzle-orm/node-postgres'
 import { Context } from 'effect'
 import { Client, Pool } from 'pg'
 
-import { resolveManagedGlobalDbUrl, splitManagedEnv } from '@deployer/env'
+import { splitManagedEnv } from '@deployer/env'
 import {
     createGlobalModule,
     effectHostProvider,
@@ -55,6 +55,7 @@ import { LocalDatabaseModule } from '../local/local-database.module'
 
 import { GlobalDatabasePoolLifecycle } from './global-database-lifecycle.service'
 import { GlobalDatabaseService } from './global-database.service'
+import { resolveProcessDatabaseUrl } from './process-database-url'
 
 const logger = new Logger('GlobalDatabaseModule')
 
@@ -176,10 +177,14 @@ function buildSharedPool(
     let announced = false
 
     const resolveUrl = (): string => {
-        const managed = splitManagedEnv(env).globalDb
-        const url = managed.enabled
-            ? resolveManagedGlobalDbUrl(managed)
-            : (snapshot.current()?.databaseUrl?.trim() ?? '')
+        const { url, origin } = resolveProcessDatabaseUrl({
+            mode: env.get('SERVICE_DB_MODE'),
+            service: env.get('DB_SERVICE'),
+            url: env.get('SERVICE_DB_URL'),
+            password: env.get('SERVICE_DB_PASSWORD'),
+            managed: splitManagedEnv(env).globalDb,
+            snapshotUrl: snapshot.current()?.databaseUrl?.trim() ?? '',
+        })
 
         if (!announced) {
             announced = true
@@ -187,9 +192,13 @@ function buildSharedPool(
                 logger.warn(
                     '⚠️  No database URL yet — the pool will connect once onboarding provisions one.'
                 )
+            } else if (origin === 'service') {
+                logger.log(
+                    `📦 Own database for ${String(env.get('DB_SERVICE'))} (SERVICE_DB_MODE=split) — pool URL from env`
+                )
             } else {
                 logger.log(
-                    managed.enabled
+                    origin === 'managed'
                         ? '📦 Compose-managed global DB (MANAGED_GLOBAL_DB_ENABLED=true) — pool URL from env'
                         : '📦 Creating shared database pool (single instance)'
                 )
@@ -198,6 +207,10 @@ function buildSharedPool(
 
         return url
     }
+
+    // A split-mode misconfiguration (no DB_SERVICE, no credentials) must stop the boot HERE, once and with its reason, not
+    // surface as a connection error on every query. Shared mode resolves lazily as before: its URL may not exist yet.
+    if (env.get('SERVICE_DB_MODE') === 'split') resolveUrl()
 
     const pool = resolveUrlPool(resolveUrl, POOL_SIZING)
 

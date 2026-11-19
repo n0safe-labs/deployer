@@ -40,12 +40,24 @@ FKs; here they are dropped instead (below).
   Health imports `ServiceClientModule.forRoot()` for it (fleet, project and runtime already did). Set it to `identity` on every
   service but identity when that service gets its own database.
 
+- Per-process pool URL (`resolveProcessDatabaseUrl`, used by `GlobalDatabaseModule`): `SERVICE_DB_MODE=split` + `DB_SERVICE` +
+  `SERVICE_DB_PASSWORD` (or `SERVICE_DB_URL`) puts a process on its OWN database; a container holds only its own credentials.
+  A split-mode misconfiguration stops the boot with its reason. `shared` (default) is the previous behaviour, unchanged.
+
+### Do NOT set `SERVICE_DB_MODE=split` on a service yet
+The mechanism exists, the prerequisites do not. A service on its own database still needs: (1) its tables migrated there (per-service
+migrations are not generated yet), (2) its auth path off the shared `user`/`session` tables (the BFF-signed claim, not
+Better Auth on the shared pool), and (3) the platform tables the shared core reads (`schema_version`, `app_config`, ...) either
+moved or replaced. Until then a split service boots against an empty database.
+
 ## Next
-1. BFF: it does not use the shared `ServiceClient` (it has its own registry) and reads identity-owned session tables for
+1. Per-service migrations and the migration runner (preflight "reachable AND migrated" must check the service's own database).
+2. BFF: it does not use the shared `ServiceClient` (it has its own registry) and reads identity-owned session tables for
    authentication, so it stays on `database` until its auth path is split. Decide that with the auth work, not here.
-2. Per-service pools replacing the shared `GlobalDatabaseModule` provider; per-service preflight and migrations.
-3. Replace each `SHARED_TABLES` read; data-move script with row-count verification; rollback runbook.
-4. Replica policy: platform-config schema, orchestrator reconciler, web settings page.
+3. Auth path off the shared `user`/`session` tables for the services (the BFF-signed claim), and the platform tables the shared core reads.
+4. Replace each `SHARED_TABLES` read; data-move script with row-count verification; rollback runbook.
+5. Compose/orchestrator: create the databases and roles on the Postgres server and set `DB_SERVICE` / `SERVICE_DB_*` per container.
+6. Replica policy: platform-config schema, orchestrator reconciler, web settings page.
 
 ## Known tooling caveats
 - `drizzle-kit` 0.31 cannot run against `drizzle-orm` 1.0-rc (folder-per-migration format): migrations are written by hand until it is upgraded.

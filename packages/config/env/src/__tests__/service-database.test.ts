@@ -1,11 +1,37 @@
 import { describe, expect, it } from 'vitest'
 
+import { apiEnvSchema } from '../index'
 import {
+    DB_SERVICES,
     resolveServiceDbUrl,
     resolveServiceReplicaUrls,
     serviceDbMode,
     serviceDbName,
 } from '../service-database'
+
+describe('apiEnvSchema: database-per-service keys', () => {
+    it('accepts exactly the services DB_SERVICES lists, so the two cannot drift', () => {
+        const dbService = apiEnvSchema.shape.DB_SERVICE
+
+        for (const service of DB_SERVICES) {
+            expect(dbService.safeParse(service).success).toBe(true)
+        }
+        expect(dbService.safeParse('billing').success).toBe(false)
+        expect(dbService.safeParse(undefined).success).toBe(true)
+    })
+
+    it('defaults to shared mode, so an unset process behaves as before', () => {
+        expect(apiEnvSchema.shape.SERVICE_DB_MODE.parse(undefined)).toBe(
+            'shared'
+        )
+    })
+
+    it('defaults the role catalogue to the database', () => {
+        expect(apiEnvSchema.shape.ROLE_CATALOGUE_SOURCE.parse(undefined)).toBe(
+            'database'
+        )
+    })
+})
 
 const global = {
     host: 'global-db',
