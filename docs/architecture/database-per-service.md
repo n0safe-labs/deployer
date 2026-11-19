@@ -31,13 +31,15 @@ FKs; here they are dropped instead (below).
 - `drizzle.config.service.ts` + `db:service:*` scripts (`DB_SERVICE=<svc>`), `src/service/health` barrel.
 - Health's cross-service FKs dropped (migration `0062`). Nothing writes the health tables today, so no consumer yet.
 - `RemotePermissionStore` (refuses an empty catalogue or an epoch that goes backwards).
+- Identity serves the catalogue snapshot to peers: `authzCatalogueContract` (deliberately NOT in `identityContract`, so the BFF does
+  not delegate it), `AuthzCatalogueController` (`requireSystemActor('identity')` + `accessDelegated`).
+- `identityCatalogueFetcher` (shared): signs a fresh system claim addressed to identity per call and fails without the platform secret.
 
 ## Next
-1. Identity endpoint serving the catalogue snapshot (service principal only) and its authz declaration.
-2. Wire `RemotePermissionStore` into `RoleCatalogueModule` for every service except identity.
-3. Per-service pools replacing the shared `GlobalDatabaseModule` provider; per-service preflight and migrations.
-4. Replace each `SHARED_TABLES` read; data-move script with row-count verification; rollback runbook.
-5. Replica policy: platform-config schema, orchestrator reconciler, web settings page.
+1. Wire `RemotePermissionStore` + `identityCatalogueFetcher` into `RoleCatalogueModule` for every service except identity.
+2. Per-service pools replacing the shared `GlobalDatabaseModule` provider; per-service preflight and migrations.
+3. Replace each `SHARED_TABLES` read; data-move script with row-count verification; rollback runbook.
+4. Replica policy: platform-config schema, orchestrator reconciler, web settings page.
 
 ## Known tooling caveats
 - `drizzle-kit` 0.31 cannot run against `drizzle-orm` 1.0-rc (folder-per-migration format): migrations are written by hand until it is upgraded.

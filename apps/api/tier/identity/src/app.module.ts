@@ -23,6 +23,7 @@ import { reportDenial } from '@identity/core/orpc/denial'
 import { AnalyticsDomainModule } from './modules/analytics/analytics.module'
 import { ApprovalDomainModule } from './modules/approval/approval.module'
 import { AuditDomainModule } from './modules/audit/audit.module'
+import { AuthzCatalogueDomainModule } from './modules/authz/authz-catalogue.module'
 import { PushDomainModule } from './modules/push/push.module'
 import { RoleSeedModule } from './modules/role/role-seed.module'
 import { RoleDomainModule } from './modules/role/role.module'
@@ -99,5 +100,6 @@ export class IdentityServiceModule extends createModuleContext({
         RoleDomainModule,
         RoleSeedModule,
         StepUpDomainModule,
+        AuthzCatalogueDomainModule,
     ],
 }) {}
