@@ -18,7 +18,6 @@ import { CoreEventSyncService } from '@deployer/shared/core/modules/events/servi
 import { ProjectCoreModule } from '@deployer/shared/core/modules/project/project-core.module'
 
 import { ConfigHistoryModule } from '@/modules/config-history/config-history.module'
-import { ConfigRevisionStore } from '@/modules/config-history/repositories/config-history.repository'
 import { ProjectDomainModule } from '@/modules/project/project.module'
 
 import {
@@ -118,7 +117,8 @@ export class ServiceDomainModule extends createModuleContext(
             ServiceStore,
             ServiceService,
             ServiceEventService,
-            ConfigRevisionStore,
+            // `ConfigRevisionStore` is owned by `ConfigHistoryModule`; a module re-exports a module.
+            ConfigHistoryModule,
         ],
     },
     DatabasePort
