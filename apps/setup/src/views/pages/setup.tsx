@@ -50,8 +50,10 @@ export default function SetupView({ needsSetup }: PageProps<SetupViewProps>) {
     }
 
     return (
-        <div className="flex min-h-0 flex-1 items-center justify-center">
-            <div className="flex max-h-full min-h-0 w-full max-w-2xl flex-col overflow-y-auto">
+        <div className="flex min-h-0 flex-1 flex-col">
+            <div className="flex min-h-0 w-full flex-1 flex-col">
+                {/* The preflight screen renders the wizard itself once this host
+                    passes; the page owns only the flex column the wizard fills. */}
                 <SetupWelcome />
             </div>
         </div>

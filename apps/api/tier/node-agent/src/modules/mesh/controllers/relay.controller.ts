@@ -31,7 +31,7 @@ export class RelayController extends MeshController {
                     // A forwarded call carries its trace in the CALL context; the relay's input carries the headers to
                     // forward on. Joining the two is what makes hop N a child of hop N-1. Only `traceparent` is taken:
                     // the upgrade's credential must never be forwarded to a replica.
-                    const traceparent = context.request?.headers?.traceparent
+                    const traceparent = context.request?.headers?.get('traceparent')
                     const headers =
                         typeof traceparent === 'string' &&
                         parseTraceparent(traceparent) !== null

@@ -74,7 +74,7 @@ const viewOf = (
     agents: [],
     settings: [],
     credentialEpoch: 0,
-    blocks,
+    blocks: [...blocks],
     joinTokenRejections: [],
 })
 
@@ -148,7 +148,13 @@ describe('RosterController block (NET-007, NET-010)', () => {
                 freshLinks: [],
             },
             replicas: [
-                replicaRecord({ replicaId: 'runtime-new', nodeId: 'target' }),
+                {
+                    ...replicaRecord({
+                        replicaId: 'runtime-new',
+                        nodeId: 'target',
+                    }),
+                    keys: [],
+                },
             ],
             agents: [],
             settings: [

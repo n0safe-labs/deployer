@@ -38,3 +38,41 @@
     min-height: 0;
     flex-direction: column;
 }
+
+/*
+ * A quiet chassis for commissioning: one soft light from the top-left and a
+ * hairline grid, both derived from theme tokens so dark/light stay honest.
+ * The wizard's surfaces carry the only lit element.
+ */
+.setup-chassis {
+    background-image:
+        radial-gradient(
+            80rem 40rem at 0% -10%,
+            color-mix(in oklab, var(--primary) 9%, transparent),
+            transparent 60%
+        ),
+        linear-gradient(
+            to right,
+            color-mix(in oklab, var(--border) 35%, transparent) 1px,
+            transparent 1px
+        ),
+        linear-gradient(
+            to bottom,
+            color-mix(in oklab, var(--border) 35%, transparent) 1px,
+            transparent 1px
+        );
+    background-size:
+        100% 100%,
+        48px 48px,
+        48px 48px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    [data-outlet] *,
+    [data-outlet] *::before,
+    [data-outlet] *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+    }
+}

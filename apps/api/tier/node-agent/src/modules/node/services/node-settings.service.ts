@@ -29,11 +29,15 @@ export class NodeSettings extends Context.Service<
                 const store = yield* AgentStore
                 const settings = yield* store.settings()
                 return {
-                    settings: settings.map(({ key, value, updatedAt }) => ({
-                        key,
-                        value,
-                        updatedAt,
-                    })),
+                    settings: settings.map(
+                        ({ key, value, updatedAt, revision, writer }) => ({
+                            key,
+                            value,
+                            updatedAt,
+                            revision,
+                            writer,
+                        })
+                    ),
                 }
             })
         }

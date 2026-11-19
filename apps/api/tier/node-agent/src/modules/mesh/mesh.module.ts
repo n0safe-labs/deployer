@@ -43,6 +43,7 @@ import {
     WireguardPaths,
 } from '../../network/wireguard.service'
 import { NodeDoorController } from '../node/node-door.controller'
+import { NodeMetricsController } from '../../observability/metrics.controller'
 import { ImageBlobStore } from '../node/services/image-blob-store.service'
 import { ImageDistribution } from '../node/services/image-distribution.service'
 import { NodeStatus } from '../node/services/node-status.service'
@@ -116,6 +117,7 @@ export const meshBootOverrides: {
 export class MeshDomainModule extends createModuleContext({
     imports: [AgentLocalModule, NodeAgentObservabilityModule],
     controllers: [
+        NodeMetricsController,
         AccessController,
         DirectoryController,
         ImagesController,
@@ -326,5 +328,12 @@ export class MeshDomainModule extends createModuleContext({
                     ttlMs: LEASE_TTL_MS,
                 }),
         },
+    ],
+    exports: [
+        // Visible to this module's controllers through the requirement gate and to the
+        // transport module that mounts them.
+        AgentLoad,
+        NodeAgents,
+        RelayMetrics,
     ],
 }) {}

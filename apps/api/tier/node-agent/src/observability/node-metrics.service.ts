@@ -8,7 +8,11 @@ import {
 } from '../modules/mesh/services/relay-metrics.service'
 import { AgentStore } from '../local/agent-store'
 import { DockerEngine } from '../network/doors/docker-engine'
-import { WireguardDriver } from '../network/wireguard.service'
+import {
+    HostCommands,
+    WireguardDriver,
+    WireguardPaths,
+} from '../network/wireguard.service'
 
 import {
     AgentMetrics,
@@ -45,7 +49,9 @@ export type NodeMetricsShape = {
         | NodeReadiness
         | AgentStore
         | DockerEngine
+        | HostCommands
         | WireguardDriver
+        | WireguardPaths
     >
 }
 

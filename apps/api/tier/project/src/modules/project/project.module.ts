@@ -24,8 +24,6 @@ import { GitHubModule } from '@deployer/shared/core/modules/git/github/github.mo
 import { ServiceClient, type ServiceClientShape } from '@deployer/shared/server'
 
 import { ConfigHistoryModule } from '@/modules/config-history/config-history.module'
-import { ConfigRevisionStore } from '@/modules/config-history/repositories/config-history.repository'
-import { ConfigHistoryService } from '@/modules/config-history/services/config-history.service'
 import { DnsProviderGateway } from '@/modules/network/dns-provider.gateway'
 import { ServiceStore } from '@/modules/service/repositories/service.repository'
 import { PreviewTopologyService } from '@/modules/service/services/preview-topology.service'
@@ -180,8 +178,9 @@ export class ProjectDomainModule extends createModuleContext(
             DnsProvider,
             ProjectStore,
             ProjectDb,
-            ConfigHistoryService,
-            ConfigRevisionStore,
+            // Nest re-exports a MODULE, not a token its importer provides: `ConfigRevisionStore`
+            // stays owned (and exported) by `ConfigHistoryModule`.
+            ConfigHistoryModule,
             // A domain delete releases the provider records of the services it maps: the
             // record ids live on the service row, and the domain module has no store of its own.
             ServiceStore,

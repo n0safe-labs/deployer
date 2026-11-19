@@ -6,7 +6,10 @@ import {
     type RosterEventKind,
 } from '@deployer/node-agent-contracts'
 
-import { AgentStore } from '../../../local/agent-store'
+import {
+    AgentStore,
+    type AgentStoreError,
+} from '../../../local/agent-store'
 import {
     auditCheckpointOf,
     auditEventHash,
@@ -40,7 +43,7 @@ export type AuditTrailShape = {
     /** Stores the entries of a peer's view it does not have yet. Returns how many were added. Invalid ones are dropped. */
     readonly absorb: (
         events: readonly MeshRosterEvent[]
-    ) => Effect.Effect<number, never, AgentStore>
+    ) => Effect.Effect<number, AgentStoreError, AgentStore>
     /**
      * Walks every chain and lists what does not hold. With `checkpoint`, an intact trail has its heads pinned, so a later
      * whole-chain rewrite cannot pass verification.

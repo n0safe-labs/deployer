@@ -16,7 +16,23 @@ import {
 import { AgentMetrics } from './agent-metrics.service'
 import { NodeMetricsController } from './metrics.controller'
 import { NodeMetrics } from './node-metrics.service'
-import { HostCommands, WireguardPaths } from '../network/wireguard.service'
+import {
+    HostCommands,
+    WireguardDriver,
+    WireguardPaths,
+} from '../network/wireguard.service'
+import { AgentLocalModule } from '../local/agent-local.module'
+import { openWebSocketConnection } from '@deployer/mesh-client'
+
+import { SwarmCredential } from '../local/swarm-credential'
+import {
+    AgentLinkFactory,
+    agentLinkFactoryOver,
+} from '../modules/mesh/services/agent-link-factory.service'
+import { AgentLoad } from '../modules/mesh/services/agent-load.service'
+import { NodeAgents } from '../modules/mesh/services/node-agents.service'
+import { RelayMetrics } from '../modules/mesh/services/relay-metrics.service'
+import { DockerEngine, DockerSocket, SocketDockerEngine } from '../network/doors/docker-engine'
 import { NodeReadiness } from './node-readiness.service'
 
 type Config = ConfigService<NodeAgentEnv, true>
@@ -34,9 +50,34 @@ type Config = ConfigService<NodeAgentEnv, true>
  * Global so the health controller (in its own imported module) can inject the port.
  */
 export class NodeAgentObservabilityModule extends createModuleContext({
-    controllers: [NodeMetricsController],
+    // The readiness and metrics probes read the store and the engine; the modules that
+    // own those providers are imported here so the requirements stay visible.
+    imports: [AgentLocalModule],
+    controllers: [],
     providers: [
         { provide: AgentMetrics, useClass: AgentMetrics.live },
+        { provide: AgentLoad, useClass: AgentLoad.live },
+        { provide: NodeAgents, useClass: NodeAgents.live },
+        {
+            provide: AgentLinkFactory,
+            inject: [SwarmCredential],
+            useFactory: (credential: SwarmCredential['Service']) =>
+                agentLinkFactoryOver((address) =>
+                    openWebSocketConnection({
+                        url: address,
+                        credential: credential.current(),
+                    })
+                ),
+        },
+        { provide: RelayMetrics, useClass: RelayMetrics.live },
+        { provide: DockerSocket, useClass: DockerSocket.live },
+        {
+            provide: DockerEngine,
+            inject: [DockerSocket],
+            useFactory: (socket: DockerSocket['Service']) =>
+                SocketDockerEngine.live(socket.socketPath),
+        },
+        { provide: WireguardDriver, useValue: WireguardDriver.kernel },
         {
             provide: NodeReadiness,
             inject: [ConfigService],

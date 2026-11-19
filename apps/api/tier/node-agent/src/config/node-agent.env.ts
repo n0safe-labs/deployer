@@ -89,6 +89,8 @@ export const nodeAgentEnvSchema = z.object({
     MESH_GOSSIP_INTERVAL_MS: z.coerce.number().int().min(1).optional(),
     MESH_DOORS_INTERVAL_MS: z.coerce.number().int().min(1).optional(),
     MESH_WIREGUARD_INTERVAL_MS: z.coerce.number().int().min(1).optional(),
+    /** Dev/test override: `false` keeps the WireGuard dataplane off on a host without a tunnel. */
+    MESH_WIREGUARD_ENABLED: z.string().optional(),
     MESH_EVICTION_INTERVAL_MS: z.coerce.number().int().min(1).optional(),
     /**
      * DEPLOYMENT: agent hops a forwarded call may take. `0` disables forwarding entirely, so the old two-hop behaviour
@@ -412,6 +414,15 @@ export function resolveDrainTimeoutMs(
 }
 
 /** The only image a node door may run: the deployment pins it, and a `node.doors` setting cannot choose another. */
+export function wireguardEnabled(
+    env: Pick<NodeAgentEnv, 'MESH_WIREGUARD_ENABLED'>
+): boolean {
+    return (
+        env.MESH_WIREGUARD_ENABLED === 'true' ||
+        env.MESH_WIREGUARD_ENABLED === '1'
+    )
+}
+
 export function resolveDoorImage(
     env: Pick<NodeAgentEnv, 'NODE_AGENT_DOOR_IMAGE'>
 ): string {

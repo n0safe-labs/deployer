@@ -4,7 +4,6 @@ import {
     serviceLifecycle,
 } from '@deployer/nest-effect'
 import { GitHubModule } from '@deployer/shared/core/modules/git/github/github.module'
-import { GitHubService } from '@deployer/shared/core/modules/git/github/services/github.service'
 import { GitModule, GitService } from '@deployer/shared/core/modules/git/index'
 
 import { RuntimeDb } from '../../core/database/runtime-db'
@@ -60,11 +59,12 @@ export class ProviderDomainsModule extends createModuleContext({
         serviceLifecycle(CodeProviderRegistry),
     ],
     exports: [
+        // The deployment workers require `GitHubService` at run time; the module that
+        // provides it is re-exported so the tag is visible to this module's consumers.
+        GitHubModule,
         CodeProviderRegistry,
         UploadBundleRegistry,
         GitlabCredentials,
         GithubCredentials,
-        // `GithubCredentials` reads the App registry, so a consumer of it needs the tag visible.
-        GitHubService,
     ],
 }) {}

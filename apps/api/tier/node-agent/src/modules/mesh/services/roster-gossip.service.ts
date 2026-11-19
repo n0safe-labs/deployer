@@ -19,6 +19,7 @@ import {
     type StoredBlock,
     type StoredJoinTokenRejection,
     type StoredSetting,
+    type AgentStoreError,
 } from '../../../local/agent-store'
 import {
     SwarmCredential,
@@ -106,7 +107,7 @@ export class GossipSettings extends Context.Service<
     }
 }
 
-type GossipDeps =
+export type GossipDeps =
     | PendingSeeds
     | MeshDirectory
     | NodeAgents
@@ -128,9 +129,9 @@ export type RosterGossipShape = {
     /** Answers a peer's exchange: takes in what it knows, returns what this agent knows. */
     readonly exchange: (
         incoming: MeshRosterView
-    ) => Effect.Effect<MeshRosterView, never, GossipDeps>
+    ) => Effect.Effect<MeshRosterView, AgentStoreError, GossipDeps>
     /** One gossip round: exchanges with every known agent, and learns the agents they know of. Returns how many replicas changed. */
-    readonly round: () => Effect.Effect<number, never, GossipDeps>
+    readonly round: () => Effect.Effect<number, AgentStoreError, GossipDeps>
     /** Learns the mesh from an agent at a known address: the way a fresh agent finds its first peer. */
     readonly seed: (
         address: string
@@ -157,7 +158,7 @@ export type RosterGossipShape = {
     >
 }
 
-const view: () => Effect.Effect<MeshRosterView, never, GossipDeps> = Effect.fn(
+const view: () => Effect.Effect<MeshRosterView, AgentStoreError, GossipDeps> = Effect.fn(
     'RosterGossip.view'
 )(function* () {
     const directory = yield* MeshDirectory
@@ -368,7 +369,8 @@ const absorb = Effect.fn('RosterGossip.absorb')(function* (
     // verified against its signer's key, so this is what makes "signed by a member" mean something.
     const rosterKeys = new Map<string, string>()
     for (const agent of yield* agents.known()) {
-        if (agent.signingKey !== '') rosterKeys.set(agent.nodeId, agent.signingKey)
+        if (agent.signingKey !== undefined && agent.signingKey !== '')
+            rosterKeys.set(agent.nodeId, agent.signingKey)
     }
     rosterKeys.set(
         self.nodeId,

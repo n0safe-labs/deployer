@@ -4,13 +4,25 @@ import { QueryClientProvider } from '@tanstack/react-query'
 import { Boxes } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
+import {
+    Alert,
+    AlertDescription,
+} from '@n0safe-labs/ui/components/shadcn/alert'
+import { Button } from '@n0safe-labs/ui/components/shadcn/button'
+import ModeToggle from '@n0safe-labs/ui/components/shadcn/mode-toggle'
+import { cn } from '@n0safe-labs/ui/lib/utils'
+
 import type {
     SetupInitializeInput,
     SetupStreamEvent,
 } from '@deployer/contracts-entities'
 import { setupQueryClient } from '@deployer/ui/components/setup/query-client'
 import { markSetupComplete } from '@deployer/ui/components/setup/setup-storage'
-import { StepIndicator } from '@deployer/ui/components/setup/step-indicator'
+import {
+    type SetupSummaryRow,
+    SetupSummary,
+    StepIndicator,
+} from '@deployer/ui/components/setup/step-indicator'
 import { ClusterStep } from '@deployer/ui/components/setup/steps/cluster-step'
 import { JoinClusterStep } from '@deployer/ui/components/setup/steps/join-cluster-step'
 import { LocalAccountStep } from '@deployer/ui/components/setup/steps/local-account-step'
@@ -28,13 +40,6 @@ import {
     type SwarmParticipationDraft,
 } from '@deployer/ui/components/setup/swarm-participation-form'
 import type { SetupWizardApi } from '@deployer/ui/components/setup/types'
-import {
-    Alert,
-    AlertDescription,
-} from '@n0safe-labs/ui/components/shadcn/alert'
-import { Button } from '@n0safe-labs/ui/components/shadcn/button'
-import ModeToggle from '@n0safe-labs/ui/components/shadcn/mode-toggle'
-import { cn } from '@n0safe-labs/ui/lib/utils'
 
 type WizardStep =
     | 'mode'
@@ -101,6 +106,35 @@ const initialState: WizardState = {
 const remoteLabels = ['Mode', 'Join token', 'Cluster', 'Setup', 'Done']
 const localLabels = ['Mode', 'Cluster', 'Database', 'Account', 'Setup', 'Done']
 const defaultLabels = ['Mode', 'Configure', 'Verify', 'Setup', 'Done']
+
+function managedWebLabel(value: 'managed' | 'api-only' | null): string | null {
+    if (value === null) return null
+    return value === 'managed' ? 'Included' : 'API only'
+}
+
+/** The steps in the order the rail shows them, per branch. */
+function stepOrder(state: Pick<WizardState, 'mode'>): WizardStep[] {
+    if (state.mode === 'remote') {
+        return [
+            'mode',
+            'remote-token',
+            'join-cluster',
+            'remote-progress',
+            'complete',
+        ]
+    }
+    if (state.mode === 'local') {
+        return [
+            'mode',
+            'cluster',
+            'local-database',
+            'local-account',
+            'local-progress',
+            'complete',
+        ]
+    }
+    return []
+}
 
 export interface SetupWizardProps {
     /**
@@ -350,21 +384,103 @@ function SetupWizardContent({ api }: SetupWizardProps) {
     const inProgress =
         state.step === 'local-progress' || state.step === 'remote-progress'
 
+    // Back navigation on the rail: only steps already visited, and never while the
+    // server owns the run (the progress screen is not a form).
+    const order = stepOrder(state)
+    const goToStep = useCallback(
+        (index: number) => {
+            const target = order[index]
+            if (!target || inProgress) return
+            setState((previous) => ({ ...previous, step: target }))
+        },
+        [order, inProgress]
+    )
+
+    // One focus move per step: the card is remounted by `key`, so its heading is
+    // the first thing a keyboard or screen-reader user lands on.
+    const cardRef = useRef<HTMLDivElement | null>(null)
+    useEffect(() => {
+        const heading = cardRef.current?.querySelector('h2')
+        if (!(heading instanceof HTMLElement)) return
+        heading.setAttribute('tabindex', '-1')
+        heading.focus({ preventScroll: true })
+    }, [state.step])
+
+    const summary: readonly SetupSummaryRow[] = useMemo(() => {
+        if (state.mode === 'remote') {
+            return [
+                { label: 'Mode', value: 'Join an existing cluster' },
+                {
+                    label: 'Role',
+                    value:
+                        state.swarm.policy === 'worker'
+                            ? 'Worker'
+                            : state.swarm.policy === 'manager'
+                              ? 'Manager'
+                              : 'Mixed',
+                },
+                {
+                    label: 'Join token',
+                    value: state.remote.token ? 'received' : null,
+                },
+                { label: 'Dashboard', value: managedWebLabel(state.managedWeb) },
+            ]
+        }
+        return [
+            {
+                label: 'Mode',
+                value: state.mode === 'local' ? 'New instance' : null,
+            },
+            {
+                label: 'Cluster',
+                value:
+                    state.mode === 'local'
+                        ? state.swarm.policy === 'manager'
+                            ? 'Swarm · dedicated master'
+                            : 'Swarm · mixed'
+                        : null,
+            },
+            {
+                label: 'Database',
+                value:
+                    state.mode === 'local'
+                        ? state.local.dbMode === 'managed'
+                            ? 'Managed PostgreSQL'
+                            : state.local.dbUrl
+                              ? 'Existing PostgreSQL'
+                              : null
+                        : null,
+            },
+            {
+                label: 'Admin',
+                value:
+                    state.local.username || state.local.email
+                        ? (state.local.email || state.local.username)
+                        : null,
+            },
+            {
+                label: 'Dashboard',
+                value: managedWebLabel(state.managedWeb),
+            },
+        ]
+    }, [state])
+
     return (
         <div
             className={cn(
-                'flex min-h-0 flex-col gap-8',
-                inProgress ? 'h-full' : 'max-h-full'
+                'flex min-h-0 flex-1 flex-col gap-6',
+                inProgress && 'h-full'
             )}
         >
             <header className="flex shrink-0 items-center justify-between gap-4">
-                <div className="flex items-center gap-2.5">
-                    <div className="bg-foreground text-background flex h-8 w-8 items-center justify-center rounded-md">
+                <div className="flex items-center gap-3">
+                    <div className="bg-foreground text-background relative flex size-9 items-center justify-center rounded-lg">
                         <Boxes className="h-4 w-4" aria-hidden="true" />
+                        <span className="bg-primary ring-background absolute -right-0.5 -bottom-0.5 size-2 rounded-full ring-2" />
                     </div>
-                    <div className="flex flex-col">
-                        <span className="text-muted-foreground font-mono text-[10px] tracking-widest uppercase">
-                            Mesh node
+                    <div className="flex flex-col gap-0.5">
+                        <span className="text-muted-foreground font-mono text-[10px] tracking-[0.18em] uppercase">
+                            Mesh node · commissioning
                         </span>
                         <h1 className="text-sm leading-tight font-semibold">
                             First-time setup
@@ -373,30 +489,43 @@ function SetupWizardContent({ api }: SetupWizardProps) {
                 </div>
                 <div className="flex items-center gap-2">
                     {/* Light/dark picker. Reuses the platform's shared ModeToggle so the
-              wizard and the app expose exactly the same control. The default
-              comes from the ThemeProvider (next-themes `system`), so a fresh
-              install follows the OS preference until the operator chooses. */}
+              wizard and the app expose exactly the same control. */}
                     <ModeToggle />
-                    <span className="text-muted-foreground font-mono text-[10px] tracking-widest uppercase">
-                        v1.0.0
-                    </span>
                 </div>
             </header>
 
-            <div className="shrink-0">
-                <StepIndicator
-                    current={current}
-                    total={total}
-                    labels={labels}
-                />
-            </div>
+            <div className="grid min-h-0 flex-1 gap-6 lg:grid-cols-[minmax(0,236px)_minmax(0,1fr)]">
+                <div className="hidden min-h-0 flex-col justify-between gap-5 lg:flex">
+                    <StepIndicator
+                        current={current}
+                        total={total}
+                        labels={labels}
+                        onSelect={goToStep}
+                    />
+                    <SetupSummary rows={summary} />
+                </div>
 
-            <div
-                className={cn(
-                    'border-border bg-card flex min-h-0 flex-col rounded-xl border p-6 shadow-sm md:p-8',
-                    inProgress ? 'flex-1 overflow-hidden' : 'overflow-y-auto'
-                )}
-            >
+                <div className="flex min-h-0 flex-col gap-3">
+                    <div className="lg:hidden">
+                        <StepIndicator
+                            current={current}
+                            total={total}
+                            labels={labels}
+                            onSelect={goToStep}
+                        />
+                    </div>
+
+                    <div
+                        ref={cardRef}
+                        key={state.step}
+                        className={cn(
+                            'border-border/80 bg-card/90 relative flex min-h-0 flex-col rounded-2xl border p-6 shadow-[0_18px_50px_-30px_rgba(0,0,0,0.55)] backdrop-blur-sm md:p-8',
+                            'motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-1 motion-safe:duration-300',
+                            inProgress
+                                ? 'flex-1 overflow-hidden'
+                                : 'overflow-y-auto'
+                        )}
+                    >
                 {state.step === 'mode' ? (
                     <>
                         <ModeStep
@@ -559,6 +688,8 @@ function SetupWizardContent({ api }: SetupWizardProps) {
                         ) : null}
                     </>
                 ) : null}
+                    </div>
+                </div>
             </div>
 
             <footer className="text-muted-foreground flex items-center justify-between text-xs">
@@ -585,28 +716,8 @@ function SetupWizardContent({ api }: SetupWizardProps) {
 }
 
 function getStepIndex(state: WizardState): { current: number; total: number } {
-    if (state.mode === 'remote') {
-        const order: WizardStep[] = [
-            'mode',
-            'remote-token',
-            'join-cluster',
-            'remote-progress',
-            'complete',
-        ]
-        const idx = order.indexOf(state.step)
-        return { current: idx === -1 ? 0 : idx, total: order.length }
-    }
-    if (state.mode === 'local') {
-        const order: WizardStep[] = [
-            'mode',
-            'cluster',
-            'local-database',
-            'local-account',
-            'local-progress',
-            'complete',
-        ]
-        const idx = order.indexOf(state.step)
-        return { current: idx === -1 ? 0 : idx, total: order.length }
-    }
-    return { current: 0, total: 5 }
+    const order = stepOrder(state)
+    if (order.length === 0) return { current: 0, total: 5 }
+    const index = order.indexOf(state.step)
+    return { current: index === -1 ? 0 : index, total: order.length }
 }
