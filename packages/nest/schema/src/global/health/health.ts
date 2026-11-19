@@ -9,15 +9,12 @@ import {
     index,
 } from 'drizzle-orm/pg-core'
 
-import { services } from '@deployer/nest-schema/global/project/deployment'
 // Health check results table
 export const healthChecks = pgTable(
     'health_checks',
     {
         id: uuid('id').primaryKey().defaultRandom(),
-        serviceId: uuid('service_id')
-            .notNull()
-            .references(() => services.id, { onDelete: 'cascade' }),
+        serviceId: uuid('service_id').notNull(),
         // Health check result data
         status: text('status', {
             enum: ['healthy', 'unhealthy', 'unknown', 'starting'],
@@ -48,10 +45,7 @@ export const serviceHealthConfigs = pgTable(
     'service_health_configs',
     {
         id: uuid('id').primaryKey().defaultRandom(),
-        serviceId: uuid('service_id')
-            .notNull()
-            .unique()
-            .references(() => services.id, { onDelete: 'cascade' }),
+        serviceId: uuid('service_id').notNull().unique(),
         // Basic configuration
         enabled: boolean('enabled').notNull().default(true),
         checkType: text('check_type', {
