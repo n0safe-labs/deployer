@@ -11,11 +11,19 @@ import {
     type ServiceLifecycleShape,
 } from '@deployer/nest-effect'
 
+import { EnvModule } from '../../config/env/env.module'
+import { EnvService } from '../../config/env/env.service'
+import { ServiceClient } from '../../server/service-client'
+import { PlatformSecret } from '../modules/auth/orpc/secrets'
 import { DatabasePort } from '../modules/database/storage'
 
 import { installAuthzSettings } from './access-policy'
 import { PermissionStoreService } from './permission-store.service'
+import { selectPermissionStore } from './permission-store-source'
 import { installRoleSnapshot } from './role-catalog'
+
+import type { PlatformSecretShape } from '../modules/auth/orpc/secrets'
+import type { ServiceClientShape } from '../../server/service-client'
 
 /** How stale a permission snapshot may be before it is reloaded (`SEC-055`, ≤30 s). */
 const REFRESH_INTERVAL_MS = 30_000
@@ -112,14 +120,32 @@ export class RoleCatalogueRefresher extends Context.Service<
  * one only adds the provider.
  */
 export class RoleCatalogueModule extends createModuleContext({
+    imports: [EnvModule],
     providers: [
         effectHostProvider(),
         {
+            // Where the catalogue is read from is `ROLE_CATALOGUE_SOURCE`: `database` (default, the tables shared with identity) or
+            // `identity` (its catalogue endpoint, for a service with its own database). The client and the secret are OPTIONAL
+            // injections: identity and the BFF never import the service client, and `database` mode does not need either.
             provide: PermissionStoreService,
             useFactory: (
-                database: Context.Service.Shape<typeof DatabasePort>
-            ) => new PermissionStoreService.live(database),
-            inject: [DatabasePort],
+                database: Context.Service.Shape<typeof DatabasePort>,
+                env: EnvService,
+                clients: ServiceClientShape | undefined,
+                secrets: PlatformSecretShape | undefined
+            ) =>
+                selectPermissionStore({
+                    source: env.get('ROLE_CATALOGUE_SOURCE'),
+                    database,
+                    clients,
+                    secrets,
+                }),
+            inject: [
+                DatabasePort,
+                EnvService,
+                { token: ServiceClient, optional: true },
+                { token: PlatformSecret, optional: true },
+            ],
         },
         {
             provide: RoleCatalogueRefresher,

@@ -169,6 +169,10 @@ export const apiEnvSchema = zod.object({
     // Read by the app and passed to `LocalDatabaseModule.forRoot` — the
     // shared package no longer reads an env var or guesses a default path.
     NODE_LOCAL_DB_PATH: zod.string().default('/app/data/local.db'),
+    // Where this process reads the role catalogue from (database-per-service). `database` (default) reads the
+    // `roles` tables it shares with identity; `identity` asks identity's catalogue endpoint instead, which is what
+    // a service must use once it has its OWN database. Identity itself, which owns the tables, stays on `database`.
+    ROLE_CATALOGUE_SOURCE: zod.enum(['database', 'identity']).default('database'),
 
     // ─── Config repository (FEAT-160) ──────────────────────────────────
     // A local git repository on a volume. `apply` reads it; nothing writes

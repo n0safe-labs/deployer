@@ -35,8 +35,14 @@ FKs; here they are dropped instead (below).
   not delegate it), `AuthzCatalogueController` (`requireSystemActor('identity')` + `accessDelegated`).
 - `identityCatalogueFetcher` (shared): signs a fresh system claim addressed to identity per call and fails without the platform secret.
 
+- `ROLE_CATALOGUE_SOURCE` (`database` default | `identity`, in `apiEnvSchema`): `RoleCatalogueModule` picks its store through
+  `selectPermissionStore`. `identity` fails at boot, naming what is missing, if the service client or platform secret is absent.
+  Health imports `ServiceClientModule.forRoot()` for it (fleet, project and runtime already did). Set it to `identity` on every
+  service but identity when that service gets its own database.
+
 ## Next
-1. Wire `RemotePermissionStore` + `identityCatalogueFetcher` into `RoleCatalogueModule` for every service except identity.
+1. BFF: it does not use the shared `ServiceClient` (it has its own registry) and reads identity-owned session tables for
+   authentication, so it stays on `database` until its auth path is split. Decide that with the auth work, not here.
 2. Per-service pools replacing the shared `GlobalDatabaseModule` provider; per-service preflight and migrations.
 3. Replace each `SHARED_TABLES` read; data-move script with row-count verification; rollback runbook.
 4. Replica policy: platform-config schema, orchestrator reconciler, web settings page.
