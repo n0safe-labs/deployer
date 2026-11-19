@@ -50,14 +50,25 @@ migrations are not generated yet), (2) its auth path off the shared `user`/`sess
 Better Auth on the shared pool), and (3) the platform tables the shared core reads (`schema_version`, `app_config`, ...) either
 moved or replaced. Until then a split service boots against an empty database.
 
+- Per-service migrations (`packages/nest/schema/migrations/services/<service>`): same `<timestamp>_<tag>/migration.sql` layout as
+  the global set, resolved by `serviceMigrationsDir` / `listServiceMigrations` (a name that could leave the folder is refused;
+  a service with none says so). `health` has its baseline, taken from the statements of global migration 0005 minus the foreign
+  keys. `service-migrations.spec.ts` checks it against `src/service/health` (columns, types, nullability, indexes, no
+  `REFERENCES`), so it cannot drift silently. The other four services do not have one yet.
+
 ## Next
-1. Per-service migrations and the migration runner (preflight "reachable AND migrated" must check the service's own database).
-2. BFF: it does not use the shared `ServiceClient` (it has its own registry) and reads identity-owned session tables for
+1. Baselines for identity, project, runtime and fleet. A hand-derived baseline is checked by the same spec; generating them with
+   `drizzle-kit generate` (`db:service:generate`) needs the `drizzle-kit` upgrade to the build that matches `drizzle-orm` 1.0.
+   Splitting the 83-migration global history by table owner was rejected: 47 enum types, 13 `DO` blocks and data fixes make a
+   replay-split fragile and unverifiable without a database.
+2. The migration runner: apply `serviceMigrationsDir(DB_SERVICE)` to the service's own database at boot in split mode, with its own
+   journal, and make readiness ("reachable AND migrated", `migrations.indicator.ts`) read that folder instead of the global one.
+3. BFF: it does not use the shared `ServiceClient` (it has its own registry) and reads identity-owned session tables for
    authentication, so it stays on `database` until its auth path is split. Decide that with the auth work, not here.
-3. Auth path off the shared `user`/`session` tables for the services (the BFF-signed claim), and the platform tables the shared core reads.
-4. Replace each `SHARED_TABLES` read; data-move script with row-count verification; rollback runbook.
-5. Compose/orchestrator: create the databases and roles on the Postgres server and set `DB_SERVICE` / `SERVICE_DB_*` per container.
-6. Replica policy: platform-config schema, orchestrator reconciler, web settings page.
+4. Auth path off the shared `user`/`session` tables for the services (the BFF-signed claim), and the platform tables the shared core reads.
+5. Replace each `SHARED_TABLES` read; data-move script with row-count verification; rollback runbook.
+6. Compose/orchestrator: create the databases and roles on the Postgres server and set `DB_SERVICE` / `SERVICE_DB_*` per container.
+7. Replica policy: platform-config schema, orchestrator reconciler, web settings page.
 
 ## Known tooling caveats
 - `drizzle-kit` 0.31 cannot run against `drizzle-orm` 1.0-rc (folder-per-migration format): migrations are written by hand until it is upgraded.

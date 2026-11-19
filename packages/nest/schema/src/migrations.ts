@@ -147,3 +147,53 @@ function millisFromName(name: string): number {
         Number(s.slice(12, 14))
     )
 }
+
+/** A service name is a path segment, so it is checked before it is joined: `../x` must never reach another directory. */
+const SERVICE_NAME = /^[a-z][a-z0-9-]*$/
+
+/**
+ * Absolute path to a SERVICE's own Postgres migration files (database-per-service): `migrations/services/<service>`.
+ *
+ * The layout is the one `drizzle-orm` ≥ 1.0 applies (`<timestamp>_<tag>/migration.sql`), same as the global set, so the same
+ * `listGlobalMigrations` / migrator read it. A service gets its own folder because it gets its own database: its journal
+ * records only ITS migrations.
+ *
+ * Resolved by walking up from this module, so it is right from source and from any bundle depth (see the global resolver).
+ *
+ * @throws when `service` is not a plain name, or has no committed migration yet. The second is a real state during the
+ * rollout (a service whose baseline is not generated): the message says so instead of letting the migrator apply nothing.
+ */
+export function serviceMigrationsDir(service: string): string {
+    if (!SERVICE_NAME.test(service)) {
+        throw new Error(`Invalid service name for migrations: "${service}"`)
+    }
+    let dir = dirname(fileURLToPath(import.meta.url))
+    for (;;) {
+        const candidate = join(dir, 'migrations', 'services', service)
+        if (hasCommittedMigration(candidate)) {
+            return candidate
+        }
+        const parent = dirname(dir)
+        if (parent === dir) {
+            throw new Error(
+                `No migrations for service "${service}": migrations/services/${service} has no <timestamp>_<tag>/migration.sql yet`
+            )
+        }
+        dir = parent
+    }
+}
+
+/** Whether `service` has its own migrations committed (the rollout is per service, so this is not true for all of them yet). */
+export function hasServiceMigrations(service: string): boolean {
+    try {
+        serviceMigrationsDir(service)
+        return true
+    } catch {
+        return false
+    }
+}
+
+/** Every migration of `service`, in the order the migrator applies them. */
+export function listServiceMigrations(service: string): GlobalMigration[] {
+    return listGlobalMigrations(serviceMigrationsDir(service))
+}
