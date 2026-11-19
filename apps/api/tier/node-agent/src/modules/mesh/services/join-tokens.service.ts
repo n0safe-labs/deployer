@@ -95,7 +95,7 @@ export type JoinTokensShape = {
         {
             readonly admission: {
                 readonly kind: 'node' | 'operator'
-                readonly scope: readonly string[]
+                readonly scope: string[]
                 readonly expiresAt: number
                 readonly issuer: string
             } | null

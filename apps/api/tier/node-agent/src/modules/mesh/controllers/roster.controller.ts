@@ -336,10 +336,10 @@ export class RosterController extends MeshController {
     describeAdmission() {
         return procedure(roster.describeAdmission).effect(
             function* ({ input, context }) {
-                const tokens = yield* JoinTokens
-                return yield* serveMeshPeer(context)(
+                const described = Effect.flatMap(JoinTokens, (tokens) =>
                     tokens.describe(input.token)
                 )
+                return yield* serveMeshPeer(context)(described)
             }
         )
     }
