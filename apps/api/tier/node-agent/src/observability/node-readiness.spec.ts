@@ -1,14 +1,14 @@
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
-import { AgentStore, AgentStoreError } from '../../local/agent-store'
-import { DockerEngine, DockerEngineError } from '../../network/doors/docker-engine'
+import { AgentStore, AgentStoreError } from '../local/agent-store'
+import { DockerEngine, DockerEngineError } from '../network/doors/docker-engine'
 import {
     HostCommands,
     WireguardDriver,
     type WireguardDriverShape,
     WireguardPaths,
-} from '../../network/wireguard.service'
+} from '../network/wireguard.service'
 
 import { NodeReadiness } from './node-readiness.service'
 

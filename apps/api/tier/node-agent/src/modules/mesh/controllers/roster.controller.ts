@@ -334,17 +334,14 @@ export class RosterController extends MeshController {
 
     /** What a token would admit, for a laptop that has not redeemed it yet. Never reveals the credential. */
     describeAdmission() {
-        return procedure(roster.describeAdmission).effect(function* ({
-            input,
-            context,
-        }) {
-            return yield* serveMeshPeer(context)(
-                Effect.gen(function* () {
-                    const tokens = yield* JoinTokens
-                    return yield* tokens.describe(input.token)
-                })
-            )
-        })
+        return procedure(roster.describeAdmission).effect(
+            function* ({ input, context }) {
+                const tokens = yield* JoinTokens
+                return yield* serveMeshPeer(context)(
+                    tokens.describe(input.token)
+                )
+            }
+        )
     }
 
     /** Revokes a join token before it expires. */

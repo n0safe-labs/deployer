@@ -225,6 +225,8 @@ describe('ClusterSettings', () => {
             )
         )
         expect(failure).toBeInstanceOf(ClusterSettingsUnavailable)
-        expect(failure.operation).toMatch(/not written/)
+        if (failure instanceof ClusterSettingsUnavailable) {
+            expect(failure.operation).toMatch(/not written/)
+        }
     })
 })

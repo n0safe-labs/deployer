@@ -149,39 +149,6 @@ export type WireguardConvergence =
           readonly reason: 'no-keys' | 'no-endpoint' | 'revoked'
       }
 
-/**
- * The endpoint this node advertises, discovered rather than only configured.
- *
- * STUN is asked only when the advertised URL, the declared addresses and the LAN all say nothing: a node with a usable
- * local address never waits on the internet, and a cached reflexive address survives a server that stops answering.
- */
-const chooseSelfEndpoint = Effect.fn('WireguardTick.chooseSelfEndpoint')(
-    function* (advertisedUrl: string, settings: OverlaySettings['Service']) {
-        const lan = lanAddresses()
-        const pick = (reflexive: ReflexiveCandidate | null) =>
-            chooseEndpoint({
-                advertisedUrl,
-                declared: settings.declared,
-                lan,
-                reflexive,
-                listenPort: settings.listenPort,
-            })
-
-        const local = pick(cachedReflexive)
-        if (local !== null || settings.stunServers.length === 0) return local
-
-        const reflexive = yield* Effect.promise(() =>
-            discoverReflexiveEndpoint(
-                settings.stunServers,
-                settings.listenPort,
-                REFLEXIVE_TIMEOUT_MS
-            ).catch(() => null)
-        )
-        if (reflexive === null) return null
-        cachedReflexive = reflexive
-        return pick(reflexive)
-    }
-)
 
 /**
  * One convergence pass: this node's key pair, its overlay address and every peer's plan, applied to the kernel.

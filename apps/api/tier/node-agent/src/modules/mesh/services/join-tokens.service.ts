@@ -18,7 +18,10 @@ import {
     signJoinToken,
     verifyJoinToken,
 } from '../../../local/join-token'
-import { SwarmCredential } from '../../../local/swarm-credential'
+import {
+    SwarmCredential,
+    type SwarmCredentialShape,
+} from '../../../local/swarm-credential'
 import { WireguardTick } from '../../../network/wireguard-tick.service'
 import { MeshJoinRejected } from '../mesh.errors'
 import {
@@ -27,17 +30,17 @@ import {
 } from '../rules/admission'
 
 import { MeshClock } from './mesh-clock.service'
+import type { GossipDeps } from './roster-gossip.service'
 import {
     AdvertisedAddress,
     GossipSettings,
     RosterGossip,
-    type SeedResult,
 } from './roster-gossip.service'
 
 import type { AgentLinkFactory } from './agent-link-factory.service'
 import type { MeshDirectory } from './directory.service'
 import type { NodeAgents } from './node-agents.service'
-import type { NodeIdentity } from './node-identity.service'
+import { NodeIdentity } from './node-identity.service'
 import type { PendingSeeds } from './pending-seeds.service'
 import type { RosterAuthority } from './roster-authority.service'
 import type { NodeLabels } from '../../node/services/node-labels.service'
@@ -59,6 +62,7 @@ type Deps =
     | NodeLabels
     | RosterAuthority
     | WireguardTick
+    | GossipDeps
 
 /** What an issue selects: how long the admission is, what kind of member it makes and what an operator may reach. */
 export type IssueAdmissionInput = {
@@ -108,7 +112,11 @@ export type JoinTokensShape = {
     readonly redeem: (
         token: string
     ) => Effect.Effect<
-        SeedResult & { readonly swarmId: string },
+        {
+            readonly reached: boolean
+            readonly learned: boolean
+            readonly swarmId: string
+        },
         MeshJoinRejected | AgentStoreError,
         Deps
     >
@@ -148,12 +156,18 @@ const signingSecrets = (
 /** How long a joiner waits for the issuer to hand the credential over: the same bound as any agent-to-agent call. */
 const ADMISSION_TIMEOUT_MS = 5_000
 
+/** The slice of `fetch` this service drives; a spec can pass a narrower mock. */
+type FetchLike = (
+    input: string,
+    init?: RequestInit
+) => Promise<Response>
+
 /**
  * Redeems a token over the issuer's HTTP surface (F-10): the token carries no secret, so the credential is handed over
  * once, by the member that accepted it. A refusal comes back as the fault union, not as a message.
  */
 const fetchCredential = (
-    fetchImpl: typeof fetch,
+    fetchImpl: FetchLike,
     address: string,
     token: string,
     nodeId: string
@@ -196,7 +210,7 @@ export class JoinTokens extends Context.Service<JoinTokens, JoinTokensShape>()(
          * `fetchImpl` exists so a spec can drive the one exchange that leaves this agent without a network: production
          * never passes it.
          */
-        constructor(private readonly fetchImpl: typeof fetch = fetch) {}
+        constructor(private readonly fetchImpl: FetchLike = fetch) {}
 
         issue(input: number | IssueAdmissionInput) {
             return Effect.gen(function* () {

@@ -20,7 +20,11 @@ import { Context, Effect } from 'effect'
 
 import { domainError } from '@n0safe-labs/effect-core'
 
-import type { NodeDoorClient, NodeDoorSetting } from '@deployer/mesh-client'
+import type {
+    NodeDoorClient,
+    NodeDoorSetting,
+    NodeDoorWriteResult,
+} from '@deployer/mesh-client'
 
 import type z from 'zod/v4'
 
@@ -116,8 +120,8 @@ export class ClusterSettings extends Context.Service<
         ): Effect.Effect<A, ClusterSettingsUnavailable> {
             return Effect.tryPromise({
                 try: run,
-                catch: (cause) =>
-                    new ClusterSettingsUnavailable({ operation, cause }),
+                catch: () =>
+                    new ClusterSettingsUnavailable({ operation }),
             })
         }
 
@@ -232,10 +236,13 @@ export class ClusterSettings extends Context.Service<
             void,
             ClusterSettingsUnavailable | ClusterSettingsConflict
         > {
-            return this.lift('written', () =>
+            return this.lift<NodeDoorWriteResult | null>('written', () =>
                 this.door.writeSetting(key, value, expectedRevision)
             ).pipe(
-                Effect.flatMap((result) => {
+                Effect.flatMap((result): Effect.Effect<
+                    void,
+                    ClusterSettingsUnavailable | ClusterSettingsConflict
+                > => {
                     if (result === null) {
                         return Effect.fail(
                             new ClusterSettingsUnavailable({
