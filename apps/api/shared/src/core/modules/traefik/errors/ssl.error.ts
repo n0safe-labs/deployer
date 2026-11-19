@@ -11,7 +11,6 @@ export class SSLCertificateError extends TraefikError {
             'create' | 'read' | 'update' | 'delete' | 'renew'
     ) {
         super(message, 'SSL_CERTIFICATE_ERROR', { domain, operation })
-        this.name = SSLCertificateError.name
     }
 }
 
@@ -25,7 +24,6 @@ export class SSLCertificateNotFoundError extends TraefikError {
             'SSL_CERTIFICATE_NOT_FOUND',
             { domain }
         )
-        this.name = SSLCertificateNotFoundError.name
     }
 }
 
@@ -42,7 +40,6 @@ export class SSLCertificateExpiredError extends TraefikError {
             'SSL_CERTIFICATE_EXPIRED',
             { domain, expiredAt: expiredAt.toISOString() }
         )
-        this.name = SSLCertificateExpiredError.name
     }
 }
 
@@ -59,6 +56,5 @@ export class SSLCertificateValidationError extends TraefikError {
             'SSL_CERTIFICATE_VALIDATION_ERROR',
             { domain, validationErrors }
         )
-        this.name = SSLCertificateValidationError.name
     }
 }
