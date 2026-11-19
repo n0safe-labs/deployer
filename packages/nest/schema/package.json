@@ -288,6 +288,8 @@
         "db:push": "bun run db:global:push && bun run db:local:push",
         "db:studio": "bun run db:global:studio",
         "db:global:generate": "drizzle-kit generate --config=drizzle.config.ts",
+        "db:service:generate": "drizzle-kit generate --config=drizzle.config.service.ts",
+        "db:service:push": "drizzle-kit push --config=drizzle.config.service.ts",
         "db:global:push": "drizzle-kit push --config=drizzle.config.ts",
         "db:global:studio": "drizzle-kit studio --config=drizzle.config.ts",
         "db:local:generate": "drizzle-kit generate --config=drizzle.config.local.ts",

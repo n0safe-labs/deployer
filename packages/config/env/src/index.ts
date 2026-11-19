@@ -907,6 +907,7 @@ export * from '@deployer/env/services'
 export * from '@deployer/env/validate'
 export * from './node-id'
 export * from './pinned-image'
+export * from './service-database'
 
 /**
  * Resolve the Redis URL from the service topology.
