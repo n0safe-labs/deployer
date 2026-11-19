@@ -1,11 +1,13 @@
 'use client'
 
+import { QueryClientProvider } from '@tanstack/react-query'
 import { useEffect } from 'react'
 
 // ONE wizard implementation, shared by the API and the web app. This page only
 // supplies the API's data access (the adapter) and the welcome/preflight screen,
 // which reads the claim the operator arrived with.
 import { SetupWelcome } from '@/views/components/setup-welcome'
+import { viewQueryClient } from '@/views/lib/query-client'
 import { resolvePostSetupRedirect } from '@/views/setup-adapters/redirect-target'
 
 import type { PageProps } from '@nestjs-ssr/react'
@@ -52,9 +54,12 @@ export default function SetupView({ needsSetup }: PageProps<SetupViewProps>) {
     return (
         <div className="flex min-h-0 flex-1 flex-col">
             <div className="flex min-h-0 w-full flex-1 flex-col">
-                {/* The preflight screen renders the wizard itself once this host
-                    passes; the page owns only the flex column the wizard fills. */}
-                <SetupWelcome />
+                {/* The preflight screen asks React Query BEFORE the wizard mounts
+                    its own provider, so this page has to own one too — otherwise
+                    the SSR render has no client and the page 500s. */}
+                <QueryClientProvider client={viewQueryClient}>
+                    <SetupWelcome />
+                </QueryClientProvider>
             </div>
         </div>
     )
