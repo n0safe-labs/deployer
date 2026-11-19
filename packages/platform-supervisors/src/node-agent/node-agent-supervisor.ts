@@ -239,7 +239,7 @@ export function makeNodeAgentSwarmSupervisor({
      */
     const waitForLocalTaskRunning = (
         serviceName: string
-    ): Effect.Effect<boolean> =>
+    ): Effect.Effect<boolean, DockerError> =>
         Effect.gen(function* () {
             const deadline =
                 Date.now() +
