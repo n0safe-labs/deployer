@@ -93,7 +93,10 @@ const shared = createNextJsConfig({
                 __dirname,
                 '../../vendor/packages/ui/src'
             ),
-            '@deployer/ui': path.resolve(__dirname, '../../packages/ui/src'),
+            '@deployer/ui': path.resolve(
+                __dirname,
+                '../../packages/ui/src'
+            ),
         },
     },
     define: {

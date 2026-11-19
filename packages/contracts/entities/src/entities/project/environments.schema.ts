@@ -93,6 +93,11 @@ export const projectEnvironmentSchema = z.object({
     /** How a preview/ephemeral env is triggered (PR, branch, webhook, schedule). */
     trigger: environmentTriggerSchema.nullable().default(null),
     isActive: z.boolean().default(true),
+    /**
+     * The environment's own approval gate, read by the deploy path: when true,
+     * a deploy to this environment needs an approval whatever its name.
+     */
+    requireApproval: z.boolean().default(false),
     domainConfig: z
         .object({
             baseDomain: z.string().optional(),

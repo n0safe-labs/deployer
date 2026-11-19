@@ -127,41 +127,6 @@ export function useProjectServiceEnvironmentLinks(projectId: string) {
     })
 }
 
-/** The environment layer of one environment (secrets arrive masked). */
-export function useEnvironmentVariables(
-    projectId: string,
-    environmentId: string
-) {
-    return useQuery({
-        ...projectEndpoints.listEnvironmentVariables.queryOptions({
-            input: { params: { id: projectId, environmentId } },
-        }),
-        enabled:
-            isProjectIdUsable(projectId) && isProjectIdUsable(environmentId),
-    })
-}
-
-/**
- * The resolved env matrix for a service: one column per environment, with the
- * winning layer and the missing/required report. `requiredKeys` is a
- * comma-separated list; empty means "report only keys that are set empty".
- */
-export function useResolvedServiceEnvironment(
-    projectId: string,
-    serviceId: string,
-    requiredKeys = ''
-) {
-    return useQuery({
-        ...projectEndpoints.resolveServiceEnvironmentVariables.queryOptions({
-            input: {
-                params: { id: projectId, serviceId },
-                query: requiredKeys ? { required: requiredKeys } : {},
-            },
-        }),
-        enabled: isProjectIdUsable(projectId) && isProjectIdUsable(serviceId),
-    })
-}
-
 /** Provider-backed project network config (DNS provider + zone + records). */
 export function useProjectNetwork(projectId: string) {
     return useQuery({
@@ -345,6 +310,19 @@ export function useRemoveProjectCollaborator() {
 }
 
 /**
+ * Hand the project to another member (owner-only). The previous owner is demoted
+ * to `maintainer` server-side, so the team list and the project row both refresh.
+ */
+export function useTransferProjectOwnership() {
+    return useMutation(
+        projectEndpoints.transferOwnership.mutationOptions({
+            onSuccess:
+                enhancedProject.transferOwnership.withInvalidationOnSuccess(),
+        })
+    )
+}
+
+/**
  * Archive (`archivedAt: new Date().toISOString()`) or restore (`archivedAt: null`).
  *
  * Rides the update contract: the server stamps the time, the client only says
@@ -400,15 +378,6 @@ export function useUpsertServiceEnvironmentLink() {
         projectEndpoints.upsertServiceEnvironmentLink.mutationOptions({
             onSuccess:
                 enhancedProject.upsertServiceEnvironmentLink.withInvalidationOnSuccess(),
-        })
-    )
-}
-
-export function useUpdateEnvironmentVariables() {
-    return useMutation(
-        projectEndpoints.updateEnvironmentVariables.mutationOptions({
-            onSuccess:
-                enhancedProject.updateEnvironmentVariables.withInvalidationOnSuccess(),
         })
     )
 }

@@ -10,6 +10,7 @@ import type {
     databaseMetricsSchema,
     generateReportInputSchema,
     getActivityInputSchema,
+    getDeploymentMetricsInputSchema,
     getMetricsInputSchema,
     getUsageInputSchema,
     userActivitySchema,
@@ -30,6 +31,7 @@ import {
     type DeploymentRow,
     type ReportSchedule,
     type ReportStatus,
+    type RollbackRow,
 } from '../repositories/analytics.repository'
 
 /** A live reading of the host, or the fact that there is none. */
@@ -91,6 +93,10 @@ export type StorageBreakdownRow = {
 
 /** The inputs the analytics procedures accept, as the contract declares them. */
 export type MetricsQuery = z.infer<typeof getMetricsInputSchema>
+/** The deployment series adds `compare` and `groupBy` to the shared window. */
+export type DeploymentMetricsQuery = z.infer<
+    typeof getDeploymentMetricsInputSchema
+>
 export type UsageQuery = z.infer<typeof getUsageInputSchema>
 export type ActivityQuery = z.infer<typeof getActivityInputSchema>
 export type GenerateReportInput = z.infer<typeof generateReportInputSchema>
@@ -246,15 +252,76 @@ const planFor = (query: MetricsQuery, period: ReportPeriod | undefined) =>
               query.granularity
           )
 
-const deploymentMetricsImpl = (query: MetricsQuery, period?: ReportPeriod) =>
+/** Successful share of a set of runs; `null` when nothing ran (not `0%`). */
+const successRateOf = (rows: readonly DeploymentRow[]): number | null =>
+    rows.length === 0
+        ? null
+        : analyticsRules.round1(
+              (rows.filter((row) => row.status === SUCCESS_STATUS).length /
+                  rows.length) *
+                  100
+          )
+
+const deploymentMetricsImpl = (
+    query: DeploymentMetricsQuery,
+    period?: ReportPeriod
+) =>
     Effect.gen(function* () {
         const repository = yield* AnalyticsRepository
         const plan = planFor(query, period)
-        const serviceIds = yield* resolveServiceIds(query.services)
-        const [deployments, rollbacks] = yield* Effect.all([
-            repository.deploymentsInRange(plan.start, plan.end, serviceIds),
-            repository.rollbacksInRange(plan.start, plan.end),
-        ])
+        // Read every service ONCE: the rows name the runs, map a service to its
+        // project for a breakdown, and narrow the query when the caller scoped it.
+        const allServices = yield* repository.serviceRows()
+        const nameById = new Map(allServices.map((row) => [row.id, row.name]))
+        const projectIdByService = new Map(
+            allServices.map((row) => [row.id, row.projectId])
+        )
+        const named = query.services
+        const scoped =
+            named === undefined || named.length === 0
+                ? undefined
+                : allServices.filter(
+                      (row) =>
+                          named.includes(row.id) || named.includes(row.name)
+                  )
+        const serviceIds = scoped?.map((row) => row.id)
+        // A scope that names no known service must report nothing: passing an empty
+        // array to the repository means "every service", which would answer with the
+        // whole platform's activity under a filter that matched nothing.
+        const scopedToNothing = scoped?.length === 0
+
+        const [deployments, rollbacks, previousDeployments, previousRollbacks] =
+            yield* Effect.all([
+                scopedToNothing
+                    ? Effect.succeed([])
+                    : repository.deploymentsInRange(
+                          plan.start,
+                          plan.end,
+                          serviceIds
+                      ),
+                scopedToNothing
+                    ? Effect.succeed([])
+                    : repository.rollbacksInRange(plan.start, plan.end),
+                query.compare === 'previous' && !scopedToNothing
+                    ? repository.deploymentsInRange(
+                          new Date(
+                              plan.start.getTime() -
+                                  (plan.end.getTime() - plan.start.getTime())
+                          ),
+                          new Date(plan.start.getTime() - 1),
+                          serviceIds
+                      )
+                    : Effect.succeed([]),
+                query.compare === 'previous' && !scopedToNothing
+                    ? repository.rollbacksInRange(
+                          new Date(
+                              plan.start.getTime() -
+                                  (plan.end.getTime() - plan.start.getTime())
+                          ),
+                          new Date(plan.start.getTime() - 1)
+                      )
+                    : Effect.succeed([]),
+            ])
 
         const buckets = Array.from(
             { length: plan.bucketCount },
@@ -346,12 +413,110 @@ const deploymentMetricsImpl = (query: MetricsQuery, period?: ReportPeriod) =>
             }
         }
 
+        const runs = deployments.map((deployment) => ({
+            id: deployment.id,
+            serviceName:
+                nameById.get(deployment.serviceId) ?? 'unknown service',
+            status: deployment.status,
+            createdAt: deployment.createdAt,
+        }))
+
+        const breakdown =
+            query.groupBy === undefined
+                ? undefined
+                : yield* breakdownOf(
+                      query.groupBy,
+                      deployments,
+                      rollbacks,
+                      nameById,
+                      projectIdByService
+                  )
+
         return {
             data: buckets,
             timeRange: query.timeRange,
             granularity: query.granularity,
             dataSource: 'deployments' as const,
+            ...(query.compare === 'previous'
+                ? {
+                      previous: {
+                          deploymentsCount: previousDeployments.length,
+                          rollbackCount: previousRollbacks.length,
+                          successRate: successRateOf(previousDeployments),
+                      },
+                  }
+                : {}),
+            ...(breakdown === undefined ? {} : { breakdown }),
+            runs,
         }
+    })
+
+/**
+ * Fold the window's runs per service or per project.
+ *
+ * Every key is returned (sorted by volume), because the producer cannot know
+ * how many rows the caller has room for: the reader folds the tail into
+ * "Other". A rollback is attributed through the deployment it reverted; one
+ * whose deployment predates the window is counted under `unattributed` rather
+ * than being dropped or guessed at.
+ */
+const breakdownOf = (
+    groupBy: 'service' | 'project',
+    deployments: readonly DeploymentRow[],
+    rollbacks: readonly RollbackRow[],
+    nameById: ReadonlyMap<string, string>,
+    projectIdByService: ReadonlyMap<string, string>
+) =>
+    Effect.gen(function* () {
+        const repository = yield* AnalyticsRepository
+        const projectNames =
+            groupBy === 'project'
+                ? yield* repository.projectNamesByIds([
+                      ...new Set(projectIdByService.values()),
+                  ])
+                : new Map<string, string>()
+
+        const keyOf = (serviceId: string): string => {
+            if (groupBy === 'service')
+                return nameById.get(serviceId) ?? 'unknown service'
+            const projectId = projectIdByService.get(serviceId)
+            if (projectId === undefined) return 'unknown project'
+            return projectNames.get(projectId) ?? projectId
+        }
+
+        const entries = new Map<
+            string,
+            { key: string; deploymentsCount: number; rollbackCount: number }
+        >()
+        const entry = (key: string) => {
+            const existing = entries.get(key) ?? {
+                key,
+                deploymentsCount: 0,
+                rollbackCount: 0,
+            }
+            entries.set(key, existing)
+            return existing
+        }
+
+        const serviceOfDeployment = new Map(
+            deployments.map((row) => [row.id, row.serviceId])
+        )
+        for (const deployment of deployments) {
+            entry(keyOf(deployment.serviceId)).deploymentsCount += 1
+        }
+        for (const rollback of rollbacks) {
+            const serviceId = serviceOfDeployment.get(rollback.deploymentId)
+            const key =
+                serviceId === undefined ? 'unattributed' : keyOf(serviceId)
+            entry(key).rollbackCount += 1
+        }
+
+        return [...entries.values()].sort(
+            (a, b) =>
+                b.deploymentsCount - a.deploymentsCount ||
+                b.rollbackCount - a.rollbackCount ||
+                a.key.localeCompare(b.key)
+        )
     })
 
 /**
@@ -813,7 +978,7 @@ const generateReportImpl = (input: GenerateReportInput) =>
             if (input.includeDeploymentAnalytics) {
                 sections.push('deploymentAnalytics')
                 const metrics = yield* deploymentMetricsImpl(
-                    window as MetricsQuery,
+                    window as DeploymentMetricsQuery,
                     input.period
                 )
                 content.deploymentAnalytics = metrics.data
@@ -1138,15 +1303,6 @@ const emptyUsage = () => {
     }
 }
 
-/** Service NAMES to ids, or undefined when the caller did not scope. */
-const resolveServiceIds = (services?: readonly string[]) =>
-    Effect.gen(function* () {
-        if (services === undefined || services.length === 0) return undefined
-        const repository = yield* AnalyticsRepository
-        const rows = yield* repository.serviceRows([...services])
-        return rows.map((row) => row.id)
-    })
-
 /** The ids of the services belonging to one project. */
 const serviceIdsByProject = (projectId: string) =>
     Effect.gen(function* () {
@@ -1295,7 +1451,7 @@ export class AnalyticsService extends Context.Service<
         }
 
         deploymentMetrics(
-            query: MetricsQuery
+            query: DeploymentMetricsQuery
         ): ReturnType<AnalyticsServiceShape['deploymentMetrics']> {
             return deploymentMetricsImpl(query)
         }

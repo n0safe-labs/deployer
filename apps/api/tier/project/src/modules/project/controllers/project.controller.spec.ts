@@ -43,12 +43,33 @@ describe('ProjectController', () => {
         ['inviteCollaborator', () => controller.inviteCollaborator()],
         ['updateCollaborator', () => controller.updateCollaborator()],
         ['removeCollaborator', () => controller.removeCollaborator()],
+        ['transferOwnership', () => controller.transferOwnership()],
         ['listEnvironments', () => controller.listEnvironments()],
         ['getEnvironment', () => controller.getEnvironment()],
         ['createEnvironment', () => controller.createEnvironment()],
         ['updateEnvironment', () => controller.updateEnvironment()],
         ['deleteEnvironment', () => controller.deleteEnvironment()],
         ['cloneEnvironment', () => controller.cloneEnvironment()],
+        [
+            'listEnvironmentVariables',
+            () => controller.listEnvironmentVariables(),
+        ],
+        [
+            'createEnvironmentVariable',
+            () => controller.createEnvironmentVariable(),
+        ],
+        [
+            'updateEnvironmentVariable',
+            () => controller.updateEnvironmentVariable(),
+        ],
+        [
+            'deleteEnvironmentVariable',
+            () => controller.deleteEnvironmentVariable(),
+        ],
+        [
+            'resolveEnvironmentVariables',
+            () => controller.resolveEnvironmentVariables(),
+        ],
         [
             'listServiceEnvironmentLinks',
             () => controller.listServiceEnvironmentLinks(),

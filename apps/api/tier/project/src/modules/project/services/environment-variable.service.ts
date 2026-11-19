@@ -1,8 +1,11 @@
 import { Context, Effect } from 'effect'
 
-import type {
-    EnvironmentVariableEntry,
-    UpdateEnvironmentVariablesInput,
+import {
+    MASKED_ENV_VALUE,
+    type EnvironmentVariableCreateInput,
+    type EnvironmentVariableEntry,
+    type EnvironmentVariableUpdateInput,
+    type UpdateEnvironmentVariablesInput,
 } from '@deployer/project-contracts/modules/project/environment-variables/shared'
 import type { ResolvedPreviewNode } from '@deployer/project-contracts/modules/service/preview-topology/resolve'
 import {
@@ -10,7 +13,9 @@ import {
     type SelectedPreviewVariable,
 } from '@deployer/shared/core/modules/deployment/preview/preview-env-scope'
 
+import { resolveEnvironmentVariables } from '../domain/environment-variable-resolution'
 import {
+    ProjectConflict,
     ProjectForbidden,
     ProjectInvalid,
     ResourceNotFound,
@@ -60,11 +65,13 @@ function failureMessage(failure: EnvResolveFailure): string {
 
 function toEntry(row: EnvironmentVariableRecord): EnvironmentVariableEntry {
     return {
+        id: row.id,
         key: row.key,
         isSecret: row.isSecret,
         value: row.isSecret ? null : row.value,
         ref: `env:${row.id}`,
         masked: row.isSecret ? '••••••' : row.value,
+        hasValue: row.value.length > 0,
         description: row.description,
         // PROJ-034: the preview override. Write-only for a secret, exactly like
         // `value`, so a fork/untrusted reader cannot obtain it from a list.
@@ -92,25 +99,37 @@ function serviceLayer(service: EnvServiceRecord): readonly EnvLayerEntry[] {
     )
 }
 
+/**
+ * The environment, proven to belong to `projectId`.
+ *
+ * Every route names both ids, so a valid environment of ANOTHER project must
+ * answer 404 instead of acting on the row it addresses.
+ */
+function requireEnvironment(projectId: string, environmentId: string) {
+    return Effect.gen(function* () {
+        const environments = yield* ProjectStore
+        const environment =
+            yield* environments.findEnvironmentById(environmentId)
+        if (environment?.projectId !== projectId) {
+            return yield* Effect.fail(
+                new ResourceNotFound({
+                    entity: 'Environment',
+                    id: environmentId,
+                })
+            )
+        }
+        return environment
+    })
+}
+
 /** Per-environment variable use cases, composed as Effects over the stores. */
 export class EnvironmentVariableServiceImpl {
     /** The environment layer for one environment (secrets masked). */
     list(projectId: string, environmentId: string, requesterId: string) {
         return Effect.gen(function* () {
             yield* assertProjectAccess(projectId, requesterId, 'read')
-            const environments = yield* ProjectStore
+            yield* requireEnvironment(projectId, environmentId)
             const store = yield* EnvironmentVariableStore
-
-            const environment =
-                yield* environments.findEnvironmentById(environmentId)
-            if (environment?.projectId !== projectId) {
-                return yield* Effect.fail(
-                    new ResourceNotFound({
-                        entity: 'Environment',
-                        id: environmentId,
-                    })
-                )
-            }
 
             const rows = yield* refuse(store.findByEnvironment(environmentId))
             return {
@@ -129,19 +148,8 @@ export class EnvironmentVariableServiceImpl {
     ) {
         return Effect.gen(function* () {
             yield* assertProjectAccess(projectId, requesterId, 'manage')
-            const environments = yield* ProjectStore
+            yield* requireEnvironment(projectId, environmentId)
             const store = yield* EnvironmentVariableStore
-
-            const environment =
-                yield* environments.findEnvironmentById(environmentId)
-            if (environment?.projectId !== projectId) {
-                return yield* Effect.fail(
-                    new ResourceNotFound({
-                        entity: 'Environment',
-                        id: environmentId,
-                    })
-                )
-            }
 
             const seen = new Set<string>()
             for (const variable of input.variables) {
@@ -202,6 +210,235 @@ export class EnvironmentVariableServiceImpl {
             return {
                 environmentId,
                 variables: rows.map(toEntry),
+            }
+        })
+    }
+
+    /**
+     * Add ONE row — the editor's unit of change.
+     *
+     * ponytail: the duplicate check is read-then-insert, so two concurrent
+     * creates of the same key can both land. That renders an ambiguous table,
+     * never corrupt data; make `(environment_id, key)` unique when the editor
+     * gains concurrent writers and the constraint can migrate.
+     */
+    create(
+        projectId: string,
+        environmentId: string,
+        requesterId: string,
+        input: EnvironmentVariableCreateInput
+    ) {
+        return Effect.gen(function* () {
+            yield* assertProjectAccess(projectId, requesterId, 'manage')
+            yield* requireEnvironment(projectId, environmentId)
+            const store = yield* EnvironmentVariableStore
+
+            const existing = yield* refuse(
+                store.findByEnvironment(environmentId)
+            )
+            if (existing.some((row) => row.key === input.key)) {
+                return yield* Effect.fail(
+                    new ProjectConflict({
+                        reason: `'${input.key}' is already set in this environment`,
+                    })
+                )
+            }
+
+            const created = yield* refuse(
+                store.create(
+                    environmentId,
+                    {
+                        key: input.key,
+                        value: input.value,
+                        isSecret: input.isSecret,
+                        description: input.description ?? null,
+                    },
+                    requesterId
+                )
+            )
+            if (!created) {
+                return yield* Effect.fail(
+                    new ProjectConflict({
+                        reason: 'Failed to create environment variable',
+                    })
+                )
+            }
+            return toEntry(created)
+        })
+    }
+
+    /** Patch ONE row. An omitted field keeps the stored value. */
+    update(
+        projectId: string,
+        environmentId: string,
+        requesterId: string,
+        variableId: string,
+        input: EnvironmentVariableUpdateInput
+    ) {
+        return Effect.gen(function* () {
+            yield* assertProjectAccess(projectId, requesterId, 'manage')
+            yield* requireEnvironment(projectId, environmentId)
+            const store = yield* EnvironmentVariableStore
+
+            const current = yield* refuse(
+                store.findById(environmentId, variableId)
+            )
+            if (!current) {
+                return yield* Effect.fail(
+                    new ResourceNotFound({
+                        entity: 'EnvironmentVariable',
+                        id: variableId,
+                    })
+                )
+            }
+
+            // Renaming onto another row's key would leave two rows the resolver
+            // cannot order, so it is a conflict rather than last-wins.
+            if (input.key !== undefined && input.key !== current.key) {
+                const rows = yield* refuse(
+                    store.findByEnvironment(environmentId)
+                )
+                if (rows.some((row) => row.key === input.key)) {
+                    return yield* Effect.fail(
+                        new ProjectConflict({
+                            reason: `'${input.key}' is already set in this environment`,
+                        })
+                    )
+                }
+            }
+
+            // `value: null` is the bulk API's "keep the stored one"; this row
+            // API spells that as an absent field. The mask sentinel and an empty
+            // string are wire states, never values a secret may be stored as.
+            const isSecret = input.isSecret ?? current.isSecret
+            if (isSecret && input.value === MASKED_ENV_VALUE) {
+                return yield* Effect.fail(
+                    new ProjectInvalid({
+                        reason: 'a secret cannot be the mask sentinel; omit `value` to keep the stored one',
+                    })
+                )
+            }
+            if (isSecret && input.value === '') {
+                return yield* Effect.fail(
+                    new ProjectInvalid({
+                        reason: 'a secret cannot be empty; omit `value` to keep the stored one',
+                    })
+                )
+            }
+
+            const updated = yield* refuse(
+                store.update(environmentId, variableId, {
+                    key: input.key,
+                    value: input.value,
+                    isSecret: input.isSecret,
+                    description: input.description,
+                })
+            )
+            if (!updated) {
+                return yield* Effect.fail(
+                    new ResourceNotFound({
+                        entity: 'EnvironmentVariable',
+                        id: variableId,
+                    })
+                )
+            }
+            return toEntry(updated)
+        })
+    }
+
+    /** Remove ONE row. Resolution then falls back to a higher-precedence layer. */
+    delete(
+        projectId: string,
+        environmentId: string,
+        requesterId: string,
+        variableId: string
+    ) {
+        return Effect.gen(function* () {
+            yield* assertProjectAccess(projectId, requesterId, 'manage')
+            yield* requireEnvironment(projectId, environmentId)
+            const store = yield* EnvironmentVariableStore
+
+            const current = yield* refuse(
+                store.findById(environmentId, variableId)
+            )
+            if (!current) {
+                return yield* Effect.fail(
+                    new ResourceNotFound({
+                        entity: 'EnvironmentVariable',
+                        id: variableId,
+                    })
+                )
+            }
+            yield* refuse(store.delete(environmentId, variableId))
+        })
+    }
+
+    /**
+     * The ENVIRONMENT's own view: project defaults → environment rows → the
+     * named service, one value per key with the layer that won.
+     *
+     * `serviceId` is optional; without it the answer is the environment alone
+     * (project + environment). Secrets never leave with their plaintext here,
+     * at any layer — that is the domain resolver's guarantee.
+     */
+    resolve(
+        projectId: string,
+        environmentId: string,
+        requesterId: string,
+        serviceId?: string
+    ) {
+        return Effect.gen(function* () {
+            yield* assertProjectAccess(projectId, requesterId, 'read')
+            yield* requireEnvironment(projectId, environmentId)
+            const projects = yield* ProjectStore
+            const store = yield* EnvironmentVariableStore
+
+            const project = yield* projects.findById(projectId)
+            if (!project) {
+                return yield* Effect.fail(
+                    new ResourceNotFound({ entity: 'Project', id: projectId })
+                )
+            }
+            const defaults = (
+                project.settings as
+                    | { defaultEnvironmentVariables?: Record<string, string> }
+                    | null
+                    | undefined
+            )?.defaultEnvironmentVariables
+
+            const rows = yield* refuse(store.findByEnvironment(environmentId))
+
+            let service: Record<string, string> | null = null
+            if (serviceId !== undefined) {
+                const record = yield* refuse(store.findService(serviceId))
+                if (record?.projectId !== projectId) {
+                    return yield* Effect.fail(
+                        new ResourceNotFound({
+                            entity: 'Service',
+                            id: serviceId,
+                        })
+                    )
+                }
+                // This view's service layer is a plain map that cannot carry
+                // `isSecret`, so a secret (or build-only) service value is OMITTED
+                // instead of echoed in clear. The full matrix
+                // (`resolveForService`) is where those become masked refs.
+                service = Object.fromEntries(
+                    serviceLayer(record)
+                        .filter(
+                            (entry) =>
+                                !entry.isSecret && entry.scope !== 'build'
+                        )
+                        .map((entry) => [entry.key, entry.value] as const)
+                )
+            }
+
+            return {
+                variables: resolveEnvironmentVariables({
+                    project: defaults ?? null,
+                    environment: rows,
+                    service,
+                }),
             }
         })
     }

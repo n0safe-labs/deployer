@@ -1,4 +1,8 @@
 import {
+    scopeCapabilityStore,
+    type ScopeCapabilitySource,
+} from '@deployer/nest-effect'
+import {
     type AuthzMode,
     type AuthzOptions,
     type DecisionEvent,
@@ -17,6 +21,26 @@ import { recordShadowDecision } from './shadow-report'
 /** The rollout settings the process last read: an area's mode and the kill switch. Mutable so a flip is live (`AUTHZ-020`). */
 let areaModes: AuthzAreaModes = {}
 let killSwitch: AuthzMode | null = null
+
+/**
+ * The capability sources scopes this process owns (`SEC-059`).
+ *
+ * Installed by the tier that reads the rows (project membership), at module construction, so both the oRPC gate and
+ * `AccessPolicy` see it without threading a policy instance through every call. The platform store stays the fallback
+ * and the only answer for `platform` scope.
+ */
+let scopeSources: readonly ScopeCapabilitySource[] = []
+
+export function installScopeCapabilitySource(
+    source: ScopeCapabilitySource
+): void {
+    scopeSources = [...scopeSources.filter((known) => known !== source), source]
+}
+
+/** Drop installed sources; a spec's teardown, never a boot path. */
+export function clearScopeCapabilitySources(): void {
+    scopeSources = []
+}
 
 /**
  * Whether this process proved that every controller it mounts declares access.
@@ -105,7 +129,8 @@ export function accessPolicy(): AuthzOptions {
     const mode: AuthzMode = raw === 'enforce' || raw === 'shadow' ? raw : 'off'
 
     return {
-        store: roleTableStore(),
+        // The scoped sources answer for their own rows; `roleTableStore()` remains the platform (and fallback) answer.
+        store: scopeCapabilityStore(roleTableStore(), () => scopeSources),
         mode,
         // `AUTHZ-020`: a per-area flip overrides the default, and the kill switch clamps every area back to shadow. A flip
         // to `enforce` is honoured only when the boot audit proved every mounted controller declares access (`SEC-083`).

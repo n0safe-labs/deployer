@@ -65,7 +65,7 @@ function makeService() {
         resolveIncident: () => Effect.void,
         findDelivery: () => Effect.succeed(null),
         recordDelivery: () => Effect.void,
-        recentDeliveries: () => Effect.succeed([]),
+        listDeliveries: () => Effect.succeed([]),
         resolveEventContext: () =>
             Effect.succeed({
                 projectId: null,

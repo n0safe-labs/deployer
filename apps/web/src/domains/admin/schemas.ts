@@ -15,17 +15,22 @@ export const listUsersSchema = z.object({
     query: z.object({
         limit: z.number().int().positive().max(100).optional(),
         offset: z.number().int().nonnegative().optional(),
-        sortBy: z.enum(['createdAt', 'name', 'email', 'updatedAt']).optional(),
+        // The identity users list accepts a closed set of columns; the local
+        // schema must not widen it or the forwarded input stops type-checking.
+        sortBy: z
+            .enum(['name', 'email', 'createdAt', 'updatedAt'])
+            .optional(),
         sortDirection: z.enum(['asc', 'desc']).optional(),
     }),
 })
 
 /**
- * Ban user schema - the identity procedure takes only the flag; reason and
- * expiry are not part of the contract.
+ * Ban user schema - Better Auth expects flat object
  */
 export const banUserSchema = z.object({
     userId: z.string().min(1, 'User ID is required'),
+    banReason: z.string().optional(),
+    banExpiresIn: z.number().int().positive().optional(),
 })
 
 /**

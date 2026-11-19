@@ -18,18 +18,12 @@ export async function allProviders(cookie: string) {
     'use cache'
     cacheLife('hours')
     cacheTag('provider-schema')
-    return providerSchemaEndpoints.getAllProviders.call(
-        {},
-        { context: { cookie } }
-    )
+    return providerSchemaEndpoints.getAllProviders.call({}, { context: { cookie } })
 }
 
 export async function allBuilders(cookie: string) {
     'use cache'
     cacheLife('hours')
     cacheTag('provider-schema')
-    return providerSchemaEndpoints.getAllBuilders.call(
-        {},
-        { context: { cookie } }
-    )
+    return providerSchemaEndpoints.getAllBuilders.call({}, { context: { cookie } })
 }

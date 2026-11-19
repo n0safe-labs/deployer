@@ -48,7 +48,7 @@ const environment = (
     domainConfig: null,
     deploymentConfig: null,
     metadata: null,
-    createdBy: null,
+    createdBy: 'user-1',
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T00:00:00.000Z',
     ...patch,
@@ -66,6 +66,7 @@ const deployment = (
     sourceConfig: null,
     containerName: null,
     containerImage: null,
+    imageDigest: null,
     domainUrl: null,
     healthCheckUrl: null,
     errorMessage: null,
@@ -80,7 +81,6 @@ const deployment = (
     createdAt: '2026-01-02T00:00:00.000Z',
     updatedAt: '2026-01-02T00:00:00.000Z',
     ...patch,
-    imageDigest: patch.imageDigest ?? null,
 })
 
 describe('environments model', () => {

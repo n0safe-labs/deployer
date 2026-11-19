@@ -208,6 +208,25 @@ export function DashboardProjectEnvironmentsView() {
         []
     )
 
+    const toggleActive = (env: ProjectEnvironment) => {
+        void runEnvWrite(
+            env,
+            {
+                success: env.isActive
+                    ? 'Environment paused. Deploys stop; running services keep running.'
+                    : 'Environment resumed. New deploys may target it again.',
+                failure: env.isActive
+                    ? 'Could not pause the environment'
+                    : 'Could not resume the environment',
+            },
+            () =>
+                updateEnvironment.mutateAsync({
+                    params: { id: projectId, environmentId: env.id },
+                    body: { isActive: !env.isActive },
+                })
+        )
+    }
+
     const setLinks = async (
         serviceIds: readonly string[],
         environmentId: string,
@@ -490,7 +509,7 @@ export function DashboardProjectEnvironmentsView() {
                                         })
                                     }}
                                     onToggleActive={() => {
-                                        undefined
+                                        toggleActive(row.environment)
                                     }}
                                     onDelete={() => {
                                         setSheet({

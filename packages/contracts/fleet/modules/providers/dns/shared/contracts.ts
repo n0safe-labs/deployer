@@ -63,6 +63,10 @@ export const updateDnsProviderInputSchema = z.object({
     features: dnsProviderFeaturesSchema.partial().optional(),
 })
 
+export const replaceDnsProviderTokenInputSchema = z.object({
+    apiToken: z.string().min(1, 'API token is required'),
+})
+
 const dnsProviderListOutputSchema = z.object({
     providers: z.array(dnsProviderSchema),
     total: z.number(),
@@ -118,6 +122,22 @@ export const dnsProviderCheckStateContract = dnsProviderOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+/**
+ * Swap the stored credential for a working one, in place. The new token is verified against the
+ * provider before the row is written, so a rejected token leaves the old (possibly working) token
+ * untouched — rotating never means "deleted, replacement rejected".
+ */
+export const dnsProviderReplaceTokenContract = dnsProviderOps
+    .create()
+    .input((b) =>
+        b
+            .params((p) => p`/dns/providers/${p('id', z.string())}/token`)
+            .body(replaceDnsProviderTokenInputSchema)
+    )
+    .output(dnsProviderSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 // ─── Aggregated Contracts ─────────────────────────────────────────────────
 
 export const dnsProviderAppContract = {
@@ -126,6 +146,7 @@ export const dnsProviderAppContract = {
     update: dnsProviderUpdateContract,
     delete: dnsProviderDeleteContract,
     checkState: dnsProviderCheckStateContract,
+    replaceToken: dnsProviderReplaceTokenContract,
 }
 
 export type DnsProviderAppContract = typeof dnsProviderAppContract

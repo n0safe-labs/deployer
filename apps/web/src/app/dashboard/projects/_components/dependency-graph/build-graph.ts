@@ -57,7 +57,10 @@ export function buildGraph({
     const knownEnvironments = new Set(environmentOrder)
     const pushEnvironment = (environment: string | undefined) => {
         if (!environment) return
-        if (knownEnvironments.size > 0 && !knownEnvironments.has(environment)) {
+        if (
+            knownEnvironments.size > 0 &&
+            !knownEnvironments.has(environment)
+        ) {
             return
         }
         if (!environments.includes(environment)) {

@@ -31,8 +31,7 @@ export function AwaitingApprovalBanner({
         <Alert>
             <ShieldAlert aria-hidden className="size-4" />
             <AlertTitle>
-                {count} action{count === 1 ? '' : 's'} waiting for a second
-                person
+                {count} action{count === 1 ? '' : 's'} waiting for a second person
             </AlertTitle>
             <AlertDescription className="space-y-2">
                 <p>

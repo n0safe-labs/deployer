@@ -9,21 +9,22 @@ const projectOps = standard.zod(projectSchema, 'project')
  * `POST /projects/{id}/transfer` — hand the project to another member.
  *
  * Owner-only (the service enforces it): the caller must already own the project,
- * and the target must already be a collaborator. The previous owner is demoted
- * to `maintainer`; the new owner's collaborator row is dropped because ownership
- * lives on the project row.
+ * and the target must already be a collaborator. Ownership moves on the project
+ * row, and the memberships move with it in the same transaction: the target's
+ * row is kept as `owner` so the team table agrees with `ownerId`, and the
+ * previous owner becomes `maintainer` — a hand-over is not an eviction.
  */
 export const projectTransferOwnershipContract = projectOps
     .create()
-    .path('/{id}/transfer')
     .input((b) =>
         b
-            .params(z.object({ id: z.uuid() }))
+            .params((p) => p`/${p('id', z.uuid())}/transfer`)
             .body(z.object({ userId: z.string().min(1) }))
     )
     .output(projectSchema)
     .errors((e) => [
-        // 404 for an unknown project or target; 409 when the target is not a member.
+        // 404 for an unknown project or target; 409 when the target is not a
+        // member; 403 when the caller is not the owner.
         ...standardDomainErrorContracts(e),
     ])
     .build()

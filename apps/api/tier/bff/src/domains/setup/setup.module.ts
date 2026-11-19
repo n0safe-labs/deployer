@@ -1,4 +1,7 @@
+import { DockerEngine } from '@deployer/docker'
 import { createModuleContext } from '@deployer/nest-effect'
+import { NodeConfigRepository } from '@deployer/node-state'
+import { SetupClaimService } from '@deployer/shared/core/modules/setup/setup-claim.service'
 
 import { EnvModule, EnvService } from '@/config/env/env.module'
 import { HostnameService } from '@/core/modules/platform-ingress/services/hostname.service'
@@ -8,6 +11,7 @@ import { CoreInitializationModule } from '@/core/modules/setup/initialization.mo
 
 import { SetupController } from './controllers/setup.controller'
 import { PostSetupDestinationService } from './services/post-setup-destination.service'
+import { SetupPreflightService } from './services/setup-preflight.service'
 import {
     nodeTransport,
     PostSetupVerificationService,
@@ -69,10 +73,28 @@ export class SetupDomainModule extends createModuleContext({
             provide: PostSetupVerificationService,
             useClass: PostSetupVerificationService.live,
         },
+        // The welcome screen's preflight list reads the engine and the node-config row.
+        {
+            provide: SetupPreflightService,
+            useFactory: (
+                ...deps: ConstructorParameters<typeof SetupPreflightService.live>
+            ) => new SetupPreflightService.live(...deps),
+            inject: [DockerEngine, NodeConfigRepository, EnvService],
+        },
+        // Every setup request carries the installer's claim; this is the one place that verifies it.
+        {
+            provide: SetupClaimService,
+            useFactory: (
+                ...deps: ConstructorParameters<typeof SetupClaimService.live>
+            ) => new SetupClaimService.live(...deps),
+            inject: [EnvService],
+        },
     ],
     exports: [
         CoreInitializationModule,
         PostSetupDestinationService,
         PostSetupVerificationService,
+        SetupPreflightService,
+        SetupClaimService,
     ],
 }) {}

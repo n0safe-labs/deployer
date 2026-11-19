@@ -167,7 +167,9 @@ function OperationsAuditPage() {
         () => (query.data?.pages ?? []).flatMap((page) => page.data),
         [query.data]
     )
-    const total = query.data?.pages[0]?.meta.total ?? rows.length
+    // The audit contract pages by cursor and reports only whether more exist; the
+    // loaded rows are the honest count this screen can state.
+    const hasMore = query.data?.pages.at(-1)?.meta.hasMore === true
 
     // One 300 ms write for the four text facets: one request per pause, not per
     // keystroke. No state is written here — the URL setter is the external system.
@@ -405,17 +407,17 @@ function OperationsAuditPage() {
     const description =
         newest === undefined
             ? 'Newest first · UTC'
-            : `${formatNumber(total)} rows · newest first · ${formatTime(newest.createdAt)}`
+            : `${formatNumber(rows.length)} rows loaded${hasMore ? ' · more available' : ''} · ${formatTime(newest.createdAt)}`
 
     const windowParts = [
-        `Showing ${formatNumber(rows.length)} of ${formatNumber(total)}`,
+        `Showing ${formatNumber(rows.length)} loaded rows`,
         newest === undefined || oldest === undefined
             ? null
             : oldest === newest
               ? formatTime(newest.createdAt)
               : `${formatTime(newest.createdAt)}–${formatTime(oldest.createdAt)}`,
-        canExport && total > 0
-            ? `export writes ${formatNumber(total)} rows (cap ${formatNumber(AUDIT_EXPORT_CAP)}) with these filters`
+        canExport && rows.length > 0
+            ? `export writes every matching row (cap ${formatNumber(AUDIT_EXPORT_CAP)}) with these filters`
             : null,
     ]
     const windowLine = windowParts
@@ -451,7 +453,7 @@ function OperationsAuditPage() {
             title="Audit log"
             description={description}
             actions={
-                canExport && total > 0 ? (
+                canExport && rows.length > 0 ? (
                     <Button
                         variant="outline"
                         disabled={exportAudit.isPending}
@@ -460,7 +462,7 @@ function OperationsAuditPage() {
                         <Download className="mr-2 size-4" aria-hidden />
                         {exportAudit.isPending
                             ? 'Exporting…'
-                            : `Export ${formatNumber(total)}`}
+                            : 'Export'}
                     </Button>
                 ) : null
             }

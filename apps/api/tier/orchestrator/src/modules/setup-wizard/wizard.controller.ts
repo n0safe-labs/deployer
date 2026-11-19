@@ -9,7 +9,14 @@ import type {
     SetupProbeDbResult,
 } from '@deployer/contracts-entities'
 import { procedure } from '@deployer/nest-effect'
+import { EnvService } from '@deployer/shared/config/env/env.module'
+import {
+    deriveSetupClaimToken,
+    setupClaimFromRequest,
+    verifySetupClaim,
+} from '@deployer/shared/core/modules/setup/setup-claim'
 
+import { SetupPreflightService } from '@/modules/setup-cluster/services/setup-preflight.service'
 import { SetupPhase } from '@/modules/setup-health/setup-phase.service'
 import { OrchestrationStreamService } from '@/modules/setup-progress/services/orchestration-stream.service'
 
@@ -129,7 +136,11 @@ export class WizardController {
         @Inject(SetupPhase)
         private readonly phase: SetupPhase['Service'],
         @Inject(MeshOnboardingService)
-        private readonly mesh: MeshOnboardingService['Service']
+        private readonly mesh: MeshOnboardingService['Service'],
+        @Inject(SetupPreflightService)
+        private readonly preflight: SetupPreflightService['Service'],
+        @Inject(EnvService)
+        private readonly env: EnvService
     ) {}
 
     // ─── State (answered LOCALLY — the API does not exist yet) ──────────────
@@ -145,6 +156,26 @@ export class WizardController {
     getNodeStatus() {
         return procedure(setupAppContract.getNodeStatus).handler(() =>
             this.state.getNodeStatus()
+        )
+    }
+
+    /**
+     * Welcome-screen preflight — typed pass/fail/fix rows, answered locally.
+     *
+     * Read-only, so it still answers on a configured node: there the
+     * `already-installed` row IS the explanation for why setup is closed, which a
+     * bare 409 could not give the operator.
+     */
+    @Implement(setupAppContract.getPreflight)
+    getPreflight() {
+        return procedure(setupAppContract.getPreflight).handler(
+            async ({ context }) => {
+                // Claim only: a bookmarked setup host must still be able to SHOW
+                // the `already-installed` row (and its fix), which a 409 would
+                // replace with a bare error.
+                this.assertClaim(Reflect.get(context, 'request'))
+                return await this.preflight.run()
+            }
         )
     }
 
@@ -238,7 +269,7 @@ export class WizardController {
     @Implement(setupAppContract.triggerInitialize)
     triggerInitialize() {
         return procedure(setupAppContract.triggerInitialize).handler(
-            async ({ input }) => {
+            async ({ input, context }) => {
                 // SEC-012 / SETUP-002 — this surface is anonymous, so it must stop
                 // being a mutation surface once the node has a platform. The API
                 // refuses the forwarded trigger too, but that is too late for the
@@ -246,11 +277,12 @@ export class WizardController {
                 // (in prod) starts the swarm with whatever `swarm.joinToken` the
                 // caller supplied. Refusing before `open()` is what keeps a
                 // configured node from being re-pointed at another cluster.
-                if (this.state.getNodeStatus().isConfigured) {
-                    throw new ORPCError('CONFLICT', {
-                        message: 'Setup is already complete on this node',
-                    })
-                }
+                //
+                // The claim is checked FIRST because the payload that reaches
+                // `gate.open()` carries the operator's admin password and swarm
+                // join token: a caller without the installer's URL has no business
+                // writing either into this node.
+                this.assertSetupOpen(Reflect.get(context, 'request'))
                 // The payload decides what gets built. A trigger that cannot produce
                 // a working install is refused HERE, before the gate writes
                 // `node_config` or starts a swarm — there is no undo for either, and
@@ -277,6 +309,37 @@ export class WizardController {
      * "not yet", not "failed". A 4xx is different — the API is reachable and
      * REFUSING the payload, which retrying cannot fix, so that propagates.
      */
+    /** The claim half, shared by the mutating procedures and the preflight read. */
+    private assertClaim(request: unknown): void {
+        const verdict = verifySetupClaim(
+            setupClaimFromRequest(request),
+            deriveSetupClaimToken(this.env.get('AUTH_SECRET'))
+        )
+        if (verdict === 'refused') {
+            throw new ORPCError('FORBIDDEN', {
+                message:
+                    'Open the setup URL printed by the installer (it carries the claim token), then retry.',
+            })
+        }
+    }
+
+    /**
+     * Refuse a setup call that is not from the installer-printed URL, or that
+     * arrives after the node is configured.
+     *
+     * One helper because the two refusals belong together: a bookmarked setup
+     * URL on a finished install is the common mistake, and "finish or claim" is
+     * the only pair of answers this surface has.
+     */
+    private assertSetupOpen(request: unknown): void {
+        this.assertClaim(request)
+        if (this.state.getNodeStatus().isConfigured) {
+            throw new ORPCError('CONFLICT', {
+                message: 'Setup is already complete on this node',
+            })
+        }
+    }
+
     private async tryForwardTrigger(input: unknown): Promise<boolean> {
         try {
             await this.upstream.forward('/setup/trigger', {

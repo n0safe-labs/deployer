@@ -1,5 +1,10 @@
 export { Authorized } from './authorized'
 export { AccessDenied, Forbidden, Unauthenticated } from './errors'
+export {
+    scopeCapabilityStore,
+    type ScopeCapabilityQuery,
+    type ScopeCapabilitySource,
+} from './scope-capability-source'
 export { AccessPolicy } from './policy'
 export { DecisionLedger, trackDecisions } from './ledger'
 export {

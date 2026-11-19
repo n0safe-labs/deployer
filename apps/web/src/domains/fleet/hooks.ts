@@ -26,9 +26,7 @@ export function useFleetServers(options?: { enabled?: boolean }) {
  * plain variant stays for callers that must handle their own loading state.
  */
 export function useFleetServersSuspense() {
-    return useSuspenseQuery(
-        fleetEndpoints.listServers.queryOptions({ input: {} })
-    )
+    return useSuspenseQuery(fleetEndpoints.listServers.queryOptions({ input: {} }))
 }
 
 /**

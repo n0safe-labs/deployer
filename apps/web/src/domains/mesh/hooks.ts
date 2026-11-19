@@ -97,12 +97,35 @@ export function useMeshMembershipSnapshot(options?: { enabled?: boolean }) {
     })
 }
 
+export function useCreateMeshJoinToken() {
+    return useMutation(
+        meshEndpoints.issueJoinToken.mutationOptions({
+            onSuccess:
+                enhancedMesh.issueJoinToken.withInvalidationOnSuccess(),
+        })
+    )
+}
 
 /**
  * Tokens this node issued, newest first. Polled: a token's status flips to
  * `expired` on the clock, with no write to trigger an invalidation.
  */
+export function useMeshJoinTokens(options?: { enabled?: boolean }) {
+    return useQuery({
+        ...meshEndpoints.listJoinTokens.queryOptions({ input: {} }),
+        enabled: options?.enabled ?? true,
+        refetchInterval: 30_000,
+    })
+}
 
+export function useRevokeMeshJoinToken() {
+    return useMutation(
+        meshEndpoints.revokeJoinToken.mutationOptions({
+            onSuccess:
+                enhancedMesh.revokeJoinToken.withInvalidationOnSuccess(),
+        })
+    )
+}
 
 export function useLookupMeshResource() {
     return useMutation(meshEndpoints.lookupResource.mutationOptions({}))

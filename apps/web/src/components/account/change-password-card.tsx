@@ -148,9 +148,7 @@ export function ChangePasswordCard() {
                                 autoComplete="new-password"
                                 aria-invalid={mismatch ? true : undefined}
                                 aria-describedby={
-                                    mismatch
-                                        ? 'confirm-password-hint'
-                                        : undefined
+                                    mismatch ? 'confirm-password-hint' : undefined
                                 }
                                 value={confirm}
                                 onChange={(event) => {

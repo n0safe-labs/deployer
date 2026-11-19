@@ -149,6 +149,13 @@ const cloudflareDnsRecordCreateInputSchema = z.object({
     proxied: z.boolean().optional(),
 })
 
+/**
+ * Edit keeps the same four types creation supports. `type` is the record's real type — the
+ * server refuses an edit that would change it, so an MX/SRV/CAA record can never be rewritten
+ * as an A record.
+ */
+const cloudflareDnsRecordUpdateInputSchema = cloudflareDnsRecordCreateInputSchema
+
 // ─── Contract Builders ────────────────────────────────────────────────────
 
 const cloudflareTunnelOps = standard.zod(
@@ -213,6 +220,20 @@ export const cloudflareCreateRecordContract = cloudflareRecordOps
                     p`/dns/cloudflare/${p('providerId', z.string())}/zones/${p('zoneId', z.string())}/records`
             )
             .body(cloudflareDnsRecordCreateInputSchema)
+    )
+    .output(cloudflareDnsRecordSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const cloudflareUpdateRecordContract = cloudflareRecordOps
+    .patch()
+    .input((b) =>
+        b
+            .params(
+                (p) =>
+                    p`/dns/cloudflare/${p('providerId', z.string())}/zones/${p('zoneId', z.string())}/records/${p('id', z.string())}`
+            )
+            .body(cloudflareDnsRecordUpdateInputSchema)
     )
     .output(cloudflareDnsRecordSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
@@ -301,6 +322,7 @@ export const cloudflareProviderContract = {
     listRecords: cloudflareListRecordsContract,
     checkRecord: cloudflareCheckRecordContract,
     createRecord: cloudflareCreateRecordContract,
+    updateRecord: cloudflareUpdateRecordContract,
     deleteRecord: cloudflareDeleteRecordContract,
     listTunnels: cloudflareListTunnelsContract,
     getTunnel: cloudflareGetTunnelContract,

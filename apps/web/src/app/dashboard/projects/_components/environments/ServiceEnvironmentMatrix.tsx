@@ -98,9 +98,7 @@ export function ServiceEnvironmentMatrix({
                                         {isEnvironmentPaused(env) ? (
                                             <Badge
                                                 variant="secondary"
-                                                title={
-                                                    PAUSED_ENVIRONMENT.reason
-                                                }
+                                                title={PAUSED_ENVIRONMENT.reason}
                                             >
                                                 {PAUSED_ENVIRONMENT.badge}
                                             </Badge>

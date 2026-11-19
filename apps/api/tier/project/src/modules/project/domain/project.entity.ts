@@ -230,6 +230,27 @@ export const projectRules = {
     },
 
     /**
+     * Transferring ownership is the OWNER's alone.
+     *
+     * Same reason as {@link projectRules.assertCanDelete}: `maintainer` administers
+     * membership but does not own the project, and a hand-over moves the `ownerId`
+     * column itself. The target must already be a member, so a transfer never adds
+     * an unrelated account to the project.
+     */
+    assertCanTransfer(
+        project: Pick<Project, 'ownerId' | 'id'>,
+        actorId: string
+    ): void {
+        if (project.ownerId !== actorId) {
+            throw new ForbiddenError(
+                'Only the project owner can transfer ownership',
+                'transfer',
+                `project:${project.id}`
+            )
+        }
+    },
+
+    /**
      * The target IS the project's owner, checked before any row is loaded.
      *
      * {@link projectRules.assertNotOwnerMembership} needs a stored row, so an

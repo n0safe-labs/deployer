@@ -32,6 +32,7 @@ import {
     type ClusterServiceRemoveResult,
     type ClusterServiceRollbackResult,
     type ClusterServiceScaleResult,
+    type ClusterNodeLabelsPatch,
 } from '@deployer/fleet-contracts'
 import { clusterNodeInventoryRowSchema } from '@deployer/fleet-contracts'
 import type { ClusterNodesRow } from '@deployer/nest-schema/local'
@@ -69,6 +70,24 @@ type NodeInventoryRow = ReturnType<typeof clusterNodeInventoryRowSchema.parse>
  * stops when that fiber interrupts instead of needing the Observable's teardown to remember it.
  */
 const NODE_RESOURCES_POLL = '10 seconds'
+
+/**
+ * Apply a label PATCH to the labels the engine already carries: a value writes,
+ * `null` removes, an omitted key is untouched. Separate from `withPlatformRole`
+ * / `withIngress` because those own the reserved keys; this one is the operator's
+ * free-form placement labels (`zone=eu`, `gpu=true`).
+ */
+const applyLabelPatch = (
+    labels: Record<string, string>,
+    patch: Record<string, string | null>
+): Record<string, string> => {
+    const next = { ...labels }
+    for (const [key, value] of Object.entries(patch)) {
+        if (value === null) delete next[key]
+        else next[key] = value
+    }
+    return next
+}
 
 /**
 
@@ -158,7 +177,11 @@ export type ClusterServiceShape = {
      */
     readonly updateNodeLabels: (
         nodeId: string,
-        input: { platformRole?: ClusterPlatformRole; ingress?: boolean }
+        input: {
+            platformRole?: ClusterPlatformRole
+            ingress?: boolean
+            labels?: ClusterNodeLabelsPatch
+        }
     ) => Effect.Effect<
         ClusterNode,
         unknown,
@@ -412,7 +435,11 @@ export class ClusterService extends Context.Service<
 
         updateNodeLabels(
             nodeId: string,
-            input: { platformRole?: ClusterPlatformRole; ingress?: boolean }
+            input: {
+                platformRole?: ClusterPlatformRole
+                ingress?: boolean
+                labels?: ClusterNodeLabelsPatch
+            }
         ): ReturnType<ClusterServiceShape['updateNodeLabels']> {
             return Effect.gen({ self: this }, function* () {
                 const cluster = yield* SwarmClusterPort
@@ -421,19 +448,28 @@ export class ClusterService extends Context.Service<
                     .inspectSwarmNode(nodeId)
                     .pipe(Effect.provideContext(context))
 
+                // Role/ingress first (they own their reserved keys), then the free-form
+                // PATCH on top: the two are separate inputs so a label edit can never
+                // silently rewrite `deployer.node.role` unless the operator names it.
+                const withRoles = withIngress(
+                    withPlatformRole(
+                        before.Spec.Labels,
+                        input.platformRole ?? null
+                    ),
+                    input.ingress ?? null
+                )
+                const labels =
+                    input.labels === undefined
+                        ? withRoles
+                        : applyLabelPatch(withRoles, input.labels)
+
                 yield* attempt(() =>
                     runPromiseUnwrapped(
                         cluster
                             .updateSwarmNodeLabels(
                                 nodeId,
                                 before.Version.Index,
-                                withIngress(
-                                    withPlatformRole(
-                                        before.Spec.Labels,
-                                        input.platformRole ?? null
-                                    ),
-                                    input.ingress ?? null
-                                )
+                                labels
                             )
                             .pipe(Effect.provideContext(context))
                     )

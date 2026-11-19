@@ -125,6 +125,11 @@ export const publicEdgeViewSchema = z.object({
             providerId: z.string(),
             provider: edgeProviderDescriptorSchema.nullable(),
             status: edgeStatusSchema,
+            /**
+             * Whether the lane is serving right now. `false` = paused: the provider's
+             * tunnel and connector are kept, but no router and no DNS record is published.
+             */
+            serving: z.boolean(),
         })
         .nullable(),
 })
@@ -243,6 +248,38 @@ export type MeshDoorView = z.output<typeof meshDoorViewSchema>
 
 export type PublicEdgeView = z.output<typeof publicEdgeViewSchema>
 
+/**
+ * What a change to the public lane asks for.
+ *
+ *   serve    configure it (or change its provider/domain/options) and serve it
+ *   pause    stop serving; KEEP the provider's tunnel and connector
+ *   resume   serve the lane already configured again
+ */
+const servePublicLaneInputSchema = z.object({
+    action: z.literal('serve'),
+    provider: edgeProviderIdSchema,
+    domain: z.string().min(3).max(253),
+    acknowledgedInboundPorts: z.boolean().optional(),
+    options: edgeOptionsSchema.optional(),
+})
+
+const publicLaneChangeInputSchema = z.union([
+    servePublicLaneInputSchema,
+    z.object({ action: z.literal('pause') }),
+    z.object({ action: z.literal('resume') }),
+])
+
+/**
+ * The lane configuration WITHOUT an action, as the merged tree's callers (and
+ * its specs) already send it: a bare config means `serve`.
+ */
+const publicLaneConfigInputSchema = z.object({
+    provider: edgeProviderIdSchema,
+    domain: z.string().min(3).max(253),
+    acknowledgedInboundPorts: z.boolean().optional(),
+    options: edgeOptionsSchema.optional(),
+})
+
 export const updateIngressInputSchema = z.object({
     entryPort: z.number().int().min(1).max(65_535).optional(),
     private: z
@@ -254,19 +291,20 @@ export const updateIngressInputSchema = z.object({
         })
         .optional(),
     /**
-     * Null turns the public lane off (and tears the previous edge down). Otherwise
-     * `provider` names a registered edge provider and `options` are its options, as
-     * its descriptor lists them. A provider that opens inbound ports requires
-     * `acknowledgedInboundPorts: true`.
+     * Change the public lane. Omitted = leave it alone; `serve` names a registered
+     * edge provider and its options, as its descriptor lists them. A provider that
+     * opens inbound ports requires `acknowledgedInboundPorts: true`.
+     *
+     * `pause`/`resume` flip whether the configured lane serves while keeping every
+     * provider resource. The older `null`/bare-config shapes stay accepted because
+     * existing callers send them: bare config = `serve`, `null` = turn the lane off.
+     * Removing the edge outright is `teardownPublicEdge`.
      */
     public: z
-        .object({
-            provider: edgeProviderIdSchema,
-            domain: z.string().min(3).max(253),
-            acknowledgedInboundPorts: z.boolean().optional(),
-            options: edgeOptionsSchema.optional(),
-        })
-        .nullable()
+        .union([
+            publicLaneChangeInputSchema,
+            publicLaneConfigInputSchema.nullable(),
+        ])
         .optional(),
     consoleVisibility: routeVisibilitySchema.optional(),
 })
@@ -437,6 +475,9 @@ export const getIngressContract = ingressOps
  * POST, not PUT: the lanes are a SINGLETON (one per stack), and the standard
  * `update()` builder generates an `:id` path param that does not exist here.
  * Only the fields sent change; the rest keep their current value.
+ *
+ * Nothing here destroys anything: the public lane can be served, paused or
+ * resumed. Removing the edge is `teardownPublicEdge` alone.
  */
 export const updateIngressContract = ingressOps
     .create()
@@ -452,6 +493,8 @@ export const updateIngressContract = ingressOps
  *
  * Destructive on the provider side, which is why switching providers through
  * `updateIngress` is the everyday path and this is the explicit "remove it all".
+ * `updateIngress { action: 'pause' }` stops serving while keeping every provider
+ * resource, and is what the everyday "not right now" should use.
  */
 export const teardownPublicEdgeContract = ingressOps
     .delete()

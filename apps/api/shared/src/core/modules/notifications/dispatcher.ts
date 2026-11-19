@@ -283,23 +283,36 @@ export class NotificationDispatcher extends Context.Service<
                 if (channel === null)
                     return yield* new NotificationChannelNotFound({ channelId })
                 const adapter = adapters.get(channel.kind)
-                if (adapter === null)
-                    return {
-                        delivered: false,
-                        error: `no adapter registered for '${channel.kind}'`,
-                    }
+                // A test IS a delivery attempt: writing the row before returning is
+                // what makes "last attempt" survive a reload (`OBS-024`).
+                const eventId = randomUUID()
+                const outcome: DeliveryOutcome =
+                    adapter === null
+                        ? {
+                              delivered: false,
+                              error: `no adapter registered for '${channel.kind}'`,
+                          }
+                        : yield* adapter.send(targetOf(channel), {
+                              eventId,
+                              eventType: 'notification.test',
+                              severity: 'info',
+                              title: `Test notification — ${channel.name}`,
+                              body: 'This is a real delivery from Deployer: your channel is configured correctly.',
+                              resourceKey: `notification-channel:${channel.id}`,
+                              projectId: channel.projectId,
+                              occurredAt: new Date().toISOString(),
+                              link: null,
+                          })
 
-                return yield* adapter.send(targetOf(channel), {
-                    eventId: randomUUID(),
-                    eventType: 'notification.test',
-                    severity: 'info',
-                    title: `Test notification — ${channel.name}`,
-                    body: 'This is a real delivery from Deployer: your channel is configured correctly.',
-                    resourceKey: `notification-channel:${channel.id}`,
-                    projectId: channel.projectId,
-                    occurredAt: new Date().toISOString(),
-                    link: null,
+                yield* repository.recordDelivery({
+                    eventId,
+                    channelId: channel.id,
+                    incidentId: null,
+                    status: outcome.delivered ? 'delivered' : 'failed',
+                    statusCode: outcome.statusCode,
+                    error: outcome.error,
                 })
+                return outcome
             })
         }
     }

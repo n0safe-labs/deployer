@@ -27,6 +27,8 @@ import {
     type ErrorDefinitionBuilder,
 } from '@deployer/orpc-utils'
 
+import { setupPreflightReportSchema } from './preflight.schema'
+
 /**
  * The SETUP APP's contract — the wizard surface as the setup process serves it.
  *
@@ -66,6 +68,10 @@ const setupAppOps = standard.zod(setupStateSnapshotSchema, 'setupAppState')
 const setupAppNodeStatusOps = standard.zod(
     nodeConfigStatusSchema,
     'setupAppNodeStatus'
+)
+const setupAppPreflightOps = standard.zod(
+    setupPreflightReportSchema,
+    'setupAppPreflight'
 )
 const setupAppProbeDbOps = standard.zod(
     setupProbeDbResultSchema,
@@ -172,6 +178,21 @@ export const setupAppContract = oc
             .path('/node-status')
             .input((b) => b.body(z.object({}).optional()))
             .output((b) => b.body(nodeConfigStatusSchema))
+            .errors((e) => setupAppErrorContracts(e))
+            .build(),
+
+        /**
+         * Welcome-screen preflight: Docker version, required ports, WireGuard,
+         * RAM/disk and "already installed", as a typed list.
+         *
+         * Answered LOCALLY (no API needed). `ready: false` is a normal answer,
+         * not an error: the screen renders pass/fail/fix for every row.
+         */
+        getPreflight: setupAppPreflightOps
+            .list()
+            .path('/preflight')
+            .input((b) => b.body(z.object({}).optional()))
+            .output((b) => b.body(setupPreflightReportSchema))
             .errors((e) => setupAppErrorContracts(e))
             .build(),
 

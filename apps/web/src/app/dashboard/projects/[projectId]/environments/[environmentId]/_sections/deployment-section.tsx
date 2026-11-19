@@ -2,11 +2,14 @@
 
 import { toast } from 'sonner'
 
+import { Button } from '@n0safe-labs/ui/components/shadcn/button'
+import { Switch } from '@n0safe-labs/ui/components/shadcn/switch'
 
 import type { Deployment } from '@deployer/contracts-entities'
 
 import { Time } from '@/components/dashboard/relative-time'
 import { Status } from '@/components/dashboard/status/Status'
+import { useUpdateProjectEnvironment } from '@/domains/project/hooks'
 import {
     getErrorMessage,
     isDefinedORPCError,
@@ -38,26 +41,97 @@ export function DeploymentSection({
     lastDeploy: Deployment | null
     canWrite: boolean
 }) {
+    const update = useUpdateProjectEnvironment()
+
+    const write = (
+        body: { requireApproval: boolean } | { isActive: boolean },
+        success: string,
+        description: string
+    ) => {
+        void update
+            .mutateAsync({
+                params: { id: projectId, environmentId: environment.id },
+                body,
+            })
+            .then(() => {
+                toast.success(success, { description })
+            })
+            .catch((err: unknown) => {
+                toast.error('Could not update the environment', {
+                    description: isDefinedORPCError(err)
+                        ? getErrorMessage(err)
+                        : UNKNOWN_ORPC_ERROR_MESSAGE,
+                })
+            })
+    }
+
     return (
         <EditorSection
             id="deployment"
             title="Deployment"
             description="What a deploy into this environment requires, and whether it is allowed at all."
         >
-            <div className="border-border/60 space-y-1 border-b pb-3">
-                <p className="text-sm font-medium">
-                    Approvals and pausing
-                </p>
-                <p className="text-muted-foreground max-w-prose text-sm">
-                    {environment.isActive
-                        ? 'Deployments are allowed.'
-                        : 'Deployments are paused; running services keep running.'}{' '}
-                    {environment.requireApproval
-                        ? 'A deploy here waits for an approval before anything is queued.'
-                        : 'A deploy here starts as soon as it is requested.'}{' '}
-                    This API has no write for either switch yet, so they are
-                    read-only here.
-                </p>
+            <div className="flex items-start justify-between gap-4">
+                <div className="space-y-1">
+                    <p className="text-sm font-medium">Requires approval</p>
+                    <p className="text-muted-foreground max-w-prose text-sm">
+                        When on, a deploy here waits for a
+                        <code className="font-mono"> deployment:create</code>{' '}
+                        approval before anything is queued — for every service,
+                        whatever this environment is called.
+                    </p>
+                </div>
+                <Switch
+                    checked={environment.requireApproval}
+                    disabled={!canWrite || update.isPending}
+                    aria-label="Requires approval before deploying"
+                    onCheckedChange={(checked) => {
+                        write(
+                            { requireApproval: checked },
+                            checked
+                                ? 'Approvals now required'
+                                : 'Approvals no longer required',
+                            checked
+                                ? `Every deploy to ${environment.name} waits for an approval.`
+                                : `Deploys to ${environment.name} run as soon as they are requested.`
+                        )
+                    }}
+                />
+            </div>
+
+            <div className="flex flex-wrap items-start justify-between gap-4">
+                <div className="space-y-1">
+                    <p className="text-sm font-medium">
+                        {environment.isActive
+                            ? 'Deployments allowed'
+                            : 'Deployments paused'}
+                    </p>
+                    <p className="text-muted-foreground max-w-prose text-sm">
+                        {environment.isActive
+                            ? 'Pausing stops new deploys here. Running services keep running.'
+                            : 'Resume to allow new deploys. Running services keep running either way.'}
+                    </p>
+                </div>
+                {canWrite ? (
+                    <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={update.isPending}
+                        onClick={() => {
+                            write(
+                                { isActive: !environment.isActive },
+                                environment.isActive
+                                    ? 'Environment paused'
+                                    : 'Environment resumed',
+                                environment.isActive
+                                    ? `No new deploys to ${environment.name}.`
+                                    : `New deploys to ${environment.name} are allowed again.`
+                            )
+                        }}
+                    >
+                        {environment.isActive ? 'Pause deployments' : 'Resume'}
+                    </Button>
+                ) : null}
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2">

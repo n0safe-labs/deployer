@@ -64,16 +64,12 @@ export function isTerminalClosedStatus(
 }
 
 export type TerminalConnectionState =
-    'none' | 'opening' | 'connected' | 'disconnected' | 'closed'
+    'none' | 'opening' | 'connected' | 'closed'
 
 export function resolveTerminalConnectionState(
     session: Pick<DockerTerminalSessionState, 'closed' | 'output'> | null,
-    isOpening: boolean,
-    streamErrored = false
+    isOpening: boolean
 ): TerminalConnectionState {
-    if (session) {
-        if (session.closed) return 'closed'
-        return streamErrored ? 'disconnected' : 'connected'
-    }
+    if (session) return session.closed ? 'closed' : 'connected'
     return isOpening ? 'opening' : 'none'
 }

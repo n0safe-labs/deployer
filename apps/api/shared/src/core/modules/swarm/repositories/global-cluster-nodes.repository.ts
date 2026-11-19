@@ -7,11 +7,20 @@
  *
  * The row is keyed by the PLATFORM node UUID (`SystemMeshConfigService.getNodeId()`, same as `node_config.nodeId`) — NOT
  * the docker engine node id (non-uuid).
+ *
+ * It also appends the node's own resource samples to `cluster_node_metrics` — the ONLY writer of that table. Reads are
+ * `FleetRepository.listServersWithMetrics` (newest sample) and `listNodeMetricSamples` (history).
  */
 
+import { and, eq, lt } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
-import { clusterNodes } from '@deployer/nest-schema/global/fleet/cluster'
+import {
+    CLUSTER_NODE_RESOURCE_METRIC_VERSION,
+    clusterNodeMetrics,
+    clusterNodes,
+    type ClusterNodeResourceSample,
+} from '@deployer/nest-schema/global/fleet/cluster'
 
 import {
     storage,
@@ -21,6 +30,9 @@ import {
 
 import type { SystemMeshConfigServiceShape } from '../../mesh/services/system-mesh-config.service'
 
+/** How much history a node keeps: one day at the inventory cadence fits a sparkline and a ledger. */
+export const NODE_METRIC_RETENTION_MS = 24 * 60 * 60 * 1_000
+
 export type GlobalClusterNodesRepositoryShape = {
     /**
      * Upsert the local platform node (idempotent by the unique `node_id`). Resolves true when the node is enrolled, false
@@ -29,6 +41,13 @@ export type GlobalClusterNodesRepositoryShape = {
     readonly enrollLocalNode: (options?: {
         swarmNodeId?: string
     }) => Effect.Effect<boolean, StorageFailure>
+    /**
+     * Append one resource sample for the local node and drop samples past the retention window. Resolves false when the
+     * node has no identity yet, so a sample never invents a node row.
+     */
+    readonly recordLocalNodeSample: (
+        sample: ClusterNodeResourceSample & { reportedAt: Date }
+    ) => Effect.Effect<boolean, StorageFailure>
 }
 
 /** The mesh-identity fields this repository reads, and nothing else. */
@@ -93,6 +112,52 @@ export class GlobalClusterNodesRepository extends Context.Service<
                             },
                         })
                 )
+                return true
+            })
+        }
+
+        recordLocalNodeSample(
+            sample: ClusterNodeResourceSample & { reportedAt: Date }
+        ): Effect.Effect<boolean, StorageFailure> {
+            const { database, meshConfig } = this
+            return Effect.gen(function* () {
+                const nodeId = meshConfig.getNodeId()
+                if (nodeId.length === 0) return false
+
+                yield* storage(database, (db) =>
+                    db.insert(clusterNodeMetrics).values({
+                        nodeId,
+                        metrics: {
+                            cpuUsage: sample.cpuUsage,
+                            memoryUsage: sample.memoryUsage,
+                            cpuMillicores: sample.cpuMillicores,
+                            memoryTotalMb: sample.memoryTotalMb,
+                            memoryUsedMb: sample.memoryUsedMb,
+                            runningContainers: sample.runningContainers,
+                        },
+                        metricVersion: CLUSTER_NODE_RESOURCE_METRIC_VERSION,
+                        reportedAt: sample.reportedAt,
+                    })
+                )
+
+                // The table is append-only: without this the history read grows without bound.
+                yield* storage(database, (db) =>
+                    db
+                        .delete(clusterNodeMetrics)
+                        .where(
+                            and(
+                                eq(clusterNodeMetrics.nodeId, nodeId),
+                                lt(
+                                    clusterNodeMetrics.reportedAt,
+                                    new Date(
+                                        sample.reportedAt.getTime() -
+                                            NODE_METRIC_RETENTION_MS
+                                    )
+                                )
+                            )
+                        )
+                )
+
                 return true
             })
         }

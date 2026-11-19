@@ -152,18 +152,6 @@ export const settingsFixtures: FixtureMap = {
             }),
         ]),
     },
-    useUserDirectory: {
-        empty: listOf([]),
-        populated: listOf([
-            adminUser(),
-            adminUser({
-                id: 'user-2',
-                name: 'Pat Teammate',
-                email: 'pat@example.test',
-                role: 'member',
-            }),
-        ]),
-    },
     useGitHubApps: { empty: { apps: [] }, populated: { apps: [] } },
     useGitlabApps: { empty: { apps: [] }, populated: { apps: [] } },
     useDNSProviders: {

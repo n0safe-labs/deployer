@@ -446,6 +446,22 @@ export class DeploymentDelegationController {
             })
     }
 
+    @Implement(deploymentContract.probeHealth)
+    probeHealth() {
+        return procedure(deploymentContract.probeHealth)
+            .use(
+                accessDelegated(
+                    'runtime decides this procedure; the BFF forwards the caller credentials'
+                )
+            )
+            .effect(function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('runtime', deploymentContract)
+                    .probeHealth(input)
+            })
+    }
+
     @Implement(deploymentContract.getApproval)
     getApproval() {
         return procedure(deploymentContract.getApproval)

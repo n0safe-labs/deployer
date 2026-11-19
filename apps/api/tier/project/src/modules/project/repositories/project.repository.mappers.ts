@@ -39,6 +39,8 @@ export function transformProject(row: ProjectRow) {
                 ? row.network
                 : projectNetworkConfigSchema.parse({})
             : null,
+        // Archive state has no column: it lives in the `metadata` JSONB.
+        archivedAt: row.metadata?.archivedAt ?? null,
         createdAt: row.createdAt.toISOString(),
         updatedAt: row.updatedAt.toISOString(),
     }
@@ -74,6 +76,8 @@ export function transformEnvironment(row: EnvironmentRow) {
         // the full rules object). `parse` yields a guaranteed EnvironmentRules
         // (defaults filled), so the returned `rules` is never null.
         rules: environmentRulesSchema.parse(row.rules ?? undefined),
+        // No column: the approval gate lives in the `metadata` JSONB.
+        requireApproval: row.metadata?.requireApproval ?? false,
         createdAt: row.createdAt.toISOString(),
         updatedAt: row.updatedAt.toISOString(),
     }

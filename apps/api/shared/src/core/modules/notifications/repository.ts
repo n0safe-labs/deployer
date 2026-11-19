@@ -59,6 +59,26 @@ export type DeliveryRecord = {
     readonly error?: string | undefined
 }
 
+/** One attempt as the delivery ledger reads it: durable, never a session inference. */
+export type DeliveryAttemptRow = {
+    readonly id: string
+    readonly channelId: string
+    readonly channelName: string | null
+    /** Null for a test send, which belongs to no incident and therefore no event. */
+    readonly eventType: string | null
+    readonly status: 'delivered' | 'failed' | 'suppressed'
+    readonly statusCode: number | null
+    readonly error: string | null
+    readonly createdAt: Date
+}
+
+export type DeliveryQuery = {
+    readonly limit: number
+    readonly channelId: string | null
+    /** Keyset cursor: the id of the last row of the previous page. */
+    readonly before: { readonly id: string } | null
+}
+
 export type NotificationRepositoryShape = {
     readonly listChannels: (
         projectId: string | null
@@ -103,13 +123,10 @@ export type NotificationRepositoryShape = {
     readonly recordDelivery: (
         record: DeliveryRecord
     ) => Effect.Effect<void, StorageFailure>
-    /** Recent attempts, newest first (`OBS-024` read side, bounded). */
-    readonly recentDeliveries: (
-        limit: number
-    ) => Effect.Effect<
-        (typeof notificationDeliveries.$inferSelect)[],
-        StorageFailure
-    >
+    /** Recent attempts, newest first (`OBS-024` read side, bounded by a keyset cursor). */
+    readonly listDeliveries: (
+        query: DeliveryQuery
+    ) => Effect.Effect<DeliveryAttemptRow[], StorageFailure>
     /**
      * The project/service/environment an event belongs to. The producer usually names the
      * service or deployment, not the project, so the channel lookup needs this read.
@@ -417,16 +434,72 @@ export class NotificationRepository extends Context.Service<
             })
         }
 
-        recentDeliveries(
-            limit: number
-        ): ReturnType<NotificationRepositoryShape['recentDeliveries']> {
-            return storage(this.database, () =>
-                this.database.db
-                    .select()
+        listDeliveries(
+            query: DeliveryQuery
+        ): ReturnType<NotificationRepositoryShape['listDeliveries']> {
+            return storage(this.database, async () => {
+                // The cursor row is resolved by the database, so the comparison
+                // uses the column's full timestamp precision; a JS `Date` would
+                // truncate microseconds and skip rows that share a millisecond.
+                const cursor =
+                    query.before === null
+                        ? undefined
+                        : sql`(${notificationDeliveries.createdAt}, ${notificationDeliveries.id}) < (
+                              select c.created_at, c.id
+                              from notification_deliveries c
+                              where c.id = ${query.before.id}
+                          )`
+                const filter =
+                    query.channelId === null
+                        ? cursor
+                        : cursor === undefined
+                          ? eq(notificationDeliveries.channelId, query.channelId)
+                          : and(
+                                eq(
+                                    notificationDeliveries.channelId,
+                                    query.channelId
+                                ),
+                                cursor
+                            )
+
+                const rows = await this.database.db
+                    .select({
+                        id: notificationDeliveries.id,
+                        channelId: notificationDeliveries.channelId,
+                        channelName: notificationChannels.name,
+                        eventType: notificationIncidents.eventType,
+                        status: notificationDeliveries.status,
+                        statusCode: notificationDeliveries.statusCode,
+                        error: notificationDeliveries.error,
+                        createdAt: notificationDeliveries.createdAt,
+                    })
                     .from(notificationDeliveries)
-                    .orderBy(desc(notificationDeliveries.createdAt))
-                    .limit(limit)
-            )
+                    .leftJoin(
+                        notificationChannels,
+                        eq(
+                            notificationChannels.id,
+                            notificationDeliveries.channelId
+                        )
+                    )
+                    .leftJoin(
+                        notificationIncidents,
+                        eq(
+                            notificationIncidents.id,
+                            notificationDeliveries.incidentId
+                        )
+                    )
+                    .where(filter)
+                    .orderBy(
+                        desc(notificationDeliveries.createdAt),
+                        desc(notificationDeliveries.id)
+                    )
+                    .limit(query.limit)
+
+                return rows.map((row) => ({
+                    ...row,
+                    channelName: row.channelName ?? null,
+                }))
+            })
         }
 
         resolveEventContext(input: {

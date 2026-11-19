@@ -65,9 +65,7 @@ export function ApprovalCard({
                 requested by {request.requesterName ?? request.requesterId}
                 {request.via === null ? '' : ` via ${request.via}`}
                 {' · '}
-                <span className="font-mono">
-                    {request.actionHash.slice(0, 12)}…
-                </span>
+                <span className="font-mono">{request.actionHash.slice(0, 12)}…</span>
             </p>
 
             {isSelf ? (

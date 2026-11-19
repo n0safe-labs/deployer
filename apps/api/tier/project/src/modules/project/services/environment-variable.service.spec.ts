@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { DatabasePort } from '@project/core/database/database.port'
 import { ProjectDb } from '@project/core/database/project-db'
 
+import { ProjectConflict } from '../domain/project.errors'
 import { EnvironmentVariableStore } from '../repositories/environment-variable.repository'
 import type {
     EnvironmentVariableRecord,
@@ -78,6 +79,10 @@ describe('EnvironmentVariableService preview scope (PROJ-034)', () => {
     beforeEach(() => {
         variables = {
             findByEnvironment: vi.fn(() => Effect.succeed([])),
+            findById: vi.fn(() => Effect.succeed(null)),
+            create: vi.fn(() => Effect.succeed(null)),
+            update: vi.fn(() => Effect.succeed(null)),
+            delete: vi.fn(() => Effect.void),
             replaceForEnvironment: vi.fn(() => Effect.succeed([])),
             findService: vi.fn(() => Effect.succeed(null)),
             findDependencyEdges: vi.fn(() => Effect.succeed([])),
@@ -261,5 +266,77 @@ describe('EnvironmentVariableService preview scope (PROJ-034)', () => {
         ).toMatchObject({ source: 'preview', value: 'on' })
         expect(preview?.layers).toContain('preview')
         expect(stable?.layers).not.toContain('preview')
+    })
+
+    // ── one row at a time (the editor's unit of change) ───────────────────
+
+    describe('per-row writes', () => {
+        it('refuses a create whose key already exists in the environment', async () => {
+            variables.findByEnvironment.mockReturnValue(
+                Effect.succeed([row({ key: 'DATABASE_URL', value: 'x' })])
+            )
+
+            await expect(
+                run(
+                    service.create('proj-1', 'env-1', 'user-1', {
+                        key: 'DATABASE_URL',
+                        value: 'y',
+                        isSecret: false,
+                    })
+                )
+            ).rejects.toThrow(ProjectConflict)
+            expect(variables.create).not.toHaveBeenCalled()
+        })
+
+        it("refuses a rename onto another row's key instead of last-wins", async () => {
+            variables.findById.mockReturnValue(
+                Effect.succeed(row({ key: 'OLD', value: 'x' }))
+            )
+            variables.findByEnvironment.mockReturnValue(
+                Effect.succeed([
+                    row({ key: 'OLD', value: 'x' }),
+                    row({ key: 'TAKEN', value: 'y' }),
+                ])
+            )
+
+            await expect(
+                run(
+                    service.update('proj-1', 'env-1', 'user-1', 'row-OLD', {
+                        key: 'TAKEN',
+                    })
+                )
+            ).rejects.toThrow(ProjectConflict)
+            expect(variables.update).not.toHaveBeenCalled()
+        })
+
+        it('keeps the stored value when the patch omits `value`', async () => {
+            const current = row({
+                key: 'TOKEN',
+                value: 'tok_live',
+                isSecret: true,
+            })
+            variables.findById.mockReturnValue(Effect.succeed(current))
+            variables.update.mockReturnValue(
+                Effect.succeed({ ...current, key: 'TOKEN_NEW' })
+            )
+
+            const result = await run(
+                service.update('proj-1', 'env-1', 'user-1', current.id, {
+                    key: 'TOKEN_NEW',
+                })
+            )
+
+            expect(variables.update).toHaveBeenCalledWith(
+                'env-1',
+                current.id,
+                expect.objectContaining({ value: undefined })
+            )
+            expect(result).toMatchObject({
+                id: current.id,
+                key: 'TOKEN_NEW',
+                value: null,
+                isSecret: true,
+            })
+        })
     })
 })

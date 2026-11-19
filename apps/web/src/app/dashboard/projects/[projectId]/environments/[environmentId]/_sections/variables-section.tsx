@@ -21,8 +21,11 @@ import {
 } from '@/lib/orpc/typed-errors'
 
 import {
+    useCreateEnvironmentVariable,
+    useDeleteEnvironmentVariable,
     useEnvironmentVariables,
-    useWriteEnvironmentVariables,
+    useResolvedEnvironmentVariables,
+    useUpdateEnvironmentVariable,
 } from '../../_hooks/use-environment-variables'
 import { EditorSection } from '../_components/section'
 
@@ -60,8 +63,19 @@ export function VariablesSection({
     canWrite: boolean
 }) {
     const variables = useEnvironmentVariables(projectId, environmentId)
-    const write = useWriteEnvironmentVariables(projectId, environmentId)
-    const stored = variables.data?.variables ?? []
+    const resolved = useResolvedEnvironmentVariables(projectId, environmentId)
+    const createVariable = useCreateEnvironmentVariable(
+        projectId,
+        environmentId
+    )
+    const updateVariable = useUpdateEnvironmentVariable(
+        projectId,
+        environmentId
+    )
+    const deleteVariable = useDeleteEnvironmentVariable(
+        projectId,
+        environmentId
+    )
 
     const [editing, setEditing] = useState<
         { mode: 'create' } | { mode: 'replace'; variable: StoredVariable } | null
@@ -71,7 +85,24 @@ export function VariablesSection({
     const [deleteError, setDeleteError] = useState<string | null>(null)
 
     const rows = useMemo((): VariableRow[] => {
-        return (variables.data?.variables ?? [])
+        const storedByKey = new Map(
+            (variables.data?.variables ?? []).map((variable) => [
+                variable.key,
+                variable,
+            ])
+        )
+        const resolvedRows = (resolved.data?.variables ?? []).map(
+            (variable): VariableRow => ({
+                key: variable.key,
+                value: variable.value,
+                isSecret: variable.isSecret,
+                source: variable.source,
+                stored: storedByKey.get(variable.key),
+            })
+        )
+        const seen = new Set(resolvedRows.map((row) => row.key))
+        const orphans = (variables.data?.variables ?? [])
+            .filter((variable) => !seen.has(variable.key))
             .map(
                 (variable): VariableRow => ({
                     key: variable.key,
@@ -81,24 +112,16 @@ export function VariablesSection({
                     stored: variable,
                 })
             )
-            .sort((a, b) => a.key.localeCompare(b.key))
-    }, [variables.data])
+        return [...resolvedRows, ...orphans].sort((a, b) =>
+            a.key.localeCompare(b.key)
+        )
+    }, [variables.data, resolved.data])
 
     const displayValue = (row: VariableRow): string => {
-        if (row.isSecret) return row.stored?.masked || '••••••'
+        if (!row.stored && row.value === null && row.isSecret) return 'set'
+        if (row.isSecret) return row.stored?.hasValue ? '••••••' : 'not set'
         return row.value ?? '—'
     }
-
-    /** The stored layer as a replaceable input list, secrets kept by `value: null`. */
-    const toInput = () =>
-        stored.map((variable) => ({
-            key: variable.key,
-            value: variable.isSecret ? null : variable.value,
-            isSecret: variable.isSecret,
-            previewValue: variable.previewValue,
-            isPreview: variable.isPreview,
-            description: variable.description,
-        }))
 
     if (variables.isLoading) {
         return (
@@ -265,7 +288,9 @@ export function VariablesSection({
                               }
                             : { key: '', isSecret: false, description: '' }
                     }
-                    pending={write.isPending}
+                    pending={
+                        createVariable.isPending || updateVariable.isPending
+                    }
                     error={sheetError}
                     onClose={() => {
                         setEditing(null)
@@ -273,27 +298,38 @@ export function VariablesSection({
                     }}
                     onSubmit={(values) => {
                         setSheetError(null)
-                        const next = toInput().filter(
-                            (variable) =>
-                                editing.mode === 'create' ||
-                                variable.key !== editing.variable.key
-                        )
-                        next.push({
-                            key: values.key,
-                            value:
-                                values.isSecret && values.value === ''
-                                    ? null
-                                    : values.value,
-                            isSecret: values.isSecret,
-                            previewValue: null,
-                            isPreview: false,
-                            description: values.description || null,
-                        })
-                        const request = write.mutateAsync({
-                            params: { id: projectId, environmentId },
-                            body: { variables: next },
-                        })
-                        void request
+                        const write =
+                            editing.mode === 'create'
+                                ? createVariable.mutateAsync({
+                                      params: {
+                                          id: projectId,
+                                          environmentId,
+                                      },
+                                      body: {
+                                          key: values.key,
+                                          value: values.value,
+                                          isSecret: values.isSecret,
+                                          description:
+                                              values.description || undefined,
+                                      },
+                                  })
+                                : updateVariable.mutateAsync({
+                                      params: {
+                                          id: projectId,
+                                          environmentId,
+                                          variableId: editing.variable.id,
+                                      },
+                                      body: {
+                                          key: values.key,
+                                          isSecret: values.isSecret,
+                                          description:
+                                              values.description || null,
+                                          ...(values.value === ''
+                                              ? {}
+                                              : { value: values.value }),
+                                      },
+                                  })
+                        void write
                             .then(() => {
                                 toast.success(
                                     editing.mode === 'create'
@@ -328,18 +364,16 @@ export function VariablesSection({
                     objectName={deleting.key}
                     confirmLabel="Delete variable"
                     consequence="A deploy after this will no longer receive this key from this environment; a project or service value of the same name, if any, applies again."
-                    pending={write.isPending}
+                    pending={deleteVariable.isPending}
                     error={deleteError}
                     onConfirm={async () => {
                         setDeleteError(null)
-                        await write
+                        await deleteVariable
                             .mutateAsync({
-                                params: { id: projectId, environmentId },
-                                body: {
-                                    variables: toInput().filter(
-                                        (variable) =>
-                                            variable.key !== deleting.key
-                                    ),
+                                params: {
+                                    id: projectId,
+                                    environmentId,
+                                    variableId: deleting.id,
                                 },
                             })
                             .then(() => {

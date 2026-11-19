@@ -10,7 +10,6 @@ import type {
 import type { NodeDoorClient } from '@deployer/mesh-client'
 import {
     clusterJoinGrants,
-    clusterNodeMetrics,
     clusterNodes,
     clusterSigningKeys,
     resourceOwnershipIndex,
@@ -168,9 +167,6 @@ const toHttpMethod = (
     value === 'DELETE'
         ? value
         : 'GET'
-
-const clamp01 = (value: number): number =>
-    Number.isNaN(value) ? 0 : Math.min(1, Math.max(0, value))
 
 export class SystemMeshClusterRepository extends Context.Service<
     SystemMeshClusterRepository,
@@ -419,25 +415,10 @@ export class SystemMeshClusterRepository extends Context.Service<
                         })
                 )
 
-                yield* storage(this.database, (db) =>
-                    db.insert(clusterNodeMetrics).values({
-                        nodeId: input.nodeId,
-                        metrics: {
-                            cpuUsage: clamp01(input.metrics.packetLossRatio),
-                            memoryUsage: clamp01(
-                                1 - input.metrics.reliabilityScore
-                            ),
-                            activeStreams: Math.round(
-                                input.metrics.throughputMbps
-                            ),
-                            queueDepth: Math.round(
-                                input.metrics.latencyMs + input.metrics.jitterMs
-                            ),
-                            errorRate: clamp01(input.metrics.packetLossRatio),
-                        },
-                        reportedAt: new Date(input.metrics.measuredAt),
-                    })
-                )
+                // The heartbeat is presence only. `cluster_node_metrics` now carries engine
+                // resource samples written by the local sampler (`NodeInventoryService`); a
+                // heartbeat's mesh link numbers under CPU/memory names were a fabricated
+                // measurement, and mixing them into that table lied to the fleet read.
             })
         }
 

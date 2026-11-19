@@ -84,6 +84,21 @@ export class DnsProvidersController {
             })
     }
 
+    @Implement(providersContract.dns.replaceToken)
+    replaceToken() {
+        return procedure(providersContract.dns.replaceToken)
+            .use(requireAuth())
+            .use(accessRequired(DnsProvider.can('write')))
+            .use(requirePlatformRole(DNS_OPERATOR_ROLES))
+            .effect(function* ({ input }) {
+                const apps = yield* CloudflareAppService
+                return yield* apps.replaceToken(
+                    input.params.id,
+                    input.body.apiToken
+                )
+            })
+    }
+
     @Implement(providersContract.dns.checkState)
     checkState() {
         return procedure(providersContract.dns.checkState)

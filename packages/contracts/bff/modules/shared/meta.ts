@@ -6,4 +6,10 @@ export const screenListMetaSchema = z.object({
     limit: z.number().int(),
     offset: z.number().int(),
     hasMore: z.boolean(),
+    /**
+     * Present when the identity list it forwards from declares them (the users
+     * directory does); the page pair is what its table chrome prints.
+     */
+    page: z.number().int().min(1).optional(),
+    pageSize: z.number().int().min(1).optional(),
 })

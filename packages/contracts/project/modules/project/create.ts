@@ -13,7 +13,14 @@ const projectOps = standard.zod(projectSchema, 'project')
  * though the service accepts it.
  */
 export const projectCreateInputSchema = projectSchema
-    .omit({ id: true, ownerId: true, createdAt: true, updatedAt: true })
+    .omit({
+        id: true,
+        ownerId: true,
+        createdAt: true,
+        updatedAt: true,
+        // Archive state is an update verb, never part of a create body.
+        archivedAt: true,
+    })
     .extend({
         description: projectSchema.shape.description.optional(),
         baseDomain: projectSchema.shape.baseDomain.optional(),

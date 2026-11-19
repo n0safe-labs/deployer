@@ -27,6 +27,7 @@ function descriptor(
 }
 
 const publicLane = {
+    enabled: true,
     provider: 'x-edge',
     domain: 'apps.example.com',
     acknowledgedInboundPorts: false,
@@ -81,6 +82,28 @@ describe('ingress lanes', () => {
         expect(ingressExposure(lanes, null)).toMatchObject({
             reachableFromInternet: true,
             opensInboundPorts: false,
+        })
+    })
+
+    it('a paused lane keeps its provider account but serves nothing', () => {
+        const lanes = {
+            ...defaultIngressLanes(),
+            public: { ...publicLane, enabled: false },
+        }
+        expect(enabledLanes(lanes)).toEqual(['local'])
+        expect(lanesForVisibility('public', lanes)).toEqual(['local'])
+        expect(
+            ingressExposure(
+                lanes,
+                descriptor({ usesProviderAccount: true, opensInboundPorts: true })
+            )
+        ).toEqual({
+            reachableOffMachine: false,
+            reachableFromInternet: false,
+            opensInboundPorts: false,
+            // The tunnel is kept, so the third-party account is still a cost.
+            usesProviderAccount: true,
+            reachableOnLan: false,
         })
     })
 

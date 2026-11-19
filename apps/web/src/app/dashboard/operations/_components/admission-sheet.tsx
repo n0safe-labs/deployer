@@ -98,9 +98,9 @@ export function AdmissionSheet({
         { enabled: open }
     )
     const nodes = useQuery({
-        ...fleetEndpoints.listServers.queryOptions({
-            input: { limit: 100, status: 'active' },
-        }),
+        // The fleet contract lists every server; the sheet only places on an
+        // active one, so the refusal happens here instead of in the request.
+        ...fleetEndpoints.listServers.queryOptions({ input: {} }),
         enabled: open,
         staleTime: 15_000,
     })
@@ -125,7 +125,9 @@ export function AdmissionSheet({
     // check (the server computes `ceiling − committed`), so it is not offered
     // as a placement — printing it as "room" would be a fabricated answer.
     const candidates = useMemo(() => {
-        const servers = nodes.data?.items ?? []
+        const servers = (nodes.data?.items ?? []).filter(
+            (node) => node.status === 'active'
+        )
         if (request === undefined) return servers
         return servers.filter((node) => {
             const cpu = freeCpu(node)

@@ -31,38 +31,43 @@
  * Regenerate with `scripts/gen-bff-delegation.py`; do not hand-edit.
  */
 
-import { Controller } from "@nestjs/common";
-import { Implement } from "@orpc/nest";
+import { Controller } from '@nestjs/common'
+import { Implement } from '@orpc/nest'
 
-import { apiKeyContract } from "@deployer/identity-contracts";
-import { procedure } from "@deployer/nest-effect";
+import { apiKeyContract } from '@deployer/identity-contracts'
+import { procedure } from '@deployer/nest-effect'
 
-import { ServiceClients } from "../../../clients/service-clients";
+import { ServiceClients } from '../../../clients/service-clients'
 
 @Controller()
 export class ApiKeyDelegationController {
+    @Implement(apiKeyContract.create)
+    create() {
+        return procedure(apiKeyContract.create).effect(function* ({ input }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('identity', apiKeyContract)
+                .create(input)
+        })
+    }
 
-	@Implement(apiKeyContract.create)
-	create() {
-		return procedure(apiKeyContract.create).effect(function* ({ input }) {
-			const clients = yield* ServiceClients;
-			return yield* clients.effectFor("identity", apiKeyContract).create(input);
-		});
-	}
+    @Implement(apiKeyContract.list)
+    list() {
+        return procedure(apiKeyContract.list).effect(function* ({ input }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('identity', apiKeyContract)
+                .list(input)
+        })
+    }
 
-	@Implement(apiKeyContract.list)
-	list() {
-		return procedure(apiKeyContract.list).effect(function* ({ input }) {
-			const clients = yield* ServiceClients;
-			return yield* clients.effectFor("identity", apiKeyContract).list(input);
-		});
-	}
-
-	@Implement(apiKeyContract.revoke)
-	revoke() {
-		return procedure(apiKeyContract.revoke).effect(function* ({ input }) {
-			const clients = yield* ServiceClients;
-			return yield* clients.effectFor("identity", apiKeyContract).revoke(input);
-		});
-	}
+    @Implement(apiKeyContract.revoke)
+    revoke() {
+        return procedure(apiKeyContract.revoke).effect(function* ({ input }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('identity', apiKeyContract)
+                .revoke(input)
+        })
+    }
 }

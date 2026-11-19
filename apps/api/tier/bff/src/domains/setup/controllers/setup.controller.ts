@@ -6,6 +6,7 @@ import { Pool } from 'pg'
 import { setupContract } from '@deployer/bff-contracts'
 import { accessPublic, inBoundary, procedure } from '@deployer/nest-effect'
 import { NodeConfigRepository } from '@deployer/node-state'
+import { SetupClaimService } from '@deployer/shared/core/modules/setup/setup-claim.service'
 import { liveSnapshot } from '@deployer/shared/core/utils/live-snapshot.utils'
 
 import { publicAccess } from '@/core/modules/auth/orpc/middlewares'
@@ -13,6 +14,7 @@ import { InitializationService } from '@/core/modules/setup/services/initializat
 import { NodeConfigNotFound } from '@/core/modules/setup/setup.errors'
 
 import { PostSetupDestinationService } from '../services/post-setup-destination.service'
+import { SetupPreflightService } from '../services/setup-preflight.service'
 import {
     PostSetupVerificationService,
     type PostSetupVerificationPorts,
@@ -57,6 +59,26 @@ export class SetupController {
             .effect(function* () {
                 const initialization = yield* InitializationService
                 return yield* initialization.getNodeStatus()
+            })
+    }
+
+    /**
+     * The welcome screen's preflight list. It is the FIRST call the wizard makes,
+     * so it is where the installer's claim is checked: nothing else on this surface
+     * is reachable without getting past this screen.
+     */
+    @Implement(setupContract.getPreflight)
+    getPreflight() {
+        return procedure(setupContract.getPreflight)
+            .use(publicAccess())
+            .use(
+                accessPublic('the setup wizard runs before any account exists')
+            )
+            .effect(function* ({ context }) {
+                const claim = yield* SetupClaimService
+                yield* claim.assert(Reflect.get(context, 'request'))
+                const preflight = yield* SetupPreflightService
+                return yield* Effect.promise(() => preflight.run())
             })
     }
 

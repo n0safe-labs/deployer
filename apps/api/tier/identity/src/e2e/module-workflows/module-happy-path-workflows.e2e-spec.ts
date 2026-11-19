@@ -263,7 +263,11 @@ describe('Identity happy-path workflows e2e: the domains this service owns', () 
             analytics.resourceMetrics({ timeRange: '1d', granularity: 'hour' })
         )
         const deployments = await runAnalytics(database, (analytics) =>
-            analytics.deploymentMetrics({ timeRange: '7d', granularity: 'day' })
+            analytics.deploymentMetrics({
+                timeRange: '7d',
+                granularity: 'day',
+                compare: 'none',
+            })
         )
 
         // The bucket count IS the contract: a series that does not cover the window would make

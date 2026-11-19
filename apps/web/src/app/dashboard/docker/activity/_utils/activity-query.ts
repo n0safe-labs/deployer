@@ -62,11 +62,15 @@ export function activityListInput(
     direction: ActivitySortDirection
 ) {
     return {
+        // Flat paging + sorting, exactly as `ComputeInputSchema` builds it: the
+        // builder folds pagination/sorting into the one `query` object.
         query: {
             limit: ACTIVITY_PAGE_SIZE,
             offset: (Math.max(1, page) - 1) * ACTIVITY_PAGE_SIZE,
-            sortBy: ACTIVITY_SORT_KEY as 'occurredAt',
+            // `as const` keeps the key a literal: the contract's sorting enum is
+            // closed, and a widened `string` is not assignable to it.
+            sortBy: ACTIVITY_SORT_KEY,
             sortDirection: direction,
         },
-    }
+    } as const
 }

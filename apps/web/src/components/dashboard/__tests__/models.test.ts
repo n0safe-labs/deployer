@@ -40,7 +40,10 @@ describe('deriveNodeHealth', () => {
         expect(deriveNodeHealth(row({ state: 'down' }), NOW).evidence).toBe(
             'down'
         )
-        const drained = deriveNodeHealth(row({ availability: 'drain' }), NOW)
+        const drained = deriveNodeHealth(
+            row({ availability: 'drain' }),
+            NOW
+        )
         expect(drained.evidence).toBe('unknown')
         expect(drained.scheduling).toBe('drained')
     })

@@ -5,6 +5,7 @@
 // composes this into its public router.
 
 export * from './modules/analytics'
+export * from './modules/api-key'
 export * from './modules/approval'
 export * from './modules/audit'
 export * from './modules/invitation'
@@ -19,6 +20,7 @@ export * from './types'
 import { oc } from '@orpc/contract'
 
 import { analyticsContract } from './modules/analytics'
+import { apiKeyContract } from './modules/api-key'
 import { approvalContract } from './modules/approval'
 import { auditContract } from './modules/audit'
 import { invitationContract } from './modules/invitation'
@@ -41,6 +43,7 @@ import { userContract } from './modules/user'
  */
 export const identityContract = oc.router({
     analytics: analyticsContract,
+    apiKey: apiKeyContract,
     approval: approvalContract,
     audit: auditContract,
     invitation: invitationContract,

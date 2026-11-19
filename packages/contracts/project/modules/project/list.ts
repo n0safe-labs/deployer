@@ -1,4 +1,10 @@
-import { projectSchema } from '@deployer/contracts-entities'
+import z from 'zod/v4'
+
+import { listMetaSchema } from '@deployer/contracts-common/list-query.schema'
+import {
+    projectSchema,
+    projectWithStatsSchema,
+} from '@deployer/contracts-entities'
 import {
     createFilterConfig,
     standard,
@@ -56,6 +62,11 @@ export const projectListConfigSchemas = projectListQuery.buildConfig()
 // Build the list contract
 export const projectListContract = projectOps
     .list(projectListConfigSchemas)
+    // Every row carries its own server-computed `_count` and `latestDeployment`:
+    // the list page must not derive either from a second client-side window.
+    .output(
+        z.object({ data: z.array(projectWithStatsSchema), meta: listMetaSchema })
+    )
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 

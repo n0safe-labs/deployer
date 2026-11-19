@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access -- @playwright/test is an optional dependency; its types are absent until the harness is installed (see README.md) */
 /**
  * Accessibility and 375 px responsiveness (WEB-124, wave-3/09 §5).
  *
@@ -13,8 +12,6 @@
  * Tags: @web @pr. Skipped when no stack is configured.
  */
 import { expect, test } from '@playwright/test'
-
-import type { Page, TestInfo } from '@playwright/test'
 
 import { isStackConfigured } from '../fixtures/stack'
 
@@ -32,6 +29,7 @@ const CORE_SURFACES = [
     '/dashboard/settings/account',
 ] as const
 const MOBILE_VIEWPORT = { width: 375, height: 812 } as const
+
 
 interface AxeViolation {
     id: string
@@ -72,8 +70,6 @@ test.describe('accessibility @web @pr', () => {
     for (const route of CORE_SURFACES) {
         test(`${route} has no serious or critical axe violations`, async ({
             page,
-        }: {
-            page: Page
         }) => {
             const AxeBuilderCtor = await loadAxeBuilder()
             if (AxeBuilderCtor === null) {
@@ -107,8 +103,6 @@ test.describe('accessibility @web @pr', () => {
 
     test('high contrast adds no violation on the command center', async ({
         page,
-    }: {
-        page: Page
     }) => {
         const AxeBuilderCtor = await loadAxeBuilder()
         if (AxeBuilderCtor === null) {
@@ -140,8 +134,6 @@ test.describe('accessibility @web @pr', () => {
      */
     test('the first tab stop paints a 2 px opaque focus ring', async ({
         page,
-    }: {
-        page: Page
     }) => {
         await page.goto('/dashboard')
         await page.keyboard.press('Tab')
@@ -170,8 +162,8 @@ test.describe('responsive @web @pr', () => {
 
     for (const route of CORE_SURFACES) {
         test(`${route} does not overflow 375 px`, async (
-            { page }: { page: Page },
-            testInfo: TestInfo
+            { page },
+            testInfo
         ) => {
             await page.setViewportSize(MOBILE_VIEWPORT)
             await page.goto(route)

@@ -76,11 +76,9 @@ export function Freshness({
 }) {
     const now = useNow(5 * SECOND)
     const tone = freshnessTone(dataUpdatedAt, now, staleAfterMs)
-    // Deliberately NOT a live region: the text changes every 5 s, so a
-    // `role="status"` here re-announces "Updated 5 s ago" on a loop. Staleness
-    // that matters is announced by the stream/reconnect banner instead.
     return (
         <span
+            role="status"
             className={cn(
                 'text-muted-foreground inline-flex items-center gap-1.5 text-xs',
                 className
@@ -120,12 +118,12 @@ export function StreamReconnectBanner({
         <div
             role="status"
             className={cn(
-                'border-warning-border bg-warning-bg text-warning flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md border px-3 py-2 text-xs',
+                'flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md border border-warning-border bg-warning-bg px-3 py-2 text-xs text-warning',
                 className
             )}
         >
             <span
-                className="bg-warning size-2 animate-pulse rounded-full motion-reduce:animate-none"
+                className="size-2 animate-pulse rounded-full bg-warning motion-reduce:animate-none"
                 aria-hidden
             />
             <span className="font-medium">

@@ -13,6 +13,7 @@ import {
     SelectValue,
 } from '@n0safe-labs/ui/components/shadcn/select'
 import { Switch } from '@n0safe-labs/ui/components/shadcn/switch'
+import { Textarea } from '@n0safe-labs/ui/components/shadcn/textarea'
 
 import { FormField } from '@/components/forms/form-field'
 import { useDirtyGuard } from '@/components/forms/use-dirty-guard'
@@ -28,11 +29,80 @@ import {
 import type { NodeRow } from '../../_utils/node-row'
 import type { LocalNodeConfigView, NodeDetail } from '../_models/node-facts'
 
+/**
+ * The two labels the engine owns through their own controls. They are shown
+ * read-only beside those controls and rejected by the free-form editor, so a
+ * text edit cannot fight the role/ingress write.
+ */
+const RESERVED_LABELS = new Set(['deployer.node.role', 'deployer.ingress'])
+
 const PLATFORM_ROLES = ['both', 'control', 'worker'] as const
 type PlatformRole = (typeof PLATFORM_ROLES)[number]
 
 function isPlatformRole(value: string): value is PlatformRole {
     return PLATFORM_ROLES.some((role) => role === value)
+}
+
+function editableLabels(labels: Record<string, string>): Record<string, string> {
+    return Object.fromEntries(
+        Object.entries(labels).filter(([key]) => !RESERVED_LABELS.has(key))
+    )
+}
+
+function formatLabelLines(labels: Record<string, string>): string {
+    return Object.entries(labels)
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([key, value]) => `${key}=${value}`)
+        .join('\n')
+}
+
+/** Parse the editor's `key=value` lines; `null` labels when a line cannot be read. */
+function parseLabelLines(text: string): {
+    labels: Record<string, string> | null
+    error: string | null
+} {
+    const labels: Record<string, string> = {}
+    const lines = text
+        .split('\n')
+        .map((line) => line.trim())
+        .filter((line) => line !== '' && !line.startsWith('#'))
+
+    for (const line of lines) {
+        const at = line.indexOf('=')
+        const key = at > 0 ? line.slice(0, at).trim() : ''
+        const value = at > 0 ? line.slice(at + 1).trim() : ''
+        if (key === '' || value === '') {
+            return { labels: null, error: `"${line}" is not key=value` }
+        }
+        if (RESERVED_LABELS.has(key)) {
+            return {
+                labels: null,
+                error: `"${key}" is set by the role and ingress controls in this section`,
+            }
+        }
+        labels[key] = value
+    }
+
+    return { labels, error: null }
+}
+
+/**
+ * A PATCH, not a replacement: changed/added keys carry their value, removed keys
+ * carry `null`, untouched keys are absent. Sending the whole map would erase the
+ * labels the engine owns on every edit.
+ */
+function labelPatch(
+    current: Record<string, string>,
+    next: Record<string, string>
+): Record<string, string | null> {
+    const patch: Record<string, string | null> = {}
+    for (const [key, value] of Object.entries(next)) {
+        if (current[key] !== value) patch[key] = value
+    }
+    for (const key of Object.keys(current)) {
+        if (!(key in next)) patch[key] = null
+    }
+    return patch
 }
 
 function Fact({ label, value }: { label: string; value: string }) {
@@ -67,12 +137,14 @@ export function NodeSettingsTab({
     isLocal: boolean
     canOperate: boolean
 }) {
+    const current = useMemo(() => editableLabels(node.labels), [node.labels])
     const initial = useMemo(
         () => ({
+            text: formatLabelLines(current),
             role: node.platformRole,
             ingress: node.isIngress,
         }),
-        [node.platformRole, node.isIngress]
+        [current, node.platformRole, node.isIngress]
     )
     const [draft, setDraft] = useState(initial)
     const [pendingAction, setPendingAction] = useState<PendingNodeAction | null>(
@@ -94,21 +166,31 @@ export function NodeSettingsTab({
     // refetch, so the dirty count falls back to zero by itself. A concurrent
     // engine rewrite stays visible as an unsaved change instead of silently
     // overwriting what the operator typed.
+    const parsed = useMemo(() => parseLabelLines(draft.text), [draft.text])
+    const patch = useMemo(
+        () => (parsed.labels === null ? {} : labelPatch(current, parsed.labels)),
+        [current, parsed.labels]
+    )
+    const labelChanges = Object.keys(patch).length
     const changed =
-        draft.role !== initial.role || draft.ingress !== initial.ingress
+        labelChanges > 0 ||
+        draft.role !== initial.role ||
+        draft.ingress !== initial.ingress
     const editable = canOperate && node.swarmNodeId !== null
 
     const save = () => {
-        if (node.swarmNodeId === null || !changed) {
+        if (node.swarmNodeId === null || parsed.labels === null || !changed) {
             return
         }
         update.mutate(
             {
                 params: { nodeId: node.swarmNodeId },
-                // Idempotent PATCH: the scalars are cheap to resend.
+                // Idempotent PATCH: the scalars are cheap to resend, and
+                // `labels: {}` means "change nothing" by contract.
                 body: {
                     platformRole: draft.role,
                     ingress: draft.ingress,
+                    labels: patch,
                 },
             },
             {
@@ -212,12 +294,36 @@ export function NodeSettingsTab({
                             </FormField>
                         </div>
 
+                        <FormField
+                            label="Scheduling labels"
+                            hint="Placement constraints, one key=value per line (zone=eu, gpu=true). Removing a line removes the label."
+                            error={parsed.error}
+                            disabled={!editable}
+                        >
+                            <Textarea
+                                className="font-mono text-xs"
+                                rows={4}
+                                value={draft.text}
+                                disabled={!editable || update.isPending}
+                                placeholder={'zone=eu\ngpu=true'}
+                                onChange={(event) => {
+                                    setDraft((currentDraft) => ({
+                                        ...currentDraft,
+                                        text: event.target.value,
+                                    }))
+                                }}
+                            />
+                        </FormField>
+
                         <div className="flex flex-wrap items-center gap-3">
                             <Button
                                 type="submit"
                                 size="sm"
                                 disabled={
-                                    !editable || !changed || update.isPending
+                                    !editable ||
+                                    parsed.error !== null ||
+                                    !changed ||
+                                    update.isPending
                                 }
                             >
                                 {update.isPending ? 'Saving…' : 'Save settings'}

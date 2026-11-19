@@ -1045,11 +1045,12 @@ function FallbackResults({
                 query: {
                     limit: 8,
                     offset: 0,
-                    filter: {
-                        name: { operator: 'ilike' as const, value: term },
-                    },
                     sortBy: 'name',
                     sortDirection: 'asc',
+                    // The list filters by column, not by a free-text `q`.
+                    filter: {
+                        name: { operator: 'ilike', value: `%${term}%` },
+                    },
                 },
             },
         }),
@@ -1061,11 +1062,11 @@ function FallbackResults({
                 query: {
                     limit: 8,
                     offset: 0,
-                    filter: {
-                        name: { operator: 'ilike' as const, value: term },
-                    },
                     sortBy: 'name',
                     sortDirection: 'asc',
+                    filter: {
+                        name: { operator: 'ilike', value: `%${term}%` },
+                    },
                 },
             },
         }),
@@ -1077,7 +1078,9 @@ function FallbackResults({
                 query: {
                     limit: 8,
                     offset: 0,
-                    q: term,
+                    // A run has no name to search: the eight newest are read and
+                    // matched on this side against the id, status and environment
+                    // the row already carries.
                     sortBy: 'createdAt',
                     sortDirection: 'desc',
                 },
@@ -1086,9 +1089,9 @@ function FallbackResults({
         enabled: enabled('deployment:read'),
     })
     const nodes = useQuery({
-        ...fleetEndpoints.listServers.queryOptions({
-            input: { q: term, limit: 8, offset: 0 },
-        }),
+        // The fleet contract takes no filter: the palette matches on this side
+        // and keeps the same eight-row ceiling the other lists get server-side.
+        ...fleetEndpoints.listServers.queryOptions({ input: {} }),
         enabled: enabled('node:read'),
     })
 
@@ -1133,42 +1136,58 @@ function FallbackResults({
                 ]
             }
         )
-        const deploymentEntities: PaletteEntity[] = pageRows(
-            deploymentPage
-        ).flatMap((row) => {
-            const id = readText(row, 'id')
-            if (id === null) return []
-            const status = readText(row, 'status')
-            const environment = readText(row, 'environment')
-            return [
-                {
-                    id,
-                    kind: 'deployment' as const,
-                    label: `Run ${id.slice(0, 8)}`,
-                    hint: [status, environment].filter(Boolean).join(' · '),
-                    href: AuthDashboardDeploymentsDeploymentId({
-                        deploymentId: id,
-                    }),
-                },
-            ]
-        })
-        const nodeEntities: PaletteEntity[] = pageRows(
-            nodePage,
-            'items'
-        ).flatMap((row) => {
-            const id = readText(row, 'nodeId')
-            if (id === null) return []
-            const status = readText(row, 'status')
-            return [
-                {
-                    id,
-                    kind: 'node' as const,
-                    label: readText(row, 'displayName') ?? id,
-                    hint: status ?? undefined,
-                    href: AuthDashboardNodesNodeId({ nodeId: id }),
-                },
-            ]
-        })
+        const deploymentEntities: PaletteEntity[] = pageRows(deploymentPage)
+            .filter((row) => {
+                const id = readText(row, 'id') ?? ''
+                const status = readText(row, 'status') ?? ''
+                const environment = readText(row, 'environment') ?? ''
+                return (
+                    matches(id, term) ||
+                    matches(status, term) ||
+                    matches(environment, term)
+                )
+            })
+            .slice(0, 8)
+            .flatMap((row) => {
+                const id = readText(row, 'id')
+                if (id === null) return []
+                const status = readText(row, 'status')
+                const environment = readText(row, 'environment')
+                return [
+                    {
+                        id,
+                        kind: 'deployment' as const,
+                        label: `Run ${id.slice(0, 8)}`,
+                        hint: [status, environment]
+                            .filter(Boolean)
+                            .join(' · '),
+                        href: AuthDashboardDeploymentsDeploymentId({
+                            deploymentId: id,
+                        }),
+                    },
+                ]
+            })
+        const nodeEntities: PaletteEntity[] = pageRows(nodePage, 'items')
+            .filter(
+                (row) =>
+                    matches(readText(row, 'displayName') ?? '', term) ||
+                    matches(readText(row, 'nodeId') ?? '', term)
+            )
+            .slice(0, 8)
+            .flatMap((row) => {
+                const id = readText(row, 'nodeId')
+                if (id === null) return []
+                const status = readText(row, 'status')
+                return [
+                    {
+                        id,
+                        kind: 'node' as const,
+                        label: readText(row, 'displayName') ?? id,
+                        hint: status ?? undefined,
+                        href: AuthDashboardNodesNodeId({ nodeId: id }),
+                    },
+                ]
+            })
         return [
             ...projectEntities,
             ...serviceEntities,

@@ -7,9 +7,13 @@ import {
     applicationMetricsSchema,
     databaseMetricsSchema,
     deploymentAnalyticsSchema,
+    deploymentBreakdownEntrySchema,
+    deploymentWindowTotalsSchema,
     analyticsServiceHealthSchema,
     getMetricsInputSchema,
+    getDeploymentMetricsInputSchema,
     analyticsDataSourceSchema,
+    deploymentRunMarkerSchema,
 } from './schemas'
 
 export const analyticsResourceMetricsOutputSchema = z.object({
@@ -38,6 +42,23 @@ export const analyticsDeploymentMetricsOutputSchema = z.object({
     timeRange: z.string(),
     granularity: z.string(),
     dataSource: analyticsDataSourceSchema.default('unavailable'),
+    /**
+     * Totals for the preceding equal-length window, present only when the input
+     * asked for `compare: 'previous'` AND the producer can read that window.
+     * Absent means "no prior data" — a caller must not infer `0` from it.
+     */
+    previous: deploymentWindowTotalsSchema.optional(),
+    /**
+     * Per-service/per-project series, present only when the input set `groupBy`.
+     * The caller folds the tail into "Other"; the producer returns every key.
+     */
+    breakdown: z.array(deploymentBreakdownEntrySchema).optional(),
+    /**
+     * Every run inside the requested window, newest last. The marker lane and
+     * its keyboard table are built from this, so they can never cover a
+     * different window from the bars above them.
+     */
+    runs: z.array(deploymentRunMarkerSchema).optional(),
 })
 
 const analyticsServiceHealthQuerySchema = z
@@ -134,7 +155,9 @@ export const analyticsGetDeploymentMetricsContract =
     analyticsDeploymentMetricsOps
         .list()
         .path('/metrics/deployments')
-        .input((input) => input.query(getMetricsInputSchema.optional()))
+        .input((input) =>
+            input.query(getDeploymentMetricsInputSchema.optional())
+        )
         .output(analyticsDeploymentMetricsOutputSchema)
         .errors((e) => [...standardDomainErrorContracts(e)])
         .build()
@@ -177,7 +200,9 @@ export const analyticsStreamDeploymentMetricsContract =
     analyticsDeploymentMetricsOps
         .list()
         .path('/metrics/deployments/stream')
-        .input((input) => input.query(getMetricsInputSchema.optional()))
+        .input((input) =>
+            input.query(getDeploymentMetricsInputSchema.optional())
+        )
         .output((output) =>
             output.observable(analyticsDeploymentMetricsOutputSchema)
         )

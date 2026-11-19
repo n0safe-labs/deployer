@@ -27,6 +27,13 @@ export const projectUpdateEnvironmentContract = projectEnvironmentOps
                         rules: environmentRulesSchema.optional(),
                         trigger: environmentTriggerSchema.nullable().optional(),
                         description: z.string().optional(),
+                        /** Pause/resume: false stops new deploys here. */
+                        isActive: z.boolean().optional(),
+                        /**
+                         * The environment's own approval gate, honoured at
+                         * deploy time whatever the environment is called.
+                         */
+                        requireApproval: z.boolean().optional(),
                         domainConfig:
                             b.entitySchema.shape.domainConfig.optional(),
                         deploymentConfig:

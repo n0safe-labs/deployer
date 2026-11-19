@@ -38,8 +38,10 @@ import {
 import { healthContract } from '@deployer/health-contracts'
 import {
     analyticsContract,
+    apiKeyContract,
     approvalContract,
     auditContract,
+    invitationContract,
     pushContract,
     roleContract,
     stepUpContract,
@@ -53,11 +55,7 @@ import {
     serviceContract,
     servicePreviewTopologyContract,
 } from '@deployer/project-contracts'
-import {
-    databaseContract,
-    deploymentContract,
-    dockerContract,
-} from '@deployer/runtime-contracts'
+import { databaseContract, deploymentContract, dockerContract } from '@deployer/runtime-contracts'
 
 /**
  * The SERVICE namespaces the API surface carries, in one place.
@@ -87,6 +85,8 @@ export function serviceSurface() {
     return {
         // identity
         user: userContract,
+        apiKey: apiKeyContract,
+        invitation: invitationContract,
         push: pushContract,
         analytics: analyticsContract,
         approval: approvalContract,

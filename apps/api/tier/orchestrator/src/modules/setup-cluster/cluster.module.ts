@@ -10,6 +10,7 @@ import { nodeDoorFromEnv } from '@deployer/mesh-client'
 import { createModuleContext, EffectHost } from '@deployer/nest-effect'
 import { EnvModule, EnvService } from '@deployer/shared/config/env/env.module'
 import { CoreDockerModule } from '@deployer/shared/core/modules/docker/docker.module'
+import { LocalNodeConfig } from '@deployer/shared/core/modules/node-state/local-node-config.service'
 import { NodeStateModule } from '@deployer/shared/core/modules/node-state/node-state.module'
 import {
     DEFAULT_SWARM_QUORUM_MAX,
@@ -31,6 +32,7 @@ import { SetupProgressModule } from '@/modules/setup-progress/progress.module'
 import { OrchestrationStreamService } from '@/modules/setup-progress/services/orchestration-stream.service'
 
 import { ClusterOrchestratorService } from './services/cluster-orchestrator.service'
+import { SetupPreflightService } from './services/setup-preflight.service'
 import { NodeAgentLauncherService } from './services/node-agent-launcher.service'
 import { SwarmBootstrapService } from './services/swarm-bootstrap.service'
 
@@ -186,6 +188,13 @@ export class SetupClusterModule extends createModuleContext({
                 OrchestrationStreamService,
             ],
         },
+        {
+            provide: SetupPreflightService,
+            useFactory: (
+                ...deps: ConstructorParameters<typeof SetupPreflightService.live>
+            ) => new SetupPreflightService.live(...deps),
+            inject: [DockerEngine, LocalNodeConfig, EnvService],
+        },
     ],
     // `ClusterOrchestratorService` is exported because the handover REACTS to the
     // cluster result: it subscribes to `stream$` rather than polling a phase,
@@ -195,5 +204,8 @@ export class SetupClusterModule extends createModuleContext({
         SwarmBootstrapService,
         ClusterOrchestratorService,
         NodeAgentLauncherService,
+        // The wizard's welcome screen asks this node what it provides BEFORE any
+        // cluster exists; the probes live here because the Docker engine does.
+        SetupPreflightService,
     ],
 }) {}

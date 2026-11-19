@@ -84,7 +84,11 @@ describe('WizardController — post-setup refusal (SEC-012 / SETUP-036)', () => 
             mocks.state as never,
             {} as never,
             {} as never,
-            {} as never
+            {} as never,
+            {} as never,
+            // No `AUTH_SECRET` in the spec: claim enforcement is OFF, which is
+            // the dev branch; the claim itself is covered in `setup-claim.spec`.
+            { get: () => undefined } as never
         )
     })
 
@@ -94,7 +98,10 @@ describe('WizardController — post-setup refusal (SEC-012 / SETUP-036)', () => 
         controller.triggerInitialize()
 
         await expect(
-            lastHandler()({ input: { strategy: 'local' } })
+            lastHandler()({
+                context: { request: {} },
+                input: { strategy: 'local' },
+            })
         ).rejects.toMatchObject({ code: 'CONFLICT' })
         expect(mocks.gate.open).not.toHaveBeenCalled()
         expect(mocks.upstream.forward).not.toHaveBeenCalled()
@@ -106,7 +113,10 @@ describe('WizardController — post-setup refusal (SEC-012 / SETUP-036)', () => 
         controller.triggerInitialize()
 
         await expect(
-            lastHandler()({ input: completeLocalTrigger })
+            lastHandler()({
+                context: { request: {} },
+                input: completeLocalTrigger,
+            })
         ).resolves.toMatchObject({
             status: 201,
             body: { accepted: true, delivered: true },
@@ -121,6 +131,7 @@ describe('WizardController — post-setup refusal (SEC-012 / SETUP-036)', () => 
         // `node_config` or starting a swarm: the gate has no undo.
         await expect(
             lastHandler()({
+                context: { request: {} },
                 input: { strategy: 'local', serverUrl: 'http://setup.test' },
             })
         ).rejects.toMatchObject({ code: 'BAD_REQUEST' })
@@ -128,6 +139,7 @@ describe('WizardController — post-setup refusal (SEC-012 / SETUP-036)', () => 
 
         await expect(
             lastHandler()({
+                context: { request: {} },
                 input: { ...completeLocalTrigger, serverUrl: undefined },
             })
         ).rejects.toMatchObject({ code: 'BAD_REQUEST' })
@@ -145,6 +157,7 @@ describe('WizardController — post-setup refusal (SEC-012 / SETUP-036)', () => 
 
         await expect(
             lastHandler()({
+                context: { request: {} },
                 input: {
                     databaseUrl: 'postgresql://u:p@169.254.169.254:5432/db',
                 },
@@ -164,7 +177,8 @@ describe('WizardController — post-setup refusal (SEC-012 / SETUP-036)', () => 
         controller.dismissPostSetupHint()
 
         await expect(
-            lastHandler()({ input: { hintId: 'scanning' } })
+            lastHandler()({
+                context: { request: {} }, input: { hintId: 'scanning' } })
         ).rejects.toMatchObject({ code: 'BAD_GATEWAY' })
         expect(mocks.upstream.forward).toHaveBeenCalledWith(
             '/setup/post-setup/hints/dismiss',

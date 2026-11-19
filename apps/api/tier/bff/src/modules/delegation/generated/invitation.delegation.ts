@@ -31,46 +31,59 @@
  * Regenerate with `scripts/gen-bff-delegation.py`; do not hand-edit.
  */
 
-import { Controller } from "@nestjs/common";
-import { Implement } from "@orpc/nest";
+import { Controller } from '@nestjs/common'
+import { Implement } from '@orpc/nest'
 
-import { invitationContract } from "@deployer/identity-contracts";
-import { procedure } from "@deployer/nest-effect";
+import { invitationContract } from '@deployer/identity-contracts'
+import { procedure } from '@deployer/nest-effect'
 
-import { ServiceClients } from "../../../clients/service-clients";
+import { ServiceClients } from '../../../clients/service-clients'
 
 @Controller()
 export class InvitationDelegationController {
+    @Implement(invitationContract.create)
+    create() {
+        return procedure(invitationContract.create).effect(function* ({
+            input,
+        }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('identity', invitationContract)
+                .create(input)
+        })
+    }
 
-	@Implement(invitationContract.create)
-	create() {
-		return procedure(invitationContract.create).effect(function* ({ input }) {
-			const clients = yield* ServiceClients;
-			return yield* clients.effectFor("identity", invitationContract).create(input);
-		});
-	}
+    @Implement(invitationContract.list)
+    list() {
+        return procedure(invitationContract.list).effect(function* ({ input }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('identity', invitationContract)
+                .list(input)
+        })
+    }
 
-	@Implement(invitationContract.list)
-	list() {
-		return procedure(invitationContract.list).effect(function* ({ input }) {
-			const clients = yield* ServiceClients;
-			return yield* clients.effectFor("identity", invitationContract).list(input);
-		});
-	}
+    @Implement(invitationContract.revoke)
+    revoke() {
+        return procedure(invitationContract.revoke).effect(function* ({
+            input,
+        }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('identity', invitationContract)
+                .revoke(input)
+        })
+    }
 
-	@Implement(invitationContract.revoke)
-	revoke() {
-		return procedure(invitationContract.revoke).effect(function* ({ input }) {
-			const clients = yield* ServiceClients;
-			return yield* clients.effectFor("identity", invitationContract).revoke(input);
-		});
-	}
-
-	@Implement(invitationContract.accept)
-	accept() {
-		return procedure(invitationContract.accept).effect(function* ({ input }) {
-			const clients = yield* ServiceClients;
-			return yield* clients.effectFor("identity", invitationContract).accept(input);
-		});
-	}
+    @Implement(invitationContract.accept)
+    accept() {
+        return procedure(invitationContract.accept).effect(function* ({
+            input,
+        }) {
+            const clients = yield* ServiceClients
+            return yield* clients
+                .effectFor('identity', invitationContract)
+                .accept(input)
+        })
+    }
 }

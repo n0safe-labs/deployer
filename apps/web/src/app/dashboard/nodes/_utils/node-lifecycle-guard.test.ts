@@ -20,33 +20,32 @@ const node = (
     ...over,
 })
 
-const threeManagers = [node('a'), node('b'), node('c', { swarmRole: 'worker' })]
+const threeManagers = [
+    node('a'),
+    node('b'),
+    node('c', { swarmRole: 'worker' }),
+]
 
 describe('managerImpact', () => {
     it('counts managers before and after each action', () => {
-        expect(
-            managerImpact('promote', threeManagers[2]!, threeManagers)
-        ).toMatchObject({ before: 2, after: 3 })
-        expect(
-            managerImpact('demote', threeManagers[0]!, threeManagers)
-        ).toMatchObject({ before: 2, after: 1 })
-        expect(
-            managerImpact('remove', threeManagers[0]!, threeManagers)
-        ).toMatchObject({ before: 2, after: 1 })
-        expect(
-            managerImpact('drain', threeManagers[0]!, threeManagers)
-        ).toMatchObject({ before: 2, after: 2 })
+        expect(managerImpact('promote', threeManagers[2]!, threeManagers)).toMatchObject(
+            { before: 2, after: 3 }
+        )
+        expect(managerImpact('demote', threeManagers[0]!, threeManagers)).toMatchObject(
+            { before: 2, after: 1 }
+        )
+        expect(managerImpact('remove', threeManagers[0]!, threeManagers)).toMatchObject(
+            { before: 2, after: 1 }
+        )
+        expect(managerImpact('drain', threeManagers[0]!, threeManagers)).toMatchObject(
+            { before: 2, after: 2 }
+        )
     })
 })
 
 describe('lifecycleConfirmation', () => {
     it('states the manager count and task movement for drain', () => {
-        const c = lifecycleConfirmation(
-            'drain',
-            threeManagers[0]!,
-            threeManagers,
-            7
-        )
+        const c = lifecycleConfirmation('drain', threeManagers[0]!, threeManagers, 7)
         expect(c.consequence).toContain('Managers 2 → 2')
         expect(c.consequence).toContain('7 running tasks will move')
         expect(c.blocked).toBe(false)

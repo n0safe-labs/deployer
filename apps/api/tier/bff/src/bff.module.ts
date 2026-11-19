@@ -4,7 +4,11 @@ import {
     EffectHostModule,
     EffectRuntimeModule,
 } from '@deployer/nest-effect'
+import { installScopeCapabilitySource } from '@deployer/shared/core/authz/access-policy'
+import { ProjectScopeCapabilitySource } from '@deployer/shared/core/authz/project-scope-capability.source'
 import { RoleCatalogueModule } from '@deployer/shared/core/authz/role-catalogue.module'
+import type { GlobalDatabase } from '@deployer/shared/core/modules/database/global/global-database.service'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 import { ControlPlaneLeaderService } from '@deployer/shared/core/modules/database/services/control-plane-leader.service'
 import { AppLifecycleModule } from '@deployer/shared/core/modules/lifecycle/lifecycle.module'
 import { SupervisorsModule } from '@deployer/shared/core/modules/supervision/index'
@@ -214,5 +218,20 @@ export class BffModule extends createModuleContext({
         // `BootstrapModule` is `@Global()`, so importing it here makes the
         // orchestrator reachable without further wiring.
         BootstrapModule,
+    ],
+    providers: [
+        // The BFF composes the service contracts, so its gate evaluates the SAME project-scoped declarations the
+        // project service does. Without a project capability source an `enforce` flip would refuse every project
+        // member here before the request reaches the owner that enforces it. Read from the same tables, installed
+        // into the same process policy.
+        {
+            provide: ProjectScopeCapabilitySource,
+            useFactory: (database: { readonly db: GlobalDatabase }) => {
+                const source = new ProjectScopeCapabilitySource.live(database)
+                installScopeCapabilitySource(source)
+                return source
+            },
+            inject: [DatabasePort],
+        },
     ],
 }) {}

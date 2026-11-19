@@ -27,15 +27,6 @@ export const bffEndpoints = {
     /** The projects list, each already rolled up (service count, health ratio, last deploy). */
     listProjectOverviews: orpc.bff.listProjectOverviews,
 
-    /** The services list with server-side search, project scope and activity toggle. */
-    listServices: orpc.bff.listServices,
-
-    /** The deployment runs with server-side status/environment/project filters. */
-    listDeployments: orpc.bff.listDeployments,
-
-    /** The users list with server-side search, role and account status. */
-    listUsers: orpc.bff.listUsers,
-
     /** One project's screen: the project, its services and its environments in one answer. */
     projectDetail: orpc.bff.projectDetail,
 

@@ -42,6 +42,10 @@ export class UserController {
                     data: page.data,
                     meta: {
                         total: page.total,
+                        // The table prints the page pair, so the contract states
+                        // it instead of leaving each caller to divide `offset`.
+                        page: Math.floor(offset / limit) + 1,
+                        pageSize: limit,
                         limit,
                         offset,
                         hasMore: offset + page.data.length < page.total,

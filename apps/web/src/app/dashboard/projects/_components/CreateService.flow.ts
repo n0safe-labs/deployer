@@ -138,6 +138,8 @@ export function useCreateServiceFlow(projectId: string) {
 
             const request = planFirstDeployment({
                 serviceId,
+                providerId: created.providerId,
+                providerConfig: created.providerConfig,
             })
             if (!request) {
                 const copy = deployNotStartedCopy(serviceName)

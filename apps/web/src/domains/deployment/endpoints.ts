@@ -18,7 +18,6 @@ export const deploymentEndpoints = {
 
     // Logs and history
     getLogs: orpc.deployment.getLogs,
-    downloadLogs: orpc.deployment.downloadLogs,
     getRollbackHistory: orpc.deployment.getRollbackHistory,
 
     // Previews (preview_environments read model)

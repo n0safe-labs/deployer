@@ -256,7 +256,7 @@ export function ServiceDependencyGraphPanel({
     dependencyRoutes?: ServiceGraphDependencyRoute[]
     serviceEnvironments?: Record<string, string[]>
     environmentOrder?: string[]
-    selectedEnvironment?: string
+    selectedEnvironment?: 'all' | string
     /** Called when a service node is clicked (drill-down). */
     onServiceClick?: (serviceId: string) => void
     title?: string
@@ -294,27 +294,29 @@ export function ServiceDependencyGraphPanel({
         ? false
         : dependencyQueries.some((query) => query.error)
 
-    // Computed (not memoised) from the queries: `useQueries` returns a new array
-    // every render, so it cannot be a `useMemo` dependency.
-    const dependencies: DependencyRecord[] = providedDependencies
-        ? providedDependencies.map((dependency) => ({
-              id: dependency.id,
-              serviceId: dependency.serviceId,
-              dependsOnServiceId: dependency.dependsOnServiceId,
-              isRequired: dependency.isRequired ?? true,
-              enabledIn: dependency.enabledIn
-                  ? [...dependency.enabledIn]
-                  : undefined,
-          }))
-        : dependencyQueries.flatMap((query) => {
-              if (!query.data) return []
-              return query.data.dependencies.map((dependency) => ({
-                  id: dependency.id,
-                  serviceId: dependency.serviceId,
-                  dependsOnServiceId: dependency.dependsOnServiceId,
-                  isRequired: dependency.isRequired,
-              }))
-          })
+    const dependencies: DependencyRecord[] = useMemo(() => {
+        if (providedDependencies) {
+            return providedDependencies.map((dependency) => ({
+                id: dependency.id,
+                serviceId: dependency.serviceId,
+                dependsOnServiceId: dependency.dependsOnServiceId,
+                isRequired: dependency.isRequired ?? true,
+                enabledIn: dependency.enabledIn
+                    ? [...dependency.enabledIn]
+                    : undefined,
+            }))
+        }
+
+        return dependencyQueries.flatMap((query) => {
+            if (!query.data) return []
+            return query.data.dependencies.map((dependency) => ({
+                id: dependency.id,
+                serviceId: dependency.serviceId,
+                dependsOnServiceId: dependency.dependsOnServiceId,
+                isRequired: dependency.isRequired,
+            }))
+        })
+    }, [dependencyQueries, providedDependencies])
 
     // Stable navigation callback so node renders don't thrash.
     const navigate = useCallback(
@@ -352,7 +354,7 @@ export function ServiceDependencyGraphPanel({
     const handleNodeClick: NodeMouseHandler = useCallback(
         (_event, node) => {
             const data = node.data as unknown as ServiceNodeData | undefined
-            if (data?.service.id) {
+            if (data?.service?.id) {
                 navigate(data.service.id)
             }
         },
@@ -428,7 +430,10 @@ export function ServiceDependencyGraphPanel({
             </div>
 
             {!hasServiceNodes ? (
-                <p role="status" className="text-muted-foreground mb-3 text-xs">
+                <p
+                    role="status"
+                    className="text-muted-foreground mb-3 text-xs"
+                >
                     No service is linked to an environment yet, so no service
                     node can be placed in a lane. Link services to environments
                     under the project’s environments settings.

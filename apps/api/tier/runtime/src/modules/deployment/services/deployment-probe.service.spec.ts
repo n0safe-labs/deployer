@@ -29,6 +29,7 @@ const row = (overrides: Partial<Row> = {}): Row => ({
     deployCompletedAt: '2026-11-17T10:02:00.000Z',
     containerName: null,
     containerImage: null,
+    imageDigest: null,
     domainUrl: null,
     healthCheckUrl: 'https://app.example.test/health',
     errorMessage: null,

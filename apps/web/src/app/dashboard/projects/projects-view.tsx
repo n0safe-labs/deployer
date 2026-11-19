@@ -28,6 +28,7 @@ import {
     useDeleteProject,
     useProjectListSuspense,
     useProjectStreamInvalidation,
+    useTransferProjectOwnership,
     useUpdateProject,
 } from '@/domains/project/hooks'
 import { useCan } from '@/lib/access/permissions'
@@ -42,6 +43,7 @@ import {
 import {
     DeleteProjectDialog,
     ProjectFormSheet,
+    TransferProjectDialog,
     type ProjectFormValues,
 } from './_components/list/project-dialogs'
 import { errorReason } from './_components/workload/WorkloadStates'
@@ -58,6 +60,7 @@ type DialogState =
     | { kind: 'create' }
     | { kind: 'edit'; id: string }
     | { kind: 'delete'; id: string }
+    | { kind: 'transfer'; id: string }
 
 const HEADER = {
     eyebrow: 'Workloads',
@@ -75,11 +78,13 @@ function ProjectActions({
     project,
     isOwner,
     onRename,
+    onTransfer,
     onDelete,
 }: {
     project: ProjectRow
     isOwner: boolean
     onRename: () => void
+    onTransfer: () => void
     onDelete: () => void
 }) {
     return (
@@ -121,6 +126,9 @@ function ProjectActions({
                         <DropdownMenuItem onSelect={onRename}>
                             Rename
                         </DropdownMenuItem>
+                        <DropdownMenuItem onSelect={onTransfer}>
+                            Transfer ownership
+                        </DropdownMenuItem>
                         <DropdownMenuItem
                             variant="destructive"
                             onSelect={onDelete}
@@ -150,6 +158,7 @@ export function DashboardProjectsView() {
     const createProject = useCreateProject()
     const updateProject = useUpdateProject()
     const deleteProject = useDeleteProject()
+    const transferProject = useTransferProjectOwnership()
     const { data: session } = useSession()
     useProjectStreamInvalidation(session?.user.id ?? null)
     const canCreateProject = useCan('project:create')
@@ -168,6 +177,10 @@ export function DashboardProjectsView() {
             : null
     const deleting =
         dialog.kind === 'delete'
+            ? (projects.find((p) => p.id === dialog.id) ?? null)
+            : null
+    const transferring =
+        dialog.kind === 'transfer'
             ? (projects.find((p) => p.id === dialog.id) ?? null)
             : null
 
@@ -215,6 +228,15 @@ export function DashboardProjectsView() {
         closeDialog()
     }
 
+    const handleTransfer = async (userId: string) => {
+        if (!transferring) return
+        await transferProject.mutateAsync({
+            params: { id: transferring.id },
+            body: { userId },
+        })
+        toast.success(`“${transferring.name}” transferred`)
+        closeDialog()
+    }
 
     const columns: readonly DataTableColumn<ProjectRow>[] = [
         {
@@ -388,6 +410,12 @@ export function DashboardProjectsView() {
                                 onRename={() => {
                                     openDialog({ kind: 'edit', id: project.id })
                                 }}
+                                onTransfer={() => {
+                                    openDialog({
+                                        kind: 'transfer',
+                                        id: project.id,
+                                    })
+                                }}
                                 onDelete={() => {
                                     openDialog({ kind: 'delete', id: project.id })
                                 }}
@@ -426,6 +454,15 @@ export function DashboardProjectsView() {
                     counts={deleting._count}
                     pending={deleteProject.isPending}
                     onConfirm={handleDelete}
+                    onClose={closeDialog}
+                />
+            ) : null}
+            {transferring ? (
+                <TransferProjectDialog
+                    projectId={transferring.id}
+                    projectName={transferring.name}
+                    pending={transferProject.isPending}
+                    onConfirm={handleTransfer}
                     onClose={closeDialog}
                 />
             ) : null}

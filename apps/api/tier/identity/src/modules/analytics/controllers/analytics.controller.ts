@@ -18,7 +18,7 @@ import { AnalyticsFieldRequired } from '../domain/analytics.errors'
 import {
     AnalyticsService,
     type AnalyticsServicePorts,
-    type MetricsQuery,
+    type DeploymentMetricsQuery,
 } from '../services/analytics.service'
 
 /**
@@ -722,21 +722,34 @@ function readQuery(source: unknown): Record<string, unknown> {
         : {}
 }
 
-/** The metrics query, with defaults for every optional field. */
-function readMetricsQuery(source: unknown): MetricsQuery {
+/**
+ * The metrics query, with defaults for every optional field.
+ *
+ * ── WHY IT ALSO READS `compare` AND `groupBy` ───────────────────────────────
+ * Both are declared on `getDeploymentMetricsInputSchema` and advertised by the
+ * output, so dropping them here made the contract a promise neither end could
+ * keep: the compare selector could only say "not available yet" and a breakdown
+ * could never be returned. Reading them here is what lets the service answer;
+ * the three metrics procedures ignore the extra keys.
+ */
+function readMetricsQuery(source: unknown): DeploymentMetricsQuery {
     const query = readQuery(source)
     return {
         timeRange: (typeof query.timeRange === 'string'
             ? query.timeRange
-            : '1d') as MetricsQuery['timeRange'],
+            : '1d') as DeploymentMetricsQuery['timeRange'],
         granularity: (typeof query.granularity === 'string'
             ? query.granularity
-            : 'hour') as MetricsQuery['granularity'],
+            : 'hour') as DeploymentMetricsQuery['granularity'],
         ...(Array.isArray(query.metrics)
             ? { metrics: query.metrics as string[] }
             : {}),
         ...(Array.isArray(query.services)
             ? { services: query.services as string[] }
+            : {}),
+        compare: query.compare === 'previous' ? 'previous' : 'none',
+        ...(query.groupBy === 'service' || query.groupBy === 'project'
+            ? { groupBy: query.groupBy }
             : {}),
     }
 }

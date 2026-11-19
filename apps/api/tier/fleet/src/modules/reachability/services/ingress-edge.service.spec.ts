@@ -481,6 +481,62 @@ describe('IngressEdgeService', () => {
             expect(getLanes().public).toBeNull()
         })
 
+        it('pauses without calling the provider, so the tunnel and connector stay', async () => {
+            const { service, tunnel, order, dns, getLanes } = setup({
+                ...defaultIngressLanes(),
+                public: { ...tunnelInput, acknowledgedInboundPorts: false },
+            })
+            await run(service.update({ public: { action: 'pause' } }))
+            expect(order).toEqual([`setLanes:${TEST_TUNNEL_ID}`])
+            expect(tunnel.teardown).not.toHaveBeenCalled()
+            expect(getLanes().public).toMatchObject({
+                enabled: false,
+                provider: TEST_TUNNEL_ID,
+                domain: 'apps.example.com',
+            })
+            // Its names go away: a record pointing at a tunnel with no route is a false green.
+            expect(dns.removeRecords).toHaveBeenCalledWith(
+                '*.apps.example.com',
+                'acc-1'
+            )
+            expect(dns.reconcile).toHaveBeenCalledWith([])
+        })
+
+        it('resumes the configured lane and re-converges its records', async () => {
+            const { service, tunnel, order, dns, getLanes } = setup({
+                ...defaultIngressLanes(),
+                public: {
+                    ...tunnelInput,
+                    acknowledgedInboundPorts: false,
+                    enabled: false,
+                },
+            })
+            await run(service.update({ public: { action: 'resume' } }))
+            expect(order).toEqual([
+                `provision:${TEST_TUNNEL_ID}`,
+                `setLanes:${TEST_TUNNEL_ID}`,
+            ])
+            expect(tunnel.teardown).not.toHaveBeenCalled()
+            expect(getLanes().public?.enabled).toBe(true)
+            expect(dns.reconcile).toHaveBeenCalledWith([
+                expect.objectContaining({
+                    lane: 'public',
+                    name: '*.apps.example.com',
+                }),
+            ])
+        })
+
+        it('refuses to pause or resume a lane that does not exist', async () => {
+            const { service, lanesService } = setup()
+            await expect(
+                run(service.update({ public: { action: 'pause' } }))
+            ).rejects.toThrow(/no public lane to pause/)
+            await expect(
+                run(service.update({ public: { action: 'resume' } }))
+            ).rejects.toThrow(/no public lane to resume/)
+            expect(lanesService.setLanes).not.toHaveBeenCalled()
+        })
+
         it("refuses an inbound edge without the operator's acknowledgement", async () => {
             const { service, lanesService } = setup()
             await expect(

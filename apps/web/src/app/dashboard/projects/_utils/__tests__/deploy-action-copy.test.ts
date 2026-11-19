@@ -7,7 +7,6 @@ import {
     cancelDialogCopy,
     restartToastCopy,
     rollbackToastCopy,
-    stillServingCopy,
 } from '../deploy-action-copy'
 
 describe('deploy action copy', () => {
@@ -50,17 +49,5 @@ describe('deploy action copy', () => {
         expect(SECRET_COPY.savedDescription).toContain('next deploy')
         expect(SECRET_COPY.savedDescription).toContain('re-entering')
         expect(SECRET_COPY.valueNeverShown).toContain('returns these values')
-    })
-
-    it('a failed run names the version that is still serving', () => {
-        const copy = stillServingCopy({
-            failedId: 'ffffffff-0000-7000-8000-000000000001',
-            servingId: 'aaaaaaaa-0000-7000-8000-000000000001',
-            servingCommit: 'aaa1111',
-        })
-        expect(copy.title).toContain('still serving aaa1111')
-        expect(copy.title).toContain('failed')
-        expect(copy.description).toContain('keeps serving')
-        expect(copy.description).toContain('redeploy or roll back')
     })
 })

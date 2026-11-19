@@ -8,7 +8,6 @@
  */
 
 import { useQuery, useMutation } from '@tanstack/react-query'
-import { toast } from 'sonner'
 
 import { notify } from '@/lib/notify'
 
@@ -42,7 +41,7 @@ const enhancedAdmin = wrapWithInvalidations(adminEndpoints, adminInvalidations)
 export function useAdminListUsers(options?: {
     limit?: number
     offset?: number
-    sortBy?: 'createdAt' | 'name' | 'email' | 'updatedAt'
+    sortBy?: 'name' | 'email' | 'createdAt' | 'updatedAt'
     sortDirection?: 'asc' | 'desc'
     enabled?: boolean
 }) {
@@ -228,24 +227,6 @@ export function useRevokeUserSession() {
                 notify.failed(
                     isDefinedORPCError(error)
                         ? getErrorMessage(error, 'Failed to revoke the session')
-                        : UNKNOWN_ORPC_ERROR_MESSAGE
-                )
-            },
-        })
-    )
-}
-
-/** End every credential an account holds (`session:delete`). */
-export function useRevokeAllUserSessions() {
-    return useMutation(
-        enhancedAdmin.revokeAllSessions.mutationOptions({
-            onSuccess: () => {
-                toast.success('Every session ended')
-            },
-            onError: (error) => {
-                toast.error(
-                    isDefinedORPCError(error)
-                        ? getErrorMessage(error, 'Failed to revoke sessions')
                         : UNKNOWN_ORPC_ERROR_MESSAGE
                 )
             },

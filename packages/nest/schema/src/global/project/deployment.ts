@@ -87,6 +87,8 @@ export const projects = pgTable('projects', {
         restartWarning?: boolean
         restartCount?: number
         lastRestartCheck?: string
+        /** Archive stamp (ISO); absent means live. No column by design. */
+        archivedAt?: string
     }>(),
     createdAt: timestamp('created_at')
         .$defaultFn(() => new Date())

@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access -- @playwright/test is an optional dependency; its types are absent until the harness is installed (see README.md) */
 /**
  * Smoke spec: the harness is wired, the web app answers, and its two public
  * entry points render. This is the spec that must be green before the journey
@@ -10,15 +9,6 @@ import { expect, test } from '@playwright/test'
 
 import { isStackConfigured } from '../fixtures/stack'
 
-interface E2ePage {
-    goto(url: string): Promise<{ status(): number | null } | null>
-    getByRole(
-        role: string,
-        options?: { name?: string | RegExp }
-    ): { toBeVisible(): Promise<void> }
-    getByLabel(text: string): { toBeVisible(): Promise<void> }
-}
-
 test.describe('smoke @smoke @pr', () => {
     test.skip(
         !isStackConfigured(),
@@ -28,9 +18,8 @@ test.describe('smoke @smoke @pr', () => {
     test('home page renders its hero within the page-load budget', async ({
         page,
     }) => {
-        const e2ePage = page as unknown as E2ePage
         const started = Date.now()
-        const response = await e2ePage.goto('/')
+        const response = await page.goto('/')
         expect(response?.status()).toBe(200)
         await expect(
             page.getByRole('heading', { name: 'A private deploy console' })

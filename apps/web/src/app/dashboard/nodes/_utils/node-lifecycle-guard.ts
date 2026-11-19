@@ -10,7 +10,12 @@ import { quorumInfo } from './cluster-health'
 export { quorumInfo }
 
 export type NodeLifecycleAction =
-    'drain' | 'pause' | 'activate' | 'promote' | 'demote' | 'remove'
+    | 'drain'
+    | 'pause'
+    | 'activate'
+    | 'promote'
+    | 'demote'
+    | 'remove'
 
 export interface LifecycleNode {
     nodeId: string

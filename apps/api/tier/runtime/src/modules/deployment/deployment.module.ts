@@ -76,6 +76,7 @@ import { NIXPACKS, PACK, RAILPACK } from './builders/strategies/toolchain'
 import { DeploymentController } from './controllers/deployment.controller'
 import {
     DeploymentLogsPort,
+    DeploymentProbePort,
     DeploymentRepositoryPort,
     DeploymentStreamsPort,
     OrphanedDeploymentsPort,
@@ -97,6 +98,7 @@ import { DeploymentQueueRepository } from './queue/repositories/deployment-queue
 import { DeploymentRunRepository } from './repositories/deployment-run.repository'
 import { DeploymentRepository } from './repositories/deployment.repository'
 import { DeploymentContainerLinkService } from './services/container-link.service'
+import { DeploymentProbeService } from './services/deployment-probe.service'
 import {
     DEPLOYMENT_RETENTION,
     DeploymentRetentionService,
@@ -565,6 +567,16 @@ export class DeploymentDomainModule extends createModuleContext({
         {
             provide: DeploymentScaleService,
             useClass: DeploymentScaleService.live,
+        },
+        // `36 §4.5`: the server-side health re-probe. Yields its port and the egress
+        // policy per call, so it needs no constructor wiring.
+        {
+            provide: DeploymentProbeService,
+            useClass: DeploymentProbeService.live,
+        },
+        {
+            provide: DeploymentProbePort,
+            useExisting: DeploymentRepository,
         },
         // PROJ-030: the saved config/env versus the deployment in force.
         {

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 
-import { asc, eq, inArray } from 'drizzle-orm'
+import { and, asc, eq, inArray } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import {
@@ -36,6 +36,30 @@ export type EnvironmentVariableWrite = {
     /** PROJ-034: only preview environments receive the row. */
     isPreview?: boolean
     description?: string | null
+}
+
+/** The fields a per-row PATCH may set; absent = keep the stored value. */
+export type EnvironmentVariablePatch = {
+    key?: string
+    value?: string
+    isSecret?: boolean
+    /** `null` clears it; absent keeps it. */
+    description?: string | null
+}
+
+/** A selected `environment_variables` row → the store's plain record. */
+function toRecord(
+    row: typeof environmentVariables.$inferSelect
+): EnvironmentVariableRecord {
+    return {
+        id: row.id,
+        key: row.key,
+        value: row.value,
+        isSecret: row.isSecret,
+        previewValue: row.previewValue,
+        isPreview: row.isPreview,
+        description: row.description,
+    }
 }
 
 export type EnvironmentDependencyEdge = {
@@ -76,15 +100,119 @@ export class EnvironmentVariableStoreImpl {
                     )
                     .orderBy(asc(environmentVariables.key))
             )
-            return rows.map((row): EnvironmentVariableRecord => ({
-                id: row.id,
-                key: row.key,
-                value: row.value,
-                isSecret: row.isSecret,
-                previewValue: row.previewValue,
-                isPreview: row.isPreview,
-                description: row.description,
-            }))
+            return rows.map(toRecord)
+        })
+    }
+
+    /** One row of THIS environment: a guessed id cannot cross environments. */
+    findById(environmentId: string, variableId: string) {
+        return Effect.gen(function* () {
+            const database = yield* ProjectDb
+            const [row] = yield* database.use((db) =>
+                db
+                    .select()
+                    .from(environmentVariables)
+                    .where(
+                        and(
+                            eq(environmentVariables.id, variableId),
+                            eq(
+                                environmentVariables.environmentId,
+                                environmentId
+                            )
+                        )
+                    )
+                    .limit(1)
+            )
+            return row ? toRecord(row) : null
+        })
+    }
+
+    /** Insert one row. The value is encrypted by the schema codec on write. */
+    create(
+        environmentId: string,
+        variable: EnvironmentVariableWrite,
+        actorId: string
+    ) {
+        return Effect.gen(function* () {
+            const database = yield* ProjectDb
+            const [row] = yield* database.use((db) =>
+                db
+                    .insert(environmentVariables)
+                    .values({
+                        id: randomUUID(),
+                        environmentId,
+                        key: variable.key,
+                        value: variable.value,
+                        isSecret: variable.isSecret,
+                        previewValue: variable.previewValue ?? null,
+                        isPreview: variable.isPreview ?? false,
+                        description: variable.description ?? null,
+                        createdBy: actorId,
+                        createdAt: new Date(),
+                        updatedAt: new Date(),
+                    })
+                    .returning()
+            )
+            return row ? toRecord(row) : null
+        })
+    }
+
+    /**
+     * Patch one row. An absent field keeps the stored value — the only way for a
+     * client to edit a secret it never received.
+     */
+    update(
+        environmentId: string,
+        variableId: string,
+        patch: EnvironmentVariablePatch
+    ) {
+        return Effect.gen(function* () {
+            const database = yield* ProjectDb
+            const updates: Partial<
+                typeof environmentVariables.$inferInsert
+            > = { updatedAt: new Date() }
+            if (patch.key !== undefined) updates.key = patch.key
+            if (patch.value !== undefined) updates.value = patch.value
+            if (patch.isSecret !== undefined) updates.isSecret = patch.isSecret
+            if (patch.description !== undefined)
+                updates.description = patch.description
+
+            const [row] = yield* database.use((db) =>
+                db
+                    .update(environmentVariables)
+                    .set(updates)
+                    .where(
+                        and(
+                            eq(environmentVariables.id, variableId),
+                            eq(
+                                environmentVariables.environmentId,
+                                environmentId
+                            )
+                        )
+                    )
+                    .returning()
+            )
+            return row ? toRecord(row) : null
+        })
+    }
+
+    /** Remove one row, scoped to its environment. */
+    delete(environmentId: string, variableId: string) {
+        return Effect.gen(function* () {
+            const database = yield* ProjectDb
+            yield* database.use((db) =>
+                db
+                    .delete(environmentVariables)
+                    .where(
+                        and(
+                            eq(environmentVariables.id, variableId),
+                            eq(
+                                environmentVariables.environmentId,
+                                environmentId
+                            )
+                        )
+                    )
+            )
         })
     }
 
@@ -178,15 +306,7 @@ export class EnvironmentVariableStoreImpl {
                     )
                 })
             )
-            return rows.map((row): EnvironmentVariableRecord => ({
-                id: row.id,
-                key: row.key,
-                value: row.value,
-                isSecret: row.isSecret,
-                previewValue: row.previewValue,
-                isPreview: row.isPreview,
-                description: row.description,
-            }))
+            return rows.map(toRecord)
         })
     }
 

@@ -21,6 +21,7 @@ import {
 
 import { DeploymentStreamOrchestratorService } from '../mesh/services/deployment-stream-orchestrator.service'
 import { DeploymentRedeployStatusService } from '../services/deployment-redeploy-status.service'
+import { DeploymentProbeService } from '../services/deployment-probe.service'
 import { DeploymentScaleService } from '../services/deployment-scale.service'
 import { DeploymentService } from '../services/deployment.service'
 import { DeployHookService } from '../triggers/deploy-hook.service'
@@ -591,6 +592,27 @@ export class DeploymentController {
                     DeploymentController.resolvePlatformRole(context),
                     input.body.reason
                 )
+            })
+    }
+
+    /**
+     * Re-probe the recorded health URL (`36 §4.5`). Read scope: it is one outbound
+     * request, so whoever can see the run may learn whether it answers.
+     */
+    @Implement(deploymentContract.probeHealth)
+    probeHealth() {
+        return procedure(deploymentContract.probeHealth)
+            .use(requireAuth())
+            .use(accessDeferred(READ_SCOPE_REASON))
+            .effect(function* ({ input, context }) {
+                const deployments = yield* DeploymentService
+                yield* deployments.assertReadAccess(
+                    { deploymentId: input.params.id },
+                    callerId(context),
+                    DeploymentController.resolvePlatformRole(context)
+                )
+                const probe = yield* DeploymentProbeService
+                return yield* probe.probe(input.params.id)
             })
     }
 
@@ -1246,9 +1268,21 @@ function listReadScope(input: { filter?: object } | undefined) {
             ? filter.value
             : undefined
     }
+    // The services page reads one page's deployments with `serviceId: { in }`;
+    // every named service must pass the same read check the `eq` form does.
+    const serviceIds = (): readonly string[] | undefined => {
+        const filter = filters?.serviceId
+        if (filter?.operator !== 'in' || !Array.isArray(filter.value)) {
+            return undefined
+        }
+        return filter.value.filter(
+            (value): value is string => typeof value === 'string'
+        )
+    }
     return {
         projectId: eq('projectId'),
         serviceId: eq('serviceId'),
+        serviceIds: serviceIds(),
         deploymentId: eq('deploymentId'),
     }
 }

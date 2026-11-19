@@ -7,6 +7,7 @@ import type {
     environments,
     variableTemplates,
 } from '@deployer/nest-schema/global/project/environment'
+import type { deployments } from '@deployer/nest-schema/global/runtime/deployment'
 
 import type { z } from 'zod/v4'
 
@@ -21,6 +22,26 @@ export type TemplateRow = typeof variableTemplates.$inferSelect
 
 /** The canonical project role, derived from the contract. */
 export type ProjectRole = z.infer<typeof projectRoleSchema>
+
+/**
+ * The list/overview projection: per-project aggregates computed in SQL.
+ *
+ * `members` counts the owner too — the owner is a property of the project row,
+ * not a collaborator record, so `collaborators + 1` is the team table's row
+ * count and never under-reports it.
+ */
+export interface ProjectStats {
+    _count: {
+        services: number
+        environments: number
+        members: number
+    }
+    latestDeployment: {
+        id: string
+        status: (typeof deployments.$inferSelect)['status']
+        createdAt: string
+    } | null
+}
 
 // ---------------------------------------------------------------------------
 // Input types (derived from the Drizzle schema)
@@ -43,7 +64,10 @@ export type ProjectUpdateInput = Partial<
         | 'settings'
         | 'metadata'
     >
->
+> & {
+    /** `null` restores; any string archives. Stored in the `metadata` JSONB. */
+    archivedAt?: string | null
+}
 
 export type CollaboratorCreateInput = {
     projectId: string
@@ -76,6 +100,8 @@ export type EnvironmentCreateInput = {
     domainConfig?: EnvironmentRow['domainConfig']
     deploymentConfig?: EnvironmentRow['deploymentConfig']
     metadata?: EnvironmentRow['metadata']
+    /** Require an approval before a deploy into this environment. */
+    requireApproval?: boolean
     createdBy: string
 }
 
@@ -86,6 +112,8 @@ export type EnvironmentUpdateInput = Partial<{
     rules: EnvironmentRow['rules']
     trigger: EnvironmentRow['trigger']
     description: string | null
+    isActive: boolean
+    requireApproval: boolean
     domainConfig: EnvironmentRow['domainConfig']
     deploymentConfig: EnvironmentRow['deploymentConfig']
     metadata: EnvironmentRow['metadata']

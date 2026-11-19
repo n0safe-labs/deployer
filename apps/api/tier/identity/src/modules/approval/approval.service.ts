@@ -56,7 +56,9 @@ export type ApprovalServiceShape = {
     >
     readonly decide: (
         id: string,
-        decision: AccessRequestVote
+        decision: AccessRequestVote,
+        /** Why the approver decided; optional, and recorded on the audit row. */
+        reason?: string
     ) => Effect.Effect<
         AccessRequestRow,
         ApprovalFailure,
@@ -253,7 +255,11 @@ const makeApprovalService = (
                 return yield* repository.list(filter)
             }),
 
-        decide: (id, decision): ReturnType<ApprovalServiceShape['decide']> =>
+        decide: (
+            id,
+            decision,
+            reason
+        ): ReturnType<ApprovalServiceShape['decide']> =>
             Effect.gen(function* () {
                 const actor = yield* CurrentActor
                 if (
@@ -333,6 +339,10 @@ const makeApprovalService = (
                         decision,
                         status: decided.status,
                         proofHash,
+                        // The approver's stated reason, when they gave one. Stored on
+                        // the audit row rather than the vote: the vote table has no
+                        // reason column and this batch adds no migration.
+                        ...(reason === undefined ? {} : { reason }),
                     },
                 })
                 return decided

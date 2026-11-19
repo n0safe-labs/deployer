@@ -101,6 +101,14 @@ const cloudflareCalls: [string, () => unknown, unknown][] = [
         },
     ],
     [
+        'updateRecord',
+        () => cloudflare.updateRecord(),
+        {
+            params: { providerId: 'p1', zoneId: 'z1', id: 'r1' },
+            body: { type: 'TXT', name: 'a', content: 'b' },
+        },
+    ],
+    [
         'deleteRecord',
         () => cloudflare.deleteRecord(),
         { params: { providerId: 'p1', zoneId: 'z1', id: 'r1' } },

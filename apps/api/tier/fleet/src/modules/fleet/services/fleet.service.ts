@@ -7,6 +7,7 @@ import {
 } from '@deployer/nest-schema/global/fleet/cluster'
 
 import { FleetInvalid, FleetNotFound } from '../../../core/fleet.errors'
+import { bucketNodeSamples } from './node-metrics-history'
 
 import type { FleetRepositoryShape } from '../repositories/fleet.repository'
 
@@ -92,7 +93,7 @@ export class FleetServiceImpl {
             const rows = yield* this.repository.listServersWithMetrics()
 
             const items = rows.map((row) => {
-                const metrics = row.cpuUsage
+                const sample = row.cpuUsage
                 return {
                     nodeId: row.nodeId,
                     serverUrl: row.serverUrl,
@@ -105,17 +106,26 @@ export class FleetServiceImpl {
                     swarmNodeId: row.swarmNodeId ?? null,
                     maxCpuMillicores: row.maxCpuMillicores,
                     maxMemoryMb: row.maxMemoryMb,
-                    metrics: metrics
-                        ? {
-                              cpuUsage: metricValue(metrics.cpuUsage),
-                              memoryUsage: metricValue(metrics.memoryUsage),
-                              activeStreams: metricValue(metrics.activeStreams),
-                              queueDepth: metricValue(metrics.queueDepth),
-                              reportedAt: row.reportedAt
-                                  ? row.reportedAt.toISOString()
-                                  : new Date().toISOString(),
-                          }
-                        : null,
+                    // No sample and no timestamp is `null`, never a figure dated "now".
+                    metrics:
+                        sample !== null && row.reportedAt !== null
+                            ? {
+                                  cpuUsage: metricValue(sample.cpuUsage),
+                                  memoryUsage: metricValue(sample.memoryUsage),
+                                  cpuMillicores: sample.cpuMillicores ?? null,
+                                  memoryTotalMb: sample.memoryTotalMb ?? null,
+                                  memoryUsedMb: sample.memoryUsedMb ?? null,
+                                  runningContainers: metricValue(
+                                      sample.runningContainers
+                                  ),
+                                  // The row is an engine resource sample now; the mesh link
+                                  // counters these names used to hold are gone, so they read
+                                  // zero instead of being re-sourced from a lie.
+                                  activeStreams: 0,
+                                  queueDepth: 0,
+                                  reportedAt: row.reportedAt.toISOString(),
+                              }
+                            : null,
                     allocationSummary: {
                         services: 0,
                         cpuMillicores: 0,
@@ -149,6 +159,28 @@ export class FleetServiceImpl {
             }
 
             return { items }
+        })
+    }
+
+    /**
+     * The node's sampled resource history, bucketed for a chart. Reads the one
+     * table the sampler writes (`cluster_node_metrics`, version 2) and never
+     * synthesises a point: an empty window is an empty list.
+     */
+    metricsHistory(input: { serverNodeId: string; windowMinutes?: number }) {
+        return Effect.gen({ self: this }, function* () {
+            const windowMinutes = input.windowMinutes ?? 60
+            const end = new Date()
+            const start = new Date(end.getTime() - windowMinutes * 60_000)
+            const samples = yield* this.repository.listNodeMetricSamples(
+                input.serverNodeId,
+                start
+            )
+            return {
+                nodeId: input.serverNodeId,
+                windowMinutes,
+                points: bucketNodeSamples(samples, { end, windowMinutes }),
+            }
         })
     }
 
@@ -410,6 +442,7 @@ export class FleetServiceImpl {
 export type FleetServiceShape = Pick<
     FleetServiceImpl,
     | 'listServers'
+    | 'metricsHistory'
     | 'setServerCapacity'
     | 'listAllocations'
     | 'listMyAllocations'

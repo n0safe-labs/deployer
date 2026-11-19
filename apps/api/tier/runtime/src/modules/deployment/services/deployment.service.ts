@@ -683,6 +683,7 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
         scope: {
             deploymentId?: string
             serviceId?: string
+            serviceIds?: readonly string[]
             projectId?: string
             runId?: string
             jobId?: string
@@ -712,6 +713,18 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
                 requesterId,
                 requesterPlatformRole
             )
+            resolved = true
+        }
+        if (scope.serviceIds !== undefined) {
+            // One page can name a whole page of services; each must pass, and the
+            // key's presence is the scope (an empty list matches nothing).
+            for (const serviceId of scope.serviceIds) {
+                await assertServiceReadAccess(
+                    serviceId,
+                    requesterId,
+                    requesterPlatformRole
+                )
+            }
             resolved = true
         }
         if (scope.deploymentId) {
@@ -806,6 +819,15 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
     }
 
     /**
+     * DEPLOY-007: the environment a trigger names. The picker sends the row id;
+     * webhooks and legacy callers send a slug or free-form name. The id is the
+     * unambiguous reference, so it wins when both are supplied.
+     */
+    function environmentReferenceOf(input: DeploymentTriggerInput): string {
+        return input.environmentId ?? input.environment
+    }
+
+    /**
      * DEPLOY-007: resolve the environment a trigger names (project environment
      * id, slug or free-form name) to its row. An unknown name is a typed
      * not-found — never a silent fallback to `production`.
@@ -841,18 +863,17 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
         // DEPLOY-007: the environment is a project row referenced by id, slug or
         // free-form name. Resolve it ONCE here, before the approval gate, so an
         // unknown environment is a typed 404 and never reaches the queue.
+        const reference = environmentReferenceOf(input)
         const environment = await resolveDeploymentEnvironment(
             input.serviceId,
-            input.environment
+            reference
         )
 
         // Deploying to PRODUCTION is a protected action: whoever lacks `deployment:create` needs an approval for THIS
         // service, consumed before anything is queued. Staging and previews keep their normal flow. A custom stable
         // environment takes its legacy `type`, so naming an env `prod-eu` without the production type is not silently
         // promoted into the protected set.
-        if (
-            legacyEnvironmentOf(environment, input.environment) === 'production'
-        ) {
+        if (legacyEnvironmentOf(environment, reference) === 'production') {
             await host.runUnwrapped(
                 approvalGuard.require(
                     userId,
@@ -1362,16 +1383,11 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
         // DEPLOY-007: every path (manual trigger, webhook, cascade) resolves the
         // environment row here. The legacy name is what the configuration
         // resolver, the state machine and the preview gate understand.
+        const reference = environmentReferenceOf(input)
         const environment =
             resolvedEnvironment ??
-            (await resolveDeploymentEnvironment(
-                input.serviceId,
-                input.environment
-            ))
-        const requestedEnvironment = legacyEnvironmentOf(
-            environment,
-            input.environment
-        )
+            (await resolveDeploymentEnvironment(input.serviceId, reference))
+        const requestedEnvironment = legacyEnvironmentOf(environment, reference)
 
         // DEPLOY-106: an untrusted fork's preview builds only when the project opted in.
         // The provenance comes from the verified webhook (the PR trigger source records it,
@@ -2050,13 +2066,12 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
         )
         // DEPLOY-007: resolve the target environment once for the whole run — the
         // members share the project (a cross-project dependency is refused later).
+        const reference = environmentReferenceOf(input)
         const environment = await resolveDeploymentEnvironment(
             input.serviceId,
-            input.environment
+            reference
         )
-        if (
-            legacyEnvironmentOf(environment, input.environment) === 'production'
-        ) {
+        if (legacyEnvironmentOf(environment, reference) === 'production') {
             await host.runUnwrapped(
                 approvalGuard.require(
                     userId,
@@ -2152,6 +2167,9 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
                         {
                             serviceId: node.serviceId,
                             environment: input.environment,
+                            ...(input.environmentId === undefined
+                                ? {}
+                                : { environmentId: input.environmentId }),
                         },
                         { triggeredBy: userId, systemActor: null },
                         environment

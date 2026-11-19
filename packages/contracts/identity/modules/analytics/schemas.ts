@@ -91,6 +91,48 @@ export const deploymentAnalyticsSchema = z.object({
     rollbackCount: z.number(),
 })
 
+/**
+ * Totals for the equal-length window immediately BEFORE the requested one.
+ *
+ * `successRate` is `null`, never `0`, when nothing finished in that window: a
+ * comparison against 0% reads as a total failure that never happened, and the UI
+ * must say "no prior data" instead.
+ */
+export const deploymentWindowTotalsSchema = z.object({
+    deploymentsCount: z.number().int().min(0),
+    rollbackCount: z.number().int().min(0),
+    successRate: z.number().min(0).max(100).nullable(),
+})
+
+/** One row of a `groupBy` breakdown; callers fold the long tail into "Other". */
+export const deploymentBreakdownEntrySchema = z.object({
+    key: z.string(),
+    deploymentsCount: z.number().int().min(0),
+    rollbackCount: z.number().int().min(0),
+})
+
+/**
+ * One run inside the requested window, carrying its OUTCOME.
+ *
+ * The chart's marker lane is built from these rather than a separate
+ * deployments list: the series and the lane then cover the same window by
+ * construction, and a tick can be toned by the run's real status.
+ */
+export const deploymentRunMarkerSchema = z.object({
+    id: z.string(),
+    serviceName: z.string(),
+    status: z.string(),
+    createdAt: z.coerce.date(),
+})
+
+/** Fold a deployment series per service or per project. */
+export const deploymentGroupBySchema = z.enum(['service', 'project'])
+export type DeploymentGroupBy = z.infer<typeof deploymentGroupBySchema>
+
+/** Ask the deployment series for the preceding equal-length window. */
+export const deploymentCompareSchema = z.enum(['none', 'previous'])
+export type DeploymentCompare = z.infer<typeof deploymentCompareSchema>
+
 export const analyticsServiceHealthSchema = z.object({
     serviceName: z.string(),
     status: z.enum(['healthy', 'degraded', 'unhealthy', 'unknown']),
@@ -187,6 +229,19 @@ export const getMetricsInputSchema = z.object({
     granularity: z.enum(['minute', 'hour', 'day']).default('hour'),
     metrics: z.array(z.string()).optional(),
     services: z.array(z.string()).optional(),
+})
+
+/**
+ * The deployment series adds two questions to the shared window: how the runs
+ * split per service/project, and whether the previous window was better.
+ *
+ * Both are optional so the payload stays the same shape when a caller asks
+ * neither, and both are echoed back (`breakdown`/`previous`) rather than being
+ * assumed: a producer that cannot answer them omits the field and the UI says so.
+ */
+export const getDeploymentMetricsInputSchema = getMetricsInputSchema.extend({
+    groupBy: deploymentGroupBySchema.optional(),
+    compare: deploymentCompareSchema.default('none'),
 })
 
 export const getUsageInputSchema = z.object({

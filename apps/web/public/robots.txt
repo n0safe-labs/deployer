@@ -12,7 +12,7 @@ Disallow: /invite
 Disallow: /api
 
 # Host
-Host: http://localhost:3005
+Host: https://deployer.invalid
 
 # Sitemaps
-Sitemap: http://localhost:3005/sitemap.xml
+Sitemap: https://deployer.invalid/sitemap.xml

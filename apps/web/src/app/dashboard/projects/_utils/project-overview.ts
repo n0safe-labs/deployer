@@ -65,13 +65,7 @@ export function projectListInput({
             offset: (Math.max(1, page) - 1) * PROJECT_PAGE_SIZE,
             sortBy: PROJECT_SORT_FIELDS[order.key],
             sortDirection: order.dir,
-            ...(text === ''
-                ? {}
-                : {
-                      filter: {
-                          name: { operator: 'ilike' as const, value: text },
-                      },
-                  }),
+            ...(text === '' ? {} : { q: text }),
         },
     }
 }

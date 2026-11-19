@@ -6,10 +6,7 @@ import { Badge } from '@n0safe-labs/ui/components/shadcn/badge'
 
 import { cn } from '@/lib/utils'
 
-import type {
-    ServiceUrlSource,
-    ServiceUrlState,
-} from '../../_utils/service-url'
+import type { ServiceUrlSource, ServiceUrlState } from '../../_utils/service-url'
 
 /** Why the URL exists, so a lane-derived host is never mistaken for a custom domain. */
 const SOURCE_LABEL: Record<

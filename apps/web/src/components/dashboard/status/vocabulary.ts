@@ -110,8 +110,10 @@ export type AdmissionState =
     | 'cancelled'
 
 const deployment = {
-    pending: { word: 'Queued', tone: 'idle' },
+    // The approval gate holds a deployment BEFORE it queues (DEPLOY approval):
+    // it is waiting on a person, not on the engine.
     awaiting_approval: { word: 'Awaiting approval', tone: 'idle' },
+    pending: { word: 'Queued', tone: 'idle' },
     queued: { word: 'Queued', tone: 'idle' },
     building: { word: 'Building', tone: 'busy' },
     deploying: { word: 'Deploying', tone: 'busy' },

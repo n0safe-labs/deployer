@@ -166,8 +166,12 @@ describe('ProjectService', () => {
             delete: vi.fn(() => Effect.void),
             countServices: vi.fn(() => Effect.succeed(0)),
             getProjectStats: vi.fn(() =>
-                Effect.succeed({ _count: {}, latestDeployment: null })
+                Effect.succeed({
+                    _count: { services: 0, environments: 0, members: 1 },
+                    latestDeployment: null,
+                })
             ),
+            getProjectStatsMany: vi.fn(() => Effect.succeed(new Map())),
             findCollaboratorsByProject: vi.fn(() => Effect.succeed([])),
             findCollaboratorByUserAndProject: vi.fn(() => Effect.succeed(null)),
             createCollaborator: vi.fn(() =>
@@ -175,6 +179,7 @@ describe('ProjectService', () => {
             ),
             updateCollaborator: vi.fn(() => Effect.succeed(null)),
             deleteCollaboratorByUserAndProject: vi.fn(() => Effect.void),
+            transferOwnership: vi.fn(() => Effect.succeed(null)),
             findEnvironmentsByProject: vi.fn(() => Effect.succeed([])),
             findEnvironmentById: vi.fn(() => Effect.succeed(null)),
             // PROJ-050: the rename/create paths ask for a colliding name/slug.
@@ -241,7 +246,11 @@ describe('ProjectService', () => {
                 service.listProjects(input, { userId: 'user-1', role: 'user' })
             )
 
-            expect(result).toEqual(mockResponse)
+            expect(result.data[0]).toMatchObject({
+                id: 'proj-1',
+                _count: { services: 0, environments: 0, members: 1 },
+                latestDeployment: null,
+            })
             expect(repository.findMany).toHaveBeenCalledWith(
                 expect.objectContaining(input)
             )
@@ -287,7 +296,7 @@ describe('ProjectService', () => {
     describe('getProjectById', () => {
         it('should return project with stats when found', async () => {
             const stats = {
-                _count: { services: 2, deployments: 5, collaborators: 1 },
+                _count: { services: 2, environments: 4, members: 3 },
                 latestDeployment: null,
             }
             repository.findById.mockReturnValue(Effect.succeed(mockProject))
@@ -1574,6 +1583,53 @@ describe('ProjectService', () => {
                 )
             ).rejects.toThrow(ProjectForbidden)
             expect(repository.updateCollaborator).not.toHaveBeenCalled()
+        })
+    })
+
+    describe('transferOwnership', () => {
+        it('hands the project to an existing member', async () => {
+            repository.findById.mockReturnValue(Effect.succeed(mockProject))
+            repository.findCollaboratorByUserAndProject.mockReturnValue(
+                Effect.succeed(mockCollaborator)
+            )
+            repository.transferOwnership.mockReturnValue(
+                Effect.succeed({ ...mockProject, ownerId: 'user-2' })
+            )
+
+            const result = await run(
+                service.transferOwnership('proj-1', 'user-1', 'user-2')
+            )
+
+            expect(result.ownerId).toBe('user-2')
+            expect(repository.transferOwnership).toHaveBeenCalledWith(
+                'proj-1',
+                'user-1',
+                'user-2'
+            )
+        })
+
+        it('refuses a target that is not a member', async () => {
+            repository.findById.mockReturnValue(Effect.succeed(mockProject))
+            repository.findCollaboratorByUserAndProject.mockReturnValue(
+                Effect.succeed(null)
+            )
+
+            await expect(
+                run(service.transferOwnership('proj-1', 'user-1', 'stranger'))
+            ).rejects.toThrow(ProjectConflict)
+            expect(repository.transferOwnership).not.toHaveBeenCalled()
+        })
+
+        it('refuses a maintainer: ownership is the owner row, not admin', async () => {
+            repository.findById.mockReturnValue(Effect.succeed(mockProject))
+            repository.findCollaboratorByUserAndProject.mockReturnValue(
+                Effect.succeed({ ...mockCollaborator, role: 'maintainer' })
+            )
+
+            await expect(
+                run(service.transferOwnership('proj-1', 'user-2', 'user-3'))
+            ).rejects.toThrow(ProjectForbidden)
+            expect(repository.transferOwnership).not.toHaveBeenCalled()
         })
     })
 

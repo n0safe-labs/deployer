@@ -235,6 +235,10 @@ describe('FleetService', () => {
             expect(items[0]?.metrics).toEqual({
                 cpuUsage: 12,
                 memoryUsage: 0,
+                cpuMillicores: null,
+                memoryTotalMb: null,
+                memoryUsedMb: null,
+                runningContainers: 0,
                 activeStreams: 0,
                 queueDepth: 0,
                 reportedAt: '2026-09-17T11:00:00.000Z',

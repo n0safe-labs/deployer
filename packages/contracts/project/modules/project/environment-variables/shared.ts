@@ -2,6 +2,7 @@ import z from 'zod/v4'
 
 import { envVariableScopeSchema } from '@deployer/contracts-entities'
 import { environmentKindSchema } from '@deployer/contracts-common'
+import { standard } from '@deployer/orpc-utils'
 
 import { manifestEnvEntrySchema } from '../../manifest/schemas'
 
@@ -178,11 +179,20 @@ export type UpdateEnvironmentVariablesInput = z.infer<
 
 /** Read model of the environment layer (secrets masked). */
 export const environmentVariableEntrySchema = z.object({
+    /**
+     * The ROW's identity. The web edits one variable at a time
+     * (`updateEnvironmentVariable` / `deleteEnvironmentVariable`), so a list
+     * entry without an id cannot be addressed — the key is only unique within
+     * the environment, not stable across a rename.
+     */
+    id: z.uuid(),
     key: z.string(),
     isSecret: z.boolean(),
     value: z.string().nullable(),
     ref: z.string(),
     masked: z.string(),
+    /** True when a value is stored, whether or not it may be read back. */
+    hasValue: z.boolean(),
     description: z.string().nullable(),
     /**
      * PROJ-034: the preview override (`null` when unset, and always `null` for
@@ -214,3 +224,95 @@ export const serviceEnvironmentResolveOutputSchema = z.object({
 export type ServiceEnvironmentResolveOutput = z.infer<
     typeof serviceEnvironmentResolveOutputSchema
 >
+
+// ---------------------------------------------------------------------------
+// PER-ROW WRITES (the editor's unit of change)
+// ---------------------------------------------------------------------------
+// The bulk PUT above replaces the whole environment, so two people editing
+// different rows concurrently would each erase the other's change. The web
+// edits ONE row by `variableId`; these are that row's create/update bodies.
+
+/**
+ * A new row. `value` is required: there is nothing to keep for a key that does
+ * not exist yet. A secret still may not be the mask sentinel or empty — the same
+ * trust-boundary rule as the bulk input, because either would be stored as the
+ * value and then read back masked, hiding the corruption forever.
+ */
+export const environmentVariableCreateInputSchema = z
+    .object({
+        key: envVariableKeySchema,
+        value: z.string(),
+        isSecret: z.boolean().default(false),
+        description: z.string().max(500).optional(),
+    })
+    .strict()
+    .superRefine((variable, ctx) => {
+        if (!variable.isSecret) return
+        if (variable.value === MASKED_ENV_VALUE) {
+            ctx.addIssue({
+                code: 'custom',
+                path: ['value'],
+                message:
+                    'a secret cannot be the mask sentinel; send the real value',
+            })
+        }
+        if (variable.value === '') {
+            ctx.addIssue({
+                code: 'custom',
+                path: ['value'],
+                message: 'a secret cannot be empty; send the real value',
+            })
+        }
+    })
+export type EnvironmentVariableCreateInput = z.infer<
+    typeof environmentVariableCreateInputSchema
+>
+
+/**
+ * A patch. An absent `value` keeps the stored one — the client never holds a
+ * secret's plaintext, so "leave the field empty" must not mean "erase it".
+ */
+export const environmentVariableUpdateInputSchema = z
+    .object({
+        key: envVariableKeySchema.optional(),
+        value: z.string().optional(),
+        isSecret: z.boolean().optional(),
+        description: z.string().max(500).nullable().optional(),
+    })
+    .strict()
+export type EnvironmentVariableUpdateInput = z.infer<
+    typeof environmentVariableUpdateInputSchema
+>
+
+/**
+ * Which layer produced a value in the ENVIRONMENT's own view.
+ *
+ * Only the three layers this read merges. The richer projection (dependency,
+ * group, preview) is `resolveServiceEnvironmentVariables`, which needs a
+ * service and a preview graph; this one answers "why does this environment
+ * differ from the project?" for the editor's source column.
+ */
+export const environmentVariableSourceSchema = z.enum([
+    'project',
+    'environment',
+    'service',
+])
+export type EnvironmentVariableSource = z.infer<
+    typeof environmentVariableSourceSchema
+>
+
+export const resolvedEnvironmentVariableSchema = z.object({
+    key: z.string(),
+    value: z.string().nullable(),
+    isSecret: z.boolean(),
+    source: environmentVariableSourceSchema,
+})
+export type ResolvedEnvironmentVariable = z.infer<
+    typeof resolvedEnvironmentVariableSchema
+>
+
+/** The entity ops of a single environment-layer row. */
+export const environmentVariableOps = standard.zod(
+    environmentVariableEntrySchema,
+    'environmentVariable'
+)

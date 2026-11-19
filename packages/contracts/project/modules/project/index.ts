@@ -6,6 +6,7 @@ import {
     projectInviteCollaboratorContract,
     projectUpdateCollaboratorContract,
     projectRemoveCollaboratorContract,
+    projectTransferOwnershipContract,
 } from './collaborators'
 import {
     projectGetDeploymentConfigContract,
@@ -24,8 +25,12 @@ import {
 import { projectCreateContract } from './create'
 import { projectDeleteContract } from './delete'
 import {
+    projectCreateEnvironmentVariableContract,
+    projectDeleteEnvironmentVariableContract,
     projectListEnvironmentVariablesContract,
+    projectResolveEnvironmentVariablesContract,
     projectResolveServiceEnvironmentVariablesContract,
+    projectUpdateEnvironmentVariableContract,
     projectUpdateEnvironmentVariablesContract,
 } from './environment-variables'
 import {
@@ -89,6 +94,8 @@ export const projectContract = oc
         inviteCollaborator: projectInviteCollaboratorContract,
         updateCollaborator: projectUpdateCollaboratorContract,
         removeCollaborator: projectRemoveCollaboratorContract,
+        // Ownership is a project-row fact, so a hand-over is its own operation.
+        transferOwnership: projectTransferOwnershipContract,
         // Environment management
         listEnvironments: projectListEnvironmentsContract,
         getEnvironment: projectGetEnvironmentContract,
@@ -99,7 +106,11 @@ export const projectContract = oc
         // Per-environment variables (project default < dependency < environment
         // < service < preview). Secrets stay refs; see EFF-258.
         listEnvironmentVariables: projectListEnvironmentVariablesContract,
+        createEnvironmentVariable: projectCreateEnvironmentVariableContract,
+        updateEnvironmentVariable: projectUpdateEnvironmentVariableContract,
+        deleteEnvironmentVariable: projectDeleteEnvironmentVariableContract,
         updateEnvironmentVariables: projectUpdateEnvironmentVariablesContract,
+        resolveEnvironmentVariables: projectResolveEnvironmentVariablesContract,
         resolveServiceEnvironmentVariables:
             projectResolveServiceEnvironmentVariablesContract,
         // Service × environment links (which services participate in which env)

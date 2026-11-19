@@ -121,31 +121,3 @@ export function useGitHubCreateFromPat() {
         })
     )
 }
-
-/** DEPLOY-097: the project's GitHub deployment rules, highest priority first. */
-export function useGithubDeploymentRules(projectId?: string) {
-    return useQuery({
-        ...githubAppEndpoints.listDeploymentRules.queryOptions({
-            input: { params: { projectId: projectId ?? '' } },
-        }),
-        enabled: !!projectId,
-    })
-}
-
-export function useCreateGithubDeploymentRule() {
-    return useMutation(
-        githubAppEndpoints.createDeploymentRule.mutationOptions()
-    )
-}
-
-export function useUpdateGithubDeploymentRule() {
-    return useMutation(
-        githubAppEndpoints.updateDeploymentRule.mutationOptions()
-    )
-}
-
-export function useDeleteGithubDeploymentRule() {
-    return useMutation(
-        githubAppEndpoints.deleteDeploymentRule.mutationOptions()
-    )
-}

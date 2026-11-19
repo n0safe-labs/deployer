@@ -75,3 +75,12 @@ export {
     type NotificationMessage,
     type NotificationSeverity,
 } from './types'
+
+export {
+    EVENT_REGISTRY,
+    TOGGLABLE_EVENT_TYPES,
+    eventDefinition,
+    type EventDefinition,
+    type EventSubject,
+    type NotifiableEventType,
+} from './events.registry'

@@ -10,7 +10,10 @@ export const VERIFICATION_METHOD_LABELS: Record<string, string> = {
  * `_deployer-verify.<domain>`; a CNAME method uses the shared `_deployer-verify`
  * owner name the API expects.
  */
-export function verificationRecordName(domain: string, method: string): string {
+export function verificationRecordName(
+    domain: string,
+    method: string
+): string {
     return method === 'txt_record'
         ? `_deployer-verify.${domain}`
         : '_deployer-verify'
@@ -45,10 +48,7 @@ export function domainSetupSteps(status: string): {
 }[] {
     const verified = status === 'verified'
     return [
-        {
-            label: 'Create the DNS record',
-            state: verified ? 'done' : 'current',
-        },
+        { label: 'Create the DNS record', state: verified ? 'done' : 'current' },
         { label: 'Verify ownership', state: verified ? 'done' : 'todo' },
         { label: 'Bind it to a service', state: verified ? 'current' : 'todo' },
     ]

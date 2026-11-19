@@ -224,6 +224,27 @@ export class ProjectController {
             })
     }
 
+    @Implement(projectContract.transferOwnership)
+    transferOwnership() {
+        return procedure(projectContract.transferOwnership)
+            .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    // Membership writes need the admin capability; the service
+                    // narrows this to the OWNER, which is a project-row fact.
+                    Member.can('role:write').on(input.params.id)
+                )
+            )
+            .effect(function* ({ input, context }) {
+                const projects = yield* ProjectService
+                return yield* projects.transferOwnership(
+                    input.params.id,
+                    actorFromContext(context).userId,
+                    input.body.userId
+                )
+            })
+    }
+
     // ========================================
     // ENVIRONMENTS
     // ========================================
@@ -372,6 +393,73 @@ export class ProjectController {
             })
     }
 
+    @Implement(projectContract.createEnvironmentVariable)
+    createEnvironmentVariable() {
+        return procedure(projectContract.createEnvironmentVariable)
+            .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    EnvVar.can('write').on(input.params.id)
+                )
+            )
+            .effect(function* ({ input, context }) {
+                const variables = yield* EnvironmentVariableService
+                return yield* variables.create(
+                    input.params.id,
+                    input.params.environmentId,
+                    actorFromContext(context).userId,
+                    input.body
+                )
+            })
+    }
+
+    @Implement(projectContract.updateEnvironmentVariable)
+    updateEnvironmentVariable() {
+        return procedure(projectContract.updateEnvironmentVariable)
+            .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    EnvVar.can('write').on(input.params.id)
+                )
+            )
+            .effect(function* ({ input, context }) {
+                const variables = yield* EnvironmentVariableService
+                return yield* variables.update(
+                    input.params.id,
+                    input.params.environmentId,
+                    actorFromContext(context).userId,
+                    input.params.variableId,
+                    // An empty PATCH is valid: it changes nothing and still answers
+                    // with the row, so a form that only toggled nothing is not an error.
+                    input.body ?? {}
+                )
+            })
+    }
+
+    @Implement(projectContract.deleteEnvironmentVariable)
+    deleteEnvironmentVariable() {
+        return procedure(projectContract.deleteEnvironmentVariable)
+            .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    EnvVar.can('write').on(input.params.id)
+                )
+            )
+            .effect(function* ({ input, context }) {
+                const variables = yield* EnvironmentVariableService
+                yield* variables.delete(
+                    input.params.id,
+                    input.params.environmentId,
+                    actorFromContext(context).userId,
+                    input.params.variableId
+                )
+                return {
+                    success: true,
+                    message: 'Environment variable deleted successfully',
+                }
+            })
+    }
+
     @Implement(projectContract.updateEnvironmentVariables)
     updateEnvironmentVariables() {
         return procedure(projectContract.updateEnvironmentVariables)
@@ -436,6 +524,26 @@ export class ProjectController {
                     actorFromContext(context).userId,
                     required,
                     previewNodes
+                )
+            })
+    }
+
+    @Implement(projectContract.resolveEnvironmentVariables)
+    resolveEnvironmentVariables() {
+        return procedure(projectContract.resolveEnvironmentVariables)
+            .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    EnvVar.can('read').on(input.params.id)
+                )
+            )
+            .effect(function* ({ input, context }) {
+                const variables = yield* EnvironmentVariableService
+                return yield* variables.resolve(
+                    input.params.id,
+                    input.params.environmentId,
+                    actorFromContext(context).userId,
+                    input.query?.serviceId
                 )
             })
     }

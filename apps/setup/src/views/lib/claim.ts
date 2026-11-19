@@ -1,6 +1,9 @@
 'use client'
 
-import { StandardLinkOptions, StandardLinkPlugin } from '@orpc/client/standard'
+import {
+    type StandardLinkOptions,
+    type StandardLinkPlugin,
+} from '@orpc/client/standard'
 
 import { SETUP_CLAIM_HEADER } from '@deployer/bff-contracts'
 

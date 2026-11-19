@@ -53,8 +53,10 @@ import type {
     CollaboratorCreateInput,
     CollaboratorUpdateInput,
     EnvironmentCreateInput,
+    EnvironmentRow,
     EnvironmentUpdateInput,
     ProjectCreateInput,
+    ProjectStats,
     ProjectUpdateInput,
     TemplateCreateInput,
     TemplateUpdateInput,
@@ -311,6 +313,26 @@ export class ProjectStoreImpl {
             // generic project update never sets it from a request body; only
             // `ProjectService.setManifestLock` does.
             if (data.metadata !== undefined) updates.metadata = data.metadata
+            if (data.archivedAt !== undefined) {
+                // ponytail: archive state in the `metadata` JSONB (no migration).
+                // Promote to a real `archived_at` column when one lands.
+                let archivedMetadata: unknown
+                if (data.metadata !== undefined) {
+                    const base = {
+                        ...(data.metadata as Record<string, unknown>),
+                    }
+                    if (data.archivedAt === null) delete base.archivedAt
+                    else base.archivedAt = data.archivedAt
+                    archivedMetadata = base
+                } else {
+                    archivedMetadata =
+                        data.archivedAt === null
+                            ? sql`coalesce(${projects.metadata}, '{}'::jsonb) - 'archivedAt'`
+                            : sql`jsonb_set(coalesce(${projects.metadata}, '{}'::jsonb), '{archivedAt}', to_jsonb(${data.archivedAt}::text))`
+                }
+                updates.metadata =
+                    archivedMetadata as (typeof projects.$inferInsert)['metadata']
+            }
 
             const row = yield* database.transaction(
                 Effect.gen(function* () {
@@ -435,76 +457,135 @@ export class ProjectStoreImpl {
         })
     }
 
-    getProjectStats(id: string) {
+    /**
+     * Per-project aggregates for a page of projects, in four grouped queries.
+     *
+     * The count is a property of the project, never of a loaded window: a project
+     * with 250 services reports 250 even when the page holds 20 rows. `members`
+     * counts the owner too (the owner is on the project row, not a collaborator
+     * row), so the team table can size itself from the same payload.
+     */
+    getProjectStatsMany(ids: readonly string[]) {
         return Effect.gen(function* () {
             const { db } = yield* DatabasePort
-            return yield* attempt(async () => {
-                const [serviceCountRow] = await db
-                    .select({ count: count() })
-                    .from(services)
-                    .where(eq(services.projectId, id))
+            return yield* attempt(
+                async (): Promise<Map<string, ProjectStats>> => {
+                    const stats = new Map<string, ProjectStats>()
+                    for (const id of ids) {
+                        stats.set(id, {
+                            _count: {
+                                services: 0,
+                                environments: 0,
+                                members: 1,
+                            },
+                            latestDeployment: null,
+                        })
+                    }
+                    if (ids.length === 0) return stats
 
-                const [collaboratorCountRow] = await db
-                    .select({ count: count() })
-                    .from(projectCollaborators)
-                    .where(eq(projectCollaborators.projectId, id))
+                    const [
+                        serviceRows,
+                        environmentRows,
+                        collaboratorRows,
+                        latestRows,
+                    ] = await Promise.all([
+                        db
+                            .select({
+                                projectId: services.projectId,
+                                value: count(),
+                            })
+                            .from(services)
+                            .where(inArray(services.projectId, [...ids]))
+                            .groupBy(services.projectId),
+                        db
+                            .select({
+                                projectId: environments.projectId,
+                                value: count(),
+                            })
+                            .from(environments)
+                            .where(inArray(environments.projectId, [...ids]))
+                            .groupBy(environments.projectId),
+                        // Members = collaborators + the owner. The owner is the
+                        // project row's `ownerId`, so an owner collaborator row
+                        // (a transfer keeps one) is not counted twice.
+                        db
+                            .select({
+                                projectId: projectCollaborators.projectId,
+                                value: count(),
+                            })
+                            .from(projectCollaborators)
+                            .innerJoin(
+                                projects,
+                                eq(projects.id, projectCollaborators.projectId)
+                            )
+                            .where(
+                                and(
+                                    inArray(
+                                        projectCollaborators.projectId,
+                                        [...ids]
+                                    ),
+                                    ne(
+                                        projectCollaborators.userId,
+                                        projects.ownerId
+                                    )
+                                )
+                            )
+                            .groupBy(projectCollaborators.projectId),
+                        db
+                            .selectDistinctOn([services.projectId], {
+                                projectId: services.projectId,
+                                id: deployments.id,
+                                status: deployments.status,
+                                createdAt: deployments.createdAt,
+                            })
+                            .from(deployments)
+                            .innerJoin(
+                                services,
+                                eq(services.id, deployments.serviceId)
+                            )
+                            .where(inArray(services.projectId, [...ids]))
+                            .orderBy(
+                                services.projectId,
+                                desc(deployments.createdAt)
+                            ),
+                    ])
 
-                // Get deployment count via services
-                const projectServiceIds = await db
-                    .select({ id: services.id })
-                    .from(services)
-                    .where(eq(services.projectId, id))
-
-                let deploymentCount = 0
-                type DeploymentStatus =
-                    | 'pending'
-                    | 'awaiting_approval'
-                    | 'queued'
-                    | 'building'
-                    | 'deploying'
-                    | 'success'
-                    | 'failed'
-                    | 'cancelled'
-                let latestDeployment: {
-                    id: string
-                    status: DeploymentStatus
-                    createdAt: string
-                } | null = null
-
-                if (projectServiceIds.length > 0) {
-                    const ids = projectServiceIds.map((s) => s.id)
-
-                    const [deploymentCountRow] = await db
-                        .select({ count: count() })
-                        .from(deployments)
-                        .where(inArray(deployments.serviceId, ids))
-                    deploymentCount = deploymentCountRow?.count ?? 0
-
-                    const [latestRow] = await db
-                        .select()
-                        .from(deployments)
-                        .where(inArray(deployments.serviceId, ids))
-                        .orderBy(desc(deployments.createdAt))
-                        .limit(1)
-
-                    if (latestRow) {
-                        latestDeployment = {
-                            id: latestRow.id,
-                            status: latestRow.status,
-                            createdAt: latestRow.createdAt.toISOString(),
+                    for (const row of serviceRows) {
+                        const entry = stats.get(row.projectId)
+                        if (entry) entry._count.services = row.value
+                    }
+                    for (const row of environmentRows) {
+                        const entry = stats.get(row.projectId)
+                        if (entry) entry._count.environments = row.value
+                    }
+                    for (const row of collaboratorRows) {
+                        const entry = stats.get(row.projectId)
+                        if (entry) entry._count.members = row.value + 1
+                    }
+                    for (const row of latestRows) {
+                        const entry = stats.get(row.projectId)
+                        if (entry) {
+                            entry.latestDeployment = {
+                                id: row.id,
+                                status: row.status,
+                                createdAt: row.createdAt.toISOString(),
+                            }
                         }
                     }
+                    return stats
                 }
+            )
+        })
+    }
 
-                return {
-                    _count: {
-                        services: serviceCountRow?.count ?? 0,
-                        deployments: deploymentCount,
-                        collaborators: collaboratorCountRow?.count ?? 0,
-                    },
-                    latestDeployment,
+    getProjectStats(id: string) {
+        return Effect.map(this.getProjectStatsMany([id]), (stats) => {
+            return (
+                stats.get(id) ?? {
+                    _count: { services: 0, environments: 0, members: 1 },
+                    latestDeployment: null,
                 }
-            })
+            )
         })
     }
 
@@ -684,6 +765,125 @@ export class ProjectStoreImpl {
                         )
                     )
             })
+        })
+    }
+
+    /**
+     * Move `ownerId` from one member to another, in one transaction.
+     *
+     * The two facts move TOGETHER: the project row's `ownerId` and the membership
+     * rows. Nobody is left without a role — the new owner's row is promoted to
+     * `owner` (so the team table agrees with `ownerId`), and the previous owner
+     * keeps access as `maintainer`: a hand-over is not an eviction, and deleting
+     * their row made them disappear from the team list (`P1-11`).
+     */
+    transferOwnership(
+        projectId: string,
+        fromUserId: string,
+        toUserId: string
+    ) {
+        return Effect.gen(function* () {
+            const database = yield* ProjectDb
+            const row = yield* database.transaction(
+                Effect.gen(function* () {
+                    const [updated] = yield* database.use((tx) =>
+                        tx
+                            .update(projects)
+                            .set({ ownerId: toUserId, updatedAt: new Date() })
+                            .where(
+                                and(
+                                    eq(projects.id, projectId),
+                                    eq(projects.ownerId, fromUserId)
+                                )
+                            )
+                            .returning()
+                    )
+                    // The WHERE carried the old owner: a concurrent transfer loses
+                    // here instead of demoting the wrong person.
+                    if (!updated) return null
+
+                    // The previous owner becomes a maintainer. Delete anything
+                    // they already had first: the table holds at most one row per
+                    // (project, user), whatever role that row carried.
+                    yield* database.use((tx) =>
+                        tx
+                            .delete(projectCollaborators)
+                            .where(
+                                and(
+                                    eq(
+                                        projectCollaborators.projectId,
+                                        projectId
+                                    ),
+                                    eq(
+                                        projectCollaborators.userId,
+                                        fromUserId
+                                    )
+                                )
+                            )
+                    )
+                    yield* database.use((tx) =>
+                        tx.insert(projectCollaborators).values({
+                            id: randomUUID(),
+                            projectId,
+                            userId: fromUserId,
+                            role: 'maintainer',
+                            permissions: null,
+                            invitedBy: toUserId,
+                            invitedAt: new Date(),
+                            acceptedAt: new Date(),
+                            createdAt: new Date(),
+                            updatedAt: new Date(),
+                        })
+                    )
+
+                    const promoted = yield* database.use((tx) =>
+                        tx
+                            .update(projectCollaborators)
+                            .set({ role: 'owner', updatedAt: new Date() })
+                            .where(
+                                and(
+                                    eq(
+                                        projectCollaborators.projectId,
+                                        projectId
+                                    ),
+                                    eq(projectCollaborators.userId, toUserId)
+                                )
+                            )
+                            .returning({ id: projectCollaborators.id })
+                    )
+                    // A legacy project may have no row for the target; insert one
+                    // so the owner is always listed (ownership is a project-row
+                    // fact, but the team table reads members).
+                    if (promoted.length === 0) {
+                        yield* database.use((tx) =>
+                            tx.insert(projectCollaborators).values({
+                                id: randomUUID(),
+                                projectId,
+                                userId: toUserId,
+                                role: 'owner',
+                                permissions: null,
+                                invitedBy: fromUserId,
+                                invitedAt: new Date(),
+                                acceptedAt: new Date(),
+                                createdAt: new Date(),
+                                updatedAt: new Date(),
+                            })
+                        )
+                    }
+
+                    yield* database.use((tx) =>
+                        tx.insert(localEventOutbox).values(
+                            outboxRow('project.ownerTransferred', updated, {
+                                projectId,
+                                previousOwnerId: fromUserId,
+                                ownerId: toUserId,
+                            })
+                        )
+                    )
+                    return updated
+                })
+            )
+            return row ? transformProject(row) : null
         })
     }
 
@@ -891,7 +1091,12 @@ export class ProjectStoreImpl {
                             isActive: true,
                             domainConfig: data.domainConfig ?? null,
                             deploymentConfig: data.deploymentConfig ?? null,
-                            metadata: data.metadata ?? null,
+                            // No column for the approval gate: it lives beside
+                            // the rest of the environment's metadata.
+                            metadata: {
+                                ...(data.metadata ?? {}),
+                                requireApproval: data.requireApproval ?? false,
+                            },
                             createdBy: data.createdBy,
                             createdAt: new Date(),
                             updatedAt: new Date(),
@@ -927,12 +1132,28 @@ export class ProjectStoreImpl {
                 if (data.type !== undefined) updates.type = data.type
                 if (data.description !== undefined)
                     updates.description = data.description
+                if (data.isActive !== undefined)
+                    updates.isActive = data.isActive
                 if (data.domainConfig !== undefined)
                     updates.domainConfig = data.domainConfig
                 if (data.deploymentConfig !== undefined)
                     updates.deploymentConfig = data.deploymentConfig
-                if (data.metadata !== undefined)
-                    updates.metadata = data.metadata
+                if (
+                    data.requireApproval !== undefined &&
+                    data.metadata === undefined
+                ) {
+                    // The gate is a `metadata` key, so patch the stored JSONB in
+                    // place instead of clobbering the other entries.
+                    updates.metadata =
+                        sql`jsonb_set(coalesce(${environments.metadata}, '{}'::jsonb), '{requireApproval}', to_jsonb(${data.requireApproval}::boolean))` as unknown as (typeof environments.$inferInsert)['metadata']
+                } else if (data.metadata !== undefined) {
+                    updates.metadata = {
+                        ...(data.metadata as Record<string, unknown>),
+                        ...(data.requireApproval === undefined
+                            ? {}
+                            : { requireApproval: data.requireApproval }),
+                    } as EnvironmentRow['metadata']
+                }
 
                 const [row] = await db
                     .update(environments)

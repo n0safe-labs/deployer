@@ -78,6 +78,22 @@ export class NodesDelegationController {
             })
     }
 
+    @Implement(nodesContract.metricsHistory)
+    metricsHistory() {
+        return procedure(nodesContract.metricsHistory)
+            .use(
+                accessDelegated(
+                    'fleet decides this procedure; the BFF forwards the caller credentials'
+                )
+            )
+            .effect(function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('fleet', nodesContract)
+                    .metricsHistory(input)
+            })
+    }
+
     @Implement(nodesContract.listAllocations)
     listAllocations() {
         return procedure(nodesContract.listAllocations)

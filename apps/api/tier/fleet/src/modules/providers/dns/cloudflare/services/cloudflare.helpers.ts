@@ -8,6 +8,7 @@ import z from 'zod/v4'
 import type {
     RecordCreateParams,
     RecordResponse,
+    RecordUpdateParams,
 } from 'cloudflare/resources/dns/records'
 
 export type SupportedRecordType = 'A' | 'AAAA' | 'CNAME' | 'TXT'
@@ -82,6 +83,44 @@ export function buildRecordCreateParams(input: {
         name: input.name,
         ttl: input.ttl ?? 1,
         ...(input.proxied != null ? { proxied: input.proxied } : {}),
+    } as const
+    switch (input.type) {
+        case 'A':
+            return { ...common, type: 'A', content: input.content }
+        case 'AAAA':
+            return { ...common, type: 'AAAA', content: input.content }
+        case 'CNAME':
+            return { ...common, type: 'CNAME', content: input.content }
+        case 'TXT':
+            return { ...common, type: 'TXT', content: input.content }
+        default:
+            return null
+    }
+}
+
+/**
+ * Build the params for an in-place edit. The four editable types take the same fields as create,
+ * so the body overwrites name/content/ttl/proxied and never the type (the caller refuses a type
+ * change before reaching here).
+ *
+ * `proxied` is omitted when the caller did not send it — an edit must not silently unproxy a
+ * record — and never sent for TXT, which Cloudflare cannot proxy (N-07).
+ */
+export function buildRecordUpdateParams(input: {
+    zoneId: string
+    type: SupportedRecordType
+    name: string
+    content: string
+    ttl?: number
+    proxied?: boolean
+}): RecordUpdateParams | null {
+    const common = {
+        zone_id: input.zoneId,
+        name: input.name,
+        ttl: input.ttl ?? 1,
+        ...(input.type !== 'TXT' && input.proxied != null
+            ? { proxied: input.proxied }
+            : {}),
     } as const
     switch (input.type) {
         case 'A':

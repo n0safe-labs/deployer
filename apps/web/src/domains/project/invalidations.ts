@@ -91,6 +91,18 @@ const projectInvalidationsConfig: InvalidationConfig<ProjectEndpoints> = {
     },
 
     // Ownership transfer moves the project row AND the membership rows.
+    transferOwnership: ({ input, keys }) => {
+        const projectId = resolveProjectId(input)
+        return projectId
+            ? [
+                  keys.findById({ input: { params: { id: projectId } } }),
+                  keys.list(),
+                  keys.getCollaborators({
+                      input: { params: { id: projectId } },
+                  }),
+              ]
+            : [keys.list()]
+    },
 
     // Environment mutations
     createEnvironment: ({ input, keys }) => {
@@ -147,22 +159,6 @@ const projectInvalidationsConfig: InvalidationConfig<ProjectEndpoints> = {
             ? [
                   keys.listEnvironments({
                       input: { params: { id: projectId }, query: {} },
-                  }),
-              ]
-            : []
-    },
-
-    // Per-environment variable mutations (secrets stay masked on read)
-    updateEnvironmentVariables: ({ input, keys }) => {
-        const id = resolveProjectId(input)
-        const i = input as
-            | { environmentId?: string; params?: { environmentId?: string } }
-            | undefined
-        const environmentId = i?.environmentId ?? i?.params?.environmentId
-        return id && environmentId
-            ? [
-                  keys.listEnvironmentVariables({
-                      input: { params: { id, environmentId } },
                   }),
               ]
             : []

@@ -222,6 +222,38 @@ export class MeshDelegationController {
             })
     }
 
+    @Implement(meshContract.listJoinTokens)
+    listJoinTokens() {
+        return procedure(meshContract.listJoinTokens)
+            .use(
+                accessDelegated(
+                    'fleet decides this procedure; the BFF forwards the caller credentials'
+                )
+            )
+            .effect(function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('fleet', meshContract)
+                    .listJoinTokens(input)
+            })
+    }
+
+    @Implement(meshContract.revokeJoinToken)
+    revokeJoinToken() {
+        return procedure(meshContract.revokeJoinToken)
+            .use(
+                accessDelegated(
+                    'fleet decides this procedure; the BFF forwards the caller credentials'
+                )
+            )
+            .effect(function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('fleet', meshContract)
+                    .revokeJoinToken(input)
+            })
+    }
+
     @Implement(meshContract.overlayAdmission)
     overlayAdmission() {
         return procedure(meshContract.overlayAdmission)

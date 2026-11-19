@@ -40,3 +40,8 @@ export type CreateDnsRecordInput = {
     ttl?: number
     proxied?: boolean
 }
+
+export type UpdateDnsRecordInput = CreateDnsRecordInput & {
+    /** Id of the record being edited within `zoneId`. */
+    recordId: string
+}

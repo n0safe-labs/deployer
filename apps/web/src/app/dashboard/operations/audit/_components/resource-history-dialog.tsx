@@ -50,7 +50,7 @@ export function ResourceHistoryDialog({
         staleTime: 15_000,
     })
     const rows = query.data?.data ?? []
-    const total = query.data?.meta.total ?? 0
+    const hasMore = query.data?.meta.hasMore === true
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
@@ -134,9 +134,10 @@ export function ResourceHistoryDialog({
                                 </li>
                             ))}
                         </ol>
-                        {total > rows.length ? (
+                        {hasMore ? (
                             <p className="text-muted-foreground text-xs">
-                                Newest {rows.length} of {total} events shown.
+                                Newest {rows.length} events shown; older ones
+                                exist.
                             </p>
                         ) : null}
                     </>

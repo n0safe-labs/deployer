@@ -33,6 +33,23 @@ export class DatabaseProbeRefused extends domainError(
     }
 }
 
+/**
+ * The caller did not present the claim token the installer printed.
+ *
+ * Setup is anonymous by necessity (there is no account yet), so proof that the
+ * caller is the operator at the host's console is the only boundary these
+ * procedures have. Deliberately distinct from `SetupAlreadyComplete`: one says
+ * "you are not the owner", the other "the install is finished".
+ */
+export class SetupClaimRefused extends domainError(
+    'SetupClaimRefused',
+    'forbidden'
+)() {
+    override publicMessage() {
+        return 'Open the setup URL printed by the installer (it carries the claim token), then retry.'
+    }
+}
+
 /** The node config row setup writes to is not there (it should exist by the time a post-setup hint is dismissed). */
 export class NodeConfigNotFound extends domainError(
     'NodeConfigNotFound',

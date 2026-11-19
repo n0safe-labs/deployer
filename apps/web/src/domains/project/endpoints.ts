@@ -18,6 +18,7 @@ export const projectEndpoints = {
     inviteCollaborator: orpc.project.inviteCollaborator,
     updateCollaborator: orpc.project.updateCollaborator,
     removeCollaborator: orpc.project.removeCollaborator,
+    transferOwnership: orpc.project.transferOwnership,
 
     // Environments
     listEnvironments: orpc.project.listEnvironments,
@@ -30,12 +31,6 @@ export const projectEndpoints = {
     // Service × environment links
     listServiceEnvironmentLinks: orpc.project.listServiceEnvironmentLinks,
     upsertServiceEnvironmentLink: orpc.project.upsertServiceEnvironmentLink,
-
-    // Per-environment variables (masked secrets; resolved dependency links)
-    listEnvironmentVariables: orpc.project.listEnvironmentVariables,
-    updateEnvironmentVariables: orpc.project.updateEnvironmentVariables,
-    resolveServiceEnvironmentVariables:
-        orpc.project.resolveServiceEnvironmentVariables,
 
     // Network (DNS provider + zone + record policy)
     getNetwork: orpc.project.getNetwork,

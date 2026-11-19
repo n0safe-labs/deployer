@@ -22,7 +22,9 @@ const deploymentListConfig = createFilterConfig(deploymentOps)
         includeOffset: true,
         includeCursor: true,
     } as const)
-    .withSorting(['createdAt', 'updatedAt', 'status'] as const, {
+    // `serviceId` is what the ledger's per-service window sorts by; without it
+    // the contract rejected the field the web sent and the table fell back.
+    .withSorting(['createdAt', 'updatedAt', 'status', 'serviceId'] as const, {
         defaultField: 'createdAt',
         defaultDirection: 'desc',
     })
@@ -33,7 +35,9 @@ const deploymentListConfig = createFilterConfig(deploymentOps)
         },
         serviceId: {
             schema: deploymentSchema.shape.serviceId,
-            operators: ['eq'] as const,
+            // `in` is the services page's per-page read: one query for the page's
+            // ids instead of one request per row.
+            operators: ['eq', 'in'] as const,
         },
         status: {
             schema: deploymentStatusSchema,

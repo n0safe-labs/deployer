@@ -35,7 +35,6 @@ export function listOf<T>(rows: T[]): {
         totalPages: number
         hasNext: boolean
         hasPrev: boolean
-        hasMore: boolean
     }
 } {
     return {
@@ -49,7 +48,6 @@ export function listOf<T>(rows: T[]): {
             totalPages: rows.length === 0 ? 0 : 1,
             hasNext: false,
             hasPrev: false,
-            hasMore: false,
         },
     }
 }

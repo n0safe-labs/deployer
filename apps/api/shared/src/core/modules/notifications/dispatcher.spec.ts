@@ -121,7 +121,7 @@ function makeRepository(channels: NotificationChannelRow[]) {
                     channelId: record.channelId,
                 })
             }),
-        recentDeliveries: () => Effect.succeed([]),
+        listDeliveries: () => Effect.succeed([]),
         resolveEventContext: () =>
             Effect.succeed({
                 projectId: null,

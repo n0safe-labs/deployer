@@ -46,7 +46,7 @@ export default AuthDashboardNodesNodeId.Route(
 
                 await prefetchAll(queryClient, [
                     fleetEndpoints.listServers.queryOptions({
-                        input: { limit: 100 },
+                        input: {},
                     }),
                     fleetEndpoints.listAllocations.queryOptions({
                         input: { query: { serverNodeId: nodeId } },

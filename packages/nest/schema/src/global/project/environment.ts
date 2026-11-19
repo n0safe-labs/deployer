@@ -193,6 +193,8 @@ export const environments = pgTable(
             lastDeployment?: string
             accessCount?: number
             tags?: string[]
+            /** The env's approval gate. No column by design. */
+            requireApproval?: boolean
         }>(),
         isActive: boolean('is_active').default(true).notNull(),
         createdBy: text('created_by')

@@ -130,10 +130,54 @@ export const testNotificationChannelContract = channelOps
     .meta(channelsAccess)
     .build()
 
+/**
+ * One attempt, as stored. `kind` separates a real alert from a test and from a
+ * suppression: the ledger of "why didn't I get paged" needs all three.
+ */
+export const notificationDeliverySchema = z.object({
+    id: z.uuid(),
+    channelId: z.uuid(),
+    channelName: z.string().nullable(),
+    kind: z.enum(['alert', 'test', 'suppressed']),
+    /** Null for a test: it belongs to no incident and therefore no event. */
+    eventType: z.string().nullable(),
+    status: z.enum(['delivered', 'failed', 'suppressed']),
+    statusCode: z.number().int().nullable(),
+    error: z.string().nullable(),
+    createdAt: z.coerce.date(),
+})
+
+export type NotificationDelivery = z.output<
+    typeof notificationDeliverySchema
+>
+
+/** The delivery ledger: cursor-paged, optionally narrowed to one channel. */
+export const listNotificationDeliveriesContract = channelOps
+    .list()
+    .path('/channels/deliveries')
+    .input(
+        z.object({
+            channelId: z.uuid().optional(),
+            /** Opaque keyset cursor from the previous page's `nextCursor`. */
+            cursor: z.string().max(120).optional(),
+            limit: z.number().int().min(1).max(100).optional(),
+        })
+    )
+    .output(
+        z.object({
+            deliveries: z.array(notificationDeliverySchema),
+            nextCursor: z.string().nullable(),
+        })
+    )
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .meta(channelsAccess)
+    .build()
+
 export const notificationChannelsContract = oc.router({
     list: listNotificationChannelsContract,
     create: createNotificationChannelContract,
     update: updateNotificationChannelContract,
     delete: deleteNotificationChannelContract,
     test: testNotificationChannelContract,
+    deliveries: listNotificationDeliveriesContract,
 })

@@ -24,7 +24,9 @@ describe('the console query client', () => {
     })
 
     it('never replays a mutation silently', () => {
-        expect(createQueryClient().getDefaultOptions().mutations?.retry).toBe(0)
+        expect(
+            createQueryClient().getDefaultOptions().mutations?.retry
+        ).toBe(0)
     })
 
     it('reads a status only where one exists', () => {

@@ -190,6 +190,22 @@ export class ProjectDelegationController {
             })
     }
 
+    @Implement(projectContract.transferOwnership)
+    transferOwnership() {
+        return procedure(projectContract.transferOwnership)
+            .use(
+                accessDelegated(
+                    'project decides this procedure; the BFF forwards the caller credentials'
+                )
+            )
+            .effect(function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('project', projectContract)
+                    .transferOwnership(input)
+            })
+    }
+
     @Implement(projectContract.listEnvironments)
     listEnvironments() {
         return procedure(projectContract.listEnvironments)
@@ -302,6 +318,54 @@ export class ProjectDelegationController {
             })
     }
 
+    @Implement(projectContract.createEnvironmentVariable)
+    createEnvironmentVariable() {
+        return procedure(projectContract.createEnvironmentVariable)
+            .use(
+                accessDelegated(
+                    'project decides this procedure; the BFF forwards the caller credentials'
+                )
+            )
+            .effect(function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('project', projectContract)
+                    .createEnvironmentVariable(input)
+            })
+    }
+
+    @Implement(projectContract.updateEnvironmentVariable)
+    updateEnvironmentVariable() {
+        return procedure(projectContract.updateEnvironmentVariable)
+            .use(
+                accessDelegated(
+                    'project decides this procedure; the BFF forwards the caller credentials'
+                )
+            )
+            .effect(function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('project', projectContract)
+                    .updateEnvironmentVariable(input)
+            })
+    }
+
+    @Implement(projectContract.deleteEnvironmentVariable)
+    deleteEnvironmentVariable() {
+        return procedure(projectContract.deleteEnvironmentVariable)
+            .use(
+                accessDelegated(
+                    'project decides this procedure; the BFF forwards the caller credentials'
+                )
+            )
+            .effect(function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('project', projectContract)
+                    .deleteEnvironmentVariable(input)
+            })
+    }
+
     @Implement(projectContract.updateEnvironmentVariables)
     updateEnvironmentVariables() {
         return procedure(projectContract.updateEnvironmentVariables)
@@ -315,6 +379,22 @@ export class ProjectDelegationController {
                 return yield* clients
                     .effectFor('project', projectContract)
                     .updateEnvironmentVariables(input)
+            })
+    }
+
+    @Implement(projectContract.resolveEnvironmentVariables)
+    resolveEnvironmentVariables() {
+        return procedure(projectContract.resolveEnvironmentVariables)
+            .use(
+                accessDelegated(
+                    'project decides this procedure; the BFF forwards the caller credentials'
+                )
+            )
+            .effect(function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('project', projectContract)
+                    .resolveEnvironmentVariables(input)
             })
     }
 

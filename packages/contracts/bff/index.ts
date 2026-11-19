@@ -12,6 +12,12 @@
 export * from './modules/setup'
 export * from './modules/template'
 
+// The operations inbox: the one server-owned queue of things waiting on a human.
+export * from './modules/attention'
+
+// The incident read model: one object per outage, with its recovery verdict.
+export * from './modules/incident'
+
 // The BFF's screen contract: the composed, screen-shaped procedures the FRONT
 // calls. Distinct from the three above, which are procedures the BFF implements
 // itself (setup/test/template) rather than composing from services.

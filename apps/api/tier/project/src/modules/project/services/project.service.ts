@@ -55,6 +55,7 @@ import {
 import type {
     EnvironmentCreateInput,
     EnvironmentUpdateInput,
+    ProjectStats,
     ProjectUpdateInput,
     TemplateCreateInput,
     TemplateUpdateInput,
@@ -178,17 +179,34 @@ export class ProjectServiceImpl {
         return Effect.gen(function* () {
             const projects = yield* ProjectStore
             // Every caller sees only their membership, EXCEPT a platform admin.
-            // `mergeFilters` ANDs the caller's filter with the scope, so a
+            // `mergeFilters` ANDs a client-supplied filter with the scope, so a
             // client-supplied `memberId` can only ever narrow the result further.
-            if (isPlatformAdmin(actor.role)) {
-                return yield* projects.findMany(query)
+            const page = yield* (isPlatformAdmin(actor.role)
+                ? projects.findMany(query)
+                : projects.findMany({
+                      ...query,
+                      filter: mergeFilters(query.filter, {
+                          memberId: { operator: 'eq', value: actor.userId },
+                      }),
+                  }))
+
+            // Counts and the latest run are properties of each project, computed
+            // for the whole row in SQL. The page never folds a services /
+            // deployments window to invent them.
+            const stats = yield* projects.getProjectStatsMany(
+                page.data.map((project) => project.id)
+            )
+            const empty: ProjectStats = {
+                _count: { services: 0, environments: 0, members: 1 },
+                latestDeployment: null,
             }
-            return yield* projects.findMany({
-                ...query,
-                filter: mergeFilters(query.filter, {
-                    memberId: { operator: 'eq', value: actor.userId },
-                }),
-            })
+            return {
+                ...page,
+                data: page.data.map((project) => ({
+                    ...project,
+                    ...(stats.get(project.id) ?? empty),
+                })),
+            }
         })
     }
 
@@ -250,6 +268,8 @@ export class ProjectServiceImpl {
             baseDomain?: string | null
             network?: ProjectNetworkConfig | null
             settings?: Record<string, unknown> | null
+            /** `null` restores; a timestamp archives. Stamped here, not by the caller. */
+            archivedAt?: string | null
         },
         origin: ManifestWriteOrigin = 'ui'
     ) {
@@ -279,12 +299,21 @@ export class ProjectServiceImpl {
                 )
             }
 
+            // The client says WHETHER to archive; the server says WHEN.
+            const archivedAt =
+                data.archivedAt === undefined
+                    ? undefined
+                    : data.archivedAt === null
+                      ? null
+                      : new Date().toISOString()
+
             const updated = yield* projects.update(id, {
                 name: data.name,
                 description: data.description,
                 baseDomain: data.baseDomain,
                 network: data.network,
                 settings: data.settings,
+                archivedAt,
             })
             if (!updated) {
                 return yield* Effect.fail(
@@ -638,6 +667,80 @@ export class ProjectServiceImpl {
         })
     }
 
+    /**
+     * Hand the project to another member.
+     *
+     * Owner-only, not `admin`: ownership is the `ownerId` column, and
+     * `maintainer` administers membership without owning the project. The target
+     * must already be a collaborator — a transfer is not an invitation. The store
+     * moves `ownerId` and the membership rows in one transaction, so there is no
+     * state with two owners or none, and the previous owner keeps a `maintainer`
+     * role instead of being dropped from the team.
+     */
+    transferOwnership(
+        projectId: string,
+        requesterId: string,
+        targetUserId: string
+    ) {
+        return Effect.gen(function* () {
+            const project = yield* assertProjectAccess(
+                projectId,
+                requesterId,
+                'admin'
+            )
+            yield* rule(() => {
+                projectRules.assertCanTransfer(project, requesterId)
+            })
+
+            if (targetUserId === requesterId) {
+                return yield* Effect.fail(
+                    new ProjectInvalid({
+                        reason: 'The project is already yours',
+                    })
+                )
+            }
+
+            const projects = yield* ProjectStore
+            const events = yield* ProjectEventService
+
+            const target = yield* projects.findCollaboratorByUserAndProject(
+                targetUserId,
+                projectId
+            )
+            if (!target) {
+                return yield* Effect.fail(
+                    new ProjectConflict({
+                        reason: 'Ownership can only be transferred to an existing member',
+                    })
+                )
+            }
+
+            const updated = yield* projects.transferOwnership(
+                projectId,
+                requesterId,
+                targetUserId
+            )
+            if (!updated) {
+                return yield* Effect.fail(
+                    new ResourceNotFound({ entity: 'Project', id: projectId })
+                )
+            }
+
+            yield* events.emitEffect(
+                'projectOwnershipTransferred',
+                { projectId },
+                {
+                    projectId,
+                    previousOwnerId: requesterId,
+                    ownerId: targetUserId,
+                    timestamp: new Date().toISOString(),
+                }
+            )
+
+            return updated
+        })
+    }
+
     // ========================================
     // ENVIRONMENTS
     // ========================================
@@ -683,6 +786,8 @@ export class ProjectServiceImpl {
             domainConfig?: unknown
             deploymentConfig?: unknown
             metadata?: unknown
+            /** Require an approval before a deploy into this environment. */
+            requireApproval?: boolean
         },
         origin: ManifestWriteOrigin = 'ui'
     ) {
@@ -777,6 +882,7 @@ export class ProjectServiceImpl {
                 deploymentConfig:
                     data.deploymentConfig as EnvironmentCreateInput['deploymentConfig'],
                 metadata: data.metadata as EnvironmentCreateInput['metadata'],
+                requireApproval: data.requireApproval,
                 createdBy: requesterId,
             })
 

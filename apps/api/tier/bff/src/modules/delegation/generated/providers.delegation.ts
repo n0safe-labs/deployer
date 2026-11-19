@@ -478,6 +478,22 @@ export class ProvidersDelegationController {
             })
     }
 
+    @Implement(providersContract.dns.replaceToken)
+    dns_replaceToken() {
+        return procedure(providersContract.dns.replaceToken)
+            .use(
+                accessDelegated(
+                    'fleet decides this procedure; the BFF forwards the caller credentials'
+                )
+            )
+            .effect(function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('fleet', providersContract)
+                    .dns.replaceToken(input)
+            })
+    }
+
     @Implement(providersContract.dns.cloudflare.listZones)
     dns_cloudflare_listZones() {
         return procedure(providersContract.dns.cloudflare.listZones)
@@ -539,6 +555,22 @@ export class ProvidersDelegationController {
                 return yield* clients
                     .effectFor('fleet', providersContract)
                     .dns.cloudflare.createRecord(input)
+            })
+    }
+
+    @Implement(providersContract.dns.cloudflare.updateRecord)
+    dns_cloudflare_updateRecord() {
+        return procedure(providersContract.dns.cloudflare.updateRecord)
+            .use(
+                accessDelegated(
+                    'fleet decides this procedure; the BFF forwards the caller credentials'
+                )
+            )
+            .effect(function* ({ input }) {
+                const clients = yield* ServiceClients
+                return yield* clients
+                    .effectFor('fleet', providersContract)
+                    .dns.cloudflare.updateRecord(input)
             })
     }
 

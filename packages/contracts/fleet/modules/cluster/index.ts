@@ -58,10 +58,26 @@ export const clusterSwarmConfigViewSchema = swarmConfigViewSchema.extend({
     participation: clusterSwarmParticipationViewSchema,
 })
 
+/**
+ * Node labels as a PATCH: a key set to a value is written, `null` removes it, and
+ * a key left out is untouched. An empty object changes nothing — which is what
+ * keeps a label edit from erasing every label the engine already carries
+ * (`deployer.region`, placement constraints, …).
+ */
+export const clusterNodeLabelsPatchSchema = z.record(
+    z.string().min(1).max(253),
+    z.string().max(4096).nullable()
+)
+export type ClusterNodeLabelsPatch = z.infer<
+    typeof clusterNodeLabelsPatchSchema
+>
+
 export const clusterNodeLabelUpdateInputSchema = z.object({
     nodeId: z.string().min(1),
     platformRole: z.enum(['both', 'control', 'worker']).optional(),
     ingress: z.boolean().optional(),
+    /** Arbitrary scheduling labels (`zone=eu`, `gpu=true`), PATCH semantics. */
+    labels: clusterNodeLabelsPatchSchema.optional(),
 })
 export type ClusterNodeLabelUpdateInput = z.infer<
     typeof clusterNodeLabelUpdateInputSchema
@@ -273,6 +289,7 @@ export const clusterUpdateNodeContract = nodeLabelOps
                     platformRole:
                         clusterNodeLabelUpdateInputSchema.shape.platformRole,
                     ingress: clusterNodeLabelUpdateInputSchema.shape.ingress,
+                    labels: clusterNodeLabelUpdateInputSchema.shape.labels,
                 })
             )
     )

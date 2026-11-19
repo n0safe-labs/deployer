@@ -34,6 +34,7 @@ import {
     useInviteProjectCollaborator,
     useProjectCollaborators,
     useRemoveProjectCollaborator,
+    useTransferProjectOwnership,
     useUpdateProjectCollaborator,
 } from '@/domains/project/hooks'
 import { useUserList } from '@/domains/user/hooks'
@@ -95,6 +96,7 @@ export function AccessSection({
     const invite = useInviteProjectCollaborator()
     const update = useUpdateProjectCollaborator()
     const remove = useRemoveProjectCollaborator()
+    const transfer = useTransferProjectOwnership()
 
     const role = useProjectRole(projectId)
     const canInvite = useProjectCan(projectId, 'member:invite')
@@ -108,6 +110,7 @@ export function AccessSection({
         member: Member
         role: GrantableRole
     } | null>(null)
+    const [transferring, setTransferring] = useState(false)
 
     const members = useMemo<readonly Member[]>(
         () => collaborators.data?.collaborators ?? [],
@@ -135,6 +138,11 @@ export function AccessSection({
             : projectAssignableRoleSchema.options.filter(
                   (candidate) => ROLE_RANK[candidate] < ROLE_RANK[role]
               )
+
+    const transferTargets = members.filter(
+        (member) =>
+            member.userId !== project.ownerId && member.acceptedAt !== null
+    )
 
     if (collaborators.error && !collaborators.data) {
         return (
@@ -198,6 +206,36 @@ export function AccessSection({
                     setInviting(true)
                 }}
             />
+
+            <div className="border-border/60 flex flex-wrap items-center justify-between gap-3 border-t pt-4">
+                <div className="min-w-0 space-y-1">
+                    <p className="text-sm font-medium">Ownership</p>
+                    <p className="text-muted-foreground text-sm">
+                        {isOwner
+                            ? transferTargets.length === 0
+                                ? 'Invite a member first — ownership can only move to an existing member.'
+                                : 'Hand the project to another member. You become a maintainer; the new owner gains delete and transfer.'
+                            : 'Only the current owner can transfer this project.'}
+                    </p>
+                </div>
+                {isOwner ? (
+                    <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={transferTargets.length === 0}
+                        title={
+                            transferTargets.length === 0
+                                ? 'Ownership can only move to a person who already has access'
+                                : undefined
+                        }
+                        onClick={() => {
+                            setTransferring(true)
+                        }}
+                    >
+                        Transfer ownership
+                    </Button>
+                ) : null}
+            </div>
 
             {inviting ? (
                 <InviteMemberSheet
@@ -333,6 +371,26 @@ export function AccessSection({
                 />
             ) : null}
 
+            {transferring ? (
+                <TransferSheet
+                    targets={transferTargets}
+                    profiles={profiles}
+                    pending={transfer.isPending}
+                    onClose={() => {
+                        setTransferring(false)
+                    }}
+                    onTransfer={async (userId) => {
+                        await transfer.mutateAsync({
+                            params: { id: projectId },
+                            body: { userId },
+                        })
+                        toast.success(
+                            `${memberIdentity(userId, profiles).name} is the owner now`
+                        )
+                        setTransferring(false)
+                    }}
+                />
+            ) : null}
         </section>
     )
 }
@@ -457,6 +515,104 @@ function InviteMemberSheet({
     )
 }
 
+function TransferSheet({
+    targets,
+    profiles,
+    pending,
+    onTransfer,
+    onClose,
+}: {
+    targets: readonly Member[]
+    profiles: ReturnType<typeof memberIdentities>
+    pending: boolean
+    onTransfer: (userId: string) => Promise<void>
+    onClose: () => void
+}) {
+    const [userId, setUserId] = useState(targets[0]?.userId ?? '')
+    const [failure, setFailure] = useState<string | null>(null)
+
+    async function submit() {
+        setFailure(null)
+        if (userId === '') return
+        try {
+            await onTransfer(userId)
+        } catch (error) {
+            setFailure(describe(error))
+        }
+    }
+
+    return (
+        <FormSheet
+            open
+            onOpenChange={(open) => {
+                if (!open) onClose()
+            }}
+            pending={pending}
+            title="Transfer ownership"
+            description="Ownership moves to one person and you become a maintainer. Only the owner can undo this, by taking it back."
+            guard={{ initial: { userId: '' }, current: { userId } }}
+            onDiscard={() => {
+                confirmDiscardThenClose(onClose)
+            }}
+        >
+            <Form onSubmit={() => void submit()} pending={pending}>
+                <div className="space-y-4">
+                    <div className="grid gap-2">
+                        <Label htmlFor="transfer-target">New owner</Label>
+                        <Select
+                            value={userId}
+                            disabled={pending}
+                            onValueChange={setUserId}
+                        >
+                            <SelectTrigger
+                                id="transfer-target"
+                                className="w-full"
+                            >
+                                <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                                {targets.map((member) => (
+                                    <SelectItem
+                                        key={member.userId}
+                                        value={member.userId}
+                                    >
+                                        {memberIdentity(member.userId, profiles)
+                                            .name}
+                                    </SelectItem>
+                                ))}
+                            </SelectContent>
+                        </Select>
+                    </div>
+
+                    {failure === null ? null : (
+                        <p role="alert" className="text-destructive text-sm">
+                            {failure}
+                        </p>
+                    )}
+
+                    <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
+                        <Button
+                            type="button"
+                            variant="outline"
+                            disabled={pending}
+                            onClick={onClose}
+                        >
+                            Cancel
+                        </Button>
+                        <Button
+                            type="submit"
+                            disabled={pending || userId === ''}
+                        >
+                            {pending ? 'Transferring…' : 'Transfer ownership'}
+                        </Button>
+                    </div>
+                </div>
+            </Form>
+        </FormSheet>
+    )
+}
+
+/** The invite API refuses an unknown account and a duplicate member; both are stated, not toasted raw. */
 function inviteFailure(error: unknown): string {
     if (isDomainError(error, 'NOT_FOUND')) {
         return 'No account has that email. Create the account first, then invite it.'

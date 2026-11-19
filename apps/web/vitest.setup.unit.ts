@@ -373,29 +373,25 @@ vi.mock('@/routes/hooks', async () => {
     return {
         useSearchParams: vi.fn().mockReturnValue(new URLSearchParams()),
         usePush: vi.fn().mockReturnValue(vi.fn()),
-        useParams: vi
-            .fn()
-            .mockImplementation(
-                (builder: {
-                    paramsSchema?: { safeParse: (value: unknown) => unknown }
-                }) => {
-                    const raw =
-                        typeof useNextParams === 'function'
-                            ? useNextParams()
-                            : {}
-                    const parsed = builder.paramsSchema?.safeParse(raw)
-                    if (
-                        typeof parsed === 'object' &&
-                        parsed !== null &&
-                        'success' in parsed &&
-                        parsed.success === true &&
-                        'data' in parsed
-                    ) {
-                        return parsed.data
-                    }
-                    return raw
+        useParams: vi.fn().mockImplementation(
+            (builder: {
+                paramsSchema?: { safeParse: (value: unknown) => unknown }
+            }) => {
+                const raw =
+                    typeof useNextParams === 'function' ? useNextParams() : {}
+                const parsed = builder.paramsSchema?.safeParse(raw)
+                if (
+                    typeof parsed === 'object' &&
+                    parsed !== null &&
+                    'success' in parsed &&
+                    parsed.success === true &&
+                    'data' in parsed
+                ) {
+                    return parsed.data
                 }
-            ),
+                return raw
+            }
+        ),
     }
 })
 

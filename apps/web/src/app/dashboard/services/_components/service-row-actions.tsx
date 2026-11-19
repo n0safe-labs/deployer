@@ -196,7 +196,7 @@ function DeployServiceSheet({
         try {
             const run = await trigger.mutateAsync({
                 serviceId: service.id,
-                environment: selected.environmentName,
+                environmentId: selected.environmentId,
             })
             toast.success(`Deployment queued for ${service.name}`, {
                 description: `${selected.environmentName} — ${run.message}`,

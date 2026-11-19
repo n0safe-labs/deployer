@@ -33,13 +33,8 @@ export function DataExportCard() {
             const link = document.createElement('a')
             link.href = url
             link.download = `deployer-account-${new Date().toISOString().slice(0, 10)}.json`
-            document.body.appendChild(link)
             link.click()
-            link.remove()
-            // Revoking synchronously can cancel the download in Safari.
-            setTimeout(() => {
-                URL.revokeObjectURL(url)
-            }, 0)
+            URL.revokeObjectURL(url)
         } catch (error) {
             toast.error(
                 error instanceof Error ? error.message : 'The export failed'

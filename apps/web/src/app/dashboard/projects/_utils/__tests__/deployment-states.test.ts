@@ -73,14 +73,12 @@ describe('deployment states', () => {
         })
         const lonely = failureNotice(failed, [failed])
         expect(lonely?.previousSuccessfulId).toBeNull()
-        expect(lonely?.description).toContain(
-            'No earlier successful deployment'
-        )
+        expect(lonely?.description).toContain('No earlier successful deployment')
 
         const success = row({ id: 'good-run' })
-        expect(
-            previousSuccessfulDeployment(failed, [failed, success])?.id
-        ).toBe('good-run')
+        expect(previousSuccessfulDeployment(failed, [failed, success])?.id).toBe(
+            'good-run'
+        )
         const withLive = failureNotice(failed, [failed, success])
         expect(withLive?.previousSuccessfulId).toBe('good-run')
         expect(withLive?.description).toContain('stays live')
@@ -124,9 +122,9 @@ describe('deployment states', () => {
         expect(building).toContain('aborts the build')
         expect(building).not.toContain('stays live')
 
-        expect(cancelAbortText({ id: 'q1', status: 'queued' })).toContain(
-            'still queued'
-        )
+        expect(
+            cancelAbortText({ id: 'q1', status: 'queued' })
+        ).toContain('still queued')
         expect(
             cancelAbortText({
                 id: 'd1',

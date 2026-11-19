@@ -57,7 +57,7 @@ export function NodeDetailView() {
     const canOperate = useCan('node:operate')
 
     const servers = useQuery(
-        fleetEndpoints.listServers.queryOptions({ input: { limit: 100 } })
+        fleetEndpoints.listServers.queryOptions({ input: {} })
     )
     const allocations = useFleetAllocations({ serverNodeId: nodeId })
     const { data: clusterNodes } = useClusterNodes({ includeDown: true })

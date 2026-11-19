@@ -212,14 +212,10 @@ export function PeopleSection({
                     users.data === undefined
                         ? undefined
                         : {
-                              page:
-                                  users.data.meta.limit > 0
-                                      ? Math.floor(
-                                            users.data.meta.offset /
-                                                users.data.meta.limit
-                                        ) + 1
-                                      : page,
-                              pageSize: users.data.meta.limit || PAGE_SIZE,
+                              // The users directory pages by limit/offset; the
+                              // pager wants the page it is on and its size.
+                              page,
+                              pageSize: users.data.meta.limit ?? PAGE_SIZE,
                               total: users.data.meta.total,
                               onPageChange: (next) => {
                                   query.set({ page: next })

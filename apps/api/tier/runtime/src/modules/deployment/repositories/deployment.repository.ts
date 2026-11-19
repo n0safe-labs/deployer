@@ -49,7 +49,10 @@ import {
 } from '@deployer/nest-schema/global/runtime/deployment'
 import { localEventOutbox } from '@deployer/nest-schema/global/runtime/runtime'
 import { deploymentTriggerSourceSchema } from '@deployer/runtime-contracts/modules/deployment/crud'
-import type { DeploymentTriggerSource } from '@deployer/runtime-contracts/modules/deployment/crud'
+import type {
+    DeploymentHealthProbe,
+    DeploymentTriggerSource,
+} from '@deployer/runtime-contracts/modules/deployment/crud'
 import type {
     DeploymentApproval,
     DeploymentApprovalStatus,
@@ -367,22 +370,25 @@ export class DeploymentRepository {
                 ? deployments.updatedAt
                 : sort === 'status'
                   ? deployments.status
-                  : deployments.createdAt
+                  : sort === 'serviceId'
+                    ? deployments.serviceId
+                    : deployments.createdAt
         const orderClause =
             direction === 'asc' ? asc(sortColumn) : desc(sortColumn)
 
         // Keyset page: `(sortColumn, id)` strictly after the cursor. A cursor minted for another
         // sort field (or not decodable) is ignored, so the offset path below still answers.
+        // `status` and `serviceId` are ordered on their raw text value; every other sort is a date.
+        const rawSort = sort === 'status' || sort === 'serviceId'
         const decoded = decodeKeysetCursor(input.cursor)
-        const keysetValue =
-            decoded && sort !== 'status' ? new Date(decoded.value) : null
+        const keysetValue = decoded && !rawSort ? new Date(decoded.value) : null
         const keyset =
             decoded?.sortBy === sort &&
             (!keysetValue || !Number.isNaN(keysetValue.getTime()))
                 ? decoded
                 : null
         const keysetBound = keyset
-            ? sort === 'status'
+            ? rawSort
                 ? keyset.value
                 : keysetValue
             : null
@@ -468,9 +474,11 @@ export class DeploymentRepository {
                               value:
                                   sort === 'status'
                                       ? lastRow.status
-                                      : sort === 'updatedAt'
-                                        ? lastRow.updatedAt.toISOString()
-                                        : lastRow.createdAt.toISOString(),
+                                      : sort === 'serviceId'
+                                        ? lastRow.serviceId
+                                        : sort === 'updatedAt'
+                                          ? lastRow.updatedAt.toISOString()
+                                          : lastRow.createdAt.toISOString(),
                               id: lastRow.id,
                           })
                         : null,
@@ -485,6 +493,31 @@ export class DeploymentRepository {
             .from(deployments)
             .where(eq(deployments.id, id))
             .limit(1)
+        return row ? toDto(row) : null
+    }
+
+    /**
+     * Store the last health-probe observation (`36 §4.5`).
+     *
+     * One atomic jsonb merge, not a read-modify-write: two operators probing at once
+     * must not lose each other's metadata, and a terminal deployment (success/failed)
+     * still has a serving state worth observing — so this write deliberately carries
+     * no terminal-state guard.
+     *
+     * ponytail: the result rides in `metadata.healthProbe` rather than a typed column,
+     * because a column means a migration in a package this change does not own. Add
+     * `health_probe jsonb` when the release record starts filtering on the verdict.
+     */
+    async recordHealthProbe(id: string, probe: DeploymentHealthProbe) {
+        const db = this.databaseService.db
+        const [row] = await db
+            .update(deployments)
+            .set({
+                metadata: sql`coalesce(${deployments.metadata}, '{}'::jsonb) || jsonb_build_object('healthProbe', ${JSON.stringify(probe)}::jsonb)`,
+                updatedAt: new Date(),
+            })
+            .where(eq(deployments.id, id))
+            .returning()
         return row ? toDto(row) : null
     }
 

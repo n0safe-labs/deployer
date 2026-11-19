@@ -43,6 +43,7 @@
         "@deployer/shared": "*",
         "@deployer/auth": "*",
         "@deployer/bff-contracts": "*",
+        "@deployer/docker": "*",
         "@deployer/contracts-entities": "*",
         "@n0safe-labs/effect-core": "^1.0.0",
         "effect": "catalog:effect",

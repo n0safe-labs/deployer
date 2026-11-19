@@ -12,6 +12,8 @@
  * - .queryKey(input) - Cache key for invalidation
  */
 
+import type { PlatformRole } from '@deployer/auth'
+
 import { authClient } from '@/lib/auth'
 import { orpc } from '@/lib/orpc'
 
@@ -71,11 +73,8 @@ const customContracts = {
             return {
                 users: page.data,
                 total: page.meta.total,
-                page:
-                    page.meta.limit > 0
-                        ? Math.floor(page.meta.offset / page.meta.limit) + 1
-                        : 1,
-                pageSize: page.meta.limit,
+                page: page.meta.page,
+                pageSize: page.meta.pageSize,
             }
         },
         staleTime: STALE_TIME.DEFAULT,
@@ -84,7 +83,9 @@ const customContracts = {
     /**
      * Check if user has specific permissions
      */
-    /** Ban a user. The identity procedure is a boolean flag: no reason, no expiry. */
+    /**
+     * Ban a user
+     */
     banUser: custom({
         input: banUserSchema,
         keys: (i) => ['admin', 'banUser', i],
@@ -201,14 +202,6 @@ const customContracts = {
             orpc.user.revokeSession.call({
                 params: { id: input.userId, sessionId: input.sessionId },
             }),
-    }),
-
-    /** End every credential a user holds (`session:delete`). */
-    revokeAllSessions: custom({
-        input: userSessionsSchema,
-        keys: (i) => ['admin', 'revokeAllSessions', i],
-        handler: async (input) =>
-            orpc.user.revokeSessions.call({ params: { id: input.userId } }),
     }),
 
     /**

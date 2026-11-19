@@ -80,9 +80,8 @@ export function deploymentFailure(
     let stageRaw: string | null = null
     for (let index = logs.length - 1; index >= 0; index -= 1) {
         const line = logs[index]
-        const candidate = [line?.phase, line?.stage, line?.step]
-            .map((value) => value?.trim())
-            .find((value) => value !== undefined && value !== '')
+        const candidate =
+            line?.phase?.trim() || line?.stage?.trim() || line?.step?.trim()
         if (candidate) {
             stageRaw = candidate
             break
@@ -124,9 +123,8 @@ export function deploymentProgressCopy(input: {
     const logs = input.logs ?? []
     for (let index = logs.length - 1; index >= 0; index -= 1) {
         const line = logs[index]
-        const candidate = [line?.phase, line?.stage, line?.step]
-            .map((value) => value?.trim())
-            .find((value) => value !== undefined && value !== '')
+        const candidate =
+            line?.phase?.trim() || line?.stage?.trim() || line?.step?.trim()
         if (candidate) {
             return `Still running — ${stagePhrase(candidate).replace(/^while /, '')}.`
         }
