@@ -51,7 +51,7 @@
         "@tanstack/react-query": "catalog:query",
         "@tanstack/react-query-devtools": "catalog:query",
         "@types/circular-json": "^0.4.0",
-        "@xyflow/react": "^12.8.4",
+        "@xyflow/react": "^13.0.2",
         "babel-plugin-react-compiler": "catalog:react-compiler",
         "better-auth": "catalog:auth",
         "circular-json": "^0.5.9",
