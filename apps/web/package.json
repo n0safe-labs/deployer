@@ -68,7 +68,7 @@
         "query-string": "catalog:utils",
         "react": "catalog:react",
         "react-dom": "catalog:react",
-        "react-resizable-panels": "^3.0.4",
+        "react-resizable-panels": "^4.25.0",
         "react-use": "^17.6.0",
         "socket.io-client": "^4.8.1",
         "sonner": "^2.0.7",
