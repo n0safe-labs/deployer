@@ -611,6 +611,21 @@ export const manifestPreviewViewSchema = z.object({
 })
 export type ManifestPreviewView = z.infer<typeof manifestPreviewViewSchema>
 
+/**
+ * An environment value the platform resolves at DEPLOY time, not at apply time.
+ * The plan lists them so the operator sees what follows the deployment (a public
+ * URL, a linked service's address) instead of reading it as a literal.
+ */
+export const manifestDynamicEnvironmentSchema = z.object({
+    service: z.string(),
+    key: z.string(),
+    /** The template as written, e.g. `${deployer.PUBLIC_URL}`. */
+    template: z.string(),
+})
+export type ManifestDynamicEnvironment = z.infer<
+    typeof manifestDynamicEnvironmentSchema
+>
+
 export const manifestPlanSchema = z.object({
     projectId: z.uuid(),
     /** Hash of the normalized desired manifest. Stable across formatting. */
@@ -626,6 +641,8 @@ export const manifestPlanSchema = z.object({
     changes: z.array(manifestChangeSchema),
     issues: z.array(manifestIssueSchema),
     resolvedConfig: manifestResolvedConfigSchema,
+    /** Values resolved at deploy time; a change here is a redeploy, not a diff. */
+    dynamicEnvironment: z.array(manifestDynamicEnvironmentSchema).default([]),
     preview: manifestPreviewViewSchema.nullable(),
 })
 export type ManifestPlan = z.infer<typeof manifestPlanSchema>

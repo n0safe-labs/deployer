@@ -612,6 +612,22 @@ export class DockerRuntimeRunner extends Context.Service<
                             ...(Object.keys(hostConfig).length > 0
                                 ? { HostConfig: hostConfig }
                                 : {}),
+                            // The service id is the container's name on the platform network, so
+                            // a sibling reaches it as `http://<service-id>:<port>` (what
+                            // `${deployer.INTERNAL_HOST}` / `${services.<name>.INTERNAL_URL}` promise).
+                            ...(networkMode !== 'host' && networkMode !== 'none'
+                                ? {
+                                      NetworkingConfig: {
+                                          EndpointsConfig: {
+                                              [networkMode]: {
+                                                  Aliases: [
+                                                      deployment.serviceId,
+                                                  ],
+                                              },
+                                          },
+                                      },
+                                  }
+                                : {}),
                         })
                         createdContainerId = created.id
                         containerId = created.id

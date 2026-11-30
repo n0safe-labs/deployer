@@ -1,3 +1,4 @@
+import { hasBuiltinVariable } from '@deployer/contracts-entities/entities/configuration/deployer-variables'
 import { createHash } from 'node:crypto'
 
 import {
@@ -1373,10 +1374,21 @@ export function diffManifest(
     }
     const noop =
         summary.create === 0 && summary.update === 0 && summary.errors === 0
+    // Values the platform resolves at DEPLOY time (a public URL, a linked service's
+    // address). They are not literals the diff can compare: they follow the deployment,
+    // so the plan lists them instead of flagging them as changed or missing.
+    const dynamicEnvironment = manifest.services.flatMap((service) =>
+        Object.entries(service.env ?? {}).flatMap(([key, entry]) =>
+            typeof entry === 'string' && hasBuiltinVariable(entry)
+                ? [{ service: service.name, key, template: entry }]
+                : []
+        )
+    )
     const planHash = hashValue({
         manifestHash,
         changes: sortedChanges,
         resolvedConfig,
+        dynamicEnvironment,
     })
 
     return {
@@ -1389,6 +1401,7 @@ export function diffManifest(
             changes: sortedChanges,
             issues,
             resolvedConfig,
+            dynamicEnvironment,
             preview: buildPreviewView(manifest, {
                 environment: context.environment,
                 pullRequestNumber: context.pullRequestNumber,

@@ -731,10 +731,17 @@ export class DeploymentRepository {
         envKind: string | null = null
     ): Promise<{
         projectId: string
+        /** The project's name, for `project.NAME`-style builtins. */
+        projectName: string
+        /** The group's name, when the service sits in one. */
+        groupName: string | null
+        groupId: string | null
         projectSettings: Record<string, unknown> | null
         /** The service's own registry values (service scope), applied before resolving. */
         settings: Record<string, unknown>
         service: {
+            /** The service's name, for the deployment's builtin variables. */
+            name: string
             providerId: string | null
             providerConfig: Record<string, unknown> | null
             builderId: string | null
@@ -789,8 +796,11 @@ export class DeploymentRepository {
         const [row] = await db
             .select({
                 projectId: services.projectId,
+                projectName: projects.name,
+                groupName: groups.name,
                 groupId: services.groupId,
                 projectSettings: projects.settings,
+                name: services.name,
                 providerId: services.providerId,
                 providerConfig: services.providerConfig,
                 builderId: services.builderId,
@@ -823,6 +833,7 @@ export class DeploymentRepository {
             })
             .from(services)
             .innerJoin(projects, eq(projects.id, services.projectId))
+            .leftJoin(groups, eq(groups.id, services.groupId))
             .where(eq(services.id, serviceId))
             .limit(1)
 
@@ -911,9 +922,13 @@ export class DeploymentRepository {
 
         return {
             projectId: row.projectId,
+            projectName: row.projectName,
+            groupName: row.groupName ?? null,
+            groupId: row.groupId ?? null,
             projectSettings: row.projectSettings ?? null,
             settings: effective,
             service: {
+                name: row.name,
                 providerId: row.providerId,
                 builderId: row.builderId,
                 customDomains: row.customDomains ?? null,
@@ -957,6 +972,9 @@ export class DeploymentRepository {
     async getServiceDependencies(serviceId: string): Promise<
         {
             dependsOnServiceId: string
+            /** The dependency's name: what a `${{<name>.url}}` reference names. */
+            dependsOnServiceName: string
+            dependsOnPort: number | null
             isRequired: boolean
             dependsOnProjectId: string
             targetConfig: unknown
@@ -966,6 +984,8 @@ export class DeploymentRepository {
         const rows = await db
             .select({
                 dependsOnServiceId: serviceDependencies.dependsOnServiceId,
+                dependsOnServiceName: services.name,
+                dependsOnPort: services.port,
                 isRequired: serviceDependencies.isRequired,
                 dependsOnProjectId: services.projectId,
                 targetConfig: serviceDependencies.targetConfig,

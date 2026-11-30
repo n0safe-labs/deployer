@@ -13,6 +13,9 @@ import { inboxContract } from './modules/inbox'
 import { integrationsContract } from './modules/integrations'
 import { projectsContract } from './modules/projects'
 import { uploadsContract } from './modules/uploads'
+import { usageContract } from './modules/usage'
+import { registriesContract } from './modules/registries'
+import { containersContract } from './modules/containers'
 
 /**
  * The API the new dashboard calls — served by `bff`.
@@ -38,6 +41,9 @@ export const bffContract = oc.router({
     integrations: integrationsContract,
     projects: projectsContract,
     uploads: uploadsContract,
+    usage: usageContract,
+    registries: registriesContract,
+    containers: containersContract,
 })
 
 export type BffContract = typeof bffContract
@@ -62,3 +68,6 @@ export * from './modules/uploads'
 // preflight report it renders. They came from the retired v1 package at cutover.
 export * from './modules/setup'
 export * from './modules/template'
+export * from './modules/usage'
+export * from './modules/containers'
+export * from './modules/registries'

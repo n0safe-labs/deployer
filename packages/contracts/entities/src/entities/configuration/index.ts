@@ -101,3 +101,5 @@ export type {
     PreviewLinkedService,
     PreviewDatabaseStrategy,
 } from './preview-template.schema'
+
+export * from './deployer-variables'

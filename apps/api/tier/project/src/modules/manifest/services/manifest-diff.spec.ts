@@ -297,6 +297,39 @@ describe('diff', () => {
         expect(diff.dependencyWrites.add).toEqual([])
     })
 
+    it('lists deploy-time values instead of diffing them as literals', () => {
+        const manifest = parsed({
+            services: [
+                {
+                    ...API,
+                    env: {
+                        ...API.env,
+                        API_URL: '${deployer.PUBLIC_URL}',
+                        BACKEND: '${services.db.INTERNAL_URL}',
+                    },
+                },
+                DB,
+            ],
+        })
+        const diff = diffManifest(
+            convergedState(manifest),
+            manifest,
+            context(manifest)
+        )
+        expect(diff.view.dynamicEnvironment).toEqual([
+            { service: 'api', key: 'API_URL', template: '${deployer.PUBLIC_URL}' },
+            {
+                service: 'api',
+                key: 'BACKEND',
+                template: '${services.db.INTERNAL_URL}',
+            },
+        ])
+        // The template is the stored value, so a converged state writes nothing:
+        // changing what it resolves to is a redeploy, not a config diff.
+        expect(diff.serviceWrites).toEqual([])
+        expect(diff.view.noop).toBe(true)
+    })
+
     it('is idempotent: apply, then plan again is a noop', () => {
         const manifest = parsed()
         const first = diffManifest(

@@ -121,6 +121,10 @@ import {
     referencedQueueJobPayload,
 } from './environment-references'
 import { resolveSecretEnvironment } from './secret-environment'
+import {
+    resolveBuiltinVariables,
+    UnresolvedBuiltinVariable,
+} from './environment-url-references'
 import { evaluateDeploymentTriggerPolicy } from './deployment-trigger.policy'
 import {
     APPROVAL_JOB_HOLD_AVAILABLE_AT,
@@ -1523,6 +1527,110 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
         // `declaredEnvironment` keeps the full map: the manifest records a ref + hash of every
         // declared key (never a value), including build inputs, so changing one flips the
         // redeploy-needed badge and a restore replays exactly what was declared.
+        // Builtin variables are completed here for a stable deploy: the deployment's own
+        // public URL, its address on the platform network, its identity, and the same
+        // for every sibling service. A preview keeps its references for the preview
+        // link resolver, which points them at the preview instance, not at production.
+        if (environment.kind !== 'preview') {
+            const siblingUrls = new Map<string, string | null>()
+            for (const dependency of serviceDependencies) {
+                siblingUrls.set(
+                    dependency.dependsOnServiceId,
+                    await host.runUnwrapped(
+                        domainRoutingService.resolvePrimaryUrl(
+                            dependency.dependsOnServiceId
+                        )
+                    )
+                )
+            }
+            const selfPublicUrl = await host.runUnwrapped(
+                domainRoutingService.resolvePrimaryUrl(input.serviceId)
+            )
+            const sourceFacts = settings.source as Record<string, unknown>
+            const text = (value: unknown): string | null =>
+                typeof value === 'string' && value.trim() !== ''
+                    ? value.trim()
+                    : null
+            let resolvedEnvironment
+            try {
+                resolvedEnvironment = resolveBuiltinVariables(
+                    resolvedRuntimeConfiguration.effective.environment,
+                    {
+                        self: {
+                            name: runtimeConfigurationSeed.service.name,
+                            serviceId: input.serviceId,
+                            projectName: runtimeConfigurationSeed.projectName,
+                            projectId: runtimeConfigurationSeed.projectId,
+                            groupName:
+                                runtimeConfigurationSeed.groupName ?? null,
+                            groupId: runtimeConfigurationSeed.groupId ?? null,
+                            environment: environment.name,
+                            environmentId: environment.id,
+                            environmentKind:
+                                environment.type === 'preview' ||
+                                environment.kind === 'ephemeral'
+                                    ? 'preview'
+                                    : 'stable',
+                            previewName: null,
+                            publicUrl: selfPublicUrl,
+                            port: runtimeConfigurationSeed.service.port ?? null,
+                            healthPath:
+                                runtimeConfigurationSeed.service
+                                    .healthCheckPath ?? null,
+                            source: {
+                                type: text(sourceFacts.sourceType),
+                                url: text(sourceFacts.repositoryUrl),
+                                branch: text(sourceFacts.branch),
+                                tag: text(sourceFacts.tag),
+                                ref: text(sourceFacts.ref),
+                                commit: text(sourceFacts.commitSha),
+                                image: text(
+                                    (
+                                        runtimeConfigurationSeed.service
+                                            .providerConfig as Record<
+                                            string,
+                                            unknown
+                                        > | null
+                                    )?.image
+                                ),
+                            },
+                        },
+                        siblings: new Map(
+                            serviceDependencies.map((dependency) => [
+                                dependency.dependsOnServiceName,
+                                {
+                                    name: dependency.dependsOnServiceName,
+                                    serviceId: dependency.dependsOnServiceId,
+                                    port: dependency.dependsOnPort,
+                                    publicUrl:
+                                        siblingUrls.get(
+                                            dependency.dependsOnServiceId
+                                        ) ?? null,
+                                },
+                            ])
+                        ),
+                    }
+                )
+            } catch (error) {
+                throw new RuntimeInvalid({
+                    reason:
+                        error instanceof UnresolvedBuiltinVariable
+                            ? error.message
+                            : `Environment builtin variables could not be resolved: ${
+                                  error instanceof Error
+                                      ? error.message
+                                      : String(error)
+                              }`,
+                })
+            }
+            resolvedRuntimeConfiguration = {
+                ...resolvedRuntimeConfiguration,
+                effective: {
+                    ...resolvedRuntimeConfiguration.effective,
+                    environment: resolvedEnvironment,
+                },
+            }
+        }
         const declaredEnvironment =
             resolvedRuntimeConfiguration.effective.environment
         const buildInputs = resolveBuildInputs({

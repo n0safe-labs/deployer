@@ -3,7 +3,13 @@
 import { Eye, EyeOff } from 'lucide-react'
 import { useMemo, useState } from 'react'
 
-import { useServiceEnvironments } from '@/domains/services/hooks'
+import { useService, useServiceEnvironments } from '@/domains/services/hooks'
+import {
+    availableBuiltinVariables,
+    BUILTIN_VARIABLE_CATEGORY_LABEL,
+    type BuiltinFacts,
+    type BuiltinServiceKind,
+} from '@deployer/contracts-entities/entities/configuration/deployer-variables'
 import {
     useDeleteVariable,
     useImportVariables,
@@ -95,6 +101,43 @@ function VariableSheet({
     })
     const [secretChoice, setSecretChoice] = useState<boolean | null>(target ? target.secret : null)
     const [scope, setScope] = useState<VariableScope>(target?.scope ?? 'runtime')
+    const [builtinPicker, setBuiltinPicker] = useState('')
+    const service = useService(serviceId).data as
+        | {
+              service?: {
+                  type?: string
+                  providerId?: string
+                  port?: number | null
+                  groupId?: string | null
+                  customDomains?: unknown
+              }
+          }
+        | undefined
+    // What the picker may offer: the service's own kind, port, route and source, so a
+    // worker is never offered a public URL and an image is never offered a commit.
+    const builtinFacts = useMemo<BuiltinFacts>(() => {
+        const detail = service?.service
+        const providerId = detail?.providerId ?? null
+        return {
+            kind: (detail?.type as BuiltinServiceKind | undefined) ?? null,
+            hasPort: detail?.port !== null && detail?.port !== undefined,
+            hasPublicRoute:
+                Array.isArray(detail?.customDomains) &&
+                detail.customDomains.length > 0,
+            sourceType:
+                providerId === 'github' || providerId === 'gitlab'
+                    ? providerId
+                    : providerId === 'container-registry'
+                      ? 'image'
+                      : providerId,
+            hasGroup: detail?.groupId !== null && detail?.groupId !== undefined,
+            siblingNames: ['<name>'],
+        }
+    }, [service])
+    const builtinOptions = useMemo(
+        () => availableBuiltinVariables(builtinFacts),
+        [builtinFacts]
+    )
 
     const key = form.values.key.trim()
     const secret = secretChoice ?? looksSecret(key)
@@ -164,8 +207,42 @@ function VariableSheet({
                         disabled={editing}
                     />
                 </Field>
-                <Field label="Value" optional>
+                <Field
+                    label="Value"
+                    optional
+                    hint="A value may mix text and builtin variables; they are resolved when the service is deployed."
+                >
                     <Textarea {...form.bind('value')} mono rows={3} spellCheck={false} autoComplete="off" />
+                    <Select
+                        value={builtinPicker}
+                        onValueChange={(key) => {
+                            const token = '${' + key + '}'
+                            const current = form.values.value
+                            form.set(
+                                'value',
+                                current === '' || /\s$/.test(current)
+                                    ? current + token
+                                    : current + ' ' + token
+                            )
+                            setBuiltinPicker('')
+                        }}
+                        options={builtinOptions.map((entry) => ({
+                            value: entry.key,
+                            label: '${' + entry.key + '}',
+                            description: entry.description,
+                        }))}
+                        placeholder="Insert a builtin variable…"
+                    />
+                    <p className="text-muted-foreground mt-1 text-xs">
+                        {Object.entries(BUILTIN_VARIABLE_CATEGORY_LABEL)
+                            .map(([category, label]) => ({
+                                label,
+                                count: builtinOptions.filter((entry) => entry.category === category).length,
+                            }))
+                            .filter((entry) => entry.count > 0)
+                            .map((entry) => `${entry.label} (${entry.count})`)
+                            .join(' · ')}
+                    </p>
                 </Field>
                 <Field label="Available during" hint="Build values are only read while the image is built.">
                     <Select

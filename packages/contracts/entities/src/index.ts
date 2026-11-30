@@ -500,3 +500,5 @@ export * from './types/domain.types'
 export * from './entities/service/component.schema'
 export * from './entities/service/component.logic'
 export * from './entities/settings/index'
+
+export * from './entities/configuration/deployer-variables'
