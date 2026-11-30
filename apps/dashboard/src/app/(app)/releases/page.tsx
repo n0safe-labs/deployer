@@ -13,10 +13,12 @@ import {
 import {
     ENVIRONMENT_OPTIONS,
     ledgerInput,
-    sourceLabel,
+    releaseFailure,
+    releaseSourceFacts,
+    releaseTitle,
+    releaseWhere,
     STATUS_OPTIONS,
     STATUS_VALUES,
-    releaseTitle,
 } from '@/domains/releases/models'
 import { AppLink } from '@/lib/app-link'
 import { param } from '@/lib/url-state'
@@ -167,13 +169,63 @@ export default function ReleasesPage() {
             id: 'status',
             header: 'Status',
             sortable: true,
-            cell: (row) => <DeploymentStatusMark status={row.status} />,
+            cell: (row) => {
+                const failure = releaseFailure(row)
+                return (
+                    <div className="min-w-0">
+                        <DeploymentStatusMark status={row.status} />
+                        {failure === null ? null : (
+                            <p
+                                className="text-muted-foreground mt-0.5 line-clamp-2 max-w-64 text-xs"
+                                title={failure}
+                            >
+                                {failure}
+                            </p>
+                        )}
+                    </div>
+                )
+            },
         },
         {
+            // Not every release has a branch: an image has a tag and a digest, an
+            // upload has a file name. The cell renders what THIS release carries.
             id: 'source',
-            header: 'Source',
+            header: 'What',
             hideBelow: 'md',
-            cell: (row) => sourceLabel(row.branch, row.commit) ?? '—',
+            cell: (row) => {
+                const facts = releaseSourceFacts(row)
+                return (
+                    <div className="min-w-0">
+                        <p className="truncate font-mono text-xs" title={facts.primary}>
+                            {facts.primary}
+                        </p>
+                        {facts.secondary === null ? null : (
+                            <p className="text-muted-foreground truncate text-xs">
+                                {facts.secondary}
+                            </p>
+                        )}
+                    </div>
+                )
+            },
+        },
+        {
+            id: 'where',
+            header: 'Where',
+            hideBelow: 'lg',
+            cell: (row) => {
+                const host = releaseWhere(row)
+                if (host === null) return <span className="text-muted-foreground">—</span>
+                return (
+                    <a
+                        href={row.domainUrl ?? '#'}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="font-mono text-xs hover:underline"
+                    >
+                        {host}
+                    </a>
+                )
+            },
         },
         {
             id: 'duration',

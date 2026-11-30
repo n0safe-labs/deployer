@@ -74,6 +74,103 @@ export function sourceLabel(branch: string | null, commit: string | null): strin
     return branch ?? short
 }
 
+/**
+ * What a row should SAY about where the release came from.
+ *
+ * A release is a deployment attempt, and attempts do not all carry the same facts: a
+ * git release has a branch and a commit, an uploaded bundle has a file name, an image
+ * has a tag and a digest. Showing "—" for the missing ones (or showing a commit that
+ * only the git rows have) is what made every row look alike; each shape answers with
+ * the two lines that describe IT.
+ */
+export interface ReleaseSourceFacts {
+    /** The line a reader scans: branch, file name or image tag. */
+    primary: string
+    /** The detail under it: commit, PR, digest or source name. */
+    secondary: string | null
+    /** A short badge for the family (GitHub, GitLab, upload, image). */
+    badge: string
+}
+
+export function releaseSourceFacts(row: {
+    source: string
+    branch: string | null
+    commit: string | null
+    pullRequestNumber: number | null
+    fileName: string | null
+    image: string | null
+    imageDigest: string | null
+}): ReleaseSourceFacts {
+    const short = shortCommit(row.commit)
+    if (row.source === 'github' || row.source === 'gitlab' || row.source === 'git') {
+        const badge =
+            row.source === 'github'
+                ? 'GitHub'
+                : row.source === 'gitlab'
+                  ? 'GitLab'
+                  : 'Git'
+        const details = [
+            row.pullRequestNumber === null ? null : `#${String(row.pullRequestNumber)}`,
+            short,
+        ].filter((part): part is string => part !== null)
+        return {
+            primary: row.branch ?? short ?? 'Repository',
+            secondary: details.length === 0 ? null : details.join(' · '),
+            badge,
+        }
+    }
+    if (row.source === 'upload') {
+        return {
+            primary: row.fileName ?? 'Uploaded bundle',
+            secondary: 'Uploaded archive',
+            badge: 'Upload',
+        }
+    }
+    // `custom` is how an image-sourced service is stored.
+    const image = row.image ?? null
+    const tag = image === null ? null : image.split('/').pop() ?? image
+    const digest =
+        row.imageDigest === null
+            ? null
+            : row.imageDigest.replace(/^sha256:/, '').slice(0, 12)
+    const primary = tag ?? 'Prebuilt image'
+    return {
+        primary,
+        // No digest (a local image, or a row from before digests were recorded): the
+        // image reference itself is the only detail, and repeating the line adds nothing.
+        secondary:
+            digest !== null
+                ? `sha256:${digest}`
+                : image !== null && image !== primary
+                  ? image
+                  : null,
+        badge: 'Image',
+    }
+}
+
+/** Where a successful release answers, host only; null for anything that is not live. */
+export function releaseWhere(row: {
+    status: string
+    domainUrl: string | null
+}): string | null {
+    if (row.status !== 'success' || row.domainUrl === null) return null
+    try {
+        return new URL(row.domainUrl).host
+    } catch {
+        return row.domainUrl
+    }
+}
+
+/** The one line that explains a release that did not succeed, or null when it is fine. */
+export function releaseFailure(row: {
+    status: string
+    summary: string | null
+}): string | null {
+    if (row.status !== 'failed' && row.status !== 'cancelled') return null
+    const summary = row.summary?.trim() ?? ''
+    return summary === '' ? null : summary
+}
+
 /** The label of a release in a sentence: its service when known, else its own name. */
 export function releaseTitle(release: {
     serviceName: string | null

@@ -213,6 +213,11 @@ function ReleaseView({
             mono: true,
             hidden: release.repositoryUrl === null,
         },
+        {
+            label: 'Uploaded file',
+            value: release.fileName,
+            hidden: release.fileName === null,
+        },
         { label: 'Image', value: release.image, mono: true },
         {
             label: 'Image digest',

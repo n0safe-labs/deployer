@@ -5,7 +5,10 @@ import {
     ledgerInput,
     percentLabel,
     rangeWords,
+    releaseFailure,
+    releaseSourceFacts,
     releaseTitle,
+    releaseWhere,
     shortCommit,
     sourceLabel,
 } from './models'
@@ -84,5 +87,87 @@ describe('insights wording', () => {
         expect(percentLabel(92.6)).toBe('93%')
         expect(percentLabel(null)).toBeNull()
         expect(rangeWords('90d')).toBe('90 days')
+    })
+})
+
+describe('what a release row shows', () => {
+    const gitRow = {
+        source: 'github',
+        branch: 'main',
+        commit: 'abcdef1234567890',
+        pullRequestNumber: 42,
+        fileName: null,
+        image: null,
+        imageDigest: null,
+    }
+
+    it('describes a git release with its branch, PR and commit', () => {
+        expect(releaseSourceFacts(gitRow)).toEqual({
+            primary: 'main',
+            secondary: '#42 · abcdef1',
+            badge: 'GitHub',
+        })
+        expect(
+            releaseSourceFacts({ ...gitRow, pullRequestNumber: null })
+        ).toEqual({ primary: 'main', secondary: 'abcdef1', badge: 'GitHub' })
+    })
+
+    it('describes an uploaded bundle by its file, never by a commit', () => {
+        expect(
+            releaseSourceFacts({
+                ...gitRow,
+                source: 'upload',
+                fileName: 'build.zip',
+                branch: null,
+                commit: null,
+            })
+        ).toEqual({
+            primary: 'build.zip',
+            secondary: 'Uploaded archive',
+            badge: 'Upload',
+        })
+    })
+
+    it('describes an image by its tag and digest', () => {
+        expect(
+            releaseSourceFacts({
+                ...gitRow,
+                source: 'custom',
+                branch: null,
+                commit: null,
+                image: 'ghcr.io/acme/app:1.2.3',
+                imageDigest: 'sha256:0123456789abcdef',
+            })
+        ).toEqual({
+            primary: 'app:1.2.3',
+            secondary: 'sha256:0123456789ab',
+            badge: 'Image',
+        })
+        expect(
+            releaseSourceFacts({
+                ...gitRow,
+                source: 'custom',
+                branch: null,
+                commit: null,
+                image: 'nginx:alpine',
+                imageDigest: null,
+            })
+        ).toEqual({ primary: 'nginx:alpine', secondary: null, badge: 'Image' })
+    })
+
+    it('only names a host for a live release', () => {
+        expect(
+            releaseWhere({ status: 'success', domainUrl: 'https://agent.example.com/x' })
+        ).toBe('agent.example.com')
+        expect(
+            releaseWhere({ status: 'failed', domainUrl: 'https://agent.example.com' })
+        ).toBeNull()
+        expect(releaseWhere({ status: 'success', domainUrl: null })).toBeNull()
+    })
+
+    it('surfaces the reason only for a release that did not succeed', () => {
+        expect(releaseFailure({ status: 'failed', summary: 'boom' })).toBe('boom')
+        expect(releaseFailure({ status: 'cancelled', summary: ' ' })).toBeNull()
+        expect(releaseFailure({ status: 'success', summary: 'boom' })).toBeNull()
     })
 })

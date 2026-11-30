@@ -53,6 +53,16 @@ export const releaseRowSchema = z.object({
     branch: z.string().nullable(),
     /** The full commit sha, when the release came from a repository. */
     commit: z.string().nullable(),
+    /** The pull request the release came from, when the trigger was one. */
+    pullRequestNumber: z.number().int().positive().nullable(),
+    /** The uploaded archive's name, when the source was an upload. */
+    fileName: z.string().nullable(),
+    /** The image the release runs, for an image-sourced service. */
+    image: z.string().nullable(),
+    /** The immutable digest the release ran, when the engine named it. */
+    imageDigest: z.string().nullable(),
+    /** Where the release answers, once it deployed successfully. */
+    domainUrl: z.string().nullable(),
     triggeredBy: z.string().nullable(),
     createdAt: z.string(),
     /** When the release settled; `null` while it is still moving. */
