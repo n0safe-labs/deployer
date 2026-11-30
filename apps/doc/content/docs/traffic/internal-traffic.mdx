@@ -1,0 +1,50 @@
+---
+title: Internal traffic
+description: "How one service reaches another inside a group or across the tree, and how the nearest boundary decides whether to allow it."
+order: 6
+---
+
+The same layers that carry public traffic exist for traffic between services, minus the domain and the edge. This page covers names, checks, mutual TLS, internal balancers and how far a service reaches up the tree.
+
+## Internal names and bindings
+
+A binding connects a consumer to a provider's port under a stable internal name, the provider's path reversed, such as orders.partners.northwind.internal, and gives the consumer a variable such as DATABASE_URL. The consumer uses the name, never an address, so the provider can move or scale without breaking it.
+
+Where a port's exposure is group or ancestor and the component has several copies, an internal web balancer is generated, named by the service's path reversed, such as shop.storefront.northwind.internal. A binding works when the consumer sits inside the distance the provider's port reaches. See [bindings and the network](/docs/concepts/bindings-and-the-network).
+
+## The order of checks
+
+<DocCallout tone="warning" title="Planned">
+Boundaries are planned. Today's screens show one level of groups, called projects, with shared services and grants. What follows is how the nearest boundary will judge a connection.
+</DocCallout>
+
+A group can be a boundary with a network and a default stance (allow inside the boundary, or deny all). A group that is not a boundary inherits the nearest one above it. When a connection is judged, the order is fixed:
+
+1. Deny wins over everything.
+2. Then the port's exposure.
+3. Then an explicit allow.
+4. Then a binding.
+5. Then the default stance of the nearest boundary.
+
+Inside a boundary, services reach each other by exposure. Across it, nothing passes unless allowed.
+
+## Mutual TLS
+
+With mutual TLS on for a boundary, each side of a call proves who it is, so a service is known by what it is and not only by where it connects from.
+
+## Internal balancers
+
+An internal web balancer can retry, split and mirror like a public one. That is how a new version of an internal API is canaried without touching its callers: callers keep using the same name, and the balancer sends a share of calls to the new release, following the canary steps. See [rollouts and rollback](/docs/operate/rollouts-and-rollback).
+
+An internal TCP balancer fronts a data store with replicas, with primary and replica endpoints.
+
+## Reaching up the tree
+
+A port with ancestor exposure is reachable by every service below the ancestor it names, up to the root. That is how a shared service works: it is an ordinary service whose port is exposed up to an ancestor. For example, the catalog of the storefront is exposed up to northwind, so the partner API's orders service can bind to it across the boundary. A service outside that distance cannot reach it, even knowing the name. Each side of a binding can be limited to one environment, and a binding that points at a different environment is a crossing, which the graph flags. See [shared and internal](/docs/concepts/shared-and-internal).
+
+## Next
+
+- [Groups and settings](/docs/concepts/groups-and-settings)
+- [Bindings and the network](/docs/concepts/bindings-and-the-network)
+- [Load balancers](/docs/traffic/load-balancers)
+- [Tracing a request](/docs/traffic/tracing-a-request)

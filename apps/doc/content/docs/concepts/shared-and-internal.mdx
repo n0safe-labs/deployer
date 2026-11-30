@@ -1,0 +1,59 @@
+---
+title: "Shared services and the platform group"
+description: "Services exposed up to an ancestor, the reserved platform group, and providers and outside APIs declared on groups."
+order: 11
+---
+
+Some things belong to no single team. This page covers services shared up the tree, the platform's own group, and the outside systems your services depend on.
+
+## Shared services
+
+A shared service is an ordinary service whose ports are exposed up to an ancestor group, or which has no environments and so has one instance shared by all of them. There is no separate kind of service and no grant to hand out. One team builds it once, and every service below the ancestor it is exposed to can bind to it, instead of every team running its own copy.
+
+Northwind's platform team creates sign-in (Keycloak and its database), a mail relay, file storage and observability tools this way. They live in the platform group, and each exposes its port to the whole company, an ancestor exposure at the root. Any service below can bind to them.
+
+In the graph, every service's use of one is a connection, so "who depends on identity?" is a single click.
+
+### Reach decides who can use it
+
+How far a shared service reaches is the exposure of its port: a team, a division or the whole company. A service outside that distance cannot bind to it, and a call into it is flagged as a warning. The binding gives the consumer a stable name and a variable. See [Ports and exposure](/docs/concepts/ports-and-exposure) and [Bindings and the network](/docs/concepts/bindings-and-the-network).
+
+<DocCallout tone="info" title="What exists today">
+Today's screens show shared services beside the projects, and the owner grants each one to the projects that need it. Exposing a port up to an ancestor replaces that in the model Deployer is moving to, and is Planned.
+</DocCallout>
+
+## The platform group
+
+Deployer's own services run on the platform they manage. They live in the reserved root group `_internal`, which holds the services that run Deployer itself, with real containers. It is hidden so day-to-day screens stay about your own work.
+
+What it shows you:
+
+- the platform's own services, such as its queue, as ordinary nodes
+- their dependencies, drawn with the same connections as everything else
+- the connections your services have into the platform
+
+That gives one answer to "what does my API depend on?", whether the dependency is a customer database or the platform's queue. When you install the platform on its first node, these services appear there.
+
+<DocCallout tone="warning" title="Planned">
+Backing up the platform itself, and moving it to a new server, will be expressed as a backup policy on this group.
+</DocCallout>
+
+## Providers and outside APIs
+
+The things outside your platform are nodes too. They are declared on a group and visible to everything below it. Connect a Git host at the root and every service in the company can use it. Connect a different DNS provider on one group and only that subtree does.
+
+| Node | Examples |
+| --- | --- |
+| Provider | Git hosts, DNS providers, registries, clouds, secret managers, notification channels |
+| Outside API | Stripe for payments, Google for maps |
+
+A service connects to a provider or an outside API with a "uses" connection. A Git host or registry delivers code or an image, and that delivery is a connection too. Because they are nodes, "what depends on Stripe?" or "what breaks if our registry is down?" is answered the same way as any other dependency question.
+
+An outside node is marked external, since Deployer does not run it. It shows no containers, but it appears in the graph, in blast radius, and in lists of crossings across the platform boundary.
+
+## Next
+
+- [One graph](/docs/concepts/one-graph)
+- [The tree](/docs/concepts/hierarchy)
+- [Bindings and the network](/docs/concepts/bindings-and-the-network)
+- [Fleet and nodes](/docs/organization/fleet-and-nodes)

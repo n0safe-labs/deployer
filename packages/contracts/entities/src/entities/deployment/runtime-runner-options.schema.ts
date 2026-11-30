@@ -17,6 +17,10 @@ import {
     servicePortMappingSchema,
     serviceProcessSchema,
 } from '../service/process.schema'
+import {
+    serviceConfigFileSchema,
+    serviceSidecarSchema,
+} from '../service/pod.schema'
 
 // ─── Execution-level fields shared by every runner kind ────────────────────
 
@@ -47,6 +51,18 @@ const executionLevelOptionsShape = {
     restartDelaySeconds: z.number().nonnegative().optional(),
     /** PROJ-042: how long a task may take to shut down before it is killed. */
     stopGraceSeconds: z.number().int().nonnegative().optional(),
+    /**
+     * How a scheduler-backed runner replaces tasks (swarm updateConfig). Absent = the
+     * runner's safe default (start-first, one at a time, rollback on failure).
+     */
+    updateParallelism: z.number().int().positive().optional(),
+    updateDelayMs: z.number().int().nonnegative().optional(),
+    updateOrder: z.enum(['start-first', 'stop-first']).optional(),
+    updateFailureAction: z
+        .enum(['rollback', 'pause', 'continue'])
+        .optional(),
+    updateMonitorMs: z.number().int().nonnegative().optional(),
+    updateMaxFailureRatio: z.number().min(0).max(1).optional(),
     healthCheckUrl: z.string().min(1).optional(),
     healthCheckMaxRetries: z.number().int().positive().optional(),
     healthCheckRetryIntervalMs: z.number().int().positive().optional(),
@@ -64,6 +80,37 @@ const executionLevelOptionsShape = {
      * from the same build.
      */
     processes: z.array(serviceProcessSchema).optional(),
+    /**
+     * POD: containers started beside the primary one. Only `docker_compose`
+     * honours them; every single-container runner refuses the service.
+     */
+    sidecars: z.array(serviceSidecarSchema).optional(),
+    /**
+     * POD: files materialized per deployment and bind-mounted read-only at
+     * their target. Only `docker_compose` honours them.
+     */
+    configFiles: z.array(serviceConfigFileSchema).optional(),
+    /**
+     * User-declared mounts. Named volumes and host paths are both carried; the runner decides
+     * how (swarm mounts are volume-first, docker gets HostConfig.Mounts).
+     */
+    /** Scheduler placement, as swarm constraint strings plus a spread strategy. */
+    placement: z
+        .object({
+            constraints: z.array(z.string().min(1)),
+            strategy: z.enum(['spread', 'none']).optional(),
+        })
+        .optional(),
+    mounts: z
+        .array(
+            z.object({
+                type: z.enum(['volume', 'bind', 'tmpfs']),
+                source: z.string().min(1),
+                target: z.string().min(1),
+                readOnly: z.boolean().optional(),
+            })
+        )
+        .optional(),
 } as const
 
 // ─── Runner-specific nested options (one per runner kind) ──────────────────

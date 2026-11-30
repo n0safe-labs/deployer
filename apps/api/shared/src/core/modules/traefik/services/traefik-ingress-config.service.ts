@@ -170,6 +170,11 @@ class TraefikIngressConfigServiceImpl {
     /** The API's own backend on the platform overlay. */
     private apiBackend() {
         return Effect.gen({ self: this }, function* () {
+            // The split architecture serves the API from ANOTHER process: this builder runs where the lanes live, which
+            // is not the public API. `DEPLOYER_API_URL` names it, and it is also what lets a host with no engine socket
+            // serve the dynamic configuration at all (no container to inspect).
+            const explicit = (this.env.get('DEPLOYER_API_URL') ?? '').trim()
+            if (explicit !== '') return explicit
             const dockerEngine = yield* DockerEngine
             const name = yield* resolveSelfContainerName(
                 dockerEngine.containers,
@@ -195,7 +200,15 @@ class TraefikIngressConfigServiceImpl {
             if (content === null) return fallback
             const url = /url:\s*"?([^"\s]+)"?/.exec(content)?.[1]
             if (url === undefined) return fallback
-            return new URL(url).pathname.startsWith(SETUP_DONE_PATH)
+            // Two ways the boot authority points the hostname at the done page: a
+            // server URL that carries the path, or a `replacePath` middleware (the
+            // form it writes, because Traefik ignores a load-balancer server's path).
+            // Both mean setup has handed over; a bare backend URL does not.
+            const rewritten = /replacePath:\s*\n\s*path:\s*"?([^"\s]+)"?/.exec(
+                content
+            )?.[1]
+            const target = rewritten ?? new URL(url).pathname
+            return target.startsWith(SETUP_DONE_PATH)
                 ? fallback
                 : { url, servedBySetup: true }
         })
@@ -313,37 +326,100 @@ class TraefikIngressConfigServiceImpl {
             }
             const middlewares: Record<string, unknown> = {}
 
+            const surfaces = current.surfaces
+            const apiPath = surfaces.api.path
+            const consoleHost = surfaces.console.host
+            const consoleEnabled = surfaces.console.enabled
+            const apiHost = surfaces.api.host
+            const apiStrip = apiPath === null ? null : 'strip-platform-api'
+            if (apiStrip !== null) {
+                middlewares[apiStrip] = {
+                    stripPrefix: { prefixes: [apiPath] },
+                }
+            }
+
             routes.push({
                 name: 'platform-api',
                 labels: ['api'],
+                ...(apiHost === null
+                    ? {}
+                    : { publicHosts: [apiHost], publicHostOnly: true }),
                 visibility: consoleVisibility,
                 service: SERVICES.api,
+                ...(apiStrip === null
+                    ? {}
+                    : {
+                          publicRuleSuffix: `&& PathPrefix(\`${String(apiPath)}\`)`,
+                          publicMiddlewares: [apiStrip],
+                      }),
             })
 
             // The managed web app's own public surface (custom origin, dedicated tunnel hostname) is reachable on the public lane only.
             const extraWebHosts = yield* this.managedWebPublicHosts()
             const web = yield* webTarget.resolveWebTarget()
+            // A compose-side web (the dashboard in the dev stack) listens on its own port, named by
+            // `NEXT_PUBLIC_APP_PORT`; the managed web's fixed internal port is the fallback.
+            const webPort =
+                String(this.env.get('NEXT_PUBLIC_APP_PORT') ?? '').trim() ||
+                String(PLATFORM_WEB_INTERNAL_PORT)
             const webBackend =
-                web === null
-                    ? null
-                    : `http://${web}:${String(PLATFORM_WEB_INTERNAL_PORT)}`
-            if (webBackend !== null) {
+                web === null ? null : `http://${web}:${webPort}`
+            if (webBackend !== null && consoleEnabled) {
                 services[SERVICES.web] = webBackend
                 routes.push({
                     name: 'platform-web',
                     labels: ['web'],
-                    publicHosts: extraWebHosts,
+                    ...(consoleHost === null
+                        ? { publicHosts: extraWebHosts }
+                        : {
+                              publicHosts: [consoleHost, ...extraWebHosts],
+                              publicHostOnly: true,
+                          }),
                     visibility: consoleVisibility,
                     service: SERVICES.web,
                 })
+                // A console PREFIX is an additional entry point: the host root keeps
+                // serving the app (assets, in-app links), and `/<prefix>` strips it and
+                // serves the same app. Deeper navigation returns to the root, which is
+                // why the prefix is described as an entry point, not a mount point.
+                const consolePath = surfaces.console.path
+                if (consolePath !== null) {
+                    const consoleStrip = 'strip-platform-console'
+                    middlewares[consoleStrip] = {
+                        stripPrefix: { prefixes: [consolePath] },
+                    }
+                    routes.push({
+                        name: 'platform-web-prefix',
+                        labels: ['web'],
+                        ...(consoleHost === null
+                            ? { publicHosts: extraWebHosts }
+                            : {
+                                  publicHosts: [consoleHost, ...extraWebHosts],
+                                  publicHostOnly: true,
+                              }),
+                        visibility: consoleVisibility,
+                        service: SERVICES.web,
+                        publicRuleSuffix: `&& PathPrefix(\`${consolePath}\`)`,
+                        publicMiddlewares: [consoleStrip],
+                        priority: 1000 + consolePath.length,
+                    })
+                }
             }
 
             // One console URL, two visuals: the web app when it runs, the API's HTML console when it does not.
-            services[SERVICES.console] = webBackend ?? apiUrl
+            services[SERVICES.console] =
+                consoleEnabled && webBackend !== null ? webBackend : apiUrl
             routes.push({
                 name: 'platform-web-console',
                 labels: ['api', 'web'],
-                publicHosts: extraWebHosts,
+                publicHosts: [
+                    ...(apiHost === null ? [] : [apiHost]),
+                    ...(consoleHost === null ? [] : [consoleHost]),
+                    ...extraWebHosts,
+                ],
+                ...(apiHost === null && consoleHost === null
+                    ? {}
+                    : { publicHostOnly: true }),
                 visibility: consoleVisibility,
                 service: SERVICES.console,
                 ruleSuffix: `&& PathPrefix(\`${PLATFORM_WEB_CONSOLE_PATH}\`)`,
@@ -391,7 +467,12 @@ class TraefikIngressConfigServiceImpl {
                 })
             }
 
-            const claimed = new Set<string>([...extraWebHosts, ...reserved])
+            const claimed = new Set<string>([
+                ...extraWebHosts,
+                ...reserved,
+                ...(apiHost === null ? [] : [apiHost]),
+                ...(consoleHost === null ? [] : [consoleHost]),
+            ])
             for (const route of yield* this.domainRoutes(
                 apiUrl,
                 services,

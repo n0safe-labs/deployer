@@ -1,4 +1,4 @@
-import { Effect } from 'effect'
+import { Cause, Effect } from 'effect'
 
 import { ServiceDomainMappingRepository } from '@deployer/shared/core/modules/domain/repositories/service-domain-mapping.repository'
 import { DomainRouteSync } from '@deployer/shared/core/modules/traefik/ports/domain-route-sync.port'
@@ -22,7 +22,15 @@ export function resyncServiceRoutes(serviceId: string, domain: string) {
                     )
                 )
             )
-    })
+    }).pipe(
+        // A DEFECT here (an unwired port, a thrown error) must not turn a mapping that was already
+        // written into a 500: the row is the truth, the route catches up on the next deploy.
+        Effect.catchCause((cause) =>
+            Effect.logWarning(
+                `Domain route re-sync defect for ${domain} (service ${serviceId}): ${String(Cause.squash(cause))}`
+            )
+        )
+    )
 }
 
 /** Re-sync every service this project domain is mapped to (one motion for a domain-wide change). */

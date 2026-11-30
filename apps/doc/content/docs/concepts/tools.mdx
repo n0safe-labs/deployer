@@ -1,0 +1,54 @@
+---
+title: Tools
+description: Helpers such as consoles and exporters that attach to the services they serve, on a service or on a group.
+order: 10
+---
+
+A tool is a helper that other services use: a database console, a metrics exporter, a mail catcher, a connection pooler. This page explains how tools find their targets and how you stay in control of what gets attached.
+
+## What a tool declares
+
+A tool does not need to be wired by hand. It declares what it can run on, and the platform detects where it fits.
+
+| A tool declares | Example |
+| --- | --- |
+| What it runs on: kinds, image patterns, port numbers or names, protocols, labels, name patterns | Adminer runs on databases whose image matches postgres, mysql or mariadb. |
+| How it is detected: image, listening port, environment, label, probe | Redis Commander: by image, then by listening on 6379. |
+| Mode | A Postgres exporter is a sidecar. Mailpit is shared. |
+| Where it is attached | On a service, or on a group, which applies it to every matching service below. |
+
+## Modes
+
+- **Sidecar.** One copy beside each matching component. A Postgres exporter runs next to every Postgres database.
+- **Shared.** One instance serves every match. A mail catcher receives mail from all the services that point at it.
+- **Standalone.** It runs on its own and is not attached to anything.
+
+## Where a tool is attached
+
+A tool is attached on a service, and then serves that service. Or it is attached on a group, and then applies to every matching service below that group. Northwind attaches Mailpit and its secrets agent at the root, so they reach every matching service in the company. A console for databases can be attached on one team's group and reach only that team's databases.
+
+<DocCallout tone="warning" title="Planned">
+Attaching a tool on a group will arrive with the rest of the tree. Today a tool is owned by one project or shared, and shared tools are granted to the projects that use them.
+</DocCallout>
+
+## Proposed, never silently attached
+
+When Deployer finds a strong match, it **proposes** the tool. It never attaches one on its own. You confirm, and the attachment becomes a connection in the graph. A tool with no target is shown as an informational finding, so unused tools are easy to spot.
+
+## Tools as components
+
+A tool can also be a component of the service it serves. A database with its Adminer console is one service with two components, so the console is released and removed with the database. This is one of the starting stacks in [Primitives](/docs/concepts/primitives). Use it when a tool belongs to one service. Attach a tool on a group when many services need the same one.
+
+## Tools and exposure
+
+A tool normally reaches only its group. Consoles can be dangerous if exposed, so admin paths of known tools are meant to sit behind sign-in.
+
+<DocCallout tone="warning" title="Planned">
+Sign-in in front of internal tools and previews belongs to the edge work that is still ahead. Keep consoles off the public level until it is available.
+</DocCallout>
+
+## Next
+
+- [Primitives](/docs/concepts/primitives)
+- [Shared services and the platform group](/docs/concepts/shared-and-internal)
+- [Ports and exposure](/docs/concepts/ports-and-exposure)

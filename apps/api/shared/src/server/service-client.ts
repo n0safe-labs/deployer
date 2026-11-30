@@ -19,8 +19,17 @@ import { SYSTEM_ACTOR_HEADER } from '../core/modules/auth/system-actor/system-ac
 
 import type { ContractRouterClient, RouterContract } from '@orpc/contract'
 
-/** The link to this node's agent, when it has one. Lazy: nothing connects until the first call. */
-const nodeAgent = nodeAgentLink()
+/**
+ * The link to this node's agent, when the relay is ON.
+ *
+ * Direct DNS between services on the platform network is the default and the BFF already makes that
+ * choice explicitly (`clients/service-registry.ts`): with the relay on, the agent refuses targets on
+ * the compose network — `Refused to dial replica identity-…: address-outside-swarm-cidr` — and a
+ * production release dies before a deployment row exists. A node whose relay is known good turns it
+ * back on with `MESH_SERVICE_RELAY=on`.
+ */
+const relayEnabled = process.env.MESH_SERVICE_RELAY === 'on'
+const nodeAgent = relayEnabled ? nodeAgentLink() : undefined
 
 /**
  * Reaching another SERVICE over its contract.

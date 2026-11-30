@@ -1,7 +1,7 @@
 {
     "name": "@deployer/ui",
     "version": "1.0.0",
-    "description": "Deployer-specific UI (setup wizard). Generic components live in @n0safe-labs/ui.",
+    "description": "Deployer-specific UI: the setup wizard (built) and the dashboard design system (source-exported as @deployer/ui/dashboard). Generic components live in @n0safe-labs/ui.",
     "main": "./dist/production/cjs/index.js",
     "module": "./dist/production/esm/index.mjs",
     "types": "./dist/types/index.d.ts",
@@ -20,6 +20,11 @@
                 "import": "./dist/production/esm/index.mjs",
                 "require": "./dist/production/cjs/index.js"
             }
+        },
+        "./dashboard": {
+            "types": "./src/dashboard/index.ts",
+            "import": "./src/dashboard/index.ts",
+            "default": "./src/dashboard/index.ts"
         },
         "./*": {
             "types": "./dist/types/*.d.ts",
@@ -67,8 +72,14 @@
         "@n0safe-labs/ui": "^1.0.0",
         "@tanstack/react-form": "catalog:tanstack",
         "@tanstack/react-query": "catalog:tanstack",
+        "class-variance-authority": "catalog:ui",
+        "clsx": "catalog:styling",
+        "cmdk": "catalog:ui",
+        "date-fns": "catalog:utils",
         "lucide-react": "catalog:ui",
+        "radix-ui": "catalog:ui",
         "sonner": "catalog:ui",
+        "tailwind-merge": "catalog:styling",
         "zod": "catalog:utils"
     },
     "devDependencies": {

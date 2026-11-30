@@ -11,7 +11,7 @@ export const addServiceDomainContract = serviceDomainOps
     .create()
     .input((b) =>
         b
-            .params((p) => p`/${p('serviceId', z.uuid())}/domains`)
+            .params((p) => p`/services/${p('serviceId', z.uuid())}/domains`)
             .body(
                 z.object({
                     projectDomainId:

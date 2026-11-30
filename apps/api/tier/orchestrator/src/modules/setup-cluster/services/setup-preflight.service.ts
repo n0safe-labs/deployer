@@ -1,3 +1,4 @@
+import { hostname } from 'node:os'
 import { dirname } from 'node:path'
 
 import { Logger } from '@nestjs/common'
@@ -65,6 +66,9 @@ class SetupPreflightServiceImpl {
                 dockerObservable: true,
                 containers,
                 alreadyInstalled,
+                // Inside a container the hostname is its short id: it lets the
+                // probe tell this stack's own containers from strangers.
+                selfContainerId: hostname(),
                 dataPath: dirname(
                     this.env.get('NODE_LOCAL_DB_PATH') ?? '/app/data/local.db'
                 ),

@@ -1,0 +1,380 @@
+'use client'
+
+import { useState } from 'react'
+
+import {
+    RISK_WORD,
+    ROLE_NAME_PATTERN,
+    roleSlug,
+} from '@/domains/access/format'
+import {
+    useAccessCapabilities,
+    useCreateRole,
+    useUpdateRole,
+} from '@/domains/access/hooks'
+
+import {
+    Badge,
+    Button,
+    Checkbox,
+    Disclosure,
+    errorMessage,
+    Field,
+    FormSheet,
+    rules,
+    SearchInput,
+    Textarea,
+    TextInput,
+    useFormState,
+} from '@deployer/ui/dashboard'
+
+import { StepUpNotice, useStepUpBlocked } from '../_components/step-up'
+
+import type {
+    AccessPermission,
+    AccessPermissionGroup,
+    AccessRole,
+} from '@deployer/bff-contracts'
+
+/** Destructive and secret-revealing capabilities are the ones to stop and read. */
+const LOUD_RISK = new Set(['destructive', 'reveal'])
+
+function RiskBadge({ risk }: { risk: string }) {
+    return (
+        <Badge className={LOUD_RISK.has(risk) ? 'border-fault text-fault' : undefined}>
+            {RISK_WORD[risk] ?? risk}
+        </Badge>
+    )
+}
+
+function matches(entry: AccessPermission, query: string): boolean {
+    if (query === '') return true
+    const needle = query.toLowerCase()
+    return [entry.label, entry.key, entry.description, entry.risk].some((text) =>
+        text.toLowerCase().includes(needle)
+    )
+}
+
+function sameSet(a: ReadonlySet<string>, b: readonly string[]): boolean {
+    return a.size === b.length && b.every((key) => a.has(key))
+}
+
+/**
+ * Create a custom role, or edit one. The name cannot change once the role exists: accounts store
+ * it. A permission the caller does not hold, or that only the system may hold, cannot be added.
+ * Editing sends only what changed, so a field the caller may not touch is never re-sent.
+ */
+export function RoleEditor({
+    role,
+    catalog,
+    onClose,
+}: {
+    /** `null` creates a new role. */
+    role: AccessRole | null
+    catalog: readonly AccessPermissionGroup[]
+    onClose: () => void
+}) {
+    const caps = useAccessCapabilities()
+    const blocked = useStepUpBlocked()
+    const create = useCreateRole(onClose)
+    const update = useUpdateRole(onClose)
+    const creating = role === null
+    // Until the name is typed by hand it follows the label, so most people never touch it.
+    const [nameTouched, setNameTouched] = useState(false)
+    const [selected, setSelected] = useState<ReadonlySet<string>>(
+        new Set(role?.permissions ?? [])
+    )
+    const [search, setSearch] = useState('')
+
+    const viewerRank = caps.viewer?.rank ?? null
+    const maxRank = Math.max(-1, (viewerRank ?? 11) - 1)
+    const form = useFormState({
+        initial: {
+            label: role?.label ?? '',
+            name: role?.name ?? '',
+            rank: String(role?.rank ?? 0),
+            description: role?.description ?? '',
+        },
+        rules: {
+            label: [
+                rules.minLength(2, 'Enter a label of at least 2 characters'),
+                rules.maxLength(64, 'Use 64 characters or fewer'),
+            ],
+            ...(creating
+                ? {
+                      name: [
+                          rules.matches(
+                              ROLE_NAME_PATTERN,
+                              'Use 2 to 32 characters: start with a lowercase letter, then letters, digits, dashes or underscores'
+                          ),
+                      ],
+                  }
+                : {}),
+        },
+        validate: (values) => {
+            const rank = Number(values.rank)
+            return values.rank.trim() === '' ||
+                !Number.isInteger(rank) ||
+                rank < -1 ||
+                rank > maxRank
+                ? {
+                      rank: `Enter a whole number from -1 to ${String(maxRank)}`,
+                  }
+                : {}
+        },
+    })
+
+    const note = form.values.description.trim()
+    const changed =
+        role !== null &&
+        (form.values.label.trim() !== role.label ||
+            Number(form.values.rank) !== role.rank ||
+            note !== (role.description ?? '') ||
+            !sameSet(selected, role.permissions))
+
+    const query = search.trim()
+    const searching = query !== ''
+    const groups = catalog
+        .map((group) => ({
+            ...group,
+            shown: group.permissions.filter((entry) => matches(entry, query)),
+        }))
+        .filter((group) => group.shown.length > 0)
+
+    const setMany = (keys: readonly string[], on: boolean) => {
+        const next = new Set(selected)
+        for (const key of keys) {
+            if (on) next.add(key)
+            else next.delete(key)
+        }
+        setSelected(next)
+    }
+
+    const submit = form.submit((values) => {
+        if (role !== null && !changed) return
+        const label = values.label.trim()
+        const rank = Number(values.rank)
+        const permissions = [...selected]
+        const description = values.description.trim()
+        if (role === null) {
+            create.mutate({
+                name: values.name,
+                label,
+                rank,
+                description: description === '' ? null : description,
+                permissions,
+            })
+            return
+        }
+        update.mutate({
+            params: { id: role.id },
+            body: {
+                ...(label === role.label ? {} : { label }),
+                ...(rank === role.rank ? {} : { rank }),
+                ...(description === (role.description ?? '')
+                    ? {}
+                    : { description: description === '' ? null : description }),
+                ...(sameSet(selected, role.permissions) ? {} : { permissions }),
+            },
+        })
+    })
+
+    const failure = create.error ?? update.error
+
+    return (
+        <FormSheet
+            open
+            onOpenChange={(open) => {
+                if (!open) onClose()
+            }}
+            size="lg"
+            title={role === null ? 'New role' : `Edit role ${role.label}`}
+            description={
+                role === null
+                    ? 'A role is a named set of capabilities. You can only grant what you hold yourself, at a rank below your own.'
+                    : `Changes apply to everyone who holds ${role.name}. The name cannot change.`
+            }
+            submitLabel={creating ? 'Create role' : 'Save role'}
+            onSubmit={submit}
+            pending={create.pending || update.pending}
+            submitDisabled={blocked || (!creating && !changed)}
+            error={failure ? errorMessage(failure) : undefined}
+        >
+            <div className="space-y-4">
+                <StepUpNotice quiet />
+                <Field
+                    label="Label"
+                    required
+                    hint="How the role is named in lists and pickers, such as Release manager."
+                    error={form.error('label')}
+                >
+                    <TextInput
+                        {...form.bind('label')}
+                        maxLength={64}
+                        autoComplete="off"
+                        onChange={(event) => {
+                            const label = event.target.value
+                            form.setValues({
+                                label,
+                                ...(creating && !nameTouched
+                                    ? { name: roleSlug(label) }
+                                    : {}),
+                            })
+                        }}
+                    />
+                </Field>
+                {creating ? (
+                    <Field
+                        label="Name"
+                        required
+                        hint="The identifier stored on accounts and used by the API. It cannot change later."
+                        error={form.error('name')}
+                    >
+                        <TextInput
+                            {...form.bind('name')}
+                            mono
+                            maxLength={32}
+                            autoComplete="off"
+                            autoCapitalize="none"
+                            spellCheck={false}
+                            onChange={(event) => {
+                                setNameTouched(true)
+                                form.set('name', event.target.value)
+                            }}
+                        />
+                    </Field>
+                ) : null}
+                <Field
+                    label="Description"
+                    hint="What the role is for. Shown in the roles list."
+                    error={form.error('description')}
+                    optional
+                >
+                    <Textarea
+                        {...form.bind('description')}
+                        rows={2}
+                        maxLength={280}
+                    />
+                </Field>
+                <Field
+                    label="Rank"
+                    required
+                    hint={`A whole number from -1 to ${String(maxRank)}. A role can only manage people and roles of a lower rank.${viewerRank === null ? '' : ` Yours is ${String(viewerRank)}, so a role must rank below it.`}`}
+                    error={form.error('rank')}
+                >
+                    <TextInput
+                        {...form.bind('rank')}
+                        type="number"
+                        inputMode="numeric"
+                        min={-1}
+                        max={maxRank}
+                        step={1}
+                        className="max-w-32"
+                    />
+                </Field>
+
+                <div className="space-y-3">
+                    <div className="flex flex-wrap items-end justify-between gap-3">
+                        <div>
+                            <p className="font-medium">Capabilities</p>
+                            <p className="text-muted-foreground text-sm">
+                                {String(selected.size)} selected. A greyed capability is one
+                                you do not hold, or that only the system may grant.
+                            </p>
+                        </div>
+                        <SearchInput
+                            className="w-full sm:w-56"
+                            aria-label="Search capabilities"
+                            placeholder="Search capabilities"
+                            value={search}
+                            onValueChange={setSearch}
+                            debounceMs={150}
+                            // Enter here filters; it must not submit the role form around it.
+                            onKeyDown={(event) => {
+                                if (event.key === 'Enter') event.preventDefault()
+                            }}
+                        />
+                    </div>
+                    {groups.length === 0 ? (
+                        <p className="text-muted-foreground text-sm">
+                            {searching
+                                ? `No capability matches “${query}”. Try a resource name such as project, or a word such as delete.`
+                                : 'The platform declared no capabilities to choose from.'}
+                        </p>
+                    ) : null}
+                    {groups.map((group) => {
+                        const count = group.permissions.filter((entry) =>
+                            selected.has(entry.key)
+                        ).length
+                        const grantable = group.shown
+                            .filter((entry) => entry.grantable)
+                            .map((entry) => entry.key)
+                        const picked = group.shown
+                            .filter((entry) => selected.has(entry.key))
+                            .map((entry) => entry.key)
+                        return (
+                            <Disclosure
+                                key={`${group.resource}-${String(searching)}`}
+                                title={group.label}
+                                meta={`${String(count)} of ${String(group.permissions.length)}`}
+                                defaultOpen={searching || count > 0}
+                            >
+                                <div className="space-y-3">
+                                    <div className="flex flex-wrap gap-2">
+                                        <Button
+                                            size="sm"
+                                            disabled={
+                                                grantable.every((key) =>
+                                                    selected.has(key)
+                                                )
+                                            }
+                                            onClick={() => {
+                                                setMany(grantable, true)
+                                            }}
+                                        >
+                                            Select all you can grant
+                                        </Button>
+                                        <Button
+                                            size="sm"
+                                            variant="quiet"
+                                            disabled={picked.length === 0}
+                                            onClick={() => {
+                                                setMany(picked, false)
+                                            }}
+                                        >
+                                            Clear
+                                        </Button>
+                                    </div>
+                                    {group.shown.map((entry) => {
+                                        const checked = selected.has(entry.key)
+                                        return (
+                                            <Checkbox
+                                                key={entry.key}
+                                                checked={checked}
+                                                disabled={!entry.grantable && !checked}
+                                                onCheckedChange={(next) => {
+                                                    setMany([entry.key], next)
+                                                }}
+                                                label={
+                                                    <span className="flex flex-wrap items-center gap-2">
+                                                        {entry.label}
+                                                        <RiskBadge risk={entry.risk} />
+                                                    </span>
+                                                }
+                                                description={
+                                                    entry.grantable || checked
+                                                        ? `${entry.key}. ${entry.description}`
+                                                        : `${entry.key}. You can’t grant this: you don’t hold it, or only the system may.`
+                                                }
+                                            />
+                                        )
+                                    })}
+                                </div>
+                            </Disclosure>
+                        )
+                    })}
+                </div>
+            </div>
+        </FormSheet>
+    )
+}

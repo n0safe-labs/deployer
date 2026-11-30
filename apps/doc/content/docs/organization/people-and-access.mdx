@@ -1,0 +1,43 @@
+---
+title: People and access
+description: "Who can see and change what today, and the roles inherited down the tree, sign-in controls and tokens that are planned."
+order: 1
+---
+
+Access answers two questions: who belongs to the company, and what each person can do in a group. Today access is by membership of the groups the dashboard shows. Finer control is planned.
+
+## Members and access today
+
+The company has members, and each group that today's dashboard shows as a project has its own members. A person sees and works in the groups they belong to. Adding a member is how you give someone access to its environments and services; removing them takes it away.
+
+A service that other groups use is an ordinary service whose port is exposed up to an ancestor, not a matter of who is a member. See [Shared and internal](/docs/concepts/shared-and-internal).
+
+<DocCallout tone="info" title="Membership covers every environment today">
+    A member of a group is a member of all its environments. Deployer does not yet separate who may deploy to staging from who may deploy to production.
+</DocCallout>
+
+## Planned
+
+<DocCallout tone="warning" title="Planned: roles inherited down the tree">
+    Access will be a section that every group carries. A role granted on a group is inherited by everything below it, and can be limited to an environment kind. A role on the root group covers the whole company; a role on a team's group covers only that team's services. A lower level can add people but cannot loosen a restriction enforced above it.
+</DocCallout>
+
+| Capability | What it will do |
+| --- | --- |
+| Roles per group and environment kind | People and teams are granted a role on a group, inherited down the tree, limited to production, staging or development. Developers can deploy to staging freely while production is limited |
+| Shell access apart from deploy | Being able to deploy does not give a shell in production. A shell is granted on its own, for example only to the Platform team |
+| Single sign-on and SCIM | Settings of the root group: sign in through the company's identity provider, with people and groups provisioned from it |
+| Enforced two-factor | The company can require two-factor sign-in for everyone |
+| Fine-grained tokens | API tokens limited to what they need |
+| Agent tokens with policies | A token for an automated agent is a member with a policy, so it can act only within its role and its actions are recorded |
+
+For Northwind, the aim is that teams own their groups, developers deploy to staging freely, production needs approval, and only the Platform team gets a production shell. What exists today is group membership; inherited roles per environment kind and approvals are planned. See [Policies and governance](/docs/organization/policies-and-governance).
+
+Where one company needs strong separation, such as another owner, account or regulation, use separate groups, each with its own access, instead of environments.
+
+## Next
+
+- [Policies and governance](/docs/organization/policies-and-governance)
+- [Ownership and tiers](/docs/organization/ownership-and-tiers)
+- [Groups and settings](/docs/concepts/groups-and-settings)
+- [Shared and internal](/docs/concepts/shared-and-internal)

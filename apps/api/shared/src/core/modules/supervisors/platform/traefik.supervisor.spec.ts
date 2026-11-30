@@ -347,7 +347,7 @@ describe('traefik supervisor registration', () => {
             []
         expect(args).toEqual(
             expect.arrayContaining([
-                '--entrypoints.local.address=:80',
+                '--entrypoints.web.address=:80',
                 '--entrypoints.private.address=:8001',
                 '--entrypoints.public.address=:8002',
             ])

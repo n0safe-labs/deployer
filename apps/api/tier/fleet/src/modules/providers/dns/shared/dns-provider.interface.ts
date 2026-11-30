@@ -30,6 +30,9 @@ export type DnsProviderRecord = {
     content: string
     ttl: number
     proxied: boolean
+    /** Ours, when the platform wrote the record. */
+    comment?: string | null
+    tags?: string[]
 }
 
 export type CreateDnsRecordInput = {
@@ -39,7 +42,23 @@ export type CreateDnsRecordInput = {
     content: string
     ttl?: number
     proxied?: boolean
+    /** A marker Cloudflare keeps and shows next to the record. */
+    comment?: string
+    tags?: string[]
 }
+
+/**
+ * The marker every record the platform writes carries. Cloudflare shows it next to
+ * the record, and a later inspection can tell a delegation this app created from one
+ * an operator made by hand.
+ *
+ * The same value as a TAG is accepted on read (older records, or an account with the
+ * feature) but is NEVER sent on create: Cloudflare rejects record tags on plans
+ * without that feature (`9300 … exceeding the quota of 0`), which silently left the
+ * lane's wildcard uncreated.
+ */
+export const DEPLOYER_DNS_COMMENT = 'managed by deployer'
+export const DEPLOYER_DNS_TAG = 'deployer'
 
 export type UpdateDnsRecordInput = CreateDnsRecordInput & {
     /** Id of the record being edited within `zoneId`. */

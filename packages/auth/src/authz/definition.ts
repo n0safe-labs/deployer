@@ -135,6 +135,18 @@ const builder = createAuthzBuilder()
                 description: 'Add or change a registry and its credentials.',
             },
         }),
+        ingress: actions({
+            read: {
+                risk: 'read',
+                description:
+                    'See middleware definitions, scoped values and previews.',
+            },
+            write: {
+                risk: 'write',
+                description:
+                    'Create or change middleware definitions and their scoped values.',
+            },
+        }),
         edge: actions({
             read: {
                 risk: 'read',
@@ -275,6 +287,20 @@ const builder = createAuthzBuilder()
             update: { risk: 'write', description: 'Edit a service.' },
             deploy: { risk: 'write', description: 'Deploy a service.' },
             delete: { risk: 'destructive', description: 'Delete a service.' },
+            'settings:manage': {
+                risk: 'write',
+                // Not `settings:manage`: that is the PLATFORM settings resource, and a project
+                // bundle must never grant a platform capability by sharing its name.
+                description: 'Change protected service settings (secrets, enforced values).',
+            },
+        }),
+        /** Routes and middleware: a write can change who reaches a service. */
+        'service.ingress': actions({
+            read: { risk: 'read', description: 'See routes and middleware.' },
+            write: {
+                risk: 'write',
+                description: 'Create or change routes and middleware chains.',
+            },
         }),
         deployment: actions({
             read: { risk: 'read', description: 'See deployments.' },
@@ -321,6 +347,7 @@ const builder = createAuthzBuilder()
             cluster: ['read'],
             node: ['read'],
             registry: ['read'],
+            ingress: ['read'],
             edge: ['read'],
             'dns.provider': ['read'],
             mesh: ['read'],
@@ -349,6 +376,7 @@ const builder = createAuthzBuilder()
             cluster: ['operate'],
             node: ['operate'],
             registry: ['write'],
+            ingress: ['write'],
             edge: ['manage'],
             mesh: ['operate'],
             'dns.provider': ['write'],
@@ -362,7 +390,8 @@ const builder = createAuthzBuilder()
         }),
         'project-admin': permissions({
             project: ['read', 'write', 'delete'],
-            service: ['delete'],
+            service: ['delete', 'settings:manage'],
+            'service.ingress': ['read', 'write'],
             member: ['read', 'invite', 'role:write', 'remove'],
             'env.var': ['read', 'write'],
             secret: ['reveal'],
@@ -373,6 +402,7 @@ const builder = createAuthzBuilder()
         }),
         deploy: permissions({
             service: ['read', 'create', 'update', 'deploy'],
+            'service.ingress': ['read'],
             deployment: ['read', 'create', 'cancel', 'rollback', 'logs:read'],
         }),
         'project-read': permissions({
@@ -382,6 +412,7 @@ const builder = createAuthzBuilder()
             domain: ['read'],
             'dns.record': ['read'],
             service: ['read'],
+            'service.ingress': ['read'],
             deployment: ['read', 'logs:read'],
             container: ['read'],
         }),

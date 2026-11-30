@@ -10,51 +10,42 @@ interface RailProps {
     labels: string[]
     /** Steps before `current` the operator may return to. */
     onSelect?: (index: number) => void
+    /**
+     * Show "of total". False before the operator picks a path: the number of
+     * steps depends on that choice, and a total that later changes reads as a bug.
+     */
+    showTotal?: boolean
 }
 
 /**
- * The commissioning rail: every step is a node lamp on one hairline.
+ * The progress bar across the top of the wizard.
  *
- * Completed steps are filled and clickable (going back never loses a field —
- * each step receives its initial values from the wizard state). The current
- * lamp carries the single lit accent of the surface; later steps stay hollow.
- * On narrow screens the labels collapse to a numbered strip so the form keeps
- * the viewport.
+ * One segment per step, so the whole journey is visible at a glance: finished
+ * segments are filled, the current one is lit, the rest are quiet. Finished steps
+ * are buttons that go back (every step keeps its values, so going back never
+ * loses a field). From `md` up each segment carries its label; on a phone, where
+ * seven labels cannot fit, it shows "Step 3 of 7 · Database" above the bar.
  */
-export function StepIndicator({ current, total, labels, onSelect }: RailProps) {
+export function StepIndicator({
+    current,
+    total,
+    labels,
+    onSelect,
+    showTotal = true,
+}: RailProps) {
+    const position = Math.min(current + 1, total)
     return (
-        <nav aria-label="Setup steps" className="flex flex-col gap-3">
-            <div className="text-muted-foreground flex items-center justify-between font-mono text-[10px] tracking-[0.18em] uppercase">
-                <span>
-                    Step {Math.min(current + 1, total)} / {total}
+        <nav aria-label="Setup progress" className="flex flex-col gap-2.5">
+            <p className="flex items-baseline justify-between text-xs md:hidden">
+                <span className="text-muted-foreground">
+                    Step {position}
+                    {showTotal ? ` of ${String(total)}` : ''}
                 </span>
-                <span className="text-foreground/80">
+                <span className="text-foreground font-medium">
                     {labels[current] ?? ''}
                 </span>
-            </div>
-
-            {/* Narrow: one hairline of lamps, like the progress bar it replaces. */}
-            <ol className="flex gap-1.5 lg:hidden">
-                {Array.from({ length: total }).map((_, index) => (
-                    <li
-                        key={index}
-                        className={cn(
-                            'h-1 flex-1 rounded-full transition-all duration-500',
-                            index < current && 'bg-primary',
-                            index === current &&
-                                'bg-primary shadow-[0_0_12px_var(--primary)]',
-                            index > current && 'bg-border/80'
-                        )}
-                    />
-                ))}
-            </ol>
-
-            {/* Desktop: the vertical rail, one lamp per step with its label. */}
-            <ol className="relative hidden flex-col gap-0 lg:flex">
-                <span
-                    aria-hidden
-                    className="bg-border/70 absolute top-3 bottom-3 left-[5px] w-px"
-                />
+            </p>
+            <ol className="grid auto-cols-fr grid-flow-col gap-1.5 md:gap-3">
                 {labels.map((label, index) => {
                     const state =
                         index < current
@@ -65,7 +56,7 @@ export function StepIndicator({ current, total, labels, onSelect }: RailProps) {
                     const clickable =
                         state === 'done' && onSelect !== undefined
                     return (
-                        <li key={`${label}-${String(index)}`}>
+                        <li key={`${label}-${String(index)}`} className="min-w-0">
                             <button
                                 type="button"
                                 disabled={!clickable}
@@ -76,37 +67,27 @@ export function StepIndicator({ current, total, labels, onSelect }: RailProps) {
                                     state === 'current' ? 'step' : undefined
                                 }
                                 className={cn(
-                                    'group relative flex w-full items-center gap-3 rounded-md py-2.5 pr-2 text-left transition-colors',
+                                    'group flex w-full flex-col gap-2 py-1 text-left',
+                                    'focus-visible:ring-ring rounded-sm focus-visible:ring-2 focus-visible:outline-none',
                                     clickable
-                                        ? 'hover:bg-muted/50 cursor-pointer'
+                                        ? 'cursor-pointer'
                                         : 'cursor-default'
                                 )}
                             >
                                 <span
+                                    aria-hidden="true"
                                     className={cn(
-                                        'relative z-10 flex size-[11px] shrink-0 items-center justify-center rounded-full border transition-all duration-300',
-                                        state === 'done' &&
-                                            'border-primary bg-primary text-primary-foreground',
+                                        'h-1 w-full rounded-full transition-colors duration-300',
+                                        state === 'todo'
+                                            ? 'bg-border'
+                                            : 'bg-primary',
                                         state === 'current' &&
-                                            'border-primary bg-background shadow-[0_0_0_4px_rgba(167,139,250,0.18)]',
-                                        state === 'todo' &&
-                                            'border-border bg-background'
+                                            'shadow-[0_0_12px_color-mix(in_oklab,var(--primary)_55%,transparent)]'
                                     )}
-                                >
-                                    {state === 'done' ? (
-                                        <Check
-                                            className="size-2.5"
-                                            strokeWidth={3}
-                                            aria-hidden
-                                        />
-                                    ) : null}
-                                    {state === 'current' ? (
-                                        <span className="bg-primary size-1.5 rounded-full" />
-                                    ) : null}
-                                </span>
+                                />
                                 <span
                                     className={cn(
-                                        'truncate text-sm transition-colors',
+                                        'hidden items-center gap-1 truncate text-xs transition-colors md:flex',
                                         state === 'current'
                                             ? 'text-foreground font-medium'
                                             : state === 'done'
@@ -114,7 +95,14 @@ export function StepIndicator({ current, total, labels, onSelect }: RailProps) {
                                               : 'text-muted-foreground/70'
                                     )}
                                 >
-                                    {label}
+                                    {state === 'done' ? (
+                                        <Check
+                                            className="text-primary size-3 shrink-0"
+                                            strokeWidth={3}
+                                            aria-hidden="true"
+                                        />
+                                    ) : null}
+                                    <span className="truncate">{label}</span>
                                 </span>
                             </button>
                         </li>

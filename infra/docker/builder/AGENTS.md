@@ -168,7 +168,7 @@ and the applications' prune volumes are not mounted into it at all.
 
 ### The builder image's layers are ordered for its own rebuilds
 
-Five rules, each measured on the real image:
+Six rules, each measured on the real image:
 
 1. **Manifests before sources, in two COPYs.** `bun install` reads manifests and
    the lockfile and nothing else, so the source trees come AFTER it. With one
@@ -193,6 +193,12 @@ Five rules, each measured on the real image:
    keeps the runtime's `cacheDirFor()` path populated. This is safe because
    `--cache-dir` is not part of a task's hash — measured: identical
    `tasks[].hash` for two different cache directories.
+6. **`/opt/turbo-cache` is mounted from a named volume at runtime**
+   (`dep_builder_turbo_cache_dev`, mounted only by this service). Docker seeds a
+   new empty volume from the image path, so the first start inherits the bake;
+   entries `turbo watch` writes afterwards then survive `up --build` instead of
+   dying with the container. A later image does not refresh the populated volume
+   — stale entries only miss. Remove the volume to re-seed it from a new bake.
 
 The runtime side of the same guarantee — which files the `develop.watch` sync
 must NOT bring into `/app` — is documented in
@@ -336,11 +342,11 @@ name hardcoded and had drifted.
 | Correct scope | Rejected scope |
 |---|---|
 | `@deployer/bff` | `bff` |
-| `@deployer/web` | `web` |
+| `@deployer/dashboard` | `dashboard` |
 | `@deployer/setup` | `setup` |
 | `@deployer/doc` | `doc` |
 | `@deployer/mesh-agent` | `mesh-agent` |
-| `@deployer/bff @deployer/web` | `bff web` |
+| `@deployer/bff @deployer/dashboard` | `bff dashboard` |
 
 `turbo prune` accepts several scopes in one invocation, which is what the
 unified `Dockerfile.prod` relies on.
@@ -1092,7 +1098,7 @@ build step in a BuildKit cache mount:
 
 ```dockerfile
 RUN --mount=type=cache,target=/app/apps/web/.next/cache,sharing=locked,id=turbopack-web-prod-build \
-    bunx turbo run build --filter=@deployer/web... --remote-only
+    bunx turbo run build --filter=@deployer/dashboard... --remote-only
 ```
 
 `sharing=locked` prevents concurrent builds from corrupting the same cache; the

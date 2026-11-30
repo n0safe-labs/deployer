@@ -1,6 +1,8 @@
 import { oc } from '@orpc/contract'
 import { openapi } from '@orpc/openapi'
 
+import { deploymentSettingsImpactContract } from './settings-impact'
+
 import {
     deploymentApproveContract,
     deploymentGetApprovalContract,
@@ -16,10 +18,12 @@ import {
     deploymentFindByIdContract,
     deploymentDeleteContract,
     deploymentTriggerContract,
+    deploymentTriggerAsSystemContract,
     deploymentTriggerFromEventContract,
     deploymentUploadBundleContract,
     deploymentCancelContract,
     deploymentRollbackContract,
+    deploymentPromoteContract,
     deploymentGetLogsContract,
     deploymentProbeHealthContract,
     deploymentDownloadLogsContract,
@@ -89,6 +93,17 @@ import {
     deploymentStreamFindByIdContract,
 } from './stream'
 
+/**
+ * Peer-only procedures: called by another SERVICE with a system-actor claim, never by a session.
+ * Kept out of `deploymentContract` because that router's inferred declaration type already sits at
+ * the compiler's serialization limit; a separate contract is also the truer boundary.
+ */
+export const deploymentPeerContract = oc
+    .meta(openapi({ tags: ['Deployment (peer)'], prefix: '/deployments' }))
+    .router({
+        triggerAsSystem: deploymentTriggerAsSystemContract,
+    })
+
 export const deploymentContract = oc
     .meta(openapi({ tags: ['Deployment'], prefix: '/deployments' }))
     .router({
@@ -110,6 +125,7 @@ export const deploymentContract = oc
         uploadBundle: deploymentUploadBundleContract,
         cancel: deploymentCancelContract,
         rollback: deploymentRollbackContract,
+        promote: deploymentPromoteContract,
         getLogs: deploymentGetLogsContract,
         downloadLogs: deploymentDownloadLogsContract,
         delete: deploymentDeleteContract,
@@ -170,6 +186,7 @@ export * from './list'
 export * from './redeploy'
 export * from './approval'
 export * from './crud'
+export * from './settings-impact'
 export * from './previews'
 export * from './stream'
 export * from './provenance'

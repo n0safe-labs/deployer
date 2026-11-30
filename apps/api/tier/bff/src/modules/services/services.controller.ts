@@ -1,0 +1,237 @@
+import { Controller } from '@nestjs/common'
+import { Implement } from '@orpc/nest'
+
+import { bffContract } from '@deployer/bff-contracts'
+import { accessDelegated, procedure } from '@deployer/nest-effect'
+
+import { ProjectReadsPort } from '@/clients/service-clients.ports'
+import { requireAuth } from '@/core/modules/auth/orpc/middlewares'
+
+import { ProjectsReadService } from '../projects/services/projects-read.service'
+import { ProjectsWriteService } from '../projects/services/projects-write.service'
+
+const DELEGATED =
+    'the project service decides what this caller may see or change; the BFF forwards the credentials'
+
+const contract = bffContract.services
+
+/** Services by id. The group behind a service is resolved here, never carried in the address. */
+@Controller()
+export class ServicesController {
+    @Implement(contract.get)
+    get() {
+        return procedure(contract.get)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const reads = yield* ProjectsReadService
+                return yield* reads.serviceById(input.params.serviceId)
+            })
+    }
+
+    @Implement(contract.create)
+    create() {
+        return procedure(contract.create)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const writes = yield* ProjectsWriteService
+                const projects = yield* ProjectReadsPort
+                const tree = yield* projects.effect.group.tree({})
+                const byId = new Map(tree.groups.map((group) => [group.id, group]))
+                let group = byId.get(input.groupId)
+                while (group !== undefined && group.projectId === null) group = group.parentId === null ? undefined : byId.get(group.parentId)
+                if (group === undefined || group.projectId === null) {
+                    throw new Error('A service needs a group backed by a project.')
+                }
+                const { groupId: _groupId, ...body } = input
+                const created = yield* writes.createService(group.projectId, body)
+                yield* projects.effect.group.moveService({ serviceId: created.id, groupId: input.groupId })
+                return created
+            })
+    }
+
+    @Implement(contract.update)
+    update() {
+        return procedure(contract.update)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const writes = yield* ProjectsWriteService
+                return yield* writes.updateService(input.params.serviceId, input.body ?? {})
+            })
+    }
+
+    @Implement(contract.remove)
+    remove() {
+        return procedure(contract.remove)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const writes = yield* ProjectsWriteService
+                return yield* writes.removeService(input.params.serviceId)
+            })
+    }
+
+    @Implement(contract.environments)
+    environments() {
+        return procedure(contract.environments)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const reads = yield* ProjectsReadService
+                return yield* reads.serviceEnvironments(input.params.serviceId)
+            })
+    }
+
+    @Implement(contract.variables)
+    variables() {
+        return procedure(contract.variables)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const reads = yield* ProjectsReadService
+                return yield* reads.serviceVariables(input.params.serviceId, input.params.environmentId)
+            })
+    }
+
+    @Implement(contract.createVariable)
+    createVariable() {
+        return procedure(contract.createVariable)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const writes = yield* ProjectsWriteService
+                return yield* writes.serviceVariableCreate(
+                    input.params.serviceId,
+                    input.params.environmentId,
+                    input.body
+                )
+            })
+    }
+
+    @Implement(contract.updateVariable)
+    updateVariable() {
+        return procedure(contract.updateVariable)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const writes = yield* ProjectsWriteService
+                return yield* writes.serviceVariableUpdate(
+                    input.params.serviceId,
+                    input.params.environmentId,
+                    input.params.variableId,
+                    input.body ?? {}
+                )
+            })
+    }
+
+    @Implement(contract.removeVariable)
+    removeVariable() {
+        return procedure(contract.removeVariable)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const writes = yield* ProjectsWriteService
+                return yield* writes.serviceVariableRemove(
+                    input.params.serviceId,
+                    input.params.environmentId,
+                    input.params.variableId
+                )
+            })
+    }
+
+    @Implement(contract.attachDomain)
+    attachDomain() {
+        return procedure(contract.attachDomain)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const writes = yield* ProjectsWriteService
+                return yield* writes.attachServiceDomain(input.params.serviceId, input.body)
+            })
+    }
+
+    @Implement(contract.detachDomain)
+    detachDomain() {
+        return procedure(contract.detachDomain)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const writes = yield* ProjectsWriteService
+                return yield* writes.detachServiceDomain(input.params.serviceId, input.params.mappingId)
+            })
+    }
+
+    @Implement(contract.settings)
+    settings() {
+        return procedure(contract.settings)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const writes = yield* ProjectsWriteService
+                return yield* writes.serviceSettings(
+                    input.params.serviceId,
+                    input.query?.environmentKind
+                )
+            })
+    }
+
+    @Implement(contract.patchSettings)
+    patchSettings() {
+        return procedure(contract.patchSettings)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const writes = yield* ProjectsWriteService
+                return yield* writes.patchServiceSettings(
+                    input.params.serviceId,
+                    {
+                        set: input.body.set as Record<string, unknown>,
+                        unset: input.body?.unset ?? [],
+                        ...(input.body?.environmentKind === undefined
+                            ? {}
+                            : { environmentKind: input.body.environmentKind }),
+                        ...(input.body.expectedEtag === undefined
+                            ? {}
+                            : { expectedEtag: input.body.expectedEtag }),
+                    }
+                )
+            })
+    }
+
+    @Implement(contract.settingsImpact)
+    settingsImpact() {
+        return procedure(contract.settingsImpact)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const writes = yield* ProjectsWriteService
+                return yield* writes.previewServiceSettings(
+                    input.params?.id ?? '',
+                    {
+                        set: (input.body?.set ?? {}) as Record<string, unknown>,
+                        unset: input.body?.unset ?? [],
+                        ...(input.body?.environmentKind === undefined
+                            ? {}
+                            : { environmentKind: input.body.environmentKind }),
+                    }
+                )
+            })
+    }
+
+    @Implement(contract.explainSetting)
+    explainSetting() {
+        return procedure(contract.explainSetting)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const writes = yield* ProjectsWriteService
+                return yield* writes.explainServiceSetting(
+                    input.params.serviceId,
+                    input.query?.key ?? '',
+                    input.query?.environmentKind
+                )
+            })
+    }
+}

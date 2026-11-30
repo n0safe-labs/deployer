@@ -99,6 +99,7 @@ import { UploadSourceProviderService } from './code/upload/services/upload-sourc
 import { CloudflareController } from './dns/cloudflare/controllers/cloudflare.controller'
 import { CloudflareAppService } from './dns/cloudflare/services/cloudflare-app.service'
 import { CloudflareDnsProviderService } from './dns/cloudflare/services/cloudflare-dns-provider.service'
+import { CloudflareDomainService } from './dns/cloudflare/services/cloudflare-domain.service'
 import { CloudflareTunnelService } from './dns/cloudflare/services/cloudflare-tunnel.service'
 import { DnsProvidersController } from './dns/shared/controllers/dns-providers.controller'
 import { PreviewController } from './code/github/controllers/preview.controller'
@@ -169,8 +170,11 @@ export class ProvidersModule extends createModuleContext(
                 useClass: UploadSourceProviderService.live,
             },
             {
+                // `useClass`, not `useValue`: the container must hand the registry an INSTANCE.
+                // With the class as the value, every method is undefined and a `custom` source
+                // trigger fails with "is not a function".
                 provide: CustomSourceProviderService,
-                useValue: CustomSourceProviderService.live,
+                useClass: CustomSourceProviderService.live,
             },
             {
                 provide: CodeProviderRegistryService,
@@ -195,6 +199,13 @@ export class ProvidersModule extends createModuleContext(
             {
                 provide: CloudflareTunnelService,
                 useClass: CloudflareTunnelService.live,
+            },
+            {
+                // Zone ownership + subdomain delegation (and the marker that says the
+                // delegation was created here). The edge provider refuses to create a
+                // tunnel for a domain this account cannot host.
+                provide: CloudflareDomainService,
+                useClass: CloudflareDomainService.live,
             },
             {
                 provide: CloudflareDnsProviderService,
@@ -305,6 +316,7 @@ export class ProvidersModule extends createModuleContext(
             // imports export.
             DnsProviderRegistryService,
             CloudflareTunnelService,
+            CloudflareDomainService,
             CloudflareAppService,
             CloudflareDnsProviderService,
             DnsProvidersStore,

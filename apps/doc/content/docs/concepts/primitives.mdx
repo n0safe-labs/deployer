@@ -1,0 +1,54 @@
+---
+title: Primitives
+description: "A primitive says what a component is, and brings the defaults and questions that go with it."
+order: 5
+---
+
+Every component is one primitive. Choosing it saves you from answering questions the platform can already guess.
+
+## What a primitive does
+
+A primitive says what a component *is*. It brings defaults, such as how many copies to start, how far its port reaches and whether it keeps data. It also decides which questions the form asks. Choosing "database" already means one copy, a volume, a port that reaches its group, and never scaling to zero. Choosing "scheduled task" removes ports altogether, since nothing connects to it.
+
+You can change any default afterwards. A primitive is a starting point, not a limit.
+
+## The five groups
+
+There are fifteen primitives in five groups.
+
+| Group | Primitives | Typical starting point |
+| --- | --- | --- |
+| Serve requests | Web app, API, static site, function | Web app: 2 copies, reaches the internet. API: 2 copies, reaches this group. Function: scales to zero. |
+| Run work | Worker, scheduled task, one-off job | Worker: 1 copy, this service only. Scheduled task: runs on a schedule. One-off job: runs when started. |
+| Keep data | Database, cache, message queue, object storage, search index | 1 copy, reaches this group, a volume (optional for a cache). |
+| Support | Tool | 1 copy, reaches this group. |
+| Edge | Proxy, API gateway | 2 copies, reaches the internet. |
+
+The full table, with every default, is in the [primitives reference](/docs/reference/primitives).
+
+## Primitive and runner are separate
+
+The primitive says what a component is. The [runner](/docs/concepts/provider-builder-runner) says how it runs. They usually agree, which is why a primitive picks the runner's defaults, but they can differ. A worker can run as one copy on every node, and a web app can run as a function.
+
+## Ports inside a stack
+
+Inside a stack, the ports of a data component default to **this service**, meaning only its sibling components can reach them, rather than **this group**. The point of grouping components is that the stack decides what it shows outside. A database in the "shop" service is reachable from the shop web app and from nothing else until you widen it. See [Ports and exposure](/docs/concepts/ports-and-exposure).
+
+## Starting stacks
+
+When you add a service, you can start from a common combination rather than adding components one by one.
+
+| Stack | What it contains |
+| --- | --- |
+| Web app with a database | A web app and a database linked by DATABASE_URL. |
+| Web app, worker, cache, database | Four parts, scaled and updated separately. |
+| API with a job and a nightly task | An API, a one-off job, a scheduled task and a database. |
+| Database with its console | A database plus a tool such as Adminer, released and removed together. |
+
+Each is an ordinary service. You can add, remove or reconfigure components afterwards.
+
+## Next
+
+- [Primitives reference](/docs/reference/primitives)
+- [Provider, builder and runner](/docs/concepts/provider-builder-runner)
+- [Add your first service](/docs/getting-started/add-your-first-service)

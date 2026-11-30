@@ -56,7 +56,17 @@ export function makeManagedWebRegistration({
             },
             prefix: () => env.get('DEPLOYER_PREFIX'),
             image: () => env.get('MANAGED_WEB_APP_IMAGE'),
-            authSecret: () => env.get('AUTH_SECRET'),
+            // The LIVE environment first: `AuthModule` publishes the node's
+            // platform secret there at boot (`process.env.AUTH_SECRET`), and this
+            // accessor is synchronous, so the `EnvService` snapshot taken before
+            // that would answer undefined on a first install. A configured value
+            // still wins, because the module only sets it when it is absent.
+            authSecret: () => {
+                const live = process.env.AUTH_SECRET?.trim() ?? ''
+                if (live !== '') return live
+                const fromEnv = env.get('AUTH_SECRET')?.trim() ?? ''
+                return fromEnv === '' ? undefined : fromEnv
+            },
             apiPort: () => env.get('API_PORT'),
             ingressHost: () =>
                 platformTraefikContainerName(env.get('DEPLOYER_PREFIX')),

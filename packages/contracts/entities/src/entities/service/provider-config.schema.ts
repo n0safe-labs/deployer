@@ -20,6 +20,12 @@ export const githubProviderConfigSchema = z
         webhookEnabled: z.boolean(),
         authSecretRef: z.string().min(1),
         watchPaths: watchPathsSchema,
+        /**
+         * Branch globs that get a PREVIEW instead of a deploy of the tracked branch
+         * (`preview*`, `preview/**`). A push to a matching branch provisions a preview named
+         * after the branch; an absent list changes nothing.
+         */
+        previewBranches: z.array(z.string().min(1)).optional(),
     })
     .strict()
 
@@ -37,6 +43,12 @@ export const artifactBundleProviderConfigSchema = z
         webhookEnabled: z.boolean(),
         authSecretRef: z.string().min(1),
         watchPaths: watchPathsSchema,
+        /**
+         * Branch globs that get a PREVIEW instead of a deploy of the tracked branch
+         * (`preview*`, `preview/**`). A push to a matching branch provisions a preview named
+         * after the branch; an absent list changes nothing.
+         */
+        previewBranches: z.array(z.string().min(1)).optional(),
     })
     .strict()
 
@@ -55,6 +67,12 @@ export const manualProviderConfigSchema = z
         webhookEnabled: z.boolean(),
         authSecretRef: z.string().min(1),
         watchPaths: watchPathsSchema,
+        /**
+         * Branch globs that get a PREVIEW instead of a deploy of the tracked branch
+         * (`preview*`, `preview/**`). A push to a matching branch provisions a preview named
+         * after the branch; an absent list changes nothing.
+         */
+        previewBranches: z.array(z.string().min(1)).optional(),
     })
     .strict()
 

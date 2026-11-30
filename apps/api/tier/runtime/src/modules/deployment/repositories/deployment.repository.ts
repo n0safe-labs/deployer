@@ -24,11 +24,15 @@ import {
     type EnvironmentTrigger,
     type ServicePortMapping,
     type ServiceProcess,
+    type ServiceSidecar,
+    type ServiceConfigFile,
 } from '@deployer/contracts-entities'
 import { DbError, type DbShape } from '@deployer/effect-infra'
 import { resolveNodeId } from '@deployer/env'
 import { resourceOwnershipIndex } from '@deployer/nest-schema/global/fleet/cluster'
 import { previewEnvironments } from '@deployer/nest-schema/global/fleet/deployment'
+import { groupSettings, groups } from '@deployer/nest-schema/global/project/group'
+import { serviceSettings } from '@deployer/nest-schema/global/project/service-settings'
 import {
     projects,
     projectCollaborators,
@@ -722,9 +726,14 @@ export class DeploymentRepository {
         return row ?? null
     }
 
-    async getRuntimeConfigurationSeed(serviceId: string): Promise<{
+    async getRuntimeConfigurationSeed(
+        serviceId: string,
+        envKind: string | null = null
+    ): Promise<{
         projectId: string
         projectSettings: Record<string, unknown> | null
+        /** The service's own registry values (service scope), applied before resolving. */
+        settings: Record<string, unknown>
         service: {
             providerId: string | null
             providerConfig: Record<string, unknown> | null
@@ -770,12 +779,17 @@ export class DeploymentRepository {
             processes?: ServiceProcess[] | null
             /** PROJ-048: extra published ports. */
             portMappings?: ServicePortMapping[] | null
+            /** POD: extra containers started beside the primary one. */
+            sidecars?: ServiceSidecar[] | null
+            /** POD: files bind-mounted read-only into the pod containers. */
+            configFiles?: ServiceConfigFile[] | null
         }
     } | null> {
         const db = this.databaseService.db
         const [row] = await db
             .select({
                 projectId: services.projectId,
+                groupId: services.groupId,
                 projectSettings: projects.settings,
                 providerId: services.providerId,
                 providerConfig: services.providerConfig,
@@ -803,6 +817,8 @@ export class DeploymentRepository {
                 restartPolicy: services.restartPolicy,
                 processes: services.processes,
                 portMappings: services.portMappings,
+                sidecars: services.sidecars,
+                configFiles: services.configFiles,
                 metadata: services.metadata,
             })
             .from(services)
@@ -814,9 +830,89 @@ export class DeploymentRepository {
             return null
         }
 
+        const settingRows = await db
+            .select({
+                key: serviceSettings.key,
+                value: serviceSettings.value,
+                envKind: serviceSettings.envKind,
+            })
+            .from(serviceSettings)
+            .where(eq(serviceSettings.serviceId, serviceId))
+
+        // Group settings are part of the effective configuration: a group value applies to
+        // every service below it, and an `enforced` row wins over the service's own value.
+        const lineage: string[] = []
+        let groupId = row.groupId ?? null
+        const seenGroups = new Set<string>()
+        while (groupId !== null && !seenGroups.has(groupId) && lineage.length < 32) {
+            seenGroups.add(groupId)
+            const [group] = await db
+                .select({ id: groups.id, parentId: groups.parentId })
+                .from(groups)
+                .where(eq(groups.id, groupId))
+                .limit(1)
+            if (!group) break
+            lineage.unshift(group.id)
+            groupId = group.parentId
+        }
+        const groupRows =
+            lineage.length === 0
+                ? []
+                : await db
+                      .select({
+                          key: groupSettings.key,
+                          value: groupSettings.value,
+                          enforced: groupSettings.enforced,
+                          envKind: groupSettings.envKind,
+                          groupId: groupSettings.groupId,
+                      })
+                      .from(groupSettings)
+                      .where(inArray(groupSettings.groupId, lineage))
+        const depthOf = new Map(
+            lineage.map((id, depth) => [id, depth] as const)
+        )
+        const orderedGroups = [...groupRows].sort(
+            (left, right) =>
+                (depthOf.get(left.groupId) ?? 0) -
+                (depthOf.get(right.groupId) ?? 0)
+        )
+        // Scoped rows beat unscoped at the SAME level; nearest group wins over an ancestor; an
+        // enforced row wins over everything below it. Applying the environment overlay here is
+        // what makes a per-environment value reach a deployment.
+        const chooseScoped = <T extends { envKind: string | null }>(
+            rows: readonly T[]
+        ): T | undefined =>
+            rows.find(
+                (row) => envKind !== null && row.envKind === envKind
+            ) ?? rows.find((row) => row.envKind === null)
+
+        const effective: Record<string, unknown> = {}
+        const groupKeys = new Set(orderedGroups.map((entry) => entry.key))
+        for (const key of groupKeys) {
+            const atDepth = orderedGroups.filter((entry) => entry.key === key)
+            const enforced = atDepth.filter((entry) => entry.enforced)
+            const chosen =
+                enforced.length > 0
+                    ? chooseScoped(enforced)
+                    : chooseScoped(atDepth)
+            if (chosen !== undefined) effective[key] = chosen.value
+        }
+        const enforcedKeys = new Set(
+            orderedGroups.filter((entry) => entry.enforced).map((entry) => entry.key)
+        )
+        const serviceKeys = new Set(settingRows.map((entry) => entry.key))
+        for (const key of serviceKeys) {
+            if (enforcedKeys.has(key)) continue
+            const chosen = chooseScoped(
+                settingRows.filter((entry) => entry.key === key)
+            )
+            if (chosen !== undefined) effective[key] = chosen.value
+        }
+
         return {
             projectId: row.projectId,
             projectSettings: row.projectSettings ?? null,
+            settings: effective,
             service: {
                 providerId: row.providerId,
                 builderId: row.builderId,
@@ -831,6 +927,8 @@ export class DeploymentRepository {
                 restartPolicy: row.restartPolicy ?? null,
                 processes: row.processes ?? null,
                 portMappings: row.portMappings ?? null,
+                sidecars: row.sidecars ?? null,
+                configFiles: row.configFiles ?? null,
                 metadata: row.metadata ?? null,
                 providerConfig: isRecord(row.providerConfig)
                     ? row.providerConfig

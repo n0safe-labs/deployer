@@ -334,7 +334,7 @@ describe('DockerRuntimeRunner', () => {
             serviceId: 'service-managed-1',
             projectId: 'project-managed-1',
             imageRef: 'nginx:alpine',
-            networkMode: 'bridge',
+            networkMode: 'deployer-platform-overlay',
         })
         expect(result.managedRuntime?.labels).toMatchObject({
             'deployer.managed': 'true',
@@ -343,7 +343,7 @@ describe('DockerRuntimeRunner', () => {
             'deployer.deployment_id': 'deployment-managed-1',
             'deployer.service_id': 'service-managed-1',
             'deployer.project_id': 'project-managed-1',
-            'deployer.network_mode': 'bridge',
+            'deployer.network_mode': 'deployer-platform-overlay',
             'deployer.runtime_runner': 'docker',
             'deployer.image_ref': 'nginx:alpine',
         })
@@ -680,6 +680,78 @@ describe('DockerRuntimeRunner', () => {
 
         expect(containers.create).not.toHaveBeenCalled()
         expect(traefikService.syncServiceConfiguration).not.toHaveBeenCalled()
+    })
+
+    it('treats the stored `bridge` default as the platform network, not the node bridge', async () => {
+        // `bridge` is what every service is created with; attaching to it put the
+        // container on a network the ingress cannot join, so its route only 502ed.
+        await run(
+            service.executeRuntime({
+                deployment: {
+                    deploymentId: 'deployment-bridge-network',
+                    serviceId: 'service-bridge-network',
+                    deploymentContainerName: null,
+                    deploymentContainerImage: null,
+                    healthCheckUrl: null,
+                    networkMode: 'bridge',
+                },
+                artifact: {
+                    containerImage: 'deployer/app:latest',
+                    containerName: null,
+                    artifactDigest: null,
+                    artifactSizeBytes: null,
+                    buildLogsUrl: null,
+                },
+                healthGateConfig: { maxRetries: 1, retryIntervalMs: 1 },
+                storageBinding: null,
+            })
+        )
+
+        expect(containers.create).toHaveBeenCalledWith(
+            expect.objectContaining({
+                HostConfig: expect.objectContaining({
+                    NetworkMode: 'deployer-platform-overlay',
+                }),
+            })
+        )
+    })
+
+    it('removes the previous deployment that still owns the service container name', async () => {
+        // Regression: the name is `<service>-<runner>`, so the second deploy of a
+        // service hit a 409 "name is already in use". The old container is ours
+        // (`deployer.managed`) and a redeploy replaces it; foreign ones are left alone.
+        containers.list.mockReturnValue(
+            Effect.succeed([
+                {
+                    Id: 'previous-deployment',
+                    Names: ['/service-replace-dockerfile-runtime'],
+                    Labels: { 'deployer.managed': 'true' },
+                },
+            ])
+        )
+
+        await run(
+            service.executeRuntime({
+                deployment: {
+                    deploymentId: 'deployment-replace',
+                    serviceId: 'service-replace',
+                    deploymentContainerName: null,
+                    deploymentContainerImage: null,
+                    healthCheckUrl: null,
+                },
+                artifact: {
+                    containerImage: 'deployer/app:latest',
+                    containerName: 'service-replace-dockerfile-runtime',
+                    artifactDigest: null,
+                    artifactSizeBytes: null,
+                    buildLogsUrl: null,
+                },
+                healthGateConfig: { maxRetries: 1, retryIntervalMs: 1 },
+                storageBinding: null,
+            })
+        )
+
+        expect(containers.remove).toHaveBeenCalledWith('previous-deployment')
     })
 
     it('attaches to the platform overlay by default when no network is configured', async () => {

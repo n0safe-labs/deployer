@@ -89,8 +89,13 @@ function fakeClient(existingRules: IngressRule[]) {
     }
 }
 
-function buildService(existingRules: IngressRule[]) {
+function buildService(existingRules: IngressRule[], getError?: unknown) {
     const { client, update } = fakeClient(existingRules)
+    if (getError !== undefined) {
+        client.zeroTrust.tunnels.cloudflared.configurations.get = vi
+            .fn()
+            .mockRejectedValue(getError)
+    }
     const appService = {
         getAppView: vi.fn(() =>
             Effect.succeed({
@@ -226,6 +231,30 @@ describe('CloudflareTunnelService.configureIngress', () => {
         )
 
         expect(sentIngress(second.update)).toEqual(once)
+    })
+
+    it('treats "configuration not found" on a brand-new tunnel as empty, not as a failure', async () => {
+        // A tunnel created a moment ago has no configuration: Cloudflare answers 404 / code 1055
+        // ("Configuration for tunnel not found"). The FIRST "serve the public lane" must still route.
+        const missing = Object.assign(
+            new Error('Configuration for tunnel not found'),
+            { status: 404 }
+        )
+        const { service, update } = buildService([], missing)
+
+        await run(
+            service.configureIngress(
+                'p1',
+                'tunnel-1',
+                'node.example.com',
+                'http://traefik:80'
+            )
+        )
+
+        expect(sentIngress(update)).toEqual([
+            { hostname: 'node.example.com', service: 'http://traefik:80' },
+            { service: 'http_status:404' },
+        ])
     })
 
     it('surfaces a Cloudflare rejection as an upstream failure carrying the reason', async () => {

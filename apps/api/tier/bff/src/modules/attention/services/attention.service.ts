@@ -3,7 +3,7 @@ import { Context, Effect } from 'effect'
 import type { AttentionItem } from '@deployer/bff-contracts'
 import { nodesContract, reachabilityContract } from '@deployer/fleet-contracts'
 import { approvalContract } from '@deployer/identity-contracts'
-import { serviceCrudContract } from '@deployer/project-contracts'
+import { serviceContract } from '@deployer/project-contracts'
 import { deploymentContract } from '@deployer/runtime-contracts'
 import type { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
@@ -101,7 +101,10 @@ class AttentionServiceImpl {
                 'fleet',
                 reachabilityContract
             )
-            const services = clients.effectFor('project', serviceCrudContract)
+            // Bound at the ROOT router and narrowed to `crud`, never `serviceCrudContract` alone: the `/services` prefix
+            // lives on `serviceContract`, so a client built from the nested router calls `GET /` and the service
+            // answers 404 (`Cannot GET /`).
+            const services = clients.effectFor('project', serviceContract).crud
             const deployments = clients.effectFor('runtime', deploymentContract)
 
             const sections: Section[] = []
@@ -142,11 +145,7 @@ class AttentionServiceImpl {
                 ),
                 // A node that stops answering is an inbox row, not only a fleet
                 // page fact (35 §5.2): the same registry the dashboard reads.
-                optional(
-                    sections,
-                    'nodes',
-                    nodes.listServers({})
-                ),
+                optional(sections, 'nodes', nodes.listServers({})),
                 optional(sections, 'ingress', reachability.getIngress({})),
             ] as const)
 

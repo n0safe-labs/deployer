@@ -2,13 +2,9 @@
 
 import { useForm, useSelector } from '@tanstack/react-form'
 import {
-    ArrowLeft,
-    ArrowRight,
     Database,
     Sparkles,
-    Lock,
     Server,
-    HardDrive,
     Check,
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
@@ -17,11 +13,16 @@ import {
     ConnectionStatus,
     type ConnectionState,
 } from '@deployer/ui/components/setup/connection-status'
+import {
+    FormField,
+    fieldIds,
+} from '@deployer/ui/components/setup/form-field'
+import { InfoTip, Tip } from '@deployer/ui/components/setup/info-tip'
+import { StepHeader } from '@deployer/ui/components/setup/step-layout'
+import { StepFooter } from '@deployer/ui/components/setup/wizard-footer'
 import type { SetupWizardApi } from '@deployer/ui/components/setup/types'
-import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import { Checkbox } from '@n0safe-labs/ui/components/shadcn/checkbox'
 import { Input } from '@n0safe-labs/ui/components/shadcn/input'
-import { Label } from '@n0safe-labs/ui/components/shadcn/label'
 import { cn } from '@n0safe-labs/ui/lib/utils'
 
 interface Props {
@@ -141,16 +142,12 @@ export function LocalDatabaseStep({
 
     return (
         <div className="flex flex-col gap-7">
-            <div className="flex flex-col gap-2">
-                <h2 className="text-2xl font-semibold tracking-tight text-balance">
-                    Provision the database
-                </h2>
-                <p className="text-muted-foreground text-sm leading-relaxed text-pretty">
-                    A PostgreSQL database is required to store mesh state. By
-                    default we&apos;ll provision and manage one for you on this
-                    machine. You can also bring your own.
-                </p>
-            </div>
+            <StepHeader
+                eyebrow="Database"
+                title="Provision the database"
+                description="Where the mesh keeps its state."
+                info="PostgreSQL stores the mesh state. By default we create and manage one for you on this machine, or you can connect one you already run."
+            />
 
             {/* Managed default panel */}
             <div
@@ -170,6 +167,10 @@ export function LocalDatabaseStep({
                             <h3 className="text-foreground text-base leading-tight font-semibold">
                                 Managed PostgreSQL
                             </h3>
+                            <InfoTip label="About the managed database">
+                                <span>Password generated for you</span>
+                                <span>PostgreSQL 16</span>
+                            </InfoTip>
                             {!useExisting ? (
                                 <span className="bg-primary/10 text-primary rounded-md px-2 py-0.5 font-mono text-[10px] font-medium tracking-[0.18em]">
                                     DEFAULT
@@ -177,27 +178,12 @@ export function LocalDatabaseStep({
                             ) : null}
                         </div>
                         <p className="text-muted-foreground text-sm leading-relaxed text-pretty">
-                            We&apos;ll create a dedicated PostgreSQL instance on
-                            this node and wire it up automatically. No
-                            configuration needed.
+                            A dedicated PostgreSQL on this machine. Nothing to
+                            configure.
                         </p>
-                        <ul className="mt-2.5 grid gap-x-4 gap-y-1.5 sm:grid-cols-2">
-                            <FeatureLine
-                                icon={HardDrive}
-                                label="Stored at /var/lib/mesh/pgdata"
-                            />
-                            <FeatureLine
-                                icon={Server}
-                                label="Listens on 127.0.0.1:5432"
-                            />
-                            <FeatureLine
-                                icon={Lock}
-                                label="Password generated for you"
-                            />
-                            <FeatureLine
-                                icon={Database}
-                                label="PostgreSQL 16"
-                            />
+                        <ul className="text-muted-foreground mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs">
+                            <li>Stored at /var/lib/mesh/pgdata</li>
+                            <li>Listens on 127.0.0.1:5432</li>
                         </ul>
                     </div>
                 </div>
@@ -221,8 +207,7 @@ export function LocalDatabaseStep({
                         Use an existing PostgreSQL database
                     </span>
                     <span className="text-muted-foreground text-xs leading-relaxed">
-                        Skip provisioning and connect to a database you already
-                        manage.
+                        Connect a database you already run.
                     </span>
                 </div>
             </label>
@@ -250,21 +235,26 @@ export function LocalDatabaseStep({
                                     External PostgreSQL
                                 </span>
                                 <span className="text-muted-foreground text-xs leading-tight">
-                                    Provide a connection string we can verify
-                                    before continuing.
+                                    We check the connection before you continue.
                                 </span>
                             </div>
                         </div>
 
-                        <div className="flex flex-col gap-2">
-                            <Label
-                                htmlFor="setup-db-url"
-                                className="text-muted-foreground text-xs font-medium tracking-wider uppercase"
-                            >
-                                Connection string
-                            </Label>
-                            <dbForm.Field name="dbUrl">
-                                {(field) => (
+                        <dbForm.Field name="dbUrl">
+                            {(field) => (
+                                <FormField
+                                    id="setup-db-url"
+                                    label="Connection string"
+                                    hint="Format: postgresql://user:password@host:5432/database"
+                                    error={
+                                        state === 'unreachable' &&
+                                        detail?.startsWith(
+                                            'Connection string must'
+                                        )
+                                            ? detail
+                                            : undefined
+                                    }
+                                >
                                     <Input
                                         id="setup-db-url"
                                         value={field.state.value}
@@ -273,21 +263,25 @@ export function LocalDatabaseStep({
                                         }}
                                         placeholder="postgresql://user:pass@host:5432/db"
                                         className="font-mono text-xs"
+                                        autoComplete="off"
+                                        autoCapitalize="none"
+                                        spellCheck={false}
+                                        aria-describedby={
+                                            fieldIds('setup-db-url').hint
+                                        }
                                     />
-                                )}
-                            </dbForm.Field>
-                        </div>
+                                </FormField>
+                            )}
+                        </dbForm.Field>
 
                         {dbUrl.trim() ? (
                             <ConnectionStatus state={state} detail={detail} />
                         ) : null}
                         {state === 'unreachable' ? (
                             <p className="text-muted-foreground text-xs leading-relaxed">
-                                The connection string could not be verified from
-                                this node. If your database is on a different
-                                machine than this one, use its reachable address
-                                — or continue anyway; initialization will fail
-                                if it is truly unreachable.
+                                Could not verify this from the node. If the
+                                database is on another machine, use its
+                                reachable address, or continue anyway.
                             </p>
                         ) : null}
                     </div>
@@ -303,17 +297,21 @@ export function LocalDatabaseStep({
         forwarded to the API as its seed value.
       */}
             <div className="border-border bg-card flex flex-col gap-3 rounded-xl border p-5">
-                <div className="flex flex-col gap-1">
+                <div className="flex items-center gap-1.5">
                     <span className="text-sm leading-tight font-semibold">
                         Dashboard
                     </span>
-                    <span className="text-muted-foreground text-xs leading-relaxed">
+                    <InfoTip label="About the dashboard">
                         Whether this instance runs its own web dashboard,
-                        supervised by the platform, or serves the API alone. You
-                        can change this later from the platform console.
-                    </span>
+                        supervised by the platform, or serves the API alone.
+                        You can change this later from the platform console.
+                    </InfoTip>
                 </div>
-                <div className="grid gap-3 md:grid-cols-2">
+                <div
+                    role="radiogroup"
+                    aria-label="Dashboard"
+                    className="grid gap-3 md:grid-cols-2"
+                >
                     <DashboardOption
                         icon={Sparkles}
                         title="Include the dashboard"
@@ -335,56 +333,33 @@ export function LocalDatabaseStep({
                 </div>
             </div>
 
-            <div className="flex items-center gap-3">
-                <Button
-                    type="button"
-                    variant="ghost"
-                    onClick={onBack}
-                    className="gap-2"
-                >
-                    <ArrowLeft className="h-4 w-4" />
-                    Back
-                </Button>
-                <Button
-                    type="button"
-                    className="flex-1 gap-2"
-                    disabled={!canContinue || probeDb.isPending}
-                    onClick={() => {
+            <StepFooter
+                back={{ onClick: onBack }}
+                next={{
+                    label: 'Continue',
+                    disabled: !canContinue,
+                    disabledReason:
+                        useExisting && dbUrl.trim() === ''
+                            ? 'Enter the connection string, or switch back to the managed database.'
+                            : state === 'checking'
+                              ? 'Checking the connection…'
+                              : 'Waiting for the connection check',
+                    loading: probeDb.isPending,
+                    onClick: () => {
                         onContinue({ dbMode, dbUrl, managedWeb })
-                    }}
-                >
-                    Continue
-                    <ArrowRight className="h-4 w-4" />
-                </Button>
-            </div>
-        </div>
-    )
-}
-
-function FeatureLine({
-    icon: Icon,
-    label,
-}: {
-    icon: typeof Database
-    label: string
-}) {
-    return (
-        <li className="text-muted-foreground flex items-center gap-2 text-xs">
-            <Icon
-                className="text-primary/70 h-3.5 w-3.5 shrink-0"
-                aria-hidden="true"
+                    },
+                }}
             />
-            <span>{label}</span>
-        </li>
+        </div>
     )
 }
 
 /**
  * One deployment-shape option.
  *
- * A `button` with `aria-pressed` rather than a radio: the two options are a
- * single-choice pair rendered as cards, and `aria-pressed` states the selection
- * without needing the group/radio landmark plumbing.
+ * A card that behaves as a radio (`role="radio"` inside a `radiogroup`): the two
+ * options are a single-choice pair, and the roles let assistive tech announce
+ * "1 of 2, selected" instead of two unrelated toggles.
  */
 function DashboardOption({
     icon: Icon,
@@ -400,42 +375,45 @@ function DashboardOption({
     onClick: () => void
 }) {
     return (
-        <button
-            type="button"
-            onClick={onClick}
-            aria-pressed={selected}
-            className={cn(
-                'flex items-start gap-3 rounded-lg border p-3.5 text-left transition-colors',
-                'hover:border-primary/40 hover:bg-muted/40',
-                selected
-                    ? 'border-primary bg-primary/4'
-                    : 'border-border bg-background/40'
-            )}
-        >
-            <div
+        <Tip content={description}>
+            <button
+                type="button"
+                onClick={onClick}
+                role="radio"
+                aria-checked={selected}
                 className={cn(
-                    'flex h-8 w-8 shrink-0 items-center justify-center rounded-md transition-colors',
+                    'flex items-start gap-3 rounded-lg border p-3.5 text-left transition-colors',
+                    'hover:border-primary/40 hover:bg-muted/40 focus-visible:ring-ring focus-visible:ring-2 focus-visible:outline-none',
                     selected
-                        ? 'bg-primary text-primary-foreground'
-                        : 'bg-muted text-foreground'
+                        ? 'border-primary bg-primary/4'
+                        : 'border-border bg-background/40'
                 )}
             >
-                <Icon className="h-4 w-4" aria-hidden="true" />
-            </div>
-            <div className="flex min-w-0 flex-col gap-0.5">
-                <span className="flex items-center gap-1.5 text-sm leading-tight font-medium">
-                    {title}
-                    {selected ? (
-                        <Check
-                            className="text-primary h-3.5 w-3.5"
-                            aria-hidden="true"
-                        />
-                    ) : null}
-                </span>
-                <span className="text-muted-foreground text-xs leading-relaxed">
-                    {description}
-                </span>
-            </div>
-        </button>
+                <div
+                    className={cn(
+                        'flex h-8 w-8 shrink-0 items-center justify-center rounded-md transition-colors',
+                        selected
+                            ? 'bg-primary text-primary-foreground'
+                            : 'bg-muted text-foreground'
+                    )}
+                >
+                    <Icon className="h-4 w-4" aria-hidden="true" />
+                </div>
+                <div className="flex min-w-0 flex-col gap-0.5">
+                    <span className="flex items-center gap-1.5 text-sm leading-tight font-medium">
+                        {title}
+                        {selected ? (
+                            <Check
+                                className="text-primary h-3.5 w-3.5"
+                                aria-hidden="true"
+                            />
+                        ) : null}
+                    </span>
+                    <span className="text-muted-foreground line-clamp-2 text-xs leading-relaxed">
+                        {description}
+                    </span>
+                </div>
+            </button>
+        </Tip>
     )
 }

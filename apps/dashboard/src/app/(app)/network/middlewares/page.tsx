@@ -1,0 +1,633 @@
+'use client'
+
+import { useState } from 'react'
+
+import type {
+    IngressKind,
+    IngressMiddleware,
+    IngressScopeKind,
+    IngressValue,
+} from '@deployer/bff-contracts'
+import {
+    Badge,
+    Button,
+    Checkbox,
+    CodeBlock,
+    EmptyState,
+    Field,
+    PageFrame,
+    PageHeader,
+    Panel,
+    Select,
+    Stack,
+    Switch,
+    TextInput,
+    Textarea,
+} from '@deployer/ui/dashboard'
+
+import {
+    useCreateIngressMiddleware,
+    useDeleteIngressMiddleware,
+    useDeleteIngressValue,
+    useIngressKinds,
+    useIngressMiddlewares,
+    useIngressValues,
+    usePreviewIngress,
+    useUpdateIngressMiddleware,
+    useUpsertIngressValue,
+} from '@/domains/ingress/hooks'
+import { ChainsPanel } from '@/domains/ingress/chains-panel'
+import { ConfigFields } from '@/domains/ingress/schema-form'
+
+const SCOPES: { value: IngressScopeKind; label: string }[] = [
+    { value: 'global', label: 'Every service' },
+    { value: 'group', label: 'One group' },
+    { value: 'service', label: 'One service' },
+]
+
+/**
+ * Middleware: typed, named Traefik objects with a base config and scoped deltas.
+ *
+ * The form is generated from each kind's JSON Schema — the same object the server validates with —
+ * so the editor gains a field when the kind does. Preview runs the server's own resolution and
+ * shows the exact Traefik object with provenance and refusals before anything is published.
+ */
+export default function MiddlewaresPage() {
+    const kinds = useIngressKinds()
+    const list = useIngressMiddlewares()
+    const [selectedId, setSelectedId] = useState<string | null>(null)
+    const [creating, setCreating] = useState(false)
+
+    const selected = list.data?.items.find((item) => item.id === selectedId)
+    const editorKey = creating ? 'new' : (selected?.id ?? 'none')
+
+    return (
+        <PageFrame>
+            <PageHeader
+                title="Middleware"
+                description="Named Traefik middleware: a typed base config, per-group/service/environment deltas, and one preview before publish."
+                actions={
+                    <Button
+                        variant="primary"
+                        onClick={() => {
+                            setCreating(true)
+                            setSelectedId(null)
+                        }}
+                    >
+                        New middleware
+                    </Button>
+                }
+            />
+
+            {kinds.isError || list.isError ? (
+                <Panel title="Could not read middleware">
+                    <p className="text-muted-foreground px-4 py-6">
+                        {String(
+                            (kinds.error ?? list.error) instanceof Error
+                                ? ((kinds.error ?? list.error) as Error).message
+                                : 'The API did not answer.'
+                        )}
+                    </p>
+                </Panel>
+            ) : null}
+
+            <Panel
+                title="Definitions"
+                meta={list.data?.items.length ?? undefined}
+                padded
+            >
+                {list.isLoading ? (
+                    <p className="text-muted-foreground text-sm">Loading…</p>
+                ) : (list.data?.items.length ?? 0) === 0 && !creating ? (
+                    <EmptyState
+                        title="No middleware yet"
+                        hint="A middleware is a rate limit, a redirect, a header set — configured once, then attached by a chain."
+                        action={
+                            <Button onClick={() => setCreating(true)}>
+                                New middleware
+                            </Button>
+                        }
+                    />
+                ) : (
+                    <Stack gap={2}>
+                        {(list.data?.items ?? []).map((item) => (
+                            <button
+                                key={item.id}
+                                type="button"
+                                onClick={() => {
+                                    setCreating(false)
+                                    setSelectedId(item.id)
+                                }}
+                                className={`border-border flex w-full items-center justify-between gap-3 rounded-md border px-3 py-2 text-left ${
+                                    item.id === selectedId
+                                        ? 'bg-muted'
+                                        : 'hover:bg-muted/50'
+                                }`}
+                            >
+                                <span className="min-w-0">
+                                    <span className="font-medium">
+                                        {item.name}
+                                    </span>
+                                    <span className="text-muted-foreground ml-2 text-sm">
+                                        {item.kind}
+                                    </span>
+                                </span>
+                                <span className="flex shrink-0 items-center gap-2">
+                                    <Badge>
+                                        {SCOPES.find(
+                                            (scope) =>
+                                                scope.value === item.scopeKind
+                                        )?.label ?? item.scopeKind}
+                                    </Badge>
+                                    {item.enabled ? null : (
+                                        <Badge>Off</Badge>
+                                    )}
+                                </span>
+                            </button>
+                        ))}
+                    </Stack>
+                )}
+            </Panel>
+
+            {creating || selected !== undefined ? (
+                <Editor
+                    key={editorKey}
+                    kinds={kinds.data?.kinds ?? []}
+                    middleware={selected}
+                    onDone={(id) => {
+                        setCreating(false)
+                        setSelectedId(id ?? null)
+                    }}
+                    onCancel={() => {
+                        setCreating(false)
+                        setSelectedId(null)
+                    }}
+                />
+            ) : null}
+
+            <ChainsPanel kinds={kinds.data?.kinds ?? []} />
+        </PageFrame>
+    )
+}
+
+function Editor({
+    kinds,
+    middleware,
+    onDone,
+    onCancel,
+}: {
+    kinds: readonly IngressKind[]
+    middleware: IngressMiddleware | undefined
+    onDone: (id: string | null) => void
+    onCancel: () => void
+}) {
+    const [name, setName] = useState(middleware?.name ?? '')
+    const [kindId, setKindId] = useState(
+        middleware?.kind ?? kinds[0]?.id ?? ''
+    )
+    const [scopeKind, setScopeKind] = useState<IngressScopeKind>(
+        middleware?.scopeKind ?? 'global'
+    )
+    const [groupId, setGroupId] = useState(middleware?.groupId ?? '')
+    const [serviceId, setServiceId] = useState(middleware?.serviceId ?? '')
+    const [config, setConfig] = useState<Record<string, unknown>>(
+        middleware?.config ?? {}
+    )
+    const [description, setDescription] = useState(
+        middleware?.description ?? ''
+    )
+    const [enabled, setEnabled] = useState(middleware?.enabled ?? true)
+
+    const kind = kinds.find((entry) => entry.id === kindId)
+    const schema = kind?.configSchema ?? { type: 'object', properties: {} }
+    const create = useCreateIngressMiddleware({ onDone: () => onDone(null) })
+    const update = useUpdateIngressMiddleware({
+        onDone: () => onDone(middleware?.id ?? null),
+    })
+    const remove = useDeleteIngressMiddleware({ onDone: () => onDone(null) })
+
+    const pending = create.pending || update.pending
+    const validScope =
+        scopeKind === 'global' ||
+        (scopeKind === 'group' && groupId.trim() !== '') ||
+        (scopeKind === 'service' && serviceId.trim() !== '')
+
+    const save = () => {
+        if (middleware === undefined) {
+            create.mutate({
+                name: name.trim(),
+                kind: kindId,
+                scopeKind,
+                ...(scopeKind === 'group' ? { groupId } : {}),
+                ...(scopeKind === 'service' ? { serviceId } : {}),
+                config,
+                enabled,
+                ...(description.trim() === ''
+                    ? {}
+                    : { description: description.trim() }),
+            })
+            return
+        }
+        update.mutate({
+            id: middleware.id,
+            body: {
+                name: name.trim(),
+                config,
+                enabled,
+                description:
+                    description.trim() === '' ? null : description.trim(),
+                rowVersion: middleware.rowVersion,
+            },
+        })
+    }
+
+    return (
+        <Panel
+            title={middleware === undefined ? 'New middleware' : middleware.name}
+            meta={
+                middleware === undefined
+                    ? undefined
+                    : `v${String(middleware.rowVersion)}`
+            }
+            actions={
+                <div className="flex items-center gap-2">
+                    <Button variant="quiet" onClick={onCancel}>
+                        Cancel
+                    </Button>
+                    <Button
+                        loading={pending}
+                        disabled={!validScope || name.trim() === ''}
+                        onClick={save}
+                    >
+                        {middleware === undefined ? 'Create' : 'Save'}
+                    </Button>
+                </div>
+            }
+            padded
+        >
+            <Stack gap={4}>
+                <div className="grid gap-4 sm:grid-cols-2">
+                    <Field label="Name" required>
+                        <TextInput
+                            value={name}
+                            onChange={(event) => setName(event.target.value)}
+                            placeholder="strip-api-prefix"
+                        />
+                    </Field>
+                    <Field
+                        label="Kind"
+                        hint={
+                            kind === undefined
+                                ? undefined
+                                : `${kind.phase} · ${kind.traefikKey}`
+                        }
+                        required
+                    >
+                        <Select
+                            value={kindId}
+                            onValueChange={setKindId}
+                            options={kinds.map((entry) => ({
+                                value: entry.id,
+                                label: entry.label,
+                                description: entry.id,
+                            }))}
+                            disabled={middleware !== undefined}
+                        />
+                    </Field>
+                    <Field
+                        label="Scope"
+                        hint="A definition is resolved at its own scope."
+                    >
+                        <Select
+                            value={scopeKind}
+                            onValueChange={(next) =>
+                                setScopeKind(next as IngressScopeKind)
+                            }
+                            options={[...SCOPES]}
+                            disabled={middleware !== undefined}
+                        />
+                    </Field>
+                    {scopeKind === 'group' ? (
+                        <Field label="Group id" required>
+                            <TextInput
+                                value={groupId}
+                                onChange={(event) =>
+                                    setGroupId(event.target.value)
+                                }
+                                placeholder="uuid"
+                            />
+                        </Field>
+                    ) : null}
+                    {scopeKind === 'service' ? (
+                        <Field label="Service id" required>
+                            <TextInput
+                                value={serviceId}
+                                onChange={(event) =>
+                                    setServiceId(event.target.value)
+                                }
+                                placeholder="uuid"
+                            />
+                        </Field>
+                    ) : null}
+                    <Field label="Description" optional>
+                        <TextInput
+                            value={description}
+                            onChange={(event) =>
+                                setDescription(event.target.value)
+                            }
+                        />
+                    </Field>
+                </div>
+
+                <Field label="Enabled" group>
+                    <Switch
+                        checked={enabled}
+                        onCheckedChange={setEnabled}
+                        label="Used by the chains that name it"
+                    />
+                </Field>
+
+                <ConfigFields
+                    schema={schema}
+                    value={config}
+                    onChange={setConfig}
+                />
+
+                {middleware === undefined ? null : (
+                    <>
+                        <Values definitionId={middleware.id} kind={kind} />
+                        <Preview
+                            definitionId={middleware.id}
+                            scopeKind={middleware.scopeKind}
+                            groupId={middleware.groupId}
+                            serviceId={middleware.serviceId}
+                        />
+                        <div className="border-border flex justify-end border-t pt-4">
+                            <Button
+                                variant="danger"
+                                loading={remove.pending}
+                                onClick={() => remove.mutate(middleware.id)}
+                            >
+                                Delete middleware
+                            </Button>
+                        </div>
+                    </>
+                )}
+            </Stack>
+        </Panel>
+    )
+}
+
+function Values({
+    definitionId,
+    kind,
+}: {
+    definitionId: string
+    kind: IngressKind | undefined
+}) {
+    const values = useIngressValues(definitionId)
+    const upsert = useUpsertIngressValue()
+    const remove = useDeleteIngressValue()
+    const [scopeKind, setScopeKind] = useState<IngressScopeKind>('global')
+    const [groupId, setGroupId] = useState('')
+    const [serviceId, setServiceId] = useState('')
+    const [envKind, setEnvKind] = useState('')
+    const [enforced, setEnforced] = useState(false)
+    const [config, setConfig] = useState<Record<string, unknown>>({})
+
+    const save = () => {
+        upsert.mutate({
+            id: definitionId,
+            body: {
+                scopeKind,
+                ...(scopeKind === 'group' ? { groupId } : {}),
+                ...(scopeKind === 'service' ? { serviceId } : {}),
+                envKind: envKind.trim() === '' ? null : envKind.trim(),
+                config,
+                enforced,
+            },
+        })
+        setConfig({})
+    }
+
+    return (
+        <Panel title="Values" description="Deltas over the base config.">
+            <div className="grid gap-3 px-4 py-4">
+                {(values.data?.items ?? []).length === 0 ? (
+                    <p className="text-muted-foreground text-sm">
+                        No deltas: the base config applies everywhere.
+                    </p>
+                ) : (
+                    (values.data?.items ?? []).map((value) => (
+                        <ValueRow
+                            key={value.id}
+                            value={value}
+                            onDelete={() =>
+                                remove.mutate({
+                                    id: definitionId,
+                                    valueId: value.id,
+                                })
+                            }
+                        />
+                    ))
+                )}
+
+                <div className="border-border grid gap-3 border-t pt-4 sm:grid-cols-3">
+                    <Field label="Scope">
+                        <Select
+                            value={scopeKind}
+                            onValueChange={(next) =>
+                                setScopeKind(next as IngressScopeKind)
+                            }
+                            options={[...SCOPES]}
+                        />
+                    </Field>
+                    {scopeKind === 'group' ? (
+                        <Field label="Group id">
+                            <TextInput
+                                value={groupId}
+                                onChange={(event) =>
+                                    setGroupId(event.target.value)
+                                }
+                            />
+                        </Field>
+                    ) : null}
+                    {scopeKind === 'service' ? (
+                        <Field label="Service id">
+                            <TextInput
+                                value={serviceId}
+                                onChange={(event) =>
+                                    setServiceId(event.target.value)
+                                }
+                            />
+                        </Field>
+                    ) : null}
+                    <Field
+                        label="Environment"
+                        hint="Empty means every environment."
+                        optional
+                    >
+                        <TextInput
+                            value={envKind}
+                            onChange={(event) => setEnvKind(event.target.value)}
+                            placeholder="production"
+                        />
+                    </Field>
+                </div>
+
+                <ConfigFields
+                    schema={kind?.configSchema ?? {}}
+                    value={config}
+                    onChange={setConfig}
+                />
+
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                    <Checkbox
+                        label="Enforced"
+                        description="A more specific scope cannot change these keys."
+                        checked={enforced}
+                        onCheckedChange={setEnforced}
+                    />
+                    <Button loading={upsert.pending} onClick={save}>
+                        Save value
+                    </Button>
+                </div>
+            </div>
+        </Panel>
+    )
+}
+
+function ValueRow({
+    value,
+    onDelete,
+}: {
+    value: IngressValue
+    onDelete: () => void
+}) {
+    return (
+        <div className="border-border flex items-start justify-between gap-3 rounded-md border px-3 py-2">
+            <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                    <Badge>{value.scopeKind}</Badge>
+                    {value.envKind === null ? null : (
+                        <Badge>{value.envKind}</Badge>
+                    )}
+                    {value.enforced ? (
+                        <Badge>Enforced</Badge>
+                    ) : null}
+                </div>
+                <pre className="text-muted-foreground mt-1 overflow-auto text-xs">
+                    {JSON.stringify(value.config)}
+                </pre>
+            </div>
+            <Button size="sm" variant="quiet" onClick={onDelete}>
+                Remove
+            </Button>
+        </div>
+    )
+}
+
+function Preview({
+    definitionId,
+    scopeKind,
+    groupId,
+    serviceId,
+}: {
+    definitionId: string
+    scopeKind: IngressScopeKind
+    groupId: string | null
+    serviceId: string | null
+}) {
+    const preview = usePreviewIngress()
+    const [envKind, setEnvKind] = useState('production')
+
+    const run = () =>
+        preview.mutate({
+            envKind,
+            ...(scopeKind !== 'global' && groupId !== null ? { groupId } : {}),
+            ...(scopeKind === 'service' && serviceId !== null
+                ? { serviceId }
+                : {}),
+            definitionIds: [definitionId],
+        })
+
+    return (
+        <Panel
+            title="Preview"
+            description="The exact config for one environment, with where each key came from."
+            actions={
+                <Button
+                    loading={preview.isPending}
+                    disabled={envKind.trim() === ''}
+                    onClick={run}
+                >
+                    Preview
+                </Button>
+            }
+        >
+            <div className="grid gap-3 px-4 py-4">
+                <Field label="Environment" required>
+                    <TextInput
+                        value={envKind}
+                        onChange={(event) => setEnvKind(event.target.value)}
+                        placeholder="production"
+                    />
+                </Field>
+
+                {preview.isError ? (
+                    <p className="text-sm text-destructive">
+                        {preview.error instanceof Error
+                            ? preview.error.message
+                            : 'Preview failed.'}
+                    </p>
+                ) : null}
+
+                {(preview.data?.issues ?? []).map((issue) => (
+                    <p
+                        key={`${issue.definitionId}-${issue.code}`}
+                        className="text-sm text-destructive"
+                    >
+                        {issue.message}
+                    </p>
+                ))}
+
+                {(preview.data?.items ?? []).map((item) => (
+                    <div key={item.definitionId} className="grid gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-medium">{item.name}</span>
+                            <Badge>{item.kind}</Badge>
+                            {item.suppressed.map((entry) => (
+                                <Badge
+                                    key={`${entry.key}-${entry.valueId}`}
+                                >
+                                    {entry.key} held by enforcement
+                                </Badge>
+                            ))}
+                        </div>
+                        {item.rendered === null ? (
+                            <p className="text-sm text-destructive">
+                                {item.issues
+                                    .map(
+                                        (issue) =>
+                                            `${issue.path}: ${issue.message}`
+                                    )
+                                    .join('; ')}
+                            </p>
+                        ) : (
+                            <CodeBlock
+                                label={`${item.name} rendered`}
+                                code={JSON.stringify(item.rendered, null, 2)}
+                            />
+                        )}
+                        <Textarea
+                            readOnly
+                            value={JSON.stringify(item.config, null, 2)}
+                            rows={3}
+                            aria-label="Effective config"
+                        />
+                    </div>
+                ))}
+            </div>
+        </Panel>
+    )
+}

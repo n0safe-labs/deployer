@@ -144,6 +144,7 @@ export class PublicEdgeService extends Context.Service<
                             toNodeNetworkConfigData(row.nodeId, row)
                         ),
                         resourceName: stackResourceName(this.prefix),
+                        surfaces: { api: lanes.surfaces.api },
                     },
                 }
             })

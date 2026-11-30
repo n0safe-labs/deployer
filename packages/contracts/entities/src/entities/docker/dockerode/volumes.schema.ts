@@ -4,6 +4,8 @@
 
 import z from 'zod/v4'
 
+const stringRecord = z.record(z.string(), z.string())
+
 // ─── Volume entry (docker.listVolumes → Volumes[]) ────────────────────────────
 
 export const dockerodeVolumeEntrySchema = z
@@ -17,13 +19,13 @@ export const dockerodeVolumeEntrySchema = z
         /** Created timestamp */
         CreatedAt: z.string().optional(),
         /** Volume status (driver-specific) */
-        Status: z.record(z.string(), z.string()).optional(),
-        /** Labels */
-        Labels: z.record(z.string(), z.string()).default({}),
+        Status: stringRecord.nullish().transform((v) => v ?? undefined),
+        /** Labels. Docker 29 sends NULL for a volume without labels; a strict record dropped the whole list. */
+        Labels: stringRecord.nullish().transform((v) => v ?? {}),
         /** Scope (local, global) */
         Scope: z.string().optional(),
         /** Options (driver-specific) */
-        Options: z.record(z.string(), z.string()).optional(),
+        Options: stringRecord.nullish().transform((v) => v ?? undefined),
         /** Usage data */
         UsageData: z
             .object({
@@ -42,7 +44,11 @@ export type DockerodeVolumeEntry = z.infer<typeof dockerodeVolumeEntrySchema>
 export const dockerodeVolumeListResponseSchema = z
     .object({
         Volumes: z.array(dockerodeVolumeEntrySchema).default([]),
-        Warnings: z.array(z.string()).optional(),
+        // Docker 29 answers `Warnings: null` when there are none.
+        Warnings: z
+            .array(z.string())
+            .nullish()
+            .transform((v) => v ?? undefined),
     })
     .passthrough()
 

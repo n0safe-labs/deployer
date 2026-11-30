@@ -7,7 +7,11 @@ import { describe, expect, it } from 'vitest'
 import {
     databaseContract,
     deploymentContract,
+    deploymentPeerContract,
+    runtimeImpactContract,
     dockerContract,
+    observabilityContract,
+    scheduleContract,
 } from '@deployer/runtime-contracts'
 import {
     collectControllerRoutes,
@@ -25,6 +29,10 @@ const contract = oc.router({
     deployment: deploymentContract,
     docker: dockerContract,
     database: databaseContract,
+    observability: observabilityContract,
+    schedules: scheduleContract,
+    deploymentPeer: deploymentPeerContract,
+    settingsImpact: runtimeImpactContract,
 })
 
 /** Procedures the contract promises and this service does not implement yet. */

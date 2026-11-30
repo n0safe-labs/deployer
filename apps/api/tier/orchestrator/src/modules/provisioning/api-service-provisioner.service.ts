@@ -1,5 +1,6 @@
 import { Logger } from '@nestjs/common'
-import { Context } from 'effect'
+import { Context, Effect } from 'effect'
+import { hostname } from 'node:os'
 
 import { runPromiseUnwrapped } from '@n0safe-labs/effect-core'
 
@@ -76,6 +77,25 @@ class ApiServiceProvisionerImpl {
     }
 
     /**
+     * Put THIS container on the platform overlay under the catalog name.
+     *
+     * Idempotent and best effort. On a fresh install it runs before provisioning has
+     * created the overlay (the attach is a no-op then, and provisioning does it); on a
+     * restart after `setup_done` provisioning never runs again, so this is what keeps
+     * the boot authority reachable by the name the BFF dials — without it every
+     * BFF→orchestrator call is `getaddrinfo ENOTFOUND svc-orchestrator`.
+     */
+    async ensureSelfOnOverlay(): Promise<void> {
+        await runPromiseUnwrapped(
+            this.docker.networks
+                .attachContainer(this.platformNetworkName(), hostname(), [
+                    apiServiceName('orchestrator'),
+                ])
+                .pipe(Effect.catch(() => Effect.void))
+        )
+    }
+
+    /**
      * Schedule the tier and return the BFF's DNS backend.
      *
      * IDEMPOTENT: existing services are converged, not recreated (`ServicesTierProvisioner`), so a
@@ -99,6 +119,26 @@ class ApiServiceProvisionerImpl {
         await runPromiseUnwrapped(
             this.docker.networks.ensureOverlay(this.overlayRequest(overlay))
         )
+
+        // ── THE BOOT AUTHORITY JOINS THE OVERLAY IT JUST ENSURED ───────────
+        // The tier below is scheduled as SWARM SERVICES, so `svc-bff` resolves
+        // only on a swarm-scoped network — and this process is a compose
+        // container on the bridge. Without this line it could not resolve the
+        // API it had itself created:
+        //
+        //   WARN Upstream http://svc-bff:3005/setup/stream unreachable:
+        //        getaddrinfo EAI_AGAIN svc-bff
+        //
+        // once every 7 seconds for the rest of the run, while the API was up and
+        // healthy on the overlay: the wizard sat on "Connecting to the platform
+        // API (attempt 13…)" forever and the handover never completed.
+        //
+        // Joining BEFORE the services exist is deliberate — the name starts
+        // resolving the moment `svc-bff` is scheduled, so no extra wait is
+        // needed, and the address the handover publishes is the address this
+        // process dials. The network is created `attachable` for exactly this.
+        await this.ensureSelfOnOverlay()
+
         const apps = await this.tier.ensureTier(managedWeb)
 
         const bff = apps.find((app) => app.name === this.tierBffName())

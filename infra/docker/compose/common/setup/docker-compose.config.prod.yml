@@ -44,7 +44,7 @@ services:
       # installer's printed claim URL is the supported path.
       SETUP_CLAIM_TOKEN: ${SETUP_CLAIM_TOKEN:-}
     healthcheck:
-      # The compose gate for `web-prod`, which cannot observe a swarm task. 200
+      # The compose gate for the console, which cannot observe a swarm task. 200
       # only once the wizard's server surface (proxied) says the platform may
       # serve — so `service_healthy` here means "the platform is converged".
       test: wget --no-verbose --tries=1 --spider http://127.0.0.1:3016/setup/health || exit 1

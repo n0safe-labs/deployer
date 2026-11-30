@@ -170,6 +170,9 @@ export const TABLE_OWNERSHIP: Readonly<Record<string, TableOwner>> = {
     managed_databases: 'runtime',
     database_backup_schedules: 'runtime',
     database_backup_executions: 'runtime',
+    // Scheduled one-shot workloads of a service: configuration + the run ledger.
+    service_schedules: 'runtime',
+    service_schedule_runs: 'runtime',
 
     // ── fleet: the machines this node knows about ───────────────────────────
     cluster_nodes: 'fleet',
@@ -227,6 +230,24 @@ export const TABLE_OWNERSHIP: Readonly<Record<string, TableOwner>> = {
     traefik_service_targets: 'fleet',
     traefik_ssl_certificates: 'fleet',
     traefik_backups: 'fleet',
+    // ── project tree and its settings ───────────────────────────────────────
+    groups: 'project',
+    group_settings: 'project',
+    group_setting_allows: 'project',
+    group_environments: 'project',
+    group_service_environments: 'project',
+    group_blueprints: 'project',
+    group_dependencies: 'project',
+    service_settings: 'project',
+    network_policies: 'project',
+    service_bindings: 'project',
+    service_ports: 'project',
+    // ── ingress middleware model (22c) ──────────────────────────────────────
+    middleware_definitions: 'fleet',
+    middleware_values: 'fleet',
+    middleware_chains: 'fleet',
+    middleware_chain_entries: 'fleet',
+    ingress_config_snapshots: 'fleet',
 }
 
 /**
@@ -236,6 +257,12 @@ export const TABLE_OWNERSHIP: Readonly<Record<string, TableOwner>> = {
  * the exceptions carry their justification.
  */
 export const SHARED_TABLES: readonly SharedTable[] = [
+    {
+        table: 'ingress_routes',
+        writer: 'fleet',
+        readers: ['project'],
+        reason: "a service's Networking tab lists the routes that reach it, and the service page is composed by the project tier. Only fleet decides what a route IS (it compiles them), so fleet is the single writer; project reads name, matcher, priority and source to render the read-only list.",
+    },
     {
         table: 'deployments',
         writer: 'runtime',

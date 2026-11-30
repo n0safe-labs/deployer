@@ -45,6 +45,8 @@ import {
 } from './services/service-event.service'
 import { ServiceNetworkService } from './services/service-network.service'
 import { ServiceService } from './services/service.service'
+import { ServiceSettingsService } from './services/service-settings.service'
+import { ServiceSettingsRepository } from './repositories/service-settings.repository'
 
 /**
  * Services: the deployable units inside a project, their hierarchy, their
@@ -111,6 +113,14 @@ export class ServiceDomainModule extends createModuleContext(
             {
                 provide: ServiceNetworkService,
                 useValue: ServiceNetworkService.live,
+            },
+            {
+                provide: ServiceSettingsRepository,
+                useClass: ServiceSettingsRepository.live,
+            },
+            {
+                provide: ServiceSettingsService,
+                useClass: ServiceSettingsService.live,
             },
         ],
         exports: [

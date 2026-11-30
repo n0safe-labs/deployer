@@ -18,6 +18,7 @@ import {
     type OrchestratorShape,
 } from './orchestrator.service'
 import { PhaseRunner } from './phase-runner'
+import { PlatformServicesService } from './platform-services.service'
 import { SetupCompletionService } from './setup-completion.service'
 
 function mode(): RuntimeMode {
@@ -93,6 +94,15 @@ export class OrchestratorDomainModule extends createModuleContext(
                 inject: [LocalNodeConfig],
             },
             {
+                provide: PlatformServicesService,
+                useFactory: (
+                    ...deps: ConstructorParameters<
+                        typeof PlatformServicesService.live
+                    >
+                ) => new PlatformServicesService.live(...deps),
+                inject: [EnvService, DockerEngine],
+            },
+            {
                 provide: ServicesTierProvisioner,
                 useFactory: (
                     ...deps: ConstructorParameters<
@@ -123,5 +133,6 @@ export class OrchestratorDomainModule extends createModuleContext(
     },
     OrchestratorService,
     ProvisioningService,
-    SetupCompletionService
+    SetupCompletionService,
+    PlatformServicesService
 ) {}

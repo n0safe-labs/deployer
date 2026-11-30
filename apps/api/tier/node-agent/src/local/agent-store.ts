@@ -608,9 +608,12 @@ export function agentStoreOver(
                           writer: string
                           signature: string
                       }
+                    | null
                     | undefined
+                // `bun:sqlite` answers a missing row with `null`, never `undefined`: a guard on one of them crashes on
+                // the other, which is how the first write of a key that did not exist yet failed in the running agent.
                 const current: StoredSetting | null =
-                    row === undefined
+                    row === null || row === undefined
                         ? null
                         : {
                               key: row.key,
@@ -786,10 +789,14 @@ export function agentStoreOver(
                     .prepare(
                         'SELECT updated_at FROM roster_blocks WHERE node_id = ?'
                     )
-                    .get(entry.nodeId) as { updated_at: number } | undefined
+                    .get(entry.nodeId) as
+                    | { updated_at: number }
+                    | null
+                    | undefined
                 // Newest wins, in both directions: an unblock only lands over the block it replaces, and a replayed
                 // block never resurrects itself over a newer tombstone.
                 if (
+                    current !== null &&
                     current !== undefined &&
                     current.updated_at >= entry.updatedAt
                 ) {
@@ -814,8 +821,9 @@ export function agentStoreOver(
                           expires_at: number | null
                           issuer: string
                       }
+                    | null
                     | undefined
-                return row === undefined
+                return row === null || row === undefined
                     ? null
                     : {
                           nodeId: row.node_id,

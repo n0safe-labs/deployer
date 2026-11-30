@@ -21,6 +21,7 @@ import { SetupClusterModule } from './modules/setup-cluster/cluster.module'
 import { HandoverModule } from './modules/setup-handover/handover.module'
 import { SetupHealthModule } from './modules/setup-health/setup-health.module'
 import { SetupIngressModule } from './modules/setup-ingress/setup-ingress.module'
+import { SetupInstallModule } from './modules/setup-install/setup-install.module'
 import { SetupProgressModule } from './modules/setup-progress/progress.module'
 import { SetupSessionModule } from './modules/setup-session/setup-session.module'
 import { WizardModule } from './modules/setup-wizard/wizard.module'
@@ -68,6 +69,8 @@ export class OrchestratorServiceModule extends createModuleContext({
         SetupClusterModule,
         WizardModule,
         HandoverModule,
+        // The one-shot install job behind `ORCHESTRATOR_RUNS_INSTALL`.
+        SetupInstallModule,
         // The only module that STARTS the setup side effects. Everything it
         // imports is inert until `SetupSessionService.start()` is called.
         SetupSessionModule,

@@ -1,10 +1,16 @@
+import { mkdir, rename, rm, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+
 import { Logger } from '@nestjs/common'
 import { Effect } from 'effect'
 
 import type { DockerEngineShape } from '@deployer/docker'
 import {
+    EDGE_CONNECTOR_HANDOFF_FILE,
     EDGE_CONNECTOR_SUPERVISOR_ID,
+    encodeConnectorHandoff,
     makeEdgeConnectorSupervisor,
+    type EdgeConnectorConfig,
 } from '@deployer/platform-supervisors'
 
 import { EnvService } from '../../../../config/env/env.module'
@@ -26,6 +32,34 @@ import type { NodeNetworkConfigRepositoryShape } from '../../reachability/reposi
 import type { PublicEdgeServiceShape } from '../../reachability/services/public-edge.service'
 
 export { EDGE_CONNECTOR_SUPERVISOR_ID }
+
+/**
+ * The connector handed to the deployment's launcher, or null when the platform schedules it itself.
+ *
+ * `MANAGED_EDGE_CONNECTOR_HANDOFF_DIR` is the compose-managed switch for the connector, named like the other
+ * `MANAGED_*` flags: set, the deployment owns the process and this publishes ONE file into that directory
+ * (`encodeConnectorHandoff`); absent, the swarm path is unchanged. The file holds the tunnel's credential, so it
+ * is written 0600 and replaced by rename: the launcher never reads a half-written file.
+ */
+function makeFileHandoff(
+    dir: string
+): NonNullable<EdgeConnectorConfig['handoff']> {
+    const file = join(dir, EDGE_CONNECTOR_HANDOFF_FILE)
+    return {
+        publish: (desired) =>
+            Effect.tryPromise(async () => {
+                if (desired === null) {
+                    await rm(file, { force: true })
+                    return
+                }
+                const content = encodeConnectorHandoff(desired.spec)
+                const staged = `${file}.${String(process.pid)}.tmp`
+                await mkdir(dir, { recursive: true })
+                await writeFile(staged, content, { mode: 0o600 })
+                await rename(staged, file)
+            }),
+    }
+}
 
 export type EdgeConnectorSupervisorDeps = {
     readonly engine: DockerEngineShape
@@ -54,6 +88,7 @@ export function makeEdgeConnectorRegistration({
     bus,
 }: EdgeConnectorSupervisorDeps): SupervisorRegistration {
     const logger = new Logger('EdgeConnectorSupervisor')
+    const handoffDir = process.env.MANAGED_EDGE_CONNECTOR_HANDOFF_DIR?.trim()
     const edgeConnector = makeEdgeConnectorSupervisor({
         engine,
         logger,
@@ -73,6 +108,9 @@ export function makeEdgeConnectorRegistration({
             ),
             routeTarget: () => edge.ingressTarget(),
             runtimeOverride: () => process.env.SUPERVISOR_RUNTIME,
+            ...(handoffDir === undefined || handoffDir === ''
+                ? {}
+                : { handoff: makeFileHandoff(handoffDir) }),
         },
     })
     return {

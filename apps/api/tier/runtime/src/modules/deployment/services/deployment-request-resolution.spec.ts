@@ -287,6 +287,136 @@ describe('resolveDeploymentRequest (DEPLOY-002)', () => {
         expect(settings.runtimeRunnerOptions).not.toHaveProperty('processes')
         expect(settings.runtimeRunnerOptions).not.toHaveProperty('portMappings')
     })
+
+    it('carries sidecars and config files into the plan, hashing file content', () => {
+        const settings = resolveDeploymentRequest({
+            service: {
+                ...savedService(),
+                builderId: 'compose',
+                sidecars: [
+                    {
+                        name: 'redis-exporter',
+                        image: 'oliver006/redis_exporter:v1.62.0',
+                        env: { REDIS_ADDR: 'redis://127.0.0.1:6379' },
+                        envSecretKeys: ['REDIS_PASSWORD'],
+                        memory: '128m',
+                        ports: [9121],
+                        readOnlyRoot: true,
+                    },
+                ],
+                configFiles: [
+                    {
+                        name: 'redis.conf',
+                        target: '/etc/redis/redis.conf',
+                        content: 'maxmemory 256mb\n',
+                    },
+                ],
+            },
+        })
+
+        // The runner receives the rendered material...
+        expect(settings.runtimeRunnerOptions).toMatchObject({
+            runner: 'docker_compose',
+            sidecars: [
+                {
+                    name: 'redis-exporter',
+                    image: 'oliver006/redis_exporter:v1.62.0',
+                },
+            ],
+            configFiles: [
+                {
+                    name: 'redis.conf',
+                    target: '/etc/redis/redis.conf',
+                    content: 'maxmemory 256mb\n',
+                },
+            ],
+        })
+        // ...while the sealed plan records a digest, never the content.
+        const summary = settings.effectiveConfig.configFiles as Record<
+            string,
+            unknown
+        >[]
+        expect(summary).toEqual([
+            expect.objectContaining({
+                name: 'redis.conf',
+                target: '/etc/redis/redis.conf',
+                readOnly: true,
+                sizeBytes: 16,
+            }),
+        ])
+        expect(summary[0]).not.toHaveProperty('content')
+        expect(summary[0]?.sha256).toMatch(/^[0-9a-f]{64}$/)
+    })
+
+    it('refuses duplicate mount targets and oversized config files without echoing content', () => {
+        const file = {
+            name: 'redis.conf',
+            target: '/etc/redis/redis.conf',
+            content: 'maxmemory 256mb\n',
+        }
+
+        expect(() =>
+            resolveDeploymentRequest({
+                service: {
+                    ...savedService(),
+                    builderId: 'compose',
+                    configFiles: [
+                        file,
+                        { ...file, name: 'redis-copy.conf' },
+                    ],
+                },
+            })
+        ).toThrowError(/mount target '\/etc\/redis\/redis\.conf' is used twice/)
+
+        try {
+            resolveDeploymentRequest({
+                service: {
+                    ...savedService(),
+                    builderId: 'compose',
+                    configFiles: [
+                        {
+                            ...file,
+                            content: 'SECRET=' + 'x'.repeat(1024 * 1024),
+                        },
+                    ],
+                },
+            })
+            throw new Error('expected a refusal')
+        } catch (error) {
+            expect(error).toBeInstanceOf(RuntimeInvalid)
+            const reason = (error as RuntimeInvalid).reason
+            expect(reason).toContain('exceeds 1048576 bytes')
+            expect(reason).not.toContain('SECRET=')
+            expect(reason).not.toContain('xxxx')
+        }
+    })
+
+    it('keeps the compose runner for a registry image when the service saved it', () => {
+        const settings = resolveDeploymentRequest({
+            service: {
+                ...savedService(),
+                providerId: 'container-registry',
+                providerConfig: {
+                    ...savedService().providerConfig,
+                    image: 'redis:7-alpine',
+                },
+                builderId: 'compose',
+                sidecars: [
+                    {
+                        name: 'redis-exporter',
+                        image: 'oliver006/redis_exporter:v1.62.0',
+                    },
+                ],
+            },
+        })
+
+        expect(settings.source).toEqual({
+            sourceType: 'custom',
+            customData: { containerImage: 'redis:7-alpine' },
+        })
+        expect(settings.builder).toBe('docker_compose')
+        expect(settings.runner).toBe('docker_compose')
+    })
 })
 
 describe('resolveBuildInputs (DEPLOY-048)', () => {

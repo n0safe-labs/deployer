@@ -64,6 +64,30 @@ export const invitationRevokeContract = invitationOps
     .build()
 
 /**
+ * What a recipient sees before spending an invitation: who it is for, who sent it and whether it still works.
+ *
+ * Public for the same reason as `accept`: the token IS the credential, and the answer is only what the page needs to
+ * greet the person. An unknown token is refused, never answered with a guess.
+ */
+export const invitationPreviewContract = invitationOps
+    .list()
+    .path('/invitations/preview')
+    .input((b) => b.query(z.object({ token: z.string().min(16) })))
+    .output(
+        z.object({
+            email: z.email(),
+            role: z.string(),
+            /** The inviter's display name; `null` when that account no longer exists. */
+            invitedBy: z.string().nullable(),
+            expiresAt: z.coerce.date(),
+            state: invitationStatusSchema,
+        })
+    )
+    .tags('Invitations')
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/**
  * Accept an invitation: spend the token, create the account with the invited role.
  *
  * Public by construction — the hashed, single-use, expiring token IS the credential. The token is spent in the same

@@ -19,7 +19,9 @@
  *   2. DEPLOYMENTS  — successful deployments with a container name and domain
  *      (`deployments.domainUrl`) → the container over the platform network at the
  *      service port. `service.customDomains` is NOT a route source: hostnames
- *      must come from a verified domain mapping.
+ *      must come from a verified domain mapping. The local/private label IS the
+ *      service's id: two services may share a name (renamed, same name in two
+ *      projects) and a name-based label let one silently take the other's lane.
  *   3. PREVIEWS  — active preview environments (`preview_environments` +
  *      their successful deployment + service port) → the deployment's
  *      container.
@@ -42,7 +44,6 @@ import {
     deployments,
     previewEnvironments,
     projectDomains,
-    projects,
     serviceDomainMappings,
     services,
 } from '@deployer/nest-schema/global'
@@ -274,16 +275,11 @@ export class PlatformRoutesSource extends Context.Service<
                         .select({
                             deployment: deployments,
                             service: services,
-                            project: projects,
                         })
                         .from(deployments)
                         .innerJoin(
                             services,
                             eq(deployments.serviceId, services.id)
-                        )
-                        .innerJoin(
-                            projects,
-                            eq(services.projectId, projects.id)
                         )
                         .where(eq(deployments.status, 'success'))
                         .orderBy(desc(deployments.createdAt))
@@ -292,7 +288,7 @@ export class PlatformRoutesSource extends Context.Service<
                 // Newest first: the first deployment of a service claims its label, so the
                 // label always routes to the latest successful deployment.
                 const routes: SupervisedRoute[] = []
-                for (const { deployment, service, project } of rows) {
+                for (const { deployment, service } of rows) {
                     const containerName = deployment.containerName?.trim()
                     const port = service.port
                     if (!containerName || port === null || port < 1) continue
@@ -300,7 +296,9 @@ export class PlatformRoutesSource extends Context.Service<
                     // Hosts are NOT taken from the deployment: `domainUrl` is frozen at deploy time and
                     // `service.customDomains` is free text. A public hostname becomes a route only through a
                     // verified service-domain mapping (`serviceDomainRoutes`), so binding a domain needs no deploy.
-                    const label = dnsLabel(service.name, project.name)
+                    // The service id, not its name: a name is not unique, and two
+                    // services sharing one label silently overwrote each other's lane.
+                    const label = dnsLabel(service.id)
                     routes.push({
                         name: routeNameFromHost(label),
                         label,
@@ -444,7 +442,9 @@ export class PlatformRoutesSource extends Context.Service<
 
                     routes.push({
                         name: routeNameFromHost(host),
-                        label: dnsLabel(host.split('.')[0] ?? host),
+                        // One local lane per preview, so two previews of the same
+                        // service never share (and overwrite) a host.
+                        label: dnsLabel(preview.id),
                         hosts: [host],
                         basePath: null,
                         visibility: serviceVisibility(service.network),

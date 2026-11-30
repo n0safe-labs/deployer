@@ -11,6 +11,7 @@ import { AuthModule } from '@deployer/shared/core/modules/auth/auth.module'
 import { DatabaseModule } from '@deployer/shared/core/modules/database/database.module'
 import { AppLifecycleModule } from '@deployer/shared/core/modules/lifecycle/lifecycle.module'
 import { MeshCoreModule } from '@deployer/shared/core/modules/mesh/mesh-core.module'
+import { SupervisorsPlatformModule } from '@deployer/shared/core/modules/supervisors/platform/platform-supervisors.module'
 import { SwarmInventoryModule } from '@deployer/shared/core/modules/swarm/swarm-inventory.module'
 import {
     DEPENDENCIES,
@@ -26,6 +27,7 @@ import { ClusterModule } from './modules/cluster/cluster.module'
 import { EnrollmentModule } from './modules/enrollment/enrollment.module'
 import { EventsModule } from './modules/events/events.module'
 import { FleetModule } from './modules/fleet/fleet.module'
+import { IngressModule } from './modules/ingress/ingress.module'
 import { MeshViewModule } from './modules/mesh-view/mesh-view.module'
 
 // ── THE NODE INVENTORY: WHAT MAKES `/nodes/servers` NON-EMPTY ──────────────
@@ -126,6 +128,10 @@ export class FleetServiceModule extends createModuleContext({
         EffectRuntimeModule,
         // Fleet receives the webhooks; runtime owns deployments, so fleet reaches it by contract.
         ServiceClientModule.forRoot(),
+        // Platform supervisors: fleet owns the public edge's connector handoff and the platform's
+        // managed processes. It was only imported by the bootstrap/setup path, so a compose stack
+        // could create the tunnel and the lanes but never publish `edge-connector.spec`.
+        SupervisorsPlatformModule,
 
         ClusterModule,
         FleetModule,
@@ -155,6 +161,7 @@ export class FleetServiceModule extends createModuleContext({
         // inventory fresh. See the import comment above for what breaks without it.
         SwarmInventoryModule,
         PlatformModule,
+        IngressModule,
         ProvidersModule,
         ProviderSchemaModule,
         ReachabilityModule,

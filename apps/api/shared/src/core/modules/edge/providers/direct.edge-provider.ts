@@ -170,14 +170,16 @@ export class DirectEdgeProvider extends Context.Service<
 
         joinPath(ctx: EdgeContext, status: EdgeStatus): PublicJoinPath {
             const addresses = publicIps(ctx)
+            const host = ctx.surfaces?.api.host ?? `api.${ctx.lane.domain}`
+            const base = `${usesTls(ctx.lane) ? 'https' : 'http'}://${host}${ctx.surfaces?.api.path ?? ''}`
             return {
                 via: DESCRIPTOR.label,
                 available: status.provisioned,
-                target: `${usesTls(ctx.lane) ? 'https' : 'http'}://api.${ctx.lane.domain}`,
+                target: base,
                 hostHeader: null,
                 sources: addresses.length,
                 detail: status.provisioned
-                    ? `A node anywhere dials api.${ctx.lane.domain}, which resolves to ${String(addresses.length)} declared address${addresses.length === 1 ? '' : 'es'}. Requires the inbound ports open on those nodes.`
+                    ? `A node anywhere dials ${base}, which resolves to ${String(addresses.length)} declared address${addresses.length === 1 ? '' : 'es'}. Requires the inbound ports open on those nodes.`
                     : (status.detail ?? 'No public address is declared.'),
             }
         }

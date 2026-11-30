@@ -123,6 +123,10 @@ describe('authorization declarations (SEC-065)', () => {
                 reason: 'invitation acceptance: the hashed, single-use, expiring token is the credential',
             },
             {
+                path: 'invitation.preview',
+                reason: 'invitation preview: the hashed, single-use, expiring token is the credential',
+            },
+            {
                 path: 'user.checkEmail',
                 reason: 'pre-signup email availability probe: anonymous and rate-limited',
             },

@@ -1,0 +1,27 @@
+import { createModuleContext } from '@deployer/nest-effect'
+
+import { ServiceClientRegistry } from '@/clients/service-registry'
+
+import { NetworkController } from './controllers/network.controller'
+import { NetworkClientsPort } from './network.ports'
+import { NetworkReadService } from './services/network-read.service'
+import { NetworkWriteService } from './services/network-write.service'
+
+/**
+ * Network — the dashboard's Network section.
+ *
+ * The readers it consumes are declared here, like every module in this tier. The clients are
+ * not: they come from the `@Global()` `ServiceClientModule`, and the port binds the one registry
+ * with `useExisting`, so there is no second client instance.
+ */
+export class NetworkModule extends createModuleContext({
+    controllers: [NetworkController],
+    providers: [
+        {
+            provide: NetworkClientsPort,
+            useExisting: ServiceClientRegistry,
+        },
+        { provide: NetworkReadService, useClass: NetworkReadService.live },
+        { provide: NetworkWriteService, useClass: NetworkWriteService.live },
+    ],
+}) {}

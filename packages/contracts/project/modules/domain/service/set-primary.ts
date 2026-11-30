@@ -12,7 +12,7 @@ export const setPrimaryServiceDomainContract = serviceDomainOps
     .input((b) =>
         b.params(
             (p) =>
-                p`/${p('serviceId', z.uuid())}/domains/${p('mappingId', z.uuid())}/primary`
+                p`/services/${p('serviceId', z.uuid())}/domains/${p('mappingId', z.uuid())}/primary`
         )
     )
     .output((b) => b.entitySchema)

@@ -1,0 +1,365 @@
+'use client'
+
+import { useRouter } from 'next/navigation'
+import { useEffect } from 'react'
+
+import { useServiceEnvironments } from '@/domains/services/hooks'
+import { useProjectContext, useProjectGroups } from '@/domains/tree/use-project-groups'
+import { ReleasePlanList } from '@/domains/source/components/release-plan-list'
+import { useTriggerRelease } from '@/domains/releases/hooks'
+import { useProjectTopology } from '@/domains/topology/store'
+import { composeNeedsReview } from '@/domains/topology/compose-source'
+import { readComposeSnapshot } from '@/domains/topology/components/compose-review'
+import { recordServiceComposeCheck } from '@/domains/topology/state'
+import { AppLink } from '@/lib/app-link'
+
+import {
+    errorMessage,
+    Field,
+    FormSheet,
+    InlineAlert,
+    rules,
+    Select,
+    TextInput,
+    useFormState,
+    type FormSpec,
+} from '@deployer/ui/dashboard'
+
+/** Services that deploy a saved container image: they have no branch or commit to choose. */
+const IMAGE_PROVIDERS = new Set(['container-registry', 'artifact-bundle'])
+
+/**
+ * "Start release": pick the service, the environment and, for a git service, optionally the
+ * branch or commit. Everything else (repository, build, port) comes from the service's saved
+ * settings, so a release always deploys what the service page shows.
+ *
+ * Pass `projectId` and `serviceId` to open with a service already chosen (the service page).
+ */
+export function NewReleaseSheet({
+    open,
+    onOpenChange,
+    projectId,
+    serviceId,
+}: {
+    open: boolean
+    onOpenChange: (open: boolean) => void
+    projectId?: string
+    serviceId?: string
+}) {
+    const router = useRouter()
+    const projects = useProjectGroups()
+    type Values = {
+        projectId: string
+        serviceId: string
+        /** The chosen service's provider, so field visibility does not wait for a refetch. */
+        serviceProvider: string
+        environmentId: string
+        branch: string
+        commitSha: string
+    }
+
+    const initial: Values = {
+        projectId: projectId ?? '',
+        serviceId: serviceId ?? '',
+        serviceProvider: '',
+        environmentId: '',
+        branch: '',
+        commitSha: '',
+    }
+
+    const form = useFormState<Values>({
+        initial,
+        // Which fields exist: a service that deploys a saved image has no branch or commit.
+        // Which are required: the project first, then a service; the environment is checked
+        // against the project's own list below.
+        spec: {
+            initial,
+            fields: [
+                {
+                    key: 'projectId',
+                    required: true,
+                    requiredMessage: 'Choose a group',
+                },
+                // A service and an environment belong to a project: they do not exist in the
+                // form until one is chosen, so they are neither rendered nor validated before.
+                {
+                    key: 'serviceId',
+                    visible: (values) => values.projectId !== '',
+                    required: true,
+                    requiredMessage: 'Choose a service',
+                },
+                {
+                    key: 'environmentId',
+                    visible: (values) => values.projectId !== '',
+                    required: true,
+                    requiredMessage: 'Choose an environment',
+                },
+                {
+                    key: 'branch',
+                    visible: (values) =>
+                        !IMAGE_PROVIDERS.has(values.serviceProvider),
+                },
+                {
+                    key: 'commitSha',
+                    visible: (values) =>
+                        !IMAGE_PROVIDERS.has(values.serviceProvider),
+                    rules: [
+                        rules.matches(
+                            /^[0-9a-fA-F]{4,64}$/,
+                            'Enter a commit sha, like 3f9c2ab'
+                        ),
+                    ],
+                },
+            ],
+        },
+    })
+
+    const chosenProject = form.values.projectId
+    const topology = useProjectTopology(chosenProject === '' ? '__none__' : chosenProject)
+    const chosenCompose = topology.state.services.find((entry) => entry.serviceId === form.values.serviceId)?.compose
+    const blockedByCompose = composeNeedsReview(chosenCompose)
+    // A release is checked against the file now, not just against the last page that looked.
+    useEffect(() => {
+        if (chosenCompose === undefined) return
+        if (chosenCompose.checkedAt !== null && Date.now() - Date.parse(chosenCompose.checkedAt) < 60_000) return
+        let cancelled = false
+        void readComposeSnapshot(chosenCompose)
+            .then((snapshot) => {
+                if (cancelled) return
+                topology.apply((state) => recordServiceComposeCheck(state, form.values.serviceId, snapshot))
+            })
+            .catch(() => {
+                // The stored state is the last known truth; the submit gate uses it.
+            })
+        return () => {
+            cancelled = true
+        }
+        // The selected service and its compose identity are the trigger.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [chosenCompose?.appId, chosenCompose?.path, chosenCompose?.branch, form.values.serviceId])
+    const context = useProjectContext(chosenProject)
+    // Environments are the SERVICE's project environments, not the tree's declarations: the
+    // release API resolves this id against the project's environment rows, and a declaration id
+    // is a different record.
+    const envs = useServiceEnvironments(form.values.serviceId)
+    const pending = chosenProject !== '' && (context.pending || envs.isPending)
+
+    const services = chosenProject === '' ? [] : context.services
+    const environments = (envs.data?.environments ?? []).filter(
+        (environment) => environment.active
+    )
+    // One active environment is the only possible answer, so it is already chosen.
+    const onlyEnvironmentId =
+        environments.length === 1 ? (environments[0]?.id ?? '') : ''
+    useEffect(() => {
+        if (onlyEnvironmentId !== '' && form.values.environmentId === '') {
+            form.set('environmentId', onlyEnvironmentId)
+        }
+    }, [onlyEnvironmentId, form])
+
+    const environmentId = form.values.environmentId || onlyEnvironmentId
+    const selectedService = services.find(
+        (service) => service.id === form.values.serviceId
+    )
+    const isImage =
+        IMAGE_PROVIDERS.has(form.values.serviceProvider) ||
+        (selectedService !== undefined &&
+            IMAGE_PROVIDERS.has(selectedService.providerId))
+
+    function close() {
+        form.reset()
+    }
+
+    const trigger = useTriggerRelease({
+        onStarted: (releaseId) => {
+            close()
+            onOpenChange(false)
+            router.push(`/releases/${releaseId}`)
+        },
+    })
+
+    return (
+        <FormSheet
+            open={open}
+            onOpenChange={(next) => {
+                if (!next) close()
+                onOpenChange(next)
+            }}
+            title="Start a release"
+            description="Deploys the service from the source saved on it. Change that on the service page."
+            submitLabel="Start release"
+            pending={trigger.pending}
+            submitDisabled={!projects.ready || blockedByCompose}
+            onSubmit={form.submit((values) => {
+                const text = (value: string) =>
+                    value.trim() === '' ? undefined : value.trim()
+                const chosenEnvironment = values.environmentId
+                const branch = isImage ? undefined : text(values.branch)
+                const commitSha = isImage ? undefined : text(values.commitSha)
+                trigger.mutate({
+                    serviceId: values.serviceId,
+                    ...(chosenEnvironment === ''
+                        ? {}
+                        : { environmentId: chosenEnvironment }),
+                    ...(branch === undefined ? {} : { branch }),
+                    ...(commitSha === undefined ? {} : { commitSha }),
+                })
+            })}
+            error={trigger.error ? errorMessage(trigger.error) : undefined}
+        >
+            <div className="space-y-4">
+                {blockedByCompose && chosenCompose !== undefined ? (
+                    <InlineAlert tone="warn" title="The compose file changed since it was reviewed">
+                        A release waits until someone reviews how the service should follow{' '}
+                        <span className="font-mono">{chosenCompose.path}</span>.{' '}
+                        <AppLink href={`/services/${form.values.serviceId}#compose-source`} className="underline">
+                            Review the change
+                        </AppLink>
+                        .
+                    </InlineAlert>
+                ) : null}
+                <Field
+                    label="Group"
+                    error={form.error('projectId')}
+                    required
+                >
+                    <Select
+                        value={chosenProject}
+                        onValueChange={(next) => {
+                            form.setValues({
+                                projectId: next,
+                                serviceId: '',
+                                serviceProvider: '',
+                                environmentId: '',
+                                branch: '',
+                                commitSha: '',
+                            })
+                        }}
+                        options={projects.items
+                            .filter((item) => !item.archived)
+                            .map((item) => ({
+                                value: item.id,
+                                label: item.name,
+                            }))}
+                        placeholder={
+                            !projects.ready
+                                ? 'Loading projects…'
+                                : 'Choose a group'
+                        }
+                    />
+                </Field>
+
+                {form.visible('serviceId') ? (
+                    <Field
+                        label="Service"
+                        error={form.error('serviceId')}
+                        hint={
+                            chosenProject !== '' && !pending && services.length === 0
+                                ? 'This group has no service yet. Add one from the group page.'
+                                : undefined
+                        }
+                        required
+                    >
+                        <Select
+                            value={form.values.serviceId}
+                            onValueChange={(next) => {
+                                form.setValues({
+                                    serviceId: next,
+                                    serviceProvider:
+                                        services.find((service) => service.id === next)?.providerId ?? '',
+                                    branch: '',
+                                    commitSha: '',
+                                })
+                            }}
+                            disabled={
+                                chosenProject === '' || services.length === 0
+                            }
+                            options={services.map((service) => ({
+                                value: service.id,
+                                label: service.name,
+                            }))}
+                            placeholder="Choose a service"
+                        />
+                    </Field>
+                ) : (
+                    <p className="text-muted-foreground text-sm">
+                        Choose a project first: its services and environments
+                        follow.
+                    </p>
+                )}
+
+                {form.visible('environmentId') ? (
+                    <Field
+                        label="Environment"
+                        error={form.error('environmentId')}
+                        hint={
+                            chosenProject !== '' && !pending && environments.length === 0
+                                ? "This group has no active environment. Declare one in the group's environments."
+                                : undefined
+                        }
+                        required
+                    >
+                        <Select
+                            value={environmentId}
+                            onValueChange={(next) =>
+                                form.set('environmentId', next)
+                            }
+                            disabled={
+                                chosenProject === '' ||
+                                environments.length === 0
+                            }
+                            options={environments.map((environment) => ({
+                                value: environment.id,
+                                label: environment.name,
+                                ...(environment.requireApproval
+                                    ? {
+                                          description:
+                                              'Needs approval before it goes live',
+                                      }
+                                    : {}),
+                            }))}
+                            placeholder="Choose an environment"
+                        />
+                    </Field>
+                ) : null}
+
+                {selectedService !== undefined && !isImage ? (
+                    <>
+                        <Field
+                            label="Branch"
+                            hint="Leave empty to use the branch saved on the service."
+                            error={form.error('branch')}
+                            optional
+                        >
+                            <TextInput
+                                {...form.bind('branch')}
+                                mono
+                                autoComplete="off"
+                            />
+                        </Field>
+                        <Field
+                            label="Commit"
+                            hint="Leave empty to release the latest commit."
+                            error={form.error('commitSha')}
+                            optional
+                        >
+                            <TextInput
+                                {...form.bind('commitSha')}
+                                mono
+                                autoComplete="off"
+                            />
+                        </Field>
+                    </>
+                ) : null}
+                {selectedService !== undefined && chosenProject !== '' ? (
+                    <ReleasePlanList projectId={chosenProject} serviceId={selectedService.id} />
+                ) : null}
+                {selectedService !== undefined && isImage ? (
+                    <p className="text-muted-foreground text-sm">
+                        This service deploys the container image saved on it.
+                    </p>
+                ) : null}
+            </div>
+        </FormSheet>
+    )
+}

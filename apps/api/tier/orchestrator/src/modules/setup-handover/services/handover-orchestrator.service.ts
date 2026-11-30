@@ -25,6 +25,12 @@ import type { OrchestratorShape } from '@/modules/orchestrator/orchestrator.serv
 import type { SetupCompletionShape } from '@/modules/orchestrator/setup-completion.service'
 import type { SetupPhase } from '@/modules/setup-health/setup-phase.service'
 import type { BootstrapIngressService } from '@/modules/setup-ingress/services/bootstrap-ingress.service'
+import {
+    localInstallPayloadOf,
+    resolveInstallDatabaseUrl,
+    type LocalInstallPayload,
+} from '@/modules/setup-install/install-job.payload'
+import type { InstallJobService } from '@/modules/setup-install/install-job.service'
 import type { OrchestrationStreamService } from '@/modules/setup-progress/services/orchestration-stream.service'
 import type { SetupGateService } from '@/modules/setup-wizard/setup-gate.service'
 import type { WizardStreamService } from '@/modules/setup-wizard/wizard-stream.service'
@@ -113,7 +119,12 @@ class HandoverOrchestratorServiceImpl {
         private readonly stream: WizardStreamService['Service'],
         private readonly env: EnvService,
         private readonly orchestrator: OrchestratorShape,
-        private readonly completion: SetupCompletionShape
+        private readonly completion: SetupCompletionShape,
+        /**
+         * The one-shot install job. Optional: absent (or `ORCHESTRATOR_RUNS_INSTALL`
+         * off) means the trigger is delivered to the API exactly as before.
+         */
+        private readonly installJob?: InstallJobService['Service']
     ) {
         this.results$ = this.attempts$.pipe(
             // Serialised: see the class note. A retry clicked mid-handover QUEUES.
@@ -269,6 +280,19 @@ class HandoverOrchestratorServiceImpl {
                     : 'Waiting for the compose-managed API container…'
             )
 
+            // ── WHEN THE ORCHESTRATOR INSTALLS, THE INSTALL COMES FIRST ──────────
+            // Telling the boot authority "the tier is scheduled" marks the node configured and
+            // releases identity, project, runtime and the rest. Each of them reads the schema as soon
+            // as it starts (roles, the template catalogue, deployments), so releasing them before the
+            // job has created it made them crash once and restart. It also meant a failed job left the
+            // node ALREADY marked configured, with a half-built database, which only the wizard's
+            // retry could recover. Run the job first: the tier then starts against a migrated
+            // database, and a failure leaves the node unconfigured, ready to try again.
+            const installPayload = this.installPayload()
+            if (installPayload !== null) {
+                await this.runInstallJob(installPayload)
+            }
+
             this.orchestration.log(
                 'await_api_boot',
                 'Notifying the orchestrator that the tier is scheduled…'
@@ -306,22 +330,28 @@ class HandoverOrchestratorServiceImpl {
             //    wait for `ready`. Attaching the stream BEFORE the trigger is what
             //    makes the provisioning progress visible from its first event; doing it
             //    after would miss the beginning of the run.
-            this.orchestration.log(
-                'await_api_boot',
-                'Waiting for the API to start answering…'
-            )
-            await this.attachStreamWhenReachable()
+            //
+            //    ── ORCHESTRATOR_RUNS_INSTALL ───────────────────────────────────────
+            //    When on, the job already ran (before the tier was released, above), so
+            //    there is no trigger to deliver and no API stream to attach.
+            if (installPayload === null) {
+                this.orchestration.log(
+                    'await_api_boot',
+                    'Waiting for the API to start answering…'
+                )
+                await this.attachStreamWhenReachable()
 
-            // 4. Deliver the operator's choices, which is what makes the API provision.
-            this.phase.record(
-                'provisioning',
-                'Handing setup over to the platform API…'
-            )
-            this.orchestration.log(
-                'await_api_boot',
-                'Delivering the setup trigger to the API…'
-            )
-            await this.deliverTrigger(backend)
+                // 4. Deliver the operator's choices, which is what makes the API provision.
+                this.phase.record(
+                    'provisioning',
+                    'Handing setup over to the platform API…'
+                )
+                this.orchestration.log(
+                    'await_api_boot',
+                    'Delivering the setup trigger to the API…'
+                )
+                await this.deliverTrigger(backend)
+            }
 
             this.orchestration.snapshot([
                 { id: 'await_api_boot', status: 'completed' },
@@ -661,6 +691,74 @@ class HandoverOrchestratorServiceImpl {
             )
         }
         return configured.replace(/\/+$/, '')
+    }
+
+    /**
+     * The admin and database choice to install, or `null` when the API still
+     * does the install: the flag is off, or the trigger is not a local install (a
+     * restart holds no payload; a remote join has no database to build).
+     */
+    private installPayload(): LocalInstallPayload | null {
+        if (this.installJob === undefined || !this.installJob.enabled())
+            return null
+        return localInstallPayloadOf(this.gate.triggerPayload())
+    }
+
+    /**
+     * Install the platform with the one-shot job, on this node's timeline.
+     *
+     * A failure throws with the job's own reason, which `execute()` turns into
+     * the handover's failure — the same path a rejected trigger takes — so the
+     * wizard offers its existing retry. Nothing is torn down: the job's steps
+     * are resumable and the gate keeps the payload in memory for the retry.
+     */
+    private async runInstallJob(payload: LocalInstallPayload): Promise<void> {
+        const installJob = this.installJob
+        if (installJob === undefined) return
+
+        // ── WHERE THE DATABASE COMES FROM ────────────────────────────────────
+        // An operator URL or a deployment-managed one is used as given. Neither
+        // is present when the operator answered "provision a database": then the
+        // boot authority creates it (it holds the engine), records the URL in
+        // `node_config` FIRST so the tier and a retry both read the same string,
+        // and only then migrates it. Without this, that answer failed at
+        //
+        //   No database to install into
+        //
+        // and left the node `setup_done` with an empty `database_url`.
+        let databaseUrl: string
+        try {
+            databaseUrl = resolveInstallDatabaseUrl({
+                managedUrl: this.gate.managedDatabaseUrl(),
+                explicitUrl: payload.existingDatabaseUrl,
+            })
+        } catch (error: unknown) {
+            this.orchestration.log(
+                'await_api_boot',
+                'No database supplied — provisioning one on the cluster…'
+            )
+            databaseUrl = await installJob.ensureDatabase(
+                this.gate.databasePassword()
+            )
+            this.gate.adoptProvisionedDatabase(databaseUrl)
+            void error
+        }
+
+        this.phase.record(
+            'provisioning',
+            'Running the install job (migrations and the first administrator)…'
+        )
+        this.orchestration.log(
+            'await_api_boot',
+            'Running the install job (migrations and the first administrator)…'
+        )
+        await installJob.run({
+            databaseUrl,
+            adminName: payload.adminName,
+            adminEmail: payload.adminEmail,
+            adminPassword: payload.adminPassword,
+        })
+        this.logger.log('Install job finished — the database is provisioned')
     }
 
     /**

@@ -5,7 +5,13 @@ import { multiSession, openAPI } from 'better-auth/plugins'
 
 import { auditEventFromRequest, type AuthAuditSink } from '../audit'
 
-import { buildTrustedOrigins } from './origins'
+import {
+    buildTrustedOrigins,
+    originMatchedToRequest,
+    originOfRequest,
+    originSiblingOfRequest,
+    platformSiblingOrigins,
+} from './origins'
 import {
     deployerUserSchemaPlugin,
     impersonationPlugin,
@@ -121,7 +127,6 @@ export interface AuthFactoryOptions {
 interface AuthConfigContext {
     origins: string[]
     isHttps: boolean
-    cookieDomain: string | undefined
     schema: Record<string, unknown> | undefined
 }
 
@@ -202,7 +207,7 @@ export function devAuthDoors(
 function buildAuthConfig<TSchema extends AnyRelations>(
     database: NodePgDatabase<TSchema>,
     env: AuthFactoryEnv,
-    { origins, isHttps, cookieDomain, schema }: AuthConfigContext,
+    { origins, isHttps, schema }: AuthConfigContext,
     options: AuthFactoryOptions = {}
 ) {
     const {
@@ -217,6 +222,7 @@ function buildAuthConfig<TSchema extends AnyRelations>(
         NEXT_PUBLIC_APP_URL,
         PASSKEY_RPID,
         PASSKEY_ORIGIN,
+        AUTH_BASE_DOMAIN,
     } = env
 
     // ── DEV-ONLY AUTH DOORS ARE NOT EVEN REGISTERED IN PRODUCTION ───────────
@@ -247,7 +253,41 @@ function buildAuthConfig<TSchema extends AnyRelations>(
             ? {}
             : { secrets: BETTER_AUTH_SECRETS }),
         baseURL: BASE_URL ?? process.env.NEXT_PUBLIC_API_URL,
-        trustedOrigins: origins.length > 0 ? origins : undefined,
+        /**
+         * The console hostnames of the domain this request arrived on, on top of the
+         * configured list. One instance answers on several domains (loopback, mesh,
+         * public), so trusting only one deployment-wide parent would reject the others'
+         * consoles (`Invalid origin`, a browser-visible 403).
+         */
+        trustedOrigins: (request?: Request): string[] => {
+            if (request === undefined) return origins
+            // The browser's own origin, matched by HOST: TLS terminates at the edge,
+            // so the request Better Auth sees is plain HTTP while the origin is HTTPS.
+            const fromHeaders = [
+                originMatchedToRequest(request, request.headers.get('origin')),
+                originMatchedToRequest(request, request.headers.get('referer')),
+                originSiblingOfRequest(
+                    request.url,
+                    request.headers.get('origin')
+                ),
+                originSiblingOfRequest(
+                    request.url,
+                    request.headers.get('referer')
+                ),
+            ].filter((origin): origin is string => origin !== null)
+            // Same-origin is always first-party: the console calls the API through its own
+            // host (`/api`), and a proxy in front (Next's rewrite) may deliver the request
+            // with its own Host while the browser's Origin stays the public one.
+            const self = originOfRequest(request)
+            return [
+                ...new Set([
+                    ...origins,
+                    ...(self === null ? [] : [self]),
+                    ...platformSiblingOrigins(request.url),
+                    ...fromHeaders,
+                ]),
+            ]
+        },
         advanced: {
             // Traefik terminates TLS and forwards the client address; without this the rate limiter and the session's
             // `ipAddress` would record the proxy and every client would share one bucket.
@@ -255,12 +295,13 @@ function buildAuthConfig<TSchema extends AnyRelations>(
             // In production with HTTPS, use secure cookies
             // CRITICAL: Must match the isSecure setting in middleware
             useSecureCookies: isHttps,
-            // Set cross-origin cookie options for subdomain sharing.
-            // The domain belongs here, not in cookieOptions.
-            crossSubDomainCookies: {
-                enabled: !!cookieDomain,
-                ...(cookieDomain ? { domain: cookieDomain } : {}),
-            },
+            // Session cookies are HOST-ONLY on purpose. A pinned `Domain=` can only be
+            // right for one domain, and this stack is reachable on several (`*.deployer.localhost`,
+            // `*.deployer.internal`, one or more public domains). The console calls the API on the
+            // sibling host (`web.<parent>` -> `api.<parent>`), so a cookie scoped to the API host
+            // travels on every call; signing in once per domain is the correct model for independent
+            // public domains, and a pinned domain would sign in on exactly one of them.
+            crossSubDomainCookies: { enabled: false },
         },
         database: drizzleAdapter(database, {
             provider: 'pg',
@@ -369,9 +410,14 @@ function buildAuthConfig<TSchema extends AnyRelations>(
         // Per-process memory storage: a multi-replica deployment needs the shared store from SEC-024, which is why the
         // window is generous and the rules are per endpoint rather than global.
         rateLimit: {
-            enabled: true,
+            enabled: process.env.AUTH_RATE_LIMIT_ENABLED !== 'false',
             window: 60,
-            max: 120,
+            // 120/min per process is right for production; a development host runs the whole QA and
+            // browser suite through the same IP, so it gets a higher ceiling instead of 429s that look
+            // like auth failures.
+            // Session checks are cheap and a single operator tab asks often; the sign-in rules below
+            // keep the real brute-force surface narrow. `AUTH_RATE_LIMIT_MAX` overrides it.
+            max: Number(process.env.AUTH_RATE_LIMIT_MAX ?? 2000),
             customRules: {
                 '/sign-in/email': { window: 60, max: 10 },
                 '/sign-up/email': { window: 60, max: 5 },
@@ -438,8 +484,9 @@ function buildAuthConfig<TSchema extends AnyRelations>(
             usePasskey({
                 rpName: 'Deployer',
                 ...passkeyCoordinates({
-                    // `cookieDomain` IS `AUTH_BASE_DOMAIN` (with its leading dot), computed by the factory.
-                    authBaseDomain: cookieDomain,
+                    // The WebAuthn relying party is the canonical parent domain, still
+                    // stated by `AUTH_BASE_DOMAIN`; the session cookie no longer uses it.
+                    authBaseDomain: AUTH_BASE_DOMAIN,
                     appUrl: APP_URL ?? NEXT_PUBLIC_APP_URL,
                     rpIdOverride: PASSKEY_RPID,
                     originOverride: PASSKEY_ORIGIN,
@@ -517,29 +564,19 @@ export const betterAuthFactory = <TSchema extends AnyRelations = AnyRelations>(
     env: AuthFactoryEnv,
     options: AuthFactoryOptions = {}
 ): BetterAuthFactoryResult => {
-    const { BASE_URL, AUTH_BASE_DOMAIN } = env
+    const { BASE_URL } = env
 
-    // The same list the API's CORS gateway trusts — see `./origins`.
+    // The same list the API's CORS gateway trusts — see `./origins`. Better Auth
+    // adds the sibling hostnames of the domain each request arrived on, so one
+    // instance serves every lane without listing them.
     const origins = buildTrustedOrigins(env)
 
-    // Computed BEFORE the cookie block below, which picks the scheme from it.
     const isHttps = BASE_URL?.startsWith('https://') ?? false
-
-    // Use explicit AUTH_BASE_DOMAIN when provided, otherwise no domain sharing.
-    // AUTH_BASE_DOMAIN must be the parent domain (e.g. ".deployer.localhost" or
-    // ".sebille.net") so the session cookie is shared between the API and web
-    // subdomains (api.* + web.*). CRITICAL: enabled over HTTP too - dev runs
-    // http://api.deployer.localhost + http://web.deployer.localhost, and the
-    // web's server-side auth (middleware) decrypts the session cookie from the
-    // web request; a host-only api.* cookie is invisible there and every
-    // protected route redirects to sign-in. (useSecureCookies still gates
-    // the Secure flag: https-only.)
-    const cookieDomain: string | undefined = AUTH_BASE_DOMAIN
 
     const config = buildAuthConfig(
         database,
         env,
-        { origins, isHttps, cookieDomain, schema: options.schema },
+        { origins, isHttps, schema: options.schema },
         options
     )
     const auth = betterAuth(config)

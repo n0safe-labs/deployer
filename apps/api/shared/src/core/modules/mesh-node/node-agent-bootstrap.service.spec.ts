@@ -10,6 +10,7 @@ import type { NodeNetworkConfigRepositoryShape } from '../reachability/repositor
 import {
     isDockerSocketMissing,
     NodeAgentBootstrap,
+    supervisesNodeAgent,
 } from './node-agent-bootstrap.service'
 
 import type { ClusterSettingsShape } from './cluster-settings'
@@ -208,5 +209,18 @@ describe('isDockerSocketMissing', () => {
         expect(
             isDockerSocketMissing('connect EACCES /var/run/docker.sock')
         ).toBe(false)
+    })
+})
+
+describe('supervisesNodeAgent (who owns the agent container)', () => {
+    it('supervises by default, so existing deployments keep their owner', () => {
+        expect(supervisesNodeAgent({})).toBe(true)
+        expect(supervisesNodeAgent({ NODE_AGENT_SUPERVISE: '' })).toBe(true)
+        expect(supervisesNodeAgent({ NODE_AGENT_SUPERVISE: 'true' })).toBe(true)
+    })
+
+    it('stands down only when told "false", in any case and with stray spaces', () => {
+        expect(supervisesNodeAgent({ NODE_AGENT_SUPERVISE: 'false' })).toBe(false)
+        expect(supervisesNodeAgent({ NODE_AGENT_SUPERVISE: ' False ' })).toBe(false)
     })
 })

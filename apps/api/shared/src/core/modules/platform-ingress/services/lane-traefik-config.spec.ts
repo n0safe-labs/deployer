@@ -63,7 +63,7 @@ describe('buildLaneTraefikConfig', () => {
             'platform-api-local': {
                 rule: 'Host(`api.deployer.localhost`)',
                 service: 'api-svc',
-                entryPoints: ['local'],
+                entryPoints: ['web'],
             },
             'platform-api-private': {
                 rule: 'Host(`api.deployer.internal`)',
@@ -170,7 +170,7 @@ describe('buildLaneTraefikConfig', () => {
         expect(http.routers['console-local']).toEqual({
             rule: 'Host(`api.deployer.localhost`) && PathPrefix(`/manage`)',
             service: 'api-svc',
-            entryPoints: ['local'],
+            entryPoints: ['web'],
             middlewares: ['mw'],
             priority: 2000,
         })

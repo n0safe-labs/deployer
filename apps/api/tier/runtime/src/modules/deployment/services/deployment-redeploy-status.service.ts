@@ -26,6 +26,7 @@ import {
     hashEnvironmentVariables,
     resolveDeploymentRequest,
 } from './deployment-request-resolution'
+import { applySettingsToSavedService } from './settings-to-service-config'
 import { evaluateDeploymentTriggerPolicy } from './deployment-trigger.policy'
 import { DeploymentService } from './deployment.service'
 
@@ -144,7 +145,17 @@ export class DeploymentRedeployStatusService extends Context.Service<
                     Effect.try({
                         try: () =>
                             resolveDeploymentRequest({
-                                service: seed.service,
+                                service:
+                                    Object.keys(seed.settings ?? {}).length ===
+                                    0
+                                        ? seed.service
+                                        : applySettingsToSavedService(
+                                              seed.service,
+                                              {
+                                                  set: seed.settings ?? {},
+                                                  unset: [],
+                                              }
+                                          ),
                             }),
                         catch: (cause) => cause,
                     })

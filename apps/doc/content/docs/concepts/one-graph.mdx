@@ -1,0 +1,69 @@
+---
+title: One graph
+description: "Everything Deployer manages, from the company's root group to a payment API, is a node in a single graph."
+order: 1
+---
+
+Deployer does not keep one list of services, another of domains and a third of databases. This page explains the single graph behind every screen, and what you gain from it.
+
+## Two things you create, everything else a node
+
+You create exactly two kinds of thing: a **group** and a **service**. Groups contain groups and services like directories, and a service contains components. Everything else on the map is a setting of a group or a service, or is generated from settings: a domain, a route, a load balancer, a preview, a Git provider, a payment API, the platform's own queue. Each is drawn as a node, so it can be connected and asked about. The infrastructure screen draws that graph, and every question you ask about your setup is a question about it.
+
+Two kinds of relationship exist, and they are kept apart on purpose.
+
+- **Containment** says where something sits. A service belongs to a group the way a file belongs to a folder. It has a parent, not a line. See [The tree](/docs/concepts/hierarchy).
+- **Connection** says how something talks to something else. Connections are the lines you see between nodes.
+
+Keeping containment out of the lines means the picture stays readable. A line always means that traffic, a dependency or a delivery goes from one place to another.
+
+## Everything is internal
+
+Something outside the platform, such as a payment API or a DNS provider, is still a node. It is marked as external, but it behaves like any other node. That gives "what depends on Stripe?" the same kind of answer as "what depends on my database?".
+
+The platform's own services follow the same rule. They live in the reserved root group `_internal`, so "what does my API depend on?" has one answer whether the dependency is a customer database or the platform's queue. See [Shared services and the platform group](/docs/concepts/shared-and-internal).
+
+## The kinds of connection
+
+| Connection | Meaning |
+| --- | --- |
+| Routes | A request travels this way: domain, router, balancer, service or component. |
+| Binds | A service or component connects to another under a name. |
+| Uses | A service uses a provider or an external API. |
+| Tool | A tool is attached to a service. |
+| Previews | A preview is wired to another preview, a copy or a stub. |
+| Deploys | A Git host or registry delivers code or an image. |
+| Shares | One service with no environments serves all of them. |
+
+A component also depends on the service instance it belongs to. When an instance is down, everything routed to its components is affected.
+
+## Crossings are computed
+
+A preview that reads production, or a production service that needs something in staging, is found by Deployer. Nobody draws it by hand. Any connection that crosses an environment, a boundary group or the platform is called a **crossing**, and crossings are where mistakes tend to live. Deployer lists them and raises findings for the risky ones, for example:
+
+- a preview that reaches production, which is a danger if it can write and a warning if it only reads
+- a production service that depends on a non-production service
+- a production service that is stopped but still routed
+- a domain that points nowhere
+
+## The graph starts closed
+
+The infrastructure screen opens at the top of the tree and shows its groups. You open one group at a time. Opening a service shows its instances, one per environment, and opening an instance shows its components. Environment is not a container: it is a lens that filters or colours the whole tree by environment or by kind, to see only production, for example. Connections to something hidden are lifted to the nearest visible parent and merged. Ten services in a closed group that call one database appear as one line labelled "10 links".
+
+## What you gain
+
+- **Blast radius.** What stops working, directly or through others, if a node does. It also works for a whole group.
+- **Dependencies.** What a node needs in order to work, however far down.
+- **Path.** The shortest chain of connections between two nodes.
+- **Crossings.** Every connection that crosses an environment, a boundary group or the platform.
+
+<DocCallout tone="info" title="One model, every screen">
+Routing, previews, tools and bindings are all views of this graph. Learning it once explains how the rest of Deployer fits together.
+</DocCallout>
+
+## Next
+
+- [Groups and settings](/docs/concepts/groups-and-settings)
+- [The tree](/docs/concepts/hierarchy)
+- [Services and components](/docs/concepts/services-and-components)
+- [The infrastructure graph](/docs/operate/the-infrastructure-graph)

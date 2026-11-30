@@ -1,0 +1,90 @@
+---
+title: Coming from other platforms
+description: "How the ideas you already know map to Deployer, and where each side is ahead."
+order: 2
+---
+
+If you already run things somewhere else, this page translates. The first table maps Kubernetes, Google Cloud and Traefik concepts. The second says which capabilities other platforms offer that Deployer plans to match. The third maps project and environment concepts as analogies.
+
+## What you know, and what it is here
+
+Use this as the base translation.
+
+| What you know | What it is here |
+|---|---|
+| Kubernetes namespace | A group, or a folder of namespaces as nested groups. An environment is a namespace or a cluster per environment, but here it is a dimension, not a place. |
+| An app made of Deployments, StatefulSets, Jobs | A service made of components |
+| Deployment, DaemonSet, StatefulSet | Placement: replicated, one per node, stateful |
+| Deployment strategy or Argo Rollouts | Rollout: rolling, recreate, blue-green, canary |
+| Knative service, Cloud Run, Cloud Functions | The function runner |
+| CronJob, Job, Cloud Scheduler, Cloud Run jobs | The scheduled run and one-off job runners |
+| ClusterIP and NetworkPolicy | Port exposure of service, group or ancestor, and a group marked as a boundary |
+| Ingress, Gateway route, external HTTPS load balancer | A public port with a router and a generated request path |
+| imagePullSecret | A provider account such as a registry credential |
+
+For the full table with Google Cloud and Traefik columns, see [Kubernetes, GCP and Traefik](/docs/reference/kubernetes-gcp-traefik).
+
+Other platforms also offer capabilities Deployer plans to match. Here is where each shows up.
+
+| Platform | What it offers | Where it lands here |
+|---|---|---|
+| Railway | Scale to zero, sealed secrets, shared variables, point-in-time recovery, volume snapshots, regions, staged changes, edge rules, live traffic on the map | Planned items in [Status](/docs/reference/status) |
+| Render | Point-in-time recovery, shared variables, audit log, SSO, blueprints as files, maintenance mode | Planned |
+| Fly.io | Scale to zero, regions and failover, volume snapshots, VPN into the network | Planned |
+| Heroku | Point-in-time recovery, pipelines that promote one build, follower databases | Planned |
+| Vercel | Firewall, preview protection, waiting for CI, rolling releases, skew protection, budgets | Planned |
+| Coolify | Scheduled backups with several destinations, tunnels, platform backup | Planned |
+| Dokploy | Secret references, dedicated build servers, platform backup, patches before build | Planned |
+| Kamal | Secret references, maintenance mode | Planned |
+| Qovery | Roles per environment, scheduled start and stop, lifecycle jobs, outputs of jobs as variables | Planned |
+| Porter | Event-driven scaling, scheduled stop, alerts, bring your own cloud | Planned |
+| Kubernetes and Argo | Drift detection, admission rules, event-driven scaling through KEDA | Planned |
+| Cloud Run | Revision addresses before traffic, scale to zero, multi-region, secrets that follow rotation | Planned |
+
+## Projects, folders and environments elsewhere
+
+Most platforms give you a fixed shape: an organization, projects inside it, environments inside those. Deployer has two things instead, a group and a service, and an environment is a stage a group declares and a service opts into.
+
+These are analogies to help you map ideas across, not exact equivalents; each platform has details of its own.
+
+| What you know | What it is here |
+|---|---|
+| GitLab group and subgroup | A group and a subgroup. Settings flow down the tree, and a lower level can add to them. Enforcing a setting so nothing below can loosen it is planned. |
+| GitLab project | A service, if it is one deployable thing; a group, if it holds several. |
+| Google Cloud organization and folders | The root group and nested groups. Settings that flow down and enforced settings resemble inherited organization policy. |
+| Google Cloud project | A group, or a group with a network boundary when you want isolation. |
+| Kubernetes namespaces, one per team or per environment | Groups for teams. For environments, declare them once and let services choose, instead of a namespace per stage. |
+| Railway project and environments | A group with its services. Environments are declared on the group, and each service has one instance per environment. |
+| Render project and environments | The same: a group holds the services, and the environments it declares apply to the services that opt in. |
+| Vercel project, production and preview | A service. Production and the other environments are instances of it, and a preview is a temporary instance for one change, not an environment. |
+| A separate account or organization per customer or regulation | A separate group, such as northwind/prod/shop, with its own access, boundary and placement. You give up promotion between groups. |
+
+Use the environment dimension when one team promotes the same code through stages. Use separate groups when the owner, the account or the regulation differs.
+
+<DocCallout tone="warning" title="Planned">
+Today's screens show one level of groups, called projects, with environments declared on each project. Nested groups, settings that cascade and boundaries are planned. See [Groups and settings](/docs/concepts/groups-and-settings).
+</DocCallout>
+
+## What Deployer is built around
+
+- **One graph for everything.** Groups, domains, services, databases, git hosts and outside APIs are all nodes. "What depends on my database?" and "What depends on Stripe?" have the same kind of answer.
+- **Blast radius and findings computed from the graph.** Production depending on staging, a preview that can write to production, a domain that points nowhere.
+- **A fully declared request path.** Ten layers from domain to replica, each generated from what you already declared, and each openable and replaceable. The Routing screen can export the equivalent Traefik configuration to compare line by line.
+- **Services made of components.** A web app and its database are one unit, released in a fixed order and rolled back together.
+- **Provider, builder, image and runner kept apart.** Move a repository from GitHub to GitLab without touching how it builds.
+- **Previews as a mode of a service,** with each dependency wired one by one, and unsafe wiring flagged.
+
+## What they have that Deployer does not yet
+
+These are all planned, in the order the product intends to build them.
+
+<DocCallout tone="warning" title="Planned">
+Backups with point-in-time recovery and volume snapshots, secret references and sealed values, shared variable groups, roles per environment and an audit log come first. Then waiting for CI, build once and promote, approvals, and metric-gated canary. Then telemetry export, alerts by owner, scale to zero and scheduled stops. Then firewall rules, preview protection, static outbound IPs and tunnels. Last come regions, bring your own cloud, budgets, cost and the model as a file with drift detection.
+</DocCallout>
+
+## Next
+
+- [Status](/docs/reference/status)
+- [Kubernetes, GCP and Traefik](/docs/reference/kubernetes-gcp-traefik)
+- [Groups and settings](/docs/concepts/groups-and-settings)
+- [A company on Deployer](/docs/guides/a-company-on-deployer)

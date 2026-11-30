@@ -5,15 +5,20 @@ import type {
     EnvVariableScope,
     RuntimeRunnerOptions,
     RuntimeRunnerKind,
+    ServiceConfigFile,
     ServicePortMapping,
     ServiceProcess,
+    ServiceSidecar,
 } from '@deployer/contracts-entities'
 import {
     SERVICE_PROVIDER_EXECUTIONS,
     SERVICE_RUNNER_EXECUTIONS,
     runtimeRunnerOptionsSchema,
+    serviceConfigFilesSchema,
+    servicePodIssues,
     servicePortMappingsSchema,
     serviceProcessesSchema,
+    serviceSidecarsSchema,
 } from '@deployer/contracts-entities'
 import type { DeploymentTriggerSource } from '@deployer/runtime-contracts/modules/deployment/crud'
 import { isRecord } from '@n0safe-labs/type-guards'
@@ -77,6 +82,10 @@ export type SavedServiceConfig = {
     readonly processes?: readonly ServiceProcess[] | null
     /** PROJ-048: extra container ports / host-port mappings to publish. */
     readonly portMappings?: readonly ServicePortMapping[] | null
+    /** POD: extra containers started beside the primary one (compose runner only). */
+    readonly sidecars?: readonly ServiceSidecar[] | null
+    /** POD: files bind-mounted read-only into the pod containers (compose runner only). */
+    readonly configFiles?: readonly ServiceConfigFile[] | null
 }
 
 /**
@@ -165,6 +174,62 @@ function parseProcesses(value: unknown): ServiceProcess[] {
 function parsePortMappings(value: unknown): ServicePortMapping[] {
     const parsed = servicePortMappingsSchema.safeParse(value ?? [])
     return parsed.success ? parsed.data : []
+}
+
+/**
+ * POD: the stored sidecars/config files are re-validated (shape AND the
+ * cross-entry rules), so a legacy row cannot widen the plan. Errors name a
+ * field path and a rule — never a config value or an env value.
+ */
+function resolvePodConfig(service: SavedServiceConfig): {
+    sidecars: ServiceSidecar[]
+    configFiles: ServiceConfigFile[]
+} {
+    const sidecars = serviceSidecarsSchema.safeParse(service.sidecars ?? [])
+    if (!sidecars.success) {
+        throw new RuntimeInvalid({
+            reason: `Service sidecars are invalid at '${sidecars.error.issues
+                .map((issue) => issue.path.join('.'))
+                .join(', ')}': ${sidecars.error.issues
+                .map((issue) => issue.message)
+                .join('; ')}`,
+        })
+    }
+    const configFiles = serviceConfigFilesSchema.safeParse(
+        service.configFiles ?? []
+    )
+    if (!configFiles.success) {
+        throw new RuntimeInvalid({
+            reason: `Service config files are invalid at '${configFiles.error.issues
+                .map((issue) => issue.path.join('.'))
+                .join(', ')}': ${configFiles.error.issues
+                .map((issue) => issue.message)
+                .join('; ')}`,
+        })
+    }
+    const issues = servicePodIssues({
+        sidecars: sidecars.data,
+        configFiles: configFiles.data,
+    })
+    if (issues.length > 0) {
+        throw new RuntimeInvalid({
+            reason: `Service pod configuration is invalid: ${issues
+                .map((issue) => issue.message)
+                .join('; ')}`,
+        })
+    }
+    return { sidecars: sidecars.data, configFiles: configFiles.data }
+}
+
+/** What the sealed plan records about a config file: identity + hash, never the content. */
+function summarizeConfigFile(file: ServiceConfigFile) {
+    return {
+        name: file.name,
+        target: file.target,
+        readOnly: file.readOnly !== false,
+        sizeBytes: Buffer.byteLength(file.content, 'utf8'),
+        sha256: createHash('sha256').update(file.content).digest('hex'),
+    }
 }
 
 /** `512m`, `1g`, `2G` → bytes. Unparseable values are left out instead of guessed. */
@@ -352,8 +417,21 @@ function resolveBuilderAndRunner(
     const image = stringField(providerConfig, 'image')
 
     if (source.sourceType === 'custom' || image !== null) {
-        // The caller did not choose a runner: leave it open so the runtime can pick
-        // swarm on a swarm cluster (DEPLOY-058) instead of pinning a single container.
+        // A prebuilt image normally lets the runtime pick its default runner,
+        // but a service that explicitly saved a multi-container runner
+        // (`compose`) must keep it: otherwise a sidecar pod with registry
+        // images would silently become one container.
+        const savedExecution = savedRunnerExecution(builderId)
+        if (
+            savedExecution?.status === 'executable' &&
+            savedExecution.runner !== null
+        ) {
+            return {
+                builder: savedExecution.builder ?? 'external',
+                runner: savedExecution.runner,
+                dockerfilePath,
+            }
+        }
         return { builder: 'external', runner: null, dockerfilePath }
     }
 
@@ -445,6 +523,11 @@ function resolveRuntimeRunnerOptions(input: {
     healthCheckRetries: number | null
     processes: ServiceProcess[]
     portMappings: ServicePortMapping[]
+    sidecars: ServiceSidecar[]
+    configFiles: ServiceConfigFile[]
+    updateConfig: Record<string, unknown> | null
+    mounts: NonNullable<RuntimeRunnerOptions['mounts']>
+    placement: NonNullable<RuntimeRunnerOptions['placement']> | null
 }): RuntimeRunnerOptions | null {
     const runner = input.runner ?? 'docker'
     const allowedNetworkModes = new Set(['bridge', 'host', 'overlay'])
@@ -486,6 +569,60 @@ function resolveRuntimeRunnerOptions(input: {
         ...(input.portMappings.length > 0
             ? { portMappings: input.portMappings }
             : {}),
+        ...(input.sidecars.length > 0 ? { sidecars: input.sidecars } : {}),
+        ...(input.configFiles.length > 0
+            ? { configFiles: input.configFiles }
+            : {}),
+        ...(numberField(input.updateConfig, 'parallelism') !== null
+            ? {
+                  updateParallelism: numberField(
+                      input.updateConfig,
+                      'parallelism'
+                  ) as number,
+              }
+            : {}),
+        ...(numberField(input.updateConfig, 'delayMs') !== null
+            ? {
+                  updateDelayMs: numberField(
+                      input.updateConfig,
+                      'delayMs'
+                  ) as number,
+              }
+            : {}),
+        ...(stringField(input.updateConfig, 'order') !== null
+            ? {
+                  updateOrder: stringField(
+                      input.updateConfig,
+                      'order'
+                  ) as 'start-first' | 'stop-first',
+              }
+            : {}),
+        ...(stringField(input.updateConfig, 'failureAction') !== null
+            ? {
+                  updateFailureAction: stringField(
+                      input.updateConfig,
+                      'failureAction'
+                  ) as 'rollback' | 'pause' | 'continue',
+              }
+            : {}),
+        ...(numberField(input.updateConfig, 'monitorMs') !== null
+            ? {
+                  updateMonitorMs: numberField(
+                      input.updateConfig,
+                      'monitorMs'
+                  ) as number,
+              }
+            : {}),
+        ...(numberField(input.updateConfig, 'maxFailureRatio') !== null
+            ? {
+                  updateMaxFailureRatio: numberField(
+                      input.updateConfig,
+                      'maxFailureRatio'
+                  ) as number,
+              }
+            : {}),
+        ...(input.mounts.length > 0 ? { mounts: input.mounts } : {}),
+        ...(input.placement === null ? {} : { placement: input.placement }),
     }
 
     // Keep the saved service readable even when it uses a runner this milestone does not
@@ -524,6 +661,61 @@ function resolveLifecycleCommands(
     }
 }
 
+export function parsePlacement(
+    builderConfig: Record<string, unknown> | null
+): NonNullable<RuntimeRunnerOptions['placement']> | null {
+    const raw = builderConfig?.placement
+    if (raw === null || typeof raw !== 'object') return null
+    const record = raw as Record<string, unknown>
+    const constraints = Array.isArray(record.constraints)
+        ? record.constraints.filter(
+              (entry): entry is string =>
+                  typeof entry === 'string' && entry.trim() !== ''
+          )
+        : []
+    const strategy =
+        record.strategy === 'spread' || record.strategy === 'none'
+            ? record.strategy
+            : undefined
+    if (constraints.length === 0 && strategy === undefined) return null
+    return {
+        constraints,
+        ...(strategy === undefined ? {} : { strategy }),
+    }
+}
+
+export function parseVolumeMounts(
+    builderConfig: Record<string, unknown> | null
+): NonNullable<RuntimeRunnerOptions['mounts']> {
+    const raw = builderConfig?.volumeMounts
+    if (!Array.isArray(raw)) return []
+    return raw.flatMap((entry) => {
+        if (entry === null || typeof entry !== 'object') return []
+        const row = entry as Record<string, unknown>
+        // The setting row calls it `kind`; the applied builderConfig stores the runner shape (`type`).
+        const kind = row.kind ?? row.type
+        const source = row.source
+        const target = row.target
+        if (
+            (kind !== 'volume' && kind !== 'bind' && kind !== 'tmpfs') ||
+            typeof source !== 'string' ||
+            source.trim() === '' ||
+            typeof target !== 'string' ||
+            target.trim() === ''
+        ) {
+            return []
+        }
+        return [
+            {
+                type: kind,
+                source: source.trim(),
+                target: target.trim(),
+                ...(row.readOnly === true ? { readOnly: true } : {}),
+            },
+        ]
+    })
+}
+
 function resolveEffectiveConfig(input: {
     service: SavedServiceConfig
     source: DeploymentTriggerSource
@@ -531,6 +723,8 @@ function resolveEffectiveConfig(input: {
     runner: RuntimeRunnerKind | null
     dockerfilePath: string | null
     lifecycleCommands: DeployLifecycleCommands | null
+    sidecars: ServiceSidecar[]
+    configFiles: ServiceConfigFile[]
 }): Record<string, unknown> {
     const providerConfig = input.service.providerConfig
     const builderConfig = input.service.builderConfig
@@ -561,6 +755,10 @@ function resolveEffectiveConfig(input: {
         ports,
         processes,
         portMappings,
+        sidecars: input.sidecars,
+        // Content is deliberately replaced by its hash: the manifest is a plan,
+        // not a copy of every mounted file.
+        configFiles: input.configFiles.map(summarizeConfigFile),
         healthCheck: {
             path: input.service.healthCheckPath,
             intervalSeconds: input.service.healthCheckInterval,
@@ -570,7 +768,10 @@ function resolveEffectiveConfig(input: {
             method: input.service.healthCheckMethod ?? null,
             scheme: input.service.healthCheckScheme ?? null,
             host: input.service.healthCheckHost ?? null,
-            port: input.service.healthCheckPort ?? null,
+            // A probe with no dedicated port targets the service's own port (docs: probe port
+            // "dedicated port, else the service port"); null here made the gate poll a
+            // container healthcheck that the image does not define.
+            port: input.service.healthCheckPort ?? input.service.port ?? null,
             startPeriodSeconds: input.service.healthCheckStartPeriod ?? null,
             expectedStatus: input.service.healthCheckExpectedStatus ?? null,
             expectedText: input.service.healthCheckExpectedText ?? null,
@@ -579,6 +780,8 @@ function resolveEffectiveConfig(input: {
         startCommand: stringField(builderConfig, 'startCommand'),
         args: stringArrayField(builderConfig, 'args'),
         volumes: stringArrayField(builderConfig, 'volumeMounts'),
+        mounts: parseVolumeMounts(builderConfig),
+        placement: parsePlacement(builderConfig),
         secretRefs: stringArrayField(builderConfig, 'secretRefs'),
         networkMode: stringField(builderConfig, 'networkMode'),
         lifecycleCommands: input.lifecycleCommands,
@@ -605,6 +808,7 @@ export function resolveDeploymentRequest(input: {
         input.service,
         source
     )
+    const { sidecars, configFiles } = resolvePodConfig(input.service)
     const builderConfig = input.service.builderConfig
     const metadata = isRecord(input.service.metadata ?? null)
         ? input.service.metadata
@@ -661,6 +865,15 @@ export function resolveDeploymentRequest(input: {
             healthCheckRetries: input.service.healthCheckRetries,
             processes: parseProcesses(input.service.processes),
             portMappings: parsePortMappings(input.service.portMappings),
+            sidecars,
+            configFiles,
+            updateConfig: isRecord(builderConfig)
+                ? (builderConfig.updateConfig as
+                      | Record<string, unknown>
+                      | null) ?? null
+                : null,
+            mounts: parseVolumeMounts(builderConfig),
+            placement: parsePlacement(builderConfig),
         }),
         lifecycleCommands,
         effectiveConfig: resolveEffectiveConfig({
@@ -670,6 +883,8 @@ export function resolveDeploymentRequest(input: {
             runner,
             dockerfilePath,
             lifecycleCommands,
+            sidecars,
+            configFiles,
         }),
     }
 }

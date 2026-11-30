@@ -1,0 +1,33 @@
+---
+title: Cost and usage
+description: "What the usage view shows today, and how budgets and cost per node are planned to work."
+order: 7
+---
+
+Running everything on one platform makes it possible to ask what each part costs. Today Deployer shows usage. Cost, budgets and enforcement are planned.
+
+## The usage view
+
+The usage view shows what you are using. It is information, not a limit: nothing is stopped or slowed because a number is high.
+
+<DocCallout tone="info" title="Usage is shown, not enforced">
+    No budget exists yet, so nothing can alert you or act when a team's usage grows. Use the view to find the largest consumers, then change copies, limits or sleep settings yourself. See [Scaling](/docs/operate/scaling).
+</DocCallout>
+
+## Planned
+
+<DocCallout tone="warning" title="Planned: budgets with actions">
+    A budget will be a section of a group, inherited by the services below it. It will warn at 50, 75 and 100 percent of the amount and can then take an action: pause, or call a webhook. The usage screen will enforce it. A team's group can hold the team's budget, and a lower group or a service can tighten it.
+</DocCallout>
+
+<DocCallout tone="warning" title="Planned: cost per node">
+    Cost will become a property of every node in the graph, rolled up by group (a team, a product, an environment) and by owner. You will be able to ask what the Data team costs, or what a preview costs. Right-sizing advice and the levers that reduce cost, such as sleeping when idle and spot capacity, are planned alongside it.
+</DocCallout>
+
+For Northwind, the aim is a budget per team with alerts, and a view that shows what the Storefront team's services cost in each environment.
+
+## Next
+
+- [Scaling](/docs/operate/scaling)
+- [Ownership and tiers](/docs/organization/ownership-and-tiers)
+- [Monitoring and alerts](/docs/operate/monitoring-and-alerts)

@@ -55,6 +55,23 @@ export type {
     ServiceTopologyIssue,
 } from './process.schema'
 
+export {
+    POD_PRIMARY_CONTAINER_NAME,
+    SERVICE_CONFIG_FILE_MAX_BYTES,
+    serviceSidecarNameSchema,
+    serviceSidecarSchema,
+    serviceSidecarsSchema,
+    serviceConfigFileSchema,
+    serviceConfigFilesSchema,
+    servicePodIssues,
+} from './pod.schema'
+
+export type {
+    ServicePodIssue,
+    ServiceSidecar,
+    ServiceConfigFile,
+} from './pod.schema'
+
 // Provider-backed network config (shared with project/network.schema.ts)
 export {
     serviceNetworkConfigSchema,

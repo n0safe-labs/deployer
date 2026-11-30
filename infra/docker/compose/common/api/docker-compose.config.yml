@@ -28,6 +28,8 @@ services:
       # setup started the agent from: on a mismatch the API replaces the running
       # agent with this one.
       NODE_AGENT_IMAGE: ${NODE_AGENT_IMAGE:-deployer-svc-node-agent:dev}
+      # MANAGED mode: compose owns the agent here (swarm is the default everywhere else).
+      NODE_AGENT_SWARM_MODE: ${NODE_AGENT_SWARM_MODE:-false}
       # The agent's socket, on the run volume mounted below: the node door and the services' relay link both dial it.
       NODE_AGENT_SOCKET: ${NODE_AGENT_SOCKET:-/run/deployer-node/agent.sock}
       # The ADMIN door (credential, join, token, configure). Its own volume: the API performs operator actions and mounts

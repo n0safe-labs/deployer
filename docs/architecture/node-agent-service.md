@@ -80,7 +80,9 @@ The new agent also has an **image and a compose producer**: `infra/docker/builde
 (`interfaceUp`, `meshAddress`) through the shared `NodeDoorClient` (`NODE_AGENT_SOCKET`, the same socket the services'
 relay link uses). The old agent, its image and its package are deleted; there is no second implementation to switch to.
 
-**The agent can also be a swarm service, opt-in.** `NODE_AGENT_SWARM_MODE=true` registers
+**The agent is a swarm service by default; a compose (managed) stack opts out.** `NODE_AGENT_SWARM_MODE` defaults to `true`
+and a compose stack sets `NODE_AGENT_SWARM_MODE=false` explicitly (every compose file in `infra/docker/compose` does), which makes
+its launcher create the agent as a plain host container instead. With it on, it registers
 `node-agent-swarm` (package `@deployer/platform-supervisors`, one GLOBAL task per node, scope `node-local`):
 the same image, host network, `NET_ADMIN`, the same data/run volumes and `docker.sock`, and the env from
 `nodeAgentContainerEnv` — so the two shapes cannot drift into two different agents. Taking over is ordered:
@@ -594,13 +596,13 @@ built from the same constants and carry the same posture:
 
 | Control | Value | Why |
 |---|---|---|
-| User | `1001:1001` (`NODE_AGENT_USER`) | Nothing it does needs root. Its data, run and admin volumes are seeded owned by 1001 by the image, so a fresh node writes as non-root. |
-| Docker socket access | supplementary group = the socket inode's gid | A non-root process opens a `root:docker 0660` socket through the group. Read from the inode at spec-build time (`dockerSocketGroupId`), not guessed: a hardcoded 999 is right on Debian and wrong elsewhere, silently. |
-| Capabilities | `CapDrop: ['ALL']`, then `CapAdd: ['NET_ADMIN','NET_BIND_SERVICE']` | `NET_ADMIN` only because WireGuard is `wg`/`ip` in the host namespace, and only when the overlay is on (`MESH_AGENT_DATAPLANE=wireguard`). `NET_BIND_SERVICE` so the mesh DNS stub can bind `:53` as non-root. |
+| User | `0` (`NODE_AGENT_USER`) | Not a preference: Docker's `CapAdd` only fills the BOUNDING set, and a process started with a non-zero uid gets empty permitted/effective sets, so `NET_ADMIN` is decoration and the WireGuard interface is never created (`EPERM`). The two alternatives were measured and rejected: file capabilities on `iproute2`'s `ip` are dropped by the binary at startup (the same caps on `busybox ip` work), and ambient capabilities need a root entrypoint that raises them and drops uid — a wrapper script, plus a container Docker reports as `User=0` anyway. The uid is not the boundary: `NET_ADMIN` governs the whole host network namespace and the mounted socket is host-root-equivalent. Ownership did not move: the door sockets are still handed to `1001`. |
+| Docker socket access | supplementary group = the socket inode's gid | Kept from the non-root shape and harmless: the process is root, so it opens a `root:docker 0660` socket as the inode's owner. The group is read from the inode at spec-build time (`dockerSocketGroupId`), so a deployment that overrides `user` still works. |
+| Capabilities | `CapDrop: ['ALL']`, then `CapAdd: ['NET_ADMIN','NET_BIND_SERVICE','DAC_OVERRIDE','CHOWN','FOWNER']` | `NET_ADMIN` only because WireGuard is `wg`/`ip` in the host namespace, and only when the overlay is on (`MESH_AGENT_DATAPLANE=wireguard`). `NET_BIND_SERVICE` so the mesh DNS stub can bind `:53`. `DAC_OVERRIDE` because the volumes were written by a uid-1001 agent (every node that ran `nonroot-v1`, and a fresh image path): root without it cannot read a 0600 SQLite file it does not own. `CHOWN` + `FOWNER` because the door socket is created by this process and then chowned to `NODE_AGENT_SOCKET_UID` and chmodded. |
 | Rootfs | read-only, `/tmp` a tmpfs (`noexec,nosuid,nodev,size=64m`) | The running code cannot be rewritten by the running process. `HOME=/tmp`, so `~` resolves into the writable filesystem. |
 | Seccomp | `seccomp=default` + `no-new-privileges=true` (host container) | The daemon's default profile stays on, explicitly, and no setuid binary can lift the process. |
 | Limits | 512 MiB memory (swap pinned to the same), 1 CPU, 256 pids | A relay leak or a fork storm costs the node a container, not the node. |
-| Healthcheck | `wget -qO- http://127.0.0.1:3106/health` every 15 s, 3 retries | Liveness of the task, not of the mesh: a node whose peer or overlay is down must still be reported running. Readiness is the door's `node.status`, which a probe cannot gate on without a cycle. |
+| Healthcheck | `wget` on `/health` at the node's own address every 15 s, 3 retries (the peer door binds the LAN address, never loopback, so the probe walks the host's global IPv4s) | Liveness of the task, not of the mesh: a node whose peer or overlay is down must still be reported running. Readiness is the door's `node.status`, which a probe cannot gate on without a cycle. |
 
 Two deliberate asymmetries, stated rather than hidden:
 
@@ -611,6 +613,22 @@ Two deliberate asymmetries, stated rather than hidden:
   creates), so the capability governs the whole host network namespace, not a container one. A compromise can therefore
   change host routes and interfaces; the mitigation is the narrowed Docker surface below, not a namespace boundary that
   the design does not have.
+
+### Who owns the container
+
+Three shapes, one owner each:
+
+| Shape | Owner | How it is created |
+|---|---|---|
+| host container | setup or the API (`ensureNodeAgentContainer`) | `nodeAgentContainerSpec` |
+| swarm GLOBAL service | the supervisor (`NODE_AGENT_SWARM_MODE=true`) | `nodeAgentSwarmSpec` |
+| compose service | **the compose file** (the managed dev stack) | the `node-agent` service in `docker-compose.services.dev.yml` |
+
+The compose shape is recognised by the container's own `com.docker.compose.project` label: `ensureNodeAgentContainer`
+adopts such a container (starts it if stopped) and never replaces it, because the compose file is the source of its image
+and env and `docker compose up` applies a change. A replacement there would delete a container compose still tracks, and
+the next `up` would fail on the name. `currentNodeAgentImage` reports `null` for it, so the rollout leaves image upgrades
+to compose as well. Supervision is unchanged: the owner still reads the door, labels the roster and restarts a hung agent.
 
 **Upgrading an existing node.** The image creates `/var/lib/deployer/node-agent`, `/run/deployer-node` and
 `/run/deployer-node-admin` owned by 1001, and Docker seeds a FRESH named volume from that path — ownership included. The

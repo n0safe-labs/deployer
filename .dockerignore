@@ -15,6 +15,11 @@ dist
 **/build
 **/.next
 **/out
+# …but a route directory may be named `build` (the dashboard has
+# `services/[serviceId]/build`). Source under src/ is never build output: without these
+# exceptions the image shipped without that page and the tab answered 404.
+!apps/**/src/**/build
+!apps/**/src/**/build/**
 
 # Turborepo cache (can be GBs of .tar.zst files — must never reach Docker)
 .turbo

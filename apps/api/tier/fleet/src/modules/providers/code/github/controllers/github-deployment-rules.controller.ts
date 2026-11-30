@@ -9,7 +9,7 @@ import { Controller } from '@nestjs/common'
 import { Implement } from '@orpc/nest'
 
 import { providersContract } from '@deployer/fleet-contracts'
-import { accessDeferred, procedure } from '@deployer/nest-effect'
+import { accessDelegated, procedure } from '@deployer/nest-effect'
 import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares'
 
 import { FleetInvalid, FleetNotFound } from '@/core/fleet.errors'
@@ -65,7 +65,7 @@ export class GithubDeploymentRulesController {
     listDeploymentRules() {
         return procedure(providersContract.code.github.listDeploymentRules)
             .use(requireAuth())
-            .use(accessDeferred(PROJECT_SCOPE_REASON))
+            .use(accessDelegated(PROJECT_SCOPE_REASON))
             .effect(function* ({ input }) {
                 const rules = yield* GithubDeploymentRules
                 const rows = yield* rules.findByProjectId(
@@ -82,7 +82,7 @@ export class GithubDeploymentRulesController {
     createDeploymentRule() {
         return procedure(providersContract.code.github.createDeploymentRule)
             .use(requireAuth())
-            .use(accessDeferred(PROJECT_SCOPE_REASON))
+            .use(accessDelegated(PROJECT_SCOPE_REASON))
             .effect(function* ({ input }) {
                 const rules = yield* GithubDeploymentRules
                 const { projectId } = input.params
@@ -109,7 +109,7 @@ export class GithubDeploymentRulesController {
     updateDeploymentRule() {
         return procedure(providersContract.code.github.updateDeploymentRule)
             .use(requireAuth())
-            .use(accessDeferred(PROJECT_SCOPE_REASON))
+            .use(accessDelegated(PROJECT_SCOPE_REASON))
             .effect(function* ({ input }) {
                 const body = input.body
                 if (!body) {
@@ -118,7 +118,11 @@ export class GithubDeploymentRulesController {
                     })
                 }
                 const rules = yield* GithubDeploymentRules
-                const row = yield* rules.update(input.params.ruleId, body)
+                const row = yield* rules.update(
+                    input.params.projectId,
+                    input.params.ruleId,
+                    body
+                )
                 if (!row) {
                     return yield* new FleetNotFound({
                         reason: `No GitHub deployment rule '${input.params.ruleId}' in this project.`,
@@ -132,10 +136,13 @@ export class GithubDeploymentRulesController {
     deleteDeploymentRule() {
         return procedure(providersContract.code.github.deleteDeploymentRule)
             .use(requireAuth())
-            .use(accessDeferred(PROJECT_SCOPE_REASON))
+            .use(accessDelegated(PROJECT_SCOPE_REASON))
             .effect(function* ({ input }) {
                 const rules = yield* GithubDeploymentRules
-                const success = yield* rules.delete(input.params.ruleId)
+                const success = yield* rules.delete(
+                    input.params.projectId,
+                    input.params.ruleId
+                )
                 if (!success) {
                     return yield* new FleetNotFound({
                         reason: `No GitHub deployment rule '${input.params.ruleId}' in this project.`,

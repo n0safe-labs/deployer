@@ -248,7 +248,8 @@ export type GitHubServiceShape = {
         organizationLogin: string,
         installationId: number,
         owner: string,
-        repo: string
+        repo: string,
+        ref?: string
     ) => Ported<string[]>
     /** Every file path via the git trees API; falls back to the root listing when the tree API fails. */
     readonly listRepositoryFiles: (
@@ -264,7 +265,8 @@ export type GitHubServiceShape = {
         installationId: number,
         owner: string,
         repo: string,
-        path: string
+        path: string,
+        ref?: string
     ) => Ported<string | null>
 
     // ── writes ───────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -733,7 +735,8 @@ export class GitHubService extends Context.Service<
             organizationLogin: string,
             installationId: number,
             owner: string,
-            repo: string
+            repo: string,
+            ref?: string
         ): ReturnType<GitHubServiceShape['listRepositoryRoot']> {
             return Effect.gen({ self: this }, function* () {
                 const octokit = yield* this.getInstallationOctokit(
@@ -749,6 +752,9 @@ export class GitHubService extends Context.Service<
                                 owner,
                                 repo,
                                 path: '',
+                                ...(ref === undefined || ref === ''
+                                    ? {}
+                                    : { ref }),
                             }
                         )
                 )
@@ -813,7 +819,8 @@ export class GitHubService extends Context.Service<
             installationId: number,
             owner: string,
             repo: string,
-            path: string
+            path: string,
+            ref?: string
         ): ReturnType<GitHubServiceShape['getRepositoryFileContent']> {
             return Effect.gen({ self: this }, function* () {
                 const octokit = yield* this.getInstallationOctokit(
@@ -823,7 +830,14 @@ export class GitHubService extends Context.Service<
                 return yield* this.github('file content', async () => {
                     const { data } = await octokit.request(
                         'GET /repos/{owner}/{repo}/contents/{path}',
-                        { owner, repo, path }
+                        {
+                            owner,
+                            repo,
+                            path,
+                            ...(ref === undefined || ref === ''
+                                ? {}
+                                : { ref }),
+                        }
                     )
                     if (Array.isArray(data)) return null
                     const parsed = githubFileContentSchema.safeParse(data)

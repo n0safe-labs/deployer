@@ -1,0 +1,127 @@
+import { API_SERVICES, apiServiceUrl, type ApiServiceName } from '@deployer/env'
+import { nodeAgentLink, serviceLink } from '@deployer/mesh-client'
+import {
+    ServiceClientRegistry as PackageRegistry,
+    type ServiceClient,
+    type ServiceClientOptions,
+} from '@deployer/service-client'
+
+import { serviceAuthHeaders } from './service-auth-context'
+
+import type { RouterContract } from '@orpc/contract'
+
+/**
+ * The link to the agent of this node, when it has one. Lazy: the socket is only opened by the first call.
+ *
+ * A node with no agent (a dev run, or a node that was not given one yet) reaches its services directly, which is how a node
+ * works alone before it is part of anything; with one, every call to a service goes through the agent, which picks the
+ * replica, answers redirects and carries the answer back. `NODE_AGENT_SOCKET` is where the deployment mounted the socket,
+ * not a node setting.
+ */
+const nodeAgent = nodeAgentLink()
+
+/**
+ * How the BFF reaches a service.
+ *
+ * ── WHY THIS IS THE APPLICATION'S AND NOT THE PACKAGE'S ─────────────────────
+ * The package knows HOW to call a service (bind a contract, attach headers, cache
+ * one client per service). It cannot know WHICH services exist or WHERE they answer
+ * — that is this deployment's business, and it lives in `API_SERVICES`, the same
+ * catalog the services are STARTED from. Keeping the two together is what makes it
+ * impossible for a service to be listening on one address and called on another.
+ */
+export const bffServiceClientOptions: ServiceClientOptions = {
+    resolveOrigin: (service) => apiServiceUrl(service as ApiServiceName),
+    // Per request, not at construction: the identity belongs to the CALLER, and the client instances are cached across
+    // requests. The service name is the claim AUDIENCE (`ARCH-054`), so one cached client still mints per peer.
+    headers: (service) => serviceAuthHeaders(service),
+    // Through the agent when there is one: the caller's claim rides on each call, so the service authenticates the
+    // caller exactly as it did when the BFF called it directly.
+    link:
+        nodeAgent === undefined
+            ? undefined
+            : (service, contract) =>
+                  serviceLink({
+                      agent: nodeAgent,
+                      service,
+                      contract,
+                      headers: () => serviceAuthHeaders(service),
+                  }),
+}
+
+/**
+ * The BFF's binding of its own service catalog to the shared client registry.
+ *
+ * ── WHY AN ADAPTER AND NOT THE PACKAGE CLASS DIRECTLY ───────────────────────
+ * Two reasons, both about the vocabulary of THIS codebase:
+ *
+ *   1. `API_SERVICES` is the authoritative list of services, and it is typed
+ *      (`ApiServiceName`). Narrowing the package's `string` to that union here means
+ *      a typo'd service name is a compile error in the BFF rather than a runtime
+ *      404 from an origin nobody serves.
+ *   2. `describe()` reports the catalog's OWN descriptions, which the package has no
+ *      way to know.
+ *
+ * Injection is unchanged: a client injects the package's registry token and receives
+ * this, because it extends it.
+ *
+ * ── WHY THIS CLASS STAYS A PLAIN PROVIDER ───────────────────────────────────
+ * It is built WITH options (`bffServiceClientOptions`), so it cannot be a
+ * `Context.Service`'s `.live` (which takes no constructor argument). Effect code
+ * reaches the same instance through the `ServiceClients` tag, which
+ * `ServiceClientModule` provides with a factory over this class — the transport is
+ * one object, with two faces.
+ */
+export class ServiceClientRegistry extends PackageRegistry {
+    constructor() {
+        super(bffServiceClientOptions)
+    }
+
+    /**
+     * The client for `name`, typed by `contract`.
+     *
+     * Kept as the PRIMARY API for callers that reach a service with a contract they
+     * already hold — a composer that needs one procedure and no dedicated client
+     * class. A module that reaches the same service from many places should declare a
+     * `BaseClient` subclass instead, so the service/contract pairing is written once.
+     */
+    for<TContract extends RouterContract>(
+        name: ApiServiceName,
+        contract: TContract
+    ): ServiceClient<TContract> {
+        return this.bind(name, contract)
+    }
+
+    /**
+     * The same client with every procedure returning a lazy `Effect`.
+     *
+     * A BFF procedure runs inside `.effect()`, so `yield*`-ing the call keeps interruption and the typed
+     * error channel instead of collapsing both to a `Promise`.
+     */
+    effectFor<TContract extends RouterContract>(
+        name: ApiServiceName,
+        contract: TContract
+    ) {
+        return this.bindEffect(name, contract)
+    }
+
+    /**
+     * Every service the catalog declares, with where it is expected to answer.
+     *
+     * The shape is the BASE class's (`{ service, origin }`) because an override must
+     * remain assignable to what it overrides. The catalog's own descriptions are
+     * exposed separately by `describeCatalog()`, so a caller that wants the human
+     * wording asks for it rather than the base method being widened for everyone.
+     */
+    describeCatalog(): {
+        name: ApiServiceName
+        url: string
+        description: string
+    }[] {
+        return (Object.keys(API_SERVICES) as ApiServiceName[]).map((name) => ({
+            name,
+            url: apiServiceUrl(name),
+            description: API_SERVICES[name].description,
+        }))
+    }
+}

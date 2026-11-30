@@ -1,0 +1,547 @@
+'use client'
+
+import {
+    keepPreviousData,
+    useMutation,
+    useQuery,
+    useQueryClient,
+} from '@tanstack/react-query'
+import { useCallback, useState } from 'react'
+
+import { authClient, SESSION_QUERY_KEY } from '@/lib/auth'
+import { orpc, orpcClient } from '@/lib/orpc'
+import { queryKeys } from '@/lib/query-keys'
+import { useMutationToast } from '@/lib/use-mutation-toast'
+
+import { exportFileName } from './format'
+
+/**
+ * Everything the settings section reads and writes.
+ *
+ * Two kinds of source, on purpose:
+ *  - the BFF (`orpc.settings…`): the profile, the step-up state, the node and the secrets, which
+ *    services own and the BFF composes;
+ *  - the auth client (Better Auth): passkeys, the password, two-factor and this person's
+ *    sessions. They need a WebAuthn ceremony or the session token in the browser, and no
+ *    service contract exposes them.
+ */
+
+// ─── Keys ───────────────────────────────────────────────────────────────────
+
+const authKeys = {
+    sessions: queryKeys.list('settings-auth', { kind: 'sessions' }),
+    passkeys: queryKeys.list('settings-auth', { kind: 'passkeys' }),
+} as const
+
+/** What a Better Auth client call answers: a value or an error, never a throw. */
+type AuthResult = {
+    data?: unknown
+    error?: { message?: string | undefined } | null | undefined
+}
+
+/** Turn a Better Auth `{ error }` answer into a thrown error the toast can report. */
+function unwrap(result: AuthResult | undefined, fallback: string): unknown {
+    if (result?.error) throw new Error(result.error.message ?? fallback)
+    return result?.data
+}
+
+// ─── Account (BFF) ──────────────────────────────────────────────────────────
+
+/** The profile and the step-up state in one call. */
+export function useAccount() {
+    return useQuery({
+        ...orpc.settings.accountGet.queryOptions(),
+        placeholderData: keepPreviousData,
+    })
+}
+
+/** The step-up state alone, for a screen that is not the account page. */
+export function useStepUp() {
+    return useQuery({
+        ...orpc.settings.stepUpGet.queryOptions(),
+        placeholderData: keepPreviousData,
+    })
+}
+
+/** Download everything the platform holds about this person as a JSON file. */
+export function useExportAccount() {
+    return useMutationToast({
+        label: 'Download your data',
+        success: 'Data downloaded',
+        mutationFn: async () => {
+            const document = await orpcClient.settings.accountExport()
+            const blob = new Blob([JSON.stringify(document, null, 2)], {
+                type: 'application/json',
+            })
+            const url = URL.createObjectURL(blob)
+            const link = window.document.createElement('a')
+            link.href = url
+            link.download = exportFileName(new Date())
+            link.click()
+            URL.revokeObjectURL(url)
+        },
+    })
+}
+
+/** Delete this account. Identity needs a passkey proof from the last five minutes. */
+export function useDeleteAccount() {
+    return useMutationToast({
+        ...orpc.settings.accountDelete.mutationOptions(),
+        label: 'Delete account',
+        success: 'Account deleted',
+        onSuccess: () => {
+            // The session is gone with the account: leave the app instead of failing every read.
+            window.location.assign('/signin')
+        },
+    })
+}
+
+/** Rename the account (Better Auth owns the user row). */
+export function useUpdateProfile() {
+    return useMutationToast({
+        label: 'Save name',
+        success: 'Name saved',
+        mutationFn: async (name: string) => {
+            unwrap(await authClient.updateUser({ name }), 'The name could not be saved')
+        },
+        invalidate: [orpc.settings.accountGet.key(), SESSION_QUERY_KEY],
+    })
+}
+
+/** Ask for an email change: nothing changes until the link sent to the new address is followed. */
+export function useChangeEmail() {
+    return useMutationToast({
+        label: 'Request email change',
+        success: 'Confirmation sent',
+        mutationFn: async (newEmail: string) => {
+            unwrap(
+                await authClient.changeEmail({
+                    newEmail,
+                    callbackURL: `${window.location.origin}/settings/account`,
+                }),
+                'The change could not be requested'
+            )
+        },
+    })
+}
+
+export type ChangePasswordInput = {
+    currentPassword: string
+    newPassword: string
+    revokeOtherSessions: boolean
+}
+
+export function useChangePassword() {
+    return useMutationToast({
+        label: 'Change password',
+        success: 'Password changed',
+        mutationFn: async (input: ChangePasswordInput) => {
+            unwrap(
+                await authClient.changePassword(input),
+                'The password could not be changed'
+            )
+        },
+        invalidate: [authKeys.sessions],
+    })
+}
+
+// ─── Passkeys and step-up (Better Auth) ─────────────────────────────────────
+
+export type PasskeyRow = {
+    id: string
+    name?: string | null
+    createdAt: Date | string
+    deviceType?: string
+    backedUp?: boolean
+}
+
+/** Accept a bare array or one wrapped under `key`: the plugin has answered both. */
+function pickArray<T>(payload: unknown, key: string): T[] {
+    if (Array.isArray(payload)) return payload as T[]
+    if (payload && typeof payload === 'object') {
+        const inner = (payload as Record<string, unknown>)[key]
+        if (Array.isArray(inner)) return inner as T[]
+    }
+    return []
+}
+
+/**
+ * The passkeys on this account.
+ *
+ * The passkey plugin has no client method for this, so it is the documented route through
+ * `$fetch`. A failure throws: a list that could not be read is not an empty list.
+ */
+export function usePasskeys() {
+    return useQuery({
+        queryKey: authKeys.passkeys,
+        queryFn: async (): Promise<PasskeyRow[]> => {
+            const result = await authClient.$fetch<unknown>(
+                '/passkey/list-user-passkeys',
+                { method: 'GET' }
+            )
+            return pickArray<PasskeyRow>(
+                unwrap(result as AuthResult, 'Passkeys could not be read'),
+                'passkeys'
+            )
+        },
+        placeholderData: keepPreviousData,
+    })
+}
+
+export function useAddPasskey() {
+    return useMutationToast({
+        label: 'Add passkey',
+        success: 'Passkey added',
+        mutationFn: async (name: string) => {
+            const result = (await authClient.passkey.addPasskey(
+                name === '' ? undefined : { name }
+            )) as AuthResult | undefined
+            unwrap(result, 'The passkey was not registered')
+        },
+        invalidate: [authKeys.passkeys],
+    })
+}
+
+export function useDeletePasskey() {
+    return useMutationToast({
+        label: 'Remove passkey',
+        success: 'Passkey removed',
+        mutationFn: async (id: string) => {
+            const result = (await authClient.passkey.deletePasskey({
+                id,
+            })) as AuthResult | undefined
+            unwrap(result, 'The passkey was not removed')
+        },
+        invalidate: [authKeys.passkeys],
+    })
+}
+
+/**
+ * Prove it is you with a passkey, in place.
+ *
+ * Critical actions (deleting the account, rotating a secret) ask for a proof from the last five
+ * minutes. The server answers whether the window is open; this only opens it, then every settings
+ * read refetches so the page shows what the server now says.
+ */
+export function useVerifyWithPasskey() {
+    return useMutationToast({
+        label: 'Verify with a passkey',
+        success: 'Verified. Critical actions are unlocked for five minutes',
+        mutationFn: async () => {
+            const result = (await authClient.signIn.passkey()) as
+                | AuthResult
+                | undefined
+            unwrap(result, 'The passkey check did not complete')
+        },
+        invalidate: [orpc.settings.key()],
+    })
+}
+
+// ─── Sessions (Better Auth) ─────────────────────────────────────────────────
+
+export type SessionRow = {
+    id: string
+    token: string
+    ipAddress?: string | null
+    userAgent?: string | null
+    createdAt: Date | string
+    expiresAt: Date | string
+}
+
+/** Every device that holds a session for this account, not just this browser. */
+export function useSessions() {
+    return useQuery({
+        queryKey: authKeys.sessions,
+        queryFn: async (): Promise<SessionRow[]> => {
+            const result = (await authClient.listSessions()) as AuthResult
+            const data = unwrap(result, 'Sessions could not be read')
+            return Array.isArray(data) ? (data as SessionRow[]) : []
+        },
+        placeholderData: keepPreviousData,
+    })
+}
+
+export function useRevokeSession() {
+    return useMutationToast({
+        label: 'Sign out device',
+        success: 'Device signed out',
+        mutationFn: async (token: string) => {
+            unwrap(
+                (await authClient.revokeSession({ token })) as AuthResult,
+                'The device was not signed out'
+            )
+        },
+        invalidate: [authKeys.sessions],
+    })
+}
+
+export function useRevokeOtherSessions() {
+    return useMutationToast({
+        label: 'Sign out other devices',
+        success: 'Other devices signed out',
+        mutationFn: async () => {
+            unwrap(
+                (await authClient.revokeOtherSessions()) as AuthResult,
+                'The other devices were not signed out'
+            )
+        },
+        invalidate: [authKeys.sessions],
+    })
+}
+
+// ─── Two-factor (Better Auth) ───────────────────────────────────────────────
+
+export type TwoFactor = {
+    /** The `otpauth://` address an authenticator app reads, present between start and confirm. */
+    totpUri: string | null
+    /** Codes shown once, right after turning it on or asking for new ones. */
+    backupCodes: string[]
+    busy: boolean
+    error: string | null
+    /** Start enrolment. Better Auth needs the password for a credential account. */
+    start: (password: string) => Promise<boolean>
+    /** Confirm the first code from the app: only then is it on. */
+    confirm: (code: string) => Promise<boolean>
+    turnOff: () => Promise<boolean>
+    newBackupCodes: () => Promise<boolean>
+    clear: () => void
+}
+
+/**
+ * Two-factor enrolment and the actions that change it.
+ *
+ * A two-step flow on purpose: Better Auth turns the factor on only when the first code
+ * verifies, so a mis-scanned secret cannot lock the account out. Each action answers `true` when
+ * the server accepted it, so a form keeps what was typed when it did not.
+ */
+export function useTwoFactor(): TwoFactor {
+    const queryClient = useQueryClient()
+    const [totpUri, setTotpUri] = useState<string | null>(null)
+    const [backupCodes, setBackupCodes] = useState<string[]>([])
+    const [busy, setBusy] = useState(false)
+    const [error, setError] = useState<string | null>(null)
+
+    const run = useCallback(
+        async (
+            action: () => Promise<unknown>,
+            onData: (data: unknown) => void
+        ): Promise<boolean> => {
+            setBusy(true)
+            setError(null)
+            try {
+                const result = (await action()) as AuthResult | undefined
+                onData(unwrap(result, 'The request failed'))
+                return true
+            } catch (caught) {
+                setError(
+                    caught instanceof Error ? caught.message : 'The request failed'
+                )
+                return false
+            } finally {
+                setBusy(false)
+            }
+        },
+        []
+    )
+
+    const refreshSession = useCallback(() => {
+        void queryClient.invalidateQueries({ queryKey: SESSION_QUERY_KEY })
+    }, [queryClient])
+
+    return {
+        totpUri,
+        backupCodes,
+        busy,
+        error,
+        start: (password) =>
+            run(
+                () => authClient.twoFactor.enable({ password }),
+                (data) => {
+                    const payload = data as {
+                        totpURI?: string
+                        backupCodes?: string[]
+                    } | null
+                    if (payload?.totpURI) setTotpUri(payload.totpURI)
+                    if (payload?.backupCodes?.length)
+                        setBackupCodes(payload.backupCodes)
+                }
+            ),
+        confirm: (code) =>
+            run(
+                () => authClient.twoFactor.verifyTotp({ code }),
+                () => {
+                    setTotpUri(null)
+                    refreshSession()
+                }
+            ),
+        turnOff: () =>
+            run(
+                () => authClient.twoFactor.disable({}),
+                () => {
+                    setBackupCodes([])
+                    refreshSession()
+                }
+            ),
+        newBackupCodes: () =>
+            run(
+                () => authClient.twoFactor.generateBackupCodes({}),
+                (data) => {
+                    const codes = (data as { backupCodes?: string[] } | null)
+                        ?.backupCodes
+                    setBackupCodes(codes ?? [])
+                }
+            ),
+        clear: () => {
+            setTotpUri(null)
+            setBackupCodes([])
+            setError(null)
+        },
+    }
+}
+
+// ─── Node (BFF) ─────────────────────────────────────────────────────────────
+
+const refreshNode = [orpc.settings.nodeGet.key()] as const
+
+/** The managed web app, the mesh agent, the app instances and the node configuration. */
+export function useNode() {
+    return useQuery({
+        ...orpc.settings.nodeGet.queryOptions(),
+        refetchInterval: 10_000,
+        placeholderData: keepPreviousData,
+    })
+}
+
+/** Turn the managed web app on or off: `mutate({})`. */
+export function useToggleManagedWeb() {
+    return useMutationToast({
+        ...orpc.settings.managedWebToggle.mutationOptions(),
+        label: 'Switch the managed web app',
+        success: (state) =>
+            state.enabled
+                ? 'Managed web app turned on'
+                : 'Managed web app turned off',
+        invalidate: refreshNode,
+    })
+}
+
+/** Restart the managed web container: `mutate({})`. */
+export function useRestartManagedWeb() {
+    return useMutationToast({
+        ...orpc.settings.managedWebRestart.mutationOptions(),
+        label: 'Restart the managed web app',
+        success: 'Managed web app restarting',
+        invalidate: refreshNode,
+    })
+}
+
+/** Set or clear the custom origin: `mutate({ origin })`, `origin: null` clears. */
+export function useSetManagedWebOrigin() {
+    return useMutationToast({
+        ...orpc.settings.managedWebOrigin.mutationOptions(),
+        label: 'Save custom origin',
+        success: (state) =>
+            state.customOrigin === null
+                ? 'Custom origin cleared'
+                : 'Custom origin saved',
+        invalidate: refreshNode,
+    })
+}
+
+/** Create the web app's own tunnel: `mutate({ hostname })`. */
+export function useEnableManagedWebTunnel() {
+    return useMutationToast({
+        ...orpc.settings.managedWebTunnelEnable.mutationOptions(),
+        label: 'Create tunnel',
+        success: 'Tunnel created',
+        invalidate: refreshNode,
+    })
+}
+
+/** Remove the web app's own tunnel: `mutate({})`. */
+export function useDisableManagedWebTunnel() {
+    return useMutationToast({
+        ...orpc.settings.managedWebTunnelDisable.mutationOptions(),
+        label: 'Remove tunnel',
+        success: 'Tunnel removed',
+        invalidate: refreshNode,
+    })
+}
+
+/** Revoke a registered web app instance: `mutate({ instanceId })`. */
+export function useRevokeAppInstance() {
+    return useMutationToast({
+        ...orpc.settings.appInstanceRevoke.mutationOptions(),
+        label: 'Revoke instance',
+        success: 'Instance revoked',
+        invalidate: refreshNode,
+    })
+}
+
+/** Write the configuration file. The running service keeps its values until it restarts. */
+export function useUpdateNodeConfig() {
+    return useMutationToast({
+        ...orpc.settings.nodeConfigUpdate.mutationOptions(),
+        label: 'Save configuration',
+        success: 'Configuration saved. Restart the service from the host to apply it',
+        invalidate: refreshNode,
+    })
+}
+
+/**
+ * Probe a database URL without saving it: `mutate({ databaseUrl })`.
+ *
+ * No toast of its own: "could not connect" is the answer of a test that ran, and the panel
+ * shows it next to the field. Only a failure of the test itself is reported.
+ */
+export function useTestDatabase() {
+    return useMutation({
+        ...orpc.settings.databaseTest.mutationOptions(),
+    })
+}
+
+// ─── Secrets (BFF) ──────────────────────────────────────────────────────────
+
+const refreshSecrets = [orpc.settings.secretsGet.key()] as const
+
+/** Which node holds which secret, by fingerprint. */
+export function useSecrets() {
+    return useQuery({
+        ...orpc.settings.secretsGet.queryOptions(),
+        refetchInterval: 15_000,
+        placeholderData: keepPreviousData,
+    })
+}
+
+/** How many stored values sit under each generation. Counts every encrypted column: ask only when needed. */
+export function useStoredSecrets(enabled: boolean) {
+    return useQuery({
+        ...orpc.settings.secretsStored.queryOptions(),
+        enabled,
+        staleTime: 0,
+    })
+}
+
+/** Make a new generation current: `mutate({})`. */
+export function useRotatePlatformSecret() {
+    return useMutationToast({
+        ...orpc.settings.secretsRotate.mutationOptions(),
+        label: 'Rotate platform secret',
+        success: (result) =>
+            `Generation ${String(result.generation)} is current. Nodes take it in on their next round`,
+        invalidate: refreshSecrets,
+    })
+}
+
+/** Stop accepting an earlier generation: `mutate({ generation })`. */
+export function useRetirePlatformSecret() {
+    return useMutationToast({
+        ...orpc.settings.secretsRetire.mutationOptions(),
+        label: 'Retire generation',
+        success: (result, variables) =>
+            result.unreachable.length === 0
+                ? `Generation ${String(variables.generation)} retired on ${String(result.reached.length)} nodes`
+                : `Generation ${String(variables.generation)} retired. Not reached: ${result.unreachable.join(', ')}`,
+        invalidate: refreshSecrets,
+    })
+}

@@ -1,0 +1,13 @@
+{
+  "title": "Deployer",
+  "pages": [
+    "index",
+    "getting-started",
+    "concepts",
+    "traffic",
+    "operate",
+    "organization",
+    "guides",
+    "reference"
+  ]
+}

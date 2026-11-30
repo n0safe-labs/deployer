@@ -5,6 +5,7 @@ import {
     invitationAcceptContract,
     invitationCreateContract,
     invitationListContract,
+    invitationPreviewContract,
     invitationRevokeContract,
 } from '@deployer/identity-contracts'
 import { accessPublic, accessRequired, procedure } from '@deployer/nest-effect'
@@ -57,6 +58,28 @@ export class InvitationController {
                 const invitations = yield* InvitationService
                 yield* invitations.revoke(input.params.id)
                 return { revoked: true as const }
+            })
+    }
+
+    @Implement(invitationPreviewContract)
+    preview() {
+        return procedure(invitationPreviewContract)
+            .use(publicAccess())
+            .use(
+                accessPublic(
+                    'invitation preview: the hashed, single-use, expiring token is the credential'
+                )
+            )
+            .effect(function* ({ input }) {
+                const invitations = yield* InvitationService
+                const row = yield* invitations.preview(input.query.token)
+                return {
+                    email: row.email,
+                    role: row.role,
+                    invitedBy: row.invitedBy,
+                    expiresAt: row.expiresAt,
+                    state: row.status,
+                }
             })
     }
 

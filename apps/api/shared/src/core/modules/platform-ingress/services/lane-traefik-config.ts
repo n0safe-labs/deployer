@@ -33,8 +33,14 @@ export const TRAEFIK_ACME_RESOLVER = 'letsencrypt'
 
 /** Traefik entrypoints, one per lane. Container ports — never published except `direct`. */
 export const LANE_ENTRYPOINTS = {
-    /** The local lane keeps :80 so everything that dials `deployer-traefik:80` on the overlay still lands on it. */
-    local: { name: 'local', port: 80 },
+    /**
+     * The local lane keeps :80 so everything that dials `deployer-traefik:80` on the overlay still lands on it.
+     *
+     * The entrypoint is named `web`, not `local`: the setup handover's files and the docker-label routers (both
+     * outside the lane contract) were written against Traefik's traditional `web` name, and two names cannot share
+     * :80. The LANE is still `local`; only the Traefik listener it resolves to is named for the convention.
+     */
+    local: { name: 'web', port: 80 },
     private: { name: 'private', port: 8001 },
     public: { name: 'public', port: 8002 },
     publicTls: { name: 'public-tls', port: 8443 },
@@ -48,12 +54,21 @@ export type LaneRoute = {
     labels: readonly string[]
     /** Explicit FQDNs served on the PUBLIC lane only (custom domains, public address). */
     publicHosts?: readonly string[]
+    /**
+     * Publish ONLY `publicHosts` on the public lane (no generated `<label>.<domain>`
+     * there). Used when an operator names an explicit platform host.
+     */
+    publicHostOnly?: boolean
     visibility: RouteVisibility
     /** Service (backend) name, shared by every lane's router. */
     service: string
     /** Appended to the host rule, e.g. "&& PathPrefix(`/manage/web-app`)". */
     ruleSuffix?: string
+    /** A suffix added on the PUBLIC lane only (a public surface may take a path). */
+    publicRuleSuffix?: string
     middlewares?: readonly string[]
+    /** Middlewares added on the PUBLIC lane only (the API's strip-prefix). */
+    publicMiddlewares?: readonly string[]
     priority?: number
 }
 
@@ -119,7 +134,11 @@ function laneHosts(
               ? domains.private
               : domains.public
     const generated =
-        domain === null ? [] : route.labels.map((label) => `${label}.${domain}`)
+        domain === null
+            ? []
+            : lane === 'public' && route.publicHostOnly === true
+              ? []
+              : route.labels.map((label) => `${label}.${domain}`)
     return lane === 'public'
         ? [...generated, ...(route.publicHosts ?? [])]
         : generated
@@ -138,11 +157,19 @@ export function buildLaneTraefikConfig(
         for (const lane of lanesForVisibility(route.visibility, input.lanes)) {
             const hosts = laneHosts(route, lane, input.domains)
             if (hosts.length === 0) continue
+            const publicOnly = lane === 'public'
+            const suffix = [
+                route.ruleSuffix,
+                publicOnly ? route.publicRuleSuffix : undefined,
+            ]
+                .filter((part): part is string => part !== undefined)
+                .join(' ')
+            const middlewares = [
+                ...(route.middlewares ?? []),
+                ...(publicOnly ? (route.publicMiddlewares ?? []) : []),
+            ]
             const router: TraefikRouter = {
-                rule:
-                    route.ruleSuffix === undefined
-                        ? hostRule(hosts)
-                        : `${hostRule(hosts)} ${route.ruleSuffix}`,
+                rule: suffix === '' ? hostRule(hosts) : `${hostRule(hosts)} ${suffix}`,
                 service: route.service,
                 entryPoints: [
                     lane === 'public' && tls
@@ -150,8 +177,7 @@ export function buildLaneTraefikConfig(
                         : LANE_ENTRYPOINTS[lane].name,
                 ],
             }
-            if (route.middlewares !== undefined && route.middlewares.length > 0)
-                router.middlewares = [...route.middlewares]
+            if (middlewares.length > 0) router.middlewares = middlewares
             if (route.priority !== undefined) router.priority = route.priority
             if (lane === 'public' && tls)
                 router.tls = { certResolver: input.tlsResolver }

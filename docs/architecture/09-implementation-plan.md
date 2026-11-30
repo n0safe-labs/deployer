@@ -203,3 +203,11 @@ in dev-supervised is rescheduled by the swarm with no config change.
       implementation pipeline as first-run ([11](./11-cli-as-a-client.md) §11.4).
 - [ ] All three dev profiles work ([10](./10-developer-journeys.md)).
 - [ ] `bun --bun run type-check`, `lint`, `test` green across the repo.
+
+## Extensibility program (later than this plan)
+
+The settings/diff/middleware/extension work is a separate program with its own order:
+[24](./24-extensibility-program.md). The four designs it sequences are
+[20](./20-service-settings-model.md), [21](./21-settings-diff-engine.md),
+[22](./22-network-middleware.md) and [23](./23-plugin-platform.md). Start at its S0
+(defects that make the slices untestable), then S1 (shared capability types).

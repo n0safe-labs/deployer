@@ -16,7 +16,7 @@ export const updateServiceDomainContract = serviceDomainOps
         b
             .params(
                 (p) =>
-                    p`/${p('serviceId', z.uuid())}/domains/${p('mappingId', z.uuid())}`
+                    p`/services/${p('serviceId', z.uuid())}/domains/${p('mappingId', z.uuid())}`
             )
             .body(z.object(updateServiceDomainSchema.shape))
     )

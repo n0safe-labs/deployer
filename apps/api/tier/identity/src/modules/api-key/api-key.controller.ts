@@ -6,10 +6,14 @@ import {
     apiKeyListContract,
     apiKeyRevokeContract,
 } from '@deployer/identity-contracts'
-import { procedure } from '@deployer/nest-effect'
+import { accessSelf, procedure } from '@deployer/nest-effect'
 import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares'
 
 import { ApiKeyService } from './api-key.service'
+
+/** Every row is scoped to the session's own account; there is no other account's key to reach. */
+const SELF_REASON =
+    'API keys belong to the caller: every read and write is scoped to the session account, and minting is capped by the caller role'
 
 /**
  * The caller's OWN API keys (`AUTH-021`).
@@ -23,6 +27,7 @@ export class ApiKeyController {
     create() {
         return procedure(apiKeyCreateContract)
             .use(requireAuth())
+            .use(accessSelf(SELF_REASON, ({ context }) => context.auth.user.id))
             .effect(function* ({ input }) {
                 const keys = yield* ApiKeyService
                 return yield* keys.create(input)
@@ -33,6 +38,7 @@ export class ApiKeyController {
     list() {
         return procedure(apiKeyListContract)
             .use(requireAuth())
+            .use(accessSelf(SELF_REASON, ({ context }) => context.auth.user.id))
             .effect(function* () {
                 const keys = yield* ApiKeyService
                 const data = yield* keys.list()
@@ -44,6 +50,7 @@ export class ApiKeyController {
     revoke() {
         return procedure(apiKeyRevokeContract)
             .use(requireAuth())
+            .use(accessSelf(SELF_REASON, ({ context }) => context.auth.user.id))
             .effect(function* ({ input }) {
                 const keys = yield* ApiKeyService
                 yield* keys.revoke(input.params.id)

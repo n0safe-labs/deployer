@@ -13,9 +13,9 @@ import {
 export const INGRESS_DNS_RECONCILER = Symbol('fleet:ingress-dns-reconciler')
 
 /**
- * The fiber is forked while the module is still being built, when the Effect context's ports are not
- * populated yet: the first run read `null` for the lanes port (`DNS reconcile skipped: null is not an
- * object`) and the next one was a full interval away. Waiting a moment lets the application finish starting.
+ * The fork is requested while the module is still being built; `EffectHost` holds it until Nest
+ * bootstrap, so the first run already sees the lanes port (it used to read `null`). The extra delay
+ * merely keeps the first reconcile off the startup path.
  */
 const STARTUP_DELAY_MS = 10_000
 

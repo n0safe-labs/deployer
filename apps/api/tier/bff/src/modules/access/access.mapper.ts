@@ -1,0 +1,516 @@
+import {
+    PERMISSIONS,
+    capabilitiesOfRole,
+    isPermission,
+    isSystemOnly,
+} from '@deployer/auth/authz'
+
+import type {
+    AccessApiKey,
+    AccessAuditEntry,
+    AccessInvitation,
+    AccessPermissionGroup,
+    AccessRoleBase,
+    AccessRoleOption,
+    AccessSession,
+    AccessUserRow,
+    AccessViewer,
+} from '@deployer/bff-contracts'
+import type { UserListInput } from '@deployer/identity-contracts/modules/user/list'
+
+/**
+ * The pure half of the Access module: shaping what the identity service answers into what the
+ * screens render. No Effect, no Nest, so every rule here has a spec that needs no runtime.
+ */
+
+/** A date as it arrives from the client: a `Date`, or the ISO string it crossed the wire as. */
+export type DateLike = Date | string
+
+export function toIso(value: DateLike): string {
+    return new Date(value).toISOString()
+}
+
+export function toIsoOrNull(value: DateLike | null | undefined): string | null {
+    return value === null || value === undefined ? null : toIso(value)
+}
+
+// ── Roles ────────────────────────────────────────────────────────────────────
+
+/** What the role catalogue says about one role (the fields this module reads). */
+export interface CatalogueRole {
+    id: string
+    name: string
+    label: string
+    description: string | null
+    scope: string
+    rank: number
+    isSystem: boolean
+    permissions: readonly string[]
+}
+
+/** Platform roles, strongest first: the order of the matrix and the pickers. */
+export function platformRoles(
+    roles: readonly CatalogueRole[]
+): CatalogueRole[] {
+    return roles
+        .filter((role) => role.scope === 'platform')
+        .sort((a, b) => b.rank - a.rank)
+}
+
+export function toRoleBase(role: CatalogueRole): AccessRoleBase {
+    return {
+        id: role.id,
+        name: role.name,
+        label: role.label,
+        description: role.description,
+        rank: role.rank,
+        isSystem: role.isSystem,
+        permissions: [...role.permissions],
+    }
+}
+
+/**
+ * A role the caller may assign: platform-scoped and strictly below the caller's own rank.
+ *
+ * Rank is read from the catalogue, not compared by name. The server refuses a grant at or above
+ * the actor's rank, so offering one would be a control that cannot work. An unreadable viewer
+ * rank grants nothing: fail closed.
+ */
+export function isGrantable(
+    role: Pick<CatalogueRole, 'scope' | 'rank'>,
+    viewerRank: number | null
+): boolean {
+    return (
+        viewerRank !== null && role.scope === 'platform' && role.rank < viewerRank
+    )
+}
+
+export function toRoleOption(role: CatalogueRole): AccessRoleOption {
+    return { name: role.name, label: role.label, rank: role.rank }
+}
+
+/** Label when the catalogue knows the slug, the slug itself otherwise. */
+export function roleLabelOf(
+    roles: readonly CatalogueRole[],
+    slug: string | null | undefined
+): string | null {
+    if (slug === null || slug === undefined || slug === '') return null
+    return roles.find((role) => role.name === slug)?.label ?? slug
+}
+
+/**
+ * Who is looking and what they hold.
+ *
+ * The permission set is the catalogue row the caller's role names (so a custom role resolves),
+ * and the built-in declaration when the catalogue could not be read (`roles` is `null`).
+ * Strings the catalog does not define are dropped.
+ */
+export function viewerOf(
+    userId: string,
+    role: string | null,
+    roles: readonly CatalogueRole[] | null
+): AccessViewer {
+    const row =
+        role === null || roles === null
+            ? undefined
+            : roles.find((entry) => entry.name === role)
+    const fromCatalogue = row?.permissions.filter(isPermission)
+    const capabilities =
+        fromCatalogue ?? (role === null ? [] : [...capabilitiesOfRole(role)])
+    return {
+        userId,
+        role,
+        rank: row?.rank ?? null,
+        capabilities: [...capabilities],
+    }
+}
+
+// ── The permission catalogue ─────────────────────────────────────────────────
+
+/** A few resource slugs read badly when title-cased. */
+const RESOURCE_LABELS: Readonly<Record<string, string>> = {
+    'dns.provider': 'DNS providers',
+    'dns.record': 'DNS records',
+    'env.var': 'Environment variables',
+    'platform.secret': 'Platform secrets',
+}
+
+function humanize(token: string): string {
+    const spaced = token.replace(/[._:-]/g, ' ')
+    return spaced.charAt(0).toUpperCase() + spaced.slice(1)
+}
+
+function resourceLabel(resource: string): string {
+    return RESOURCE_LABELS[resource] ?? humanize(resource)
+}
+
+/**
+ * Every permission the platform declares, grouped by resource in declaration order.
+ *
+ * `held` is the caller's own set: the server refuses a permission its actor does not hold, and a
+ * system-only permission can never go on a custom role, so neither is offered as grantable.
+ */
+export function buildCatalog(
+    held: ReadonlySet<string>
+): AccessPermissionGroup[] {
+    const groups = new Map<string, AccessPermissionGroup>()
+    for (const key of Object.keys(PERMISSIONS).filter(isPermission)) {
+        const definition = PERMISSIONS[key]
+        const separator = key.indexOf(':')
+        const resource = separator < 0 ? key : key.slice(0, separator)
+        const action = separator < 0 ? '' : key.slice(separator + 1)
+        const group = groups.get(resource) ?? {
+            resource,
+            label: resourceLabel(resource),
+            permissions: [],
+        }
+        group.permissions.push({
+            key,
+            resource,
+            action,
+            label: `${resourceLabel(resource)}: ${humanize(action).toLowerCase()}`,
+            description: definition.description,
+            risk: definition.risk,
+            grantable: !isSystemOnly(key) && held.has(key),
+        })
+        groups.set(resource, group)
+    }
+    return [...groups.values()]
+}
+
+// ── People ───────────────────────────────────────────────────────────────────
+
+/** An account as the identity service lists it (the fields this module reads). */
+export interface DirectoryUser {
+    id: string
+    name: string
+    email: string
+    emailVerified: boolean
+    role?: string | undefined
+    banned?: boolean | undefined
+    createdAt: DateLike
+}
+
+export function toUserRow(
+    user: DirectoryUser,
+    roles: readonly CatalogueRole[],
+    viewerId: string
+): AccessUserRow {
+    return {
+        id: user.id,
+        name: user.name,
+        email: user.email,
+        emailVerified: user.emailVerified,
+        role: user.role ?? null,
+        roleLabel: roleLabelOf(roles, user.role),
+        suspended: user.banned === true,
+        createdAt: toIso(user.createdAt),
+        isYou: user.id === viewerId,
+    }
+}
+
+/**
+ * The identity filter for the people list.
+ *
+ * `q` searches name OR email through the contract's logical `_or`; `role` is an exact stored slug;
+ * `suspended` means banned. No filter means the whole directory.
+ */
+export function userFilter(params: {
+    q?: string | undefined
+    role?: string | undefined
+    status: 'all' | 'suspended'
+}): UserListInput['filter'] {
+    const filter: NonNullable<UserListInput['filter']> = {}
+    const q = params.q?.trim() ?? ''
+    if (params.role !== undefined && params.role !== '') {
+        filter.role = { operator: 'eq', value: params.role }
+    }
+    if (params.status === 'suspended') {
+        filter.banned = { operator: 'eq', value: true }
+    }
+    if (q !== '') {
+        // The email filter is typed as an email by the identity contract: sending `admin` to it is a
+        // 400, not an empty result. Only search the email column when the text could be one.
+        const looksLikeEmail = /^[^\s@]+@[^\s@]+$/.test(q)
+        filter._or = [
+            { name: { operator: 'ilike', value: q } },
+            ...(looksLikeEmail
+                ? [{ email: { operator: 'ilike' as const, value: q } }]
+                : []),
+        ]
+    }
+    return Object.keys(filter).length === 0 ? undefined : filter
+}
+
+/** One session of a person, as the identity service lists it. */
+export interface DirectorySession {
+    id: string
+    createdAt: DateLike
+    expiresAt: DateLike
+    ipAddress: string | null
+    userAgent: string | null
+    impersonatedBy: string | null
+}
+
+export function toSessionRow(
+    session: DirectorySession,
+    currentSessionId: string | null
+): AccessSession {
+    return {
+        id: session.id,
+        device: session.userAgent,
+        ipAddress: session.ipAddress,
+        createdAt: toIso(session.createdAt),
+        expiresAt: toIso(session.expiresAt),
+        impersonated: session.impersonatedBy !== null,
+        isCurrent: currentSessionId !== null && session.id === currentSessionId,
+    }
+}
+
+// ── Invitations and API keys ─────────────────────────────────────────────────
+
+export interface LedgerInvitation {
+    id: string
+    email: string
+    role: string
+    status: AccessInvitation['status']
+    createdAt: DateLike
+    expiresAt: DateLike
+    usedAt: DateLike | null
+    revokedAt: DateLike | null
+}
+
+export function toInvitationRow(
+    invitation: LedgerInvitation,
+    roles: readonly CatalogueRole[]
+): AccessInvitation {
+    return {
+        id: invitation.id,
+        email: invitation.email,
+        role: invitation.role,
+        roleLabel: roleLabelOf(roles, invitation.role) ?? invitation.role,
+        status: invitation.status,
+        createdAt: toIso(invitation.createdAt),
+        expiresAt: toIso(invitation.expiresAt),
+        usedAt: toIsoOrNull(invitation.usedAt),
+        revokedAt: toIsoOrNull(invitation.revokedAt),
+    }
+}
+
+export interface LedgerApiKey {
+    id: string
+    name: string
+    start: string | null
+    role: string
+    permissions: readonly string[]
+    expiresAt: DateLike | null
+    createdAt: DateLike
+    lastUsedAt: DateLike | null
+    enabled: boolean
+}
+
+/** Disabled wins over expired: a key that was turned off is not "waiting to expire". */
+export function apiKeyState(
+    key: Pick<LedgerApiKey, 'enabled' | 'expiresAt'>,
+    now: number
+): AccessApiKey['state'] {
+    if (!key.enabled) return 'disabled'
+    if (key.expiresAt !== null && new Date(key.expiresAt).getTime() <= now) {
+        return 'expired'
+    }
+    return 'active'
+}
+
+export function toApiKeyRow(
+    key: LedgerApiKey,
+    roles: readonly CatalogueRole[],
+    now: number
+): AccessApiKey {
+    return {
+        id: key.id,
+        name: key.name,
+        prefix: key.start,
+        role: key.role,
+        roleLabel: roleLabelOf(roles, key.role) ?? key.role,
+        permissions: [...key.permissions],
+        state: apiKeyState(key, now),
+        expiresAt: toIsoOrNull(key.expiresAt),
+        createdAt: toIso(key.createdAt),
+        lastUsedAt: toIsoOrNull(key.lastUsedAt),
+    }
+}
+
+// ── The audit log ────────────────────────────────────────────────────────────
+
+/**
+ * A sentence per audit row. The service records `action` as a machine name; an operator scanning
+ * the log needs "changed the role of …". An unknown action falls back to the raw name rather
+ * than a guessed verb: a wrong sentence is worse than an ugly one.
+ */
+const VERBS: Readonly<Record<string, string>> = {
+    'sign-in': 'signed in',
+    'sign-out': 'signed out',
+    'user-created': 'created user',
+    'user-updated': 'updated user',
+    'user-deleted': 'deleted user',
+    'email-change': 'changed the email of',
+    'role-change': 'changed the role of',
+    'access-denied': 'was refused access as',
+    'role-created': 'created role',
+    'role-updated': 'changed role',
+    'role-deleted': 'deleted role',
+    ban: 'suspended',
+    unban: 'reinstated',
+    'password-changed': 'changed the password of',
+    'session-revoked': 'revoked a session of',
+    'two-factor-enabled': 'enabled two-factor for',
+    'passkey-added': 'added a passkey to',
+    'api-key-created': 'created an API key for',
+    'api-key-revoked': 'revoked an API key of',
+    'invite-created': 'invited',
+    'invite-revoked': 'revoked an invitation for',
+    'invite-accepted': 'accepted the invitation for',
+    'device-approved': 'approved a device for',
+    'impersonation-start': 'started impersonating',
+    'impersonation-stop': 'stopped impersonating',
+    'impersonation-writes-enabled': 'let an impersonation write as',
+    'approval-requested': 'asked for approval of',
+    'approval-decided': 'decided an approval for',
+    'approval-consumed': 'used an approval for',
+}
+
+/** Short enough for a table cell; the full id stays in the row. */
+export function shortAuditId(id: string): string {
+    return id.length > 12 ? `${id.slice(0, 8)}…` : id
+}
+
+/** Named components that act without a person (`Actor.system(source)`). */
+const SYSTEM_ACTOR_IDS = new Set([
+    'fleet-secrets',
+    'github-push',
+    'mesh',
+    'mesh-peer',
+    'schedule',
+    'scheduler',
+    'system',
+    'systeminformation',
+])
+
+const NODE_MEMBER_ID = /^(node|member)-/i
+const UUID =
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+
+function text(value: unknown): string | null {
+    return typeof value === 'string' && value.trim() !== '' ? value : null
+}
+
+export type AuditActorKind = AccessAuditEntry['actor']['kind']
+
+/**
+ * Who an audit row names. The service only records `actorId`, so the kind comes from the
+ * conventions the platform already uses (user ids are UUIDs, system actors are named sources,
+ * node agents are `node-<id>`), plus explicit facts in `detail` when a producer records them.
+ */
+export function classifyActor(row: {
+    actorId: string | null
+    detail: Record<string, unknown>
+}): { kind: AuditActorKind; id: string | null; label: string } {
+    const id = text(row.actorId)
+    if (id === null) {
+        return { kind: 'none', id: null, label: 'An unauthenticated caller' }
+    }
+    const explicit = text(row.detail.actorKind) ?? text(row.detail.actorType)
+    const short = shortAuditId(id)
+    const kind: AuditActorKind =
+        explicit === 'mesh-member' ||
+        explicit === 'system' ||
+        explicit === 'user'
+            ? explicit
+            : text(row.detail.nodeId) !== null ||
+                text(row.detail.memberId) !== null ||
+                NODE_MEMBER_ID.test(id)
+              ? 'mesh-member'
+              : SYSTEM_ACTOR_IDS.has(id)
+                ? 'system'
+                : UUID.test(id)
+                  ? 'user'
+                  : 'system'
+    const label =
+        kind === 'user'
+            ? `User ${short}`
+            : kind === 'mesh-member'
+              ? `Mesh member ${short}`
+              : id
+    return { kind, id, label }
+}
+
+/** A key that may hold a credential is never shown, even if a producer wrote one by mistake. */
+const SENSITIVE =
+    /(secret|password|passwd|token|api[-_]?key|private[-_]?key|credential|cookie|authorization|signature)/i
+const MAX_VALUE_LENGTH = 200
+
+function renderValue(value: unknown): string {
+    if (value === null || value === undefined) return 'null'
+    if (typeof value === 'string') {
+        return value.length > MAX_VALUE_LENGTH
+            ? `${value.slice(0, MAX_VALUE_LENGTH)}…`
+            : value
+    }
+    if (
+        typeof value === 'number' ||
+        typeof value === 'boolean' ||
+        typeof value === 'bigint'
+    ) {
+        return String(value)
+    }
+    if (Array.isArray(value)) {
+        return (value as unknown[]).map(renderValue).join(', ')
+    }
+    return Object.keys(value as Record<string, unknown>).length === 0
+        ? '{}'
+        : '{…}'
+}
+
+/** One level of keys is what producers write; a nested object is summarised, never dumped. */
+export function redactDetail(
+    detail: Record<string, unknown>
+): AccessAuditEntry['detail'] {
+    return Object.entries(detail).map(([key, value]) =>
+        SENSITIVE.test(key)
+            ? { key, value: null, redacted: true }
+            : { key, value: renderValue(value), redacted: false }
+    )
+}
+
+export interface LedgerAuditRow {
+    id: number
+    action: string
+    actorId: string | null
+    targetId: string | null
+    result: 'success' | 'refused'
+    ip: string | null
+    userAgent: string | null
+    detail: Record<string, unknown>
+    createdAt: DateLike
+}
+
+export function toAuditEntry(row: LedgerAuditRow): AccessAuditEntry {
+    const actor = classifyActor(row)
+    const verb = VERBS[row.action] ?? `did ${row.action} on`
+    const sentence =
+        row.targetId === null
+            ? `${actor.label} ${verb}`
+            : `${actor.label} ${verb} ${shortAuditId(row.targetId)}`
+    return {
+        id: row.id,
+        action: row.action,
+        sentence,
+        actor,
+        targetId: row.targetId,
+        result: row.result,
+        ip: row.ip,
+        userAgent: row.userAgent,
+        detail: redactDetail(row.detail),
+        createdAt: toIso(row.createdAt),
+    }
+}

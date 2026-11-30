@@ -56,6 +56,11 @@ export function createCorsMiddleware(): express.RequestHandler {
             hasCookieHeader,
             allowedOrigins: corsAllowedOrigins,
             isDevelopment,
+            // The host this request was addressed to: its console siblings are
+            // first-party even when they are not in the deployment-wide list.
+            ...(req.headers.host === undefined
+                ? {}
+                : { apiHost: req.headers.host }),
         })
 
         if (decision.allowOrigin) {
@@ -174,6 +179,11 @@ export async function createApiServerApp(
     rootModule: Type<unknown>,
     options: {
         readonly edge?: readonly HttpEdgeEntry[]
+        /**
+         * Raw handlers mounted on the bare Express gateway BEFORE Nest and before any body parser.
+         * A webhook proxy needs the request's exact bytes; a parser mounted earlier consumes them.
+         */
+        readonly preHandlers?: readonly express.RequestHandler[]
         /** Procedures still allowed to have no access middleware while the migration runs (`AUTHZ-012`); only shrinks. */
         readonly accessLedger?: readonly string[]
         /** `report` (default) logs what is undeclared; `strict` refuses to start on any procedure outside the ledger. */
@@ -181,6 +191,7 @@ export async function createApiServerApp(
     } = {}
 ): Promise<INestApplication> {
     const gateway = createGateway()
+    for (const handler of options.preHandlers ?? []) gateway.use(handler)
     mountLiveness(gateway)
 
     const app = await NestFactory.create(
@@ -271,24 +282,32 @@ export async function bootstrapApiServer<M extends Type<unknown>>(options: {
     dependencies?: readonly PreflightDependency[]
     /** Extra HTTP-edge pieces for this app (plain functions, mounted after the container's own). */
     edge?: readonly HttpEdgeEntry[]
+    /** Raw handlers on the Express gateway, before Nest and every body parser (webhook proxies). */
+    preHandlers?: readonly express.RequestHandler[]
     /** Procedures still allowed to have no access middleware (`accessAudit: 'strict'` refuses any other). */
     accessLedger?: readonly string[]
     accessAudit?: AccessAuditMode
 }): Promise<INestApplication> {
     const app = await createApiServerApp(options.rootModule, {
         edge: options.edge,
+        preHandlers: options.preHandlers,
         accessLedger: options.accessLedger,
         accessAudit: options.accessAudit,
     })
 
     // `init()` already ran inside `createApiServerApp`, so the container is live.
-    // Resolve preflight LAZILY: an app that declares no dependencies never
-    // imports `PreflightModule`, and `strict: false` turns that into `null`
-    // instead of an unresolvable-dependency crash on a correct configuration.
-    const preflight = app.get<
-        typeof PreflightService,
-        PreflightServiceShape | null
-    >(PreflightService, { strict: false })
+    // An app that declares NO dependencies (`DEPENDENCIES.none`) never imports `PreflightModule`, so there is
+    // nothing to look up. Asking anyway is fatal, not `null`: `app.get(..., { strict: false })` throws
+    // `UnknownElementException` for a provider that exists nowhere, and Nest's exception zone around the application
+    // handle logs it and aborts the process before any `try/catch` here could see it (the node agent crash-looped on
+    // exactly this). The node agent also owns its own readiness (`SERVICE_READINESS`), by design.
+    const preflight: PreflightServiceShape | null =
+        options.dependencies?.length === 0
+            ? null
+            : app.get<typeof PreflightService, PreflightServiceShape | null>(
+                  PreflightService,
+                  { strict: false }
+              )
 
     // Bind BEFORE the checks. See the ordering note above.
     await app.listen(options.port, options.host ?? '0.0.0.0')

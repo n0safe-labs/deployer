@@ -15,6 +15,12 @@ import type { Response } from 'express'
 export type ServiceReadinessPort = {
     /** `true` when the service can serve traffic. Never throws: "not ready" is an answer. */
     isReady(): Promise<boolean>
+    /**
+     * WHY it is not ready, for `/health/ready`. Without it the body was only
+     * `{"status":"not-ready"}`: an operator saw a 503 and had to guess which dependency
+     * was missing. Optional so a service that binds the port with a bare boolean still works.
+     */
+    detail?(): Promise<string | null>
 }
 
 /** DI token for {@link ServiceReadinessPort}. */
@@ -111,8 +117,16 @@ export class ServiceHealthController {
         const ready = await Promise.resolve(
             this.readiness?.isReady() ?? true
         ).catch(() => false)
-        res.status(ready ? 200 : 503).json({
-            status: ready ? 'ready' : 'not-ready',
+        if (ready) {
+            res.status(200).json({ status: 'ready' })
+            return
+        }
+        const detail = await Promise.resolve(this.readiness?.detail?.() ?? null).catch(
+            () => null
+        )
+        res.status(503).json({
+            status: 'not-ready',
+            ...(detail === null ? {} : { detail }),
         })
     }
 }

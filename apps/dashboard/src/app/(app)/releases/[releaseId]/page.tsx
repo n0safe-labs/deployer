@@ -1,0 +1,843 @@
+'use client'
+
+import { useParams, useRouter } from 'next/navigation'
+import { useMemo, useState } from 'react'
+
+import {
+    useApproveRelease,
+    useCancelRelease,
+    useDownloadReleaseLogs,
+    useProbeRelease,
+    useRejectRelease,
+    useRelease,
+    useReleaseLogs,
+    useRetryRelease,
+    useRollbackRelease,
+} from '@/domains/releases/hooks'
+import { ComparePanel } from '@/domains/insights/components/compare-panel'
+import { PipelinePanel } from '@/domains/insights/components/pipeline-panel'
+import { PromoteRelease } from '@/domains/insights/components/promote-release'
+import { releaseTitle, shortCommit, sourceLabel } from '@/domains/releases/models'
+import { AppLink } from '@/lib/app-link'
+
+import {
+    Breadcrumbs,
+    Button,
+    ConfirmDialog,
+    DeploymentStatusMark,
+    Duration,
+    EmptyState,
+    errorMessage,
+    Field,
+    FormSheet,
+    InlineAlert,
+    KeyValueList,
+    LogViewer,
+    MonoId,
+    NotChecked,
+    PageFrame,
+    PageHeader,
+    Panel,
+    ProgressBar,
+    ReadError,
+    SearchInput,
+    Select,
+    SkeletonCard,
+    SkeletonRows,
+    StatusMark,
+    Textarea,
+    Time,
+    rules,
+    useFormState,
+    type KeyValueItem,
+    type LogLine,
+} from '@deployer/ui/dashboard'
+
+import type {
+    ReleaseDetail,
+    ReleasePhase,
+} from '@deployer/bff-contracts'
+
+const PHASE_STATE: Record<
+    ReleasePhase['state'],
+    { tone: 'live' | 'motion' | 'fault' | 'idle'; word: string }
+> = {
+    done: { tone: 'live', word: 'Done' },
+    running: { tone: 'motion', word: 'Running' },
+    failed: { tone: 'fault', word: 'Failed' },
+    cancelled: { tone: 'idle', word: 'Cancelled' },
+    waiting: { tone: 'idle', word: 'Waiting' },
+}
+
+/** When a phase happened: its start, else its end, else nothing recorded. */
+function phaseTime(phase: ReleasePhase): string | null {
+    return phase.startedAt ?? phase.finishedAt
+}
+
+/** The runtime answers 404 for a release it does not know; anything else is a failed read. */
+function isNotFound(error: unknown): boolean {
+    if (typeof error !== 'object' || error === null) return false
+    const record = error as { code?: unknown; status?: unknown }
+    return record.code === 'NOT_FOUND' || record.status === 404
+}
+
+export default function ReleasePage() {
+    const params = useParams<{ releaseId: string }>()
+    const id = params.releaseId
+    const query = useRelease(id)
+    const release = query.data
+    const retryRead = () => void query.refetch()
+
+    if (query.isPending) {
+        return (
+            <PageFrame>
+                <PageHeader title="Release" />
+                <SkeletonCard lines={5} />
+                <SkeletonCard lines={4} />
+            </PageFrame>
+        )
+    }
+
+    if (release === undefined) {
+        const missing = isNotFound(query.error)
+        return (
+            <PageFrame>
+                <PageHeader
+                    title="Release"
+                    breadcrumbs={
+                        <Breadcrumbs
+                            link={AppLink}
+                            items={[{ label: 'Releases', href: '/releases' }, { label: 'Release' }]}
+                        />
+                    }
+                />
+                {missing ? (
+                    <EmptyState
+                        title="No release with this id"
+                        hint="It may have been removed, or you may not have access to its project."
+                        action={
+                            <Button asChild variant="primary">
+                                <AppLink href="/releases">Back to releases</AppLink>
+                            </Button>
+                        }
+                    />
+                ) : (
+                    <ReadError what="this release" onRetry={retryRead} />
+                )}
+            </PageFrame>
+        )
+    }
+
+    return <ReleaseView release={release} refresh={retryRead} />
+}
+
+function ReleaseView({
+    release,
+    refresh,
+}: {
+    release: ReleaseDetail
+    refresh: () => void
+}) {
+    const router = useRouter()
+    const title = release.serviceName ?? release.name
+
+    const [cancelOpen, setCancelOpen] = useState(false)
+    const [cancelReason, setCancelReason] = useState('')
+    const [rollbackOpen, setRollbackOpen] = useState(false)
+    const [targetId, setTargetId] = useState('')
+    const [approveOpen, setApproveOpen] = useState(false)
+    const [rejectOpen, setRejectOpen] = useState(false)
+    const [promoteOpen, setPromoteOpen] = useState(false)
+
+    const open = (releaseId: string) => router.push(`/releases/${releaseId}`)
+    const cancel = useCancelRelease({
+        onDone: () => {
+            setCancelOpen(false)
+            setCancelReason('')
+        },
+    })
+    const retry = useRetryRelease({ onStarted: open })
+    const rollback = useRollbackRelease({
+        onStarted: (started) => {
+            setRollbackOpen(false)
+            open(started)
+        },
+    })
+    const approve = useApproveRelease({ onDone: () => setApproveOpen(false) })
+    const reject = useRejectRelease({ onDone: () => setRejectOpen(false) })
+    const probe = useProbeRelease()
+
+    const rejectForm = useFormState({
+        initial: { reason: '' },
+        rules: { reason: [rules.required('Say why you are rejecting this release')] },
+    })
+
+    const rollbackTargets = release.rollbackTargets
+    const chosenTarget =
+        rollbackTargets.find((target) => target.id === targetId) ?? rollbackTargets[0]
+    const rollbackUnread = release.notChecked.includes('rollbackTargets')
+    const canRollBack = !release.inFlight && chosenTarget !== undefined
+
+    const approval = release.approval
+    const awaitingDecision = approval?.status === 'pending'
+
+    const facts: KeyValueItem[] = [
+        {
+            label: 'Service',
+            value:
+                release.serviceName === null ? null : (
+                    <AppLink
+                        href={`/releases?service=${release.serviceId}`}
+                        className="hover:underline"
+                    >
+                        {release.serviceName}
+                    </AppLink>
+                ),
+        },
+        { label: 'Project', value: release.projectName },
+        { label: 'Environment', value: release.environment },
+        { label: 'Source', value: release.source },
+        { label: 'Branch', value: release.branch },
+        {
+            label: 'Commit',
+            value: release.commit === null ? null : <MonoId value={release.commit} short={7} />,
+        },
+        {
+            label: 'Pull request',
+            value: release.pullRequestNumber === null ? null : `#${String(release.pullRequestNumber)}`,
+            hidden: release.pullRequestNumber === null,
+        },
+        {
+            label: 'Repository',
+            value: release.repositoryUrl,
+            mono: true,
+            hidden: release.repositoryUrl === null,
+        },
+        { label: 'Image', value: release.image, mono: true },
+        {
+            label: 'Image digest',
+            value: release.imageDigest,
+            mono: true,
+            hidden: release.imageDigest === null,
+        },
+        {
+            label: 'Address',
+            value:
+                release.domainUrl === null ? null : (
+                    <a
+                        href={release.domainUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="break-all hover:underline"
+                    >
+                        {release.domainUrl}
+                    </a>
+                ),
+        },
+        { label: 'Started by', value: release.triggeredBy, mono: true },
+        { label: 'Started', value: <Time value={release.createdAt} /> },
+        {
+            label: 'Finished',
+            value: release.finishedAt === null ? null : <Time value={release.finishedAt} />,
+        },
+        {
+            label: 'Took',
+            value: release.durationMs === null ? null : <Duration ms={release.durationMs} />,
+        },
+    ]
+
+    return (
+        <PageFrame>
+            <PageHeader
+                title={title}
+                description={`${release.environment}, release ${release.id.slice(0, 8)}`}
+                meta={<DeploymentStatusMark status={release.status} />}
+                breadcrumbs={
+                    <Breadcrumbs
+                        link={AppLink}
+                        items={[{ label: 'Releases', href: '/releases' }, { label: title }]}
+                    />
+                }
+                actions={
+                    <>
+                        {release.canRetry ? (
+                            <Button
+                                variant="primary"
+                                loading={retry.pending}
+                                onClick={() => retry.mutate({ id: release.id })}
+                            >
+                                Retry release
+                            </Button>
+                        ) : null}
+                        {canRollBack ? (
+                            <Button variant="secondary" onClick={() => setRollbackOpen(true)}>
+                                {`Roll back to ${chosenTarget.name}`}
+                            </Button>
+                        ) : null}
+                        {release.status === 'success' && release.projectId !== null ? (
+                            <Button variant="secondary" onClick={() => setPromoteOpen(true)}>
+                                Promote to…
+                            </Button>
+                        ) : null}
+                        {release.canCancel ? (
+                            <Button variant="danger" onClick={() => setCancelOpen(true)}>
+                                Cancel release
+                            </Button>
+                        ) : null}
+                    </>
+                }
+            />
+
+            {release.notChecked.length > 0 ? (
+                <NotChecked
+                    sources={release.notChecked.map(
+                        (source) =>
+                            ({
+                                services: 'service name',
+                                projects: 'project name',
+                                approval: 'approval',
+                                rollbackTargets: 'rollback options',
+                                rollbacks: 'rollback history',
+                            })[source]
+                    )}
+                    onRetry={refresh}
+                />
+            ) : null}
+
+            {release.status === 'failed' && release.errorMessage !== null ? (
+                <InlineAlert tone="danger" title="This release failed">
+                    {release.errorMessage}
+                </InlineAlert>
+            ) : null}
+
+            {approval !== null ? (
+                <Panel
+                    title="Approval"
+                    padded
+                    actions={
+                        awaitingDecision ? (
+                            <>
+                                <Button
+                                    variant="primary"
+                                    disabled={approval.requestedByYou}
+                                    title={
+                                        approval.requestedByYou
+                                            ? 'You asked for this release, so a different approver has to decide it.'
+                                            : undefined
+                                    }
+                                    onClick={() => setApproveOpen(true)}
+                                >
+                                    Approve release
+                                </Button>
+                                <Button
+                                    variant="danger"
+                                    onClick={() => setRejectOpen(true)}
+                                >
+                                    Reject release
+                                </Button>
+                            </>
+                        ) : undefined
+                    }
+                >
+                    <div className="space-y-3">
+                        <KeyValueList
+                            items={[
+                                {
+                                    label: 'State',
+                                    value: (
+                                        <StatusMark
+                                            tone={
+                                                approval.status === 'approved'
+                                                    ? 'live'
+                                                    : approval.status === 'pending'
+                                                      ? 'motion'
+                                                      : approval.status === 'rejected'
+                                                        ? 'fault'
+                                                        : 'idle'
+                                            }
+                                            word={
+                                                approval.status === 'pending'
+                                                    ? 'Waiting for a decision'
+                                                    : approval.status === 'approved'
+                                                      ? 'Approved'
+                                                      : approval.status === 'rejected'
+                                                        ? 'Rejected'
+                                                        : 'Expired'
+                                            }
+                                        />
+                                    ),
+                                },
+                                {
+                                    label: 'Asked by',
+                                    value: approval.requestedByYou
+                                        ? 'You'
+                                        : approval.requestedByName,
+                                },
+                                { label: 'Needs the role', value: approval.requiredRole },
+                                { label: 'Asked', value: <Time value={approval.createdAt} /> },
+                                { label: 'Expires', value: <Time value={approval.expiresAt} /> },
+                                {
+                                    label: 'Decided by',
+                                    value: approval.decidedByName ?? approval.decidedBy,
+                                    hidden: approval.decidedAt === null,
+                                },
+                                {
+                                    label: 'Decided',
+                                    value:
+                                        approval.decidedAt === null ? null : (
+                                            <Time value={approval.decidedAt} />
+                                        ),
+                                    hidden: approval.decidedAt === null,
+                                },
+                                {
+                                    label: 'Comment',
+                                    value: approval.comment,
+                                    hidden: approval.comment === null,
+                                },
+                            ]}
+                        />
+                        {awaitingDecision && approval.requestedByYou ? (
+                            <div className="border-border rounded-lg border border-dashed px-3 py-2 text-sm">
+                                <p>
+                                    You asked for this release, so a different person with the{' '}
+                                    {approval.requiredRole} role (or a platform operator) has to approve it. You
+                                    can still reject it yourself.
+                                </p>
+                                <p className="text-muted-foreground mt-1">
+                                    Nobody else on the project?{' '}
+                                    <AppLink
+                                        href="/access/invitations"
+                                        className="font-medium underline underline-offset-2"
+                                    >
+                                        Invite a second approver
+                                    </AppLink>
+                                    . The platform allows a sole member to approve their own release, but this
+                                    screen cannot yet tell that case apart, so it stays disabled.
+                                </p>
+                            </div>
+                        ) : null}
+                    </div>
+                </Panel>
+            ) : null}
+
+            <PipelinePanel release={release} />
+
+            <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+                <Panel title="Details" padded>
+                    <div className="space-y-4">
+                        {release.inFlight && release.progressPercent !== null ? (
+                            <ProgressBar
+                                value={release.progressPercent}
+                                label="Release progress"
+                                showValue
+                            />
+                        ) : null}
+                        <KeyValueList items={facts} />
+                    </div>
+                </Panel>
+
+                <div className="space-y-6">
+                    <Panel title="Timeline">
+                        <ol className="divide-border divide-y">
+                            {release.phases.map((phase) => (
+                                <li
+                                    key={phase.id}
+                                    className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-3"
+                                >
+                                    <div className="min-w-0">
+                                        <p className="font-medium">{phase.label}</p>
+                                        {phase.detail === null ? null : (
+                                            <p className="text-muted-foreground text-sm">
+                                                {phase.detail}
+                                            </p>
+                                        )}
+                                    </div>
+                                    <div className="flex items-center gap-4 text-sm">
+                                        {phase.durationMs === null ? null : (
+                                            <span className="text-muted-foreground">
+                                                took <Duration ms={phase.durationMs} />
+                                            </span>
+                                        )}
+                                        {phaseTime(phase) === null ? null : (
+                                            <span className="text-muted-foreground">
+                                                <Time value={phaseTime(phase) as string} />
+                                            </span>
+                                        )}
+                                        <StatusMark
+                                            tone={PHASE_STATE[phase.state].tone}
+                                            word={PHASE_STATE[phase.state].word}
+                                        />
+                                    </div>
+                                </li>
+                            ))}
+                        </ol>
+                    </Panel>
+
+                    <Panel
+                        title="Health"
+                        padded
+                        actions={
+                            release.healthCheckUrl === null ? undefined : (
+                                <Button
+                                    variant="secondary"
+                                    loading={probe.pending}
+                                    onClick={() => probe.mutate({ id: release.id })}
+                                >
+                                    Check health
+                                </Button>
+                            )
+                        }
+                    >
+                        {release.verification === null ? (
+                            <p className="text-muted-foreground text-sm">
+                                {release.healthCheckUrl === null
+                                    ? 'This release recorded no health address, so nothing can be checked.'
+                                    : 'The health address has not been checked yet. A successful release is not proof that it answers.'}
+                            </p>
+                        ) : (
+                            <KeyValueList
+                                items={[
+                                    {
+                                        label: 'Last check',
+                                        value: (
+                                            <StatusMark
+                                                tone={release.verification.ok ? 'live' : 'fault'}
+                                                word={release.verification.ok ? 'Answered' : 'Did not answer'}
+                                            />
+                                        ),
+                                    },
+                                    { label: 'Checked', value: <Time value={release.verification.checkedAt} /> },
+                                    {
+                                        label: 'Status code',
+                                        value:
+                                            release.verification.statusCode === null
+                                                ? null
+                                                : String(release.verification.statusCode),
+                                    },
+                                    { label: 'Address', value: release.verification.url, mono: true },
+                                    {
+                                        label: 'Problem',
+                                        value: release.verification.error,
+                                        hidden: release.verification.error === null,
+                                    },
+                                ]}
+                            />
+                        )}
+                    </Panel>
+                </div>
+            </div>
+
+            <ComparePanel release={release} refresh={refresh} />
+
+            <LogsPanel releaseId={release.id} inFlight={release.inFlight} />
+
+            <Panel
+                title="Rollbacks"
+                meta={
+                    release.notChecked.includes('rollbacks')
+                        ? undefined
+                        : `${String(release.rollbacks.length)}`
+                }
+            >
+                {release.notChecked.includes('rollbacks') ? (
+                    <div className="p-4">
+                        <NotChecked sources={['rollback history']} onRetry={refresh} />
+                    </div>
+                ) : release.rollbacks.length === 0 ? (
+                    <EmptyState
+                        title="No rollbacks involve this release"
+                        hint={
+                            rollbackUnread
+                                ? 'Rollback options could not be read, so none is offered above.'
+                                : chosenTarget === undefined
+                                  ? 'There is no earlier live release of this service in this environment to restore.'
+                                  : 'Roll back from the actions above if this release should not stay live.'
+                        }
+                    />
+                ) : (
+                    <ul className="divide-border divide-y">
+                        {release.rollbacks.map((entry) => (
+                            <li
+                                key={entry.id}
+                                className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
+                            >
+                                <div className="min-w-0 space-y-1">
+                                    <p className="text-sm">
+                                        From{' '}
+                                        <AppLink
+                                            href={`/releases/${entry.fromReleaseId}`}
+                                            className="font-medium hover:underline"
+                                        >
+                                            {entry.fromReleaseId.slice(0, 8)}
+                                        </AppLink>{' '}
+                                        to{' '}
+                                        <AppLink
+                                            href={`/releases/${entry.toReleaseId}`}
+                                            className="font-medium hover:underline"
+                                        >
+                                            {entry.toReleaseId.slice(0, 8)}
+                                        </AppLink>
+                                    </p>
+                                    {entry.reason === null ? null : (
+                                        <p className="text-muted-foreground text-sm">{entry.reason}</p>
+                                    )}
+                                    {entry.errorMessage === null ? null : (
+                                        <p className="text-sm">{entry.errorMessage}</p>
+                                    )}
+                                </div>
+                                <div className="flex items-center gap-4">
+                                    <span className="text-muted-foreground text-sm">
+                                        <Time value={entry.createdAt} />
+                                    </span>
+                                    <StatusMark
+                                        tone={
+                                            entry.status === 'completed'
+                                                ? 'live'
+                                                : entry.status === 'failed'
+                                                  ? 'fault'
+                                                  : entry.status === 'cancelled'
+                                                    ? 'idle'
+                                                    : 'motion'
+                                        }
+                                        word={
+                                            entry.status === 'completed'
+                                                ? 'Completed'
+                                                : entry.status === 'failed'
+                                                  ? 'Failed'
+                                                  : entry.status === 'cancelled'
+                                                    ? 'Cancelled'
+                                                    : entry.status === 'in_progress'
+                                                      ? 'In progress'
+                                                      : 'Pending'
+                                        }
+                                    />
+                                </div>
+                            </li>
+                        ))}
+                    </ul>
+                )}
+            </Panel>
+
+            <ConfirmDialog
+                open={cancelOpen}
+                onOpenChange={(next) => {
+                    setCancelOpen(next)
+                    if (!next) setCancelReason('')
+                }}
+                title={`Cancel the release of ${releaseTitle(release)}?`}
+                consequence="The release stops where it is and is recorded as cancelled. A build or rollout already under way is interrupted."
+                confirmLabel="Cancel release"
+                onConfirm={() =>
+                    cancel.mutateAsync({
+                        id: release.id,
+                        ...(cancelReason.trim() === '' ? {} : { reason: cancelReason.trim() }),
+                    })
+                }
+                pending={cancel.pending}
+            >
+                <Field label="Reason" optional hint="Stored with the cancellation, so the record says why it stopped.">
+                    <Textarea
+                        rows={3}
+                        value={cancelReason}
+                        onChange={(event) => setCancelReason(event.target.value)}
+                    />
+                </Field>
+            </ConfirmDialog>
+
+            <ConfirmDialog
+                open={rollbackOpen && chosenTarget !== undefined}
+                onOpenChange={setRollbackOpen}
+                title={`Roll back ${releaseTitle(release)}?`}
+                consequence={
+                    chosenTarget === undefined
+                        ? ''
+                        : `This release is replaced by ${chosenTarget.name}${
+                              shortCommit(chosenTarget.commit) === null
+                                  ? ''
+                                  : ` (commit ${shortCommit(chosenTarget.commit) ?? ''})`
+                          }, which was started ${new Date(chosenTarget.createdAt).toUTCString()}. Rolling forward again means releasing again.`
+                }
+                confirmLabel={chosenTarget === undefined ? 'Roll back' : `Roll back to ${chosenTarget.name}`}
+                destructive={false}
+                onConfirm={() =>
+                    chosenTarget === undefined
+                        ? undefined
+                        : rollback.mutateAsync({ id: release.id, targetId: chosenTarget.id })
+                }
+                pending={rollback.pending}
+            >
+                {rollbackTargets.length > 1 ? (
+                    <Field label="Restore">
+                        <Select
+                            value={chosenTarget?.id}
+                            onValueChange={setTargetId}
+                            options={rollbackTargets.map((target) => ({
+                                value: target.id,
+                                label: target.name,
+                                ...(sourceLabel(null, target.commit) === null
+                                    ? {}
+                                    : { description: sourceLabel(null, target.commit) as string }),
+                            }))}
+                        />
+                    </Field>
+                ) : null}
+            </ConfirmDialog>
+
+            <ConfirmDialog
+                open={approveOpen}
+                onOpenChange={setApproveOpen}
+                title={`Approve the release of ${releaseTitle(release)}?`}
+                consequence="The release leaves the approval queue and starts building."
+                confirmLabel="Approve release"
+                destructive={false}
+                onConfirm={() => approve.mutateAsync({ id: release.id })}
+                pending={approve.pending}
+            />
+
+            <PromoteRelease
+                release={release}
+                title={releaseTitle(release)}
+                open={promoteOpen}
+                onOpenChange={setPromoteOpen}
+                onStarted={open}
+            />
+
+            <FormSheet
+                open={rejectOpen}
+                onOpenChange={(next) => {
+                    setRejectOpen(next)
+                    if (!next) rejectForm.reset()
+                }}
+                title={`Reject the release of ${releaseTitle(release)}`}
+                description="The release is stopped and recorded as rejected, with your reason."
+                submitLabel="Reject release"
+                pending={reject.pending}
+                error={reject.error === null ? undefined : errorMessage(reject.error)}
+                onSubmit={rejectForm.submit((values) => {
+                    reject.mutate({ id: release.id, reason: values.reason.trim() })
+                })}
+            >
+                <Field label="Reason" error={rejectForm.error('reason')} required>
+                    <Textarea rows={4} {...rejectForm.bind('reason')} />
+                </Field>
+            </FormSheet>
+        </PageFrame>
+    )
+}
+
+const LEVEL_OPTIONS = [
+    { value: 'all', label: 'Every level' },
+    { value: 'error', label: 'Errors' },
+    { value: 'warn', label: 'Warnings' },
+    { value: 'info', label: 'Info' },
+    { value: 'debug', label: 'Debug' },
+] as const
+
+/** The release's output. Re-read every two seconds while the release moves; the last read stays when it settles. */
+function LogsPanel({ releaseId, inFlight }: { releaseId: string; inFlight: boolean }) {
+    const [level, setLevel] = useState('all')
+    const [phase, setPhase] = useState('all')
+    const [search, setSearch] = useState('')
+
+    const logs = useReleaseLogs(
+        releaseId,
+        {
+            ...(level === 'all' ? {} : { level: level as 'debug' | 'info' | 'warn' | 'error' }),
+            ...(phase === 'all' ? {} : { phase }),
+        },
+        inFlight
+    )
+    const download = useDownloadReleaseLogs()
+    const data = logs.data
+
+    const lines = useMemo<LogLine[]>(
+        () =>
+            (data?.lines ?? []).map((line) => ({
+                id: line.id,
+                text: line.text,
+                at: new Date(line.at).toISOString().slice(11, 19),
+                level: line.level,
+            })),
+        [data]
+    )
+
+    const phaseOptions = [
+        { value: 'all', label: 'Every phase' },
+        ...(data?.phases ?? []).map((name) => ({ value: name, label: name })),
+        ...(phase !== 'all' && !(data?.phases ?? []).includes(phase)
+            ? [{ value: phase, label: phase }]
+            : []),
+    ]
+
+    return (
+        <Panel
+            title="Logs"
+            meta={
+                data === undefined
+                    ? undefined
+                    : data.hasOlder
+                      ? `newest ${String(lines.length)} of ${String(data.total)}`
+                      : `${String(data.total)} lines`
+            }
+            actions={
+                <Button
+                    variant="secondary"
+                    size="sm"
+                    loading={download.pending}
+                    onClick={() => download.mutate({ id: releaseId })}
+                >
+                    Download logs
+                </Button>
+            }
+        >
+            <div className="border-border flex flex-wrap items-center gap-3 border-b px-4 py-3">
+                <SearchInput
+                    className="max-w-xs"
+                    aria-label="Search the logs"
+                    placeholder="Search the logs"
+                    value={search}
+                    onValueChange={setSearch}
+                    debounceMs={200}
+                />
+                <Select
+                    aria-label="Log level"
+                    className="w-48"
+                    value={level}
+                    onValueChange={setLevel}
+                    options={LEVEL_OPTIONS}
+                />
+                <Select
+                    aria-label="Phase"
+                    className="w-44"
+                    value={phase}
+                    onValueChange={setPhase}
+                    options={phaseOptions}
+                />
+                {inFlight ? (
+                    <StatusMark tone="motion" word="Following live" />
+                ) : (
+                    <StatusMark tone="idle" word="Finished" />
+                )}
+            </div>
+            {logs.isPending ? (
+                <SkeletonRows rows={6} />
+            ) : logs.isError && data === undefined ? (
+                <ReadError what="the logs" onRetry={() => void logs.refetch()} />
+            ) : (
+                <LogViewer
+                    label="Release logs"
+                    lines={lines}
+                    query={search}
+                    lineNumbers
+                    defaultFollow={inFlight}
+                    emptyLabel={
+                        level === 'all' && phase === 'all'
+                            ? 'This release has not written any log lines yet.'
+                            : 'No log lines match this level and phase.'
+                    }
+                    className="rounded-none border-0"
+                />
+            )}
+        </Panel>
+    )
+}

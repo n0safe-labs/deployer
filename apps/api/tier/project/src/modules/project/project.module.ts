@@ -24,6 +24,7 @@ import { GitHubModule } from '@deployer/shared/core/modules/git/github/github.mo
 import { ServiceClient, type ServiceClientShape } from '@deployer/shared/server'
 
 import { ConfigHistoryModule } from '@/modules/config-history/config-history.module'
+import { GroupDomainModule } from '@/modules/group/group.module'
 import { DnsProviderGateway } from '@/modules/network/dns-provider.gateway'
 import { ServiceStore } from '@/modules/service/repositories/service.repository'
 import { PreviewTopologyService } from '@/modules/service/services/preview-topology.service'
@@ -80,6 +81,7 @@ export class ProjectDomainModule extends createModuleContext(
             CoreDomainModule,
             GitHubModule,
             ConfigHistoryModule,
+            GroupDomainModule,
         ],
         controllers: [ProjectController],
         providers: [

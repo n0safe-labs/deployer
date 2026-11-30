@@ -1,0 +1,62 @@
+---
+title: Fleet and nodes
+description: "The servers Deployer runs on, how nodes join the fleet, what runs on them, and how you choose the engine."
+order: 4
+---
+
+Deployer runs on your own servers. A server that belongs to the platform is a node, and the nodes together are the fleet. This page covers how the fleet is built and what you see on it.
+
+## The fleet
+
+You install Deployer on a first node. The platform's own services start there and appear in the graph under the reserved `_internal` group, like any other service. To grow, you enrol more nodes. Each enrolled node adds capacity: more CPU and memory for services, and more room to spread copies.
+
+A node is an infrastructure resource of the fleet. Workloads decide where they run through placement. See [Scaling](/docs/operate/scaling).
+
+<DocCallout tone="info" title="What is solid today">
+    Enrolling nodes works. The agent that connects the nodes to each other is still being hardened, so a very large or unusual fleet needs care.
+</DocCallout>
+
+## Enrolling a node
+
+Enrolling gives the platform a new server to place work on. The node joins the fleet, connects to the others and starts reporting its containers. The first node runs the setup that creates the platform; later nodes are added to it rather than starting a second platform.
+
+## What you see on the fleet
+
+| Thing | What you see |
+| --- | --- |
+| Containers | What runs on each node, its state, and its logs |
+| Images | The images present on nodes, whether built by the platform or pulled as they are |
+| Volumes | The volumes that data components keep their data on |
+| Networks | The networks that let the services of a group reach each other |
+
+The fleet view is for what actually runs. The graph is for what depends on what. A container is not a node in the graph: services and components are, and you can open a service to find its containers. See [The infrastructure graph](/docs/operate/the-infrastructure-graph).
+
+## The engine
+
+Every runner declares an engine, which is what executes it on the fleet.
+
+| Choice | Use it when |
+| --- | --- |
+| Let the platform choose | You do not care. This is the default |
+| One Docker host | A single server, or work that must stay on one host |
+| Swarm | Several nodes: the platform spreads copies over them and keeps them running |
+
+The engine is declared on each component's runner, separate from its source and builder.
+
+## Placement targets
+
+<DocCallout tone="warning" title="Planned: regions, clusters and node pools on groups">
+    Where copies run will be a section of every group, called placement. Regions, clusters and node pools are declared on a group and visible to everything below it; environments and services then choose among them. The company group declares Europe and North America, the production environment picks both, and one large customer's group declares its own cluster in its own cloud account. Regions and clusters are planned, and Kubernetes becomes another engine. Dedicated build servers are planned too: where a component builds points at a node pool. See [Scaling](/docs/operate/scaling).
+</DocCallout>
+
+The fleet today is the set of enrolled nodes. Placement choices on a service, replicated, per node or stateful, work on those nodes as described in [Scaling](/docs/operate/scaling).
+
+## Backing up the platform
+
+The platform itself, which runs on the fleet, has no backup of its own today. A backup policy on the `_internal` group, and a way to move it to a new server, are planned. See [Data and backups](/docs/operate/data-and-backups).
+
+## Next
+
+- [Scaling](/docs/operate/scaling)
+- [Data and backups](/docs/operate/data-and-backups)
+- [Groups and settings](/docs/concepts/groups-and-settings)

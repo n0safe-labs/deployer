@@ -74,6 +74,15 @@ RUN --mount=type=bind,target=/src \
 
 FROM base AS builder
 COPY --from=pruner-full /app/out/full/ .
+
+# ── THE ORG MIRROR, WHICH PRUNE CANNOT SEE ─────────────────────────────
+# `vendor/` is git-ignored (it is a synced mirror of the org packages), and `turbo prune`
+# only copies files git knows. The pruned manifests still declare those packages as
+# workspaces, so `bun install` links `vendor/packages/<name>` and the link dangles: the
+# application then dies at boot with `Cannot find module '@n0safe-labs/<name>'`.
+# Copying the mirror here gives the build (and the final image) the sources those links
+# point at; their `dist/` is produced by the turbo build below, like every other package.
+COPY vendor ./vendor
 # The ORIGINAL lockfile, not the pruned one — `turbo prune` corrupts nested
 # resolutions (see Dockerfile.app.dev's installer stage for the measured failure).
 COPY --from=pruner-full /app/bun.lock ./bun.lock

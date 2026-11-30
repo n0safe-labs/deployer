@@ -20,7 +20,16 @@ services:
       - --providers.docker.exposedbydefault=false
       - --providers.file.directory=/config
       - --providers.file.watch=true
+      # ── ENTRYPOINTS: THE PLATFORM'S LANES, NOT JUST "web" ────────────────────
+      # The lanes' routers are built with `entryPoints: [local|private|public]`
+      # (`LANE_ENTRYPOINTS`), so a managed ingress that only declares `web` drops
+      # every lane router — the routers load, name an entrypoint that does not
+      # exist, and nothing answers on the lane's port. `web` stays because the
+      # setup handover's files and the docker labels use it, and it IS the local
+      # lane: two names for one port cannot both open :80.
       - --entrypoints.web.address=:80
+      - --entrypoints.private.address=:8001
+      - --entrypoints.public.address=:8002
     ports:
       # ── BOUND ON THE GATEWAY, NOT ON LOOPBACK ────────────────────────────
       # This was `127.0.0.1:80`, which binds the HOST's loopback only. Nothing

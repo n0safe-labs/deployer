@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 523 100" width="523" height="100" role="img">
+  <title>Deployer</title>
+  <g transform="translate(0 0)"><g fill="#F7F8F5"><rect x="0" y="0" width="17" height="100"/></g><g stroke="#4FA596"><path d="M17,8.5 H32.5 A15,15 0 0 1 47.5,23.5 V76.5 A15,15 0 0 1 32.5,91.5 H17" fill="none" stroke-width="17" stroke-linecap="butt"/></g></g>
+    <g transform="translate(67 0)"><g fill="none" stroke="#F7F8F5" stroke-width="17" stroke-linejoin="miter" stroke-linecap="butt"><path d="M8.5,0 V100 M8.5,8.5 H56 M8.5,50.0 H50 M8.5,91.5 H56"/></g></g>
+    <g transform="translate(134 0)"><g fill="none" stroke="#F7F8F5" stroke-width="17" stroke-linejoin="miter" stroke-linecap="butt"><path d="M8.5,0 V100 M8.5,8.5 H32.5 A15,15 0 0 1 47.5,23.5 V40 A15,15 0 0 1 32.5,55 H8.5"/></g></g>
+    <g transform="translate(201 0)"><g fill="none" stroke="#F7F8F5" stroke-width="17" stroke-linejoin="miter" stroke-linecap="butt"><path d="M8.5,0 V100 M8.5,91.5 H54"/></g></g>
+    <g transform="translate(266 0)"><g fill="none" stroke="#F7F8F5" stroke-width="17" stroke-linejoin="miter" stroke-linecap="butt"><path d="M23.5,8.5 H32.5 A15,15 0 0 1 47.5,23.5 V76.5 A15,15 0 0 1 32.5,91.5 H23.5 A15,15 0 0 1 8.5,76.5 V23.5 A15,15 0 0 1 23.5,8.5 Z"/></g></g>
+    <g transform="translate(333 0)"><polygon fill="#F7F8F5" points="0,0 20,0 28.0,18 36,0 56,0 36.5,52 36.5,100 19.5,100 19.5,52"/></g>
+    <g transform="translate(400 0)"><g fill="none" stroke="#F7F8F5" stroke-width="17" stroke-linejoin="miter" stroke-linecap="butt"><path d="M8.5,0 V100 M8.5,8.5 H56 M8.5,50.0 H50 M8.5,91.5 H56"/></g></g>
+    <g transform="translate(467 0)"><g fill="none" stroke="#F7F8F5" stroke-width="17" stroke-linejoin="miter" stroke-linecap="butt"><path d="M8.5,0 V100 M8.5,8.5 H32.5 A15,15 0 0 1 47.5,23.5 V40 A15,15 0 0 1 32.5,55 H8.5"/></g><polygon fill="#F7F8F5" points="22.4,51 42.4,51 56,100 36,100"/></g>
+</svg>

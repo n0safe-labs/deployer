@@ -93,6 +93,26 @@ describe('probeAddress', () => {
         expect(result.probeUrl).toBe('http://example.com/health')
     })
 
+    it('keeps a path prefix on the address instead of probing the origin', async () => {
+        const { layer } = SafeHttp.fake(() => ({
+            status: 200,
+            headers: {},
+            body: new Uint8Array(),
+            url: '',
+        }))
+
+        const result = await run(
+            probeAddress('https://console.example.com/api', {
+                policy: EgressPolicy.userSupplied,
+                paths: ['/health'],
+            }),
+            layer
+        )
+
+        expect(result.valid).toBe(true)
+        expect(result.probeUrl).toBe('https://console.example.com/api/health')
+    })
+
     it('reports a miss instead of failing when nothing answers', async () => {
         const { layer } = SafeHttp.fake(() => ({
             status: 404,

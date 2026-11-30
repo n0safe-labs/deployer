@@ -11,7 +11,11 @@ import {
     procedure,
 } from '@deployer/nest-effect'
 import { domainErrorOptions } from '@deployer/orpc-utils'
-import { deploymentContract } from '@deployer/runtime-contracts'
+import {
+    deploymentContract,
+    deploymentPeerContract,
+    deploymentSettingsImpactContract,
+} from '@deployer/runtime-contracts'
 import type { DeploymentDeployHookInput } from '@deployer/runtime-contracts/modules/deployment/deploy-hook'
 import {
     requireAuth,
@@ -21,6 +25,7 @@ import {
 
 import { DeploymentStreamOrchestratorService } from '../mesh/services/deployment-stream-orchestrator.service'
 import { DeploymentRedeployStatusService } from '../services/deployment-redeploy-status.service'
+import { DeploymentSettingsImpact } from '../services/deployment-settings-impact.service'
 import { DeploymentProbeService } from '../services/deployment-probe.service'
 import { DeploymentScaleService } from '../services/deployment-scale.service'
 import { DeploymentService } from '../services/deployment.service'
@@ -114,6 +119,52 @@ export class DeploymentController {
     // has to be registered before any `/:param` route.
     // The global session guard would turn a peer's call into a 401 before the claim is read, so the
     // procedure opts out of it: `requireSystemActor` below is its only gate.
+    /**
+     * A BRANCH PREVIEW start: a peer service (fleet) asks for one service at one ref in one
+     * environment, vouched for by a signed system-actor claim. Same route-order rule as
+     * `triggerFromEvent` — registered before every `/:param` route.
+     */
+    /**
+     * Registered BEFORE any `POST /deployments/:param`: this route would otherwise be
+     * captured by the single-service trigger.
+     */
+    @Implement(deploymentSettingsImpactContract)
+    settingsImpact() {
+        return procedure(deploymentSettingsImpactContract)
+            .use(requireAuth())
+            .use(accessDelegated(READ_SCOPE_REASON))
+            .effect(function* ({ input, context }) {
+                const impact = yield* DeploymentSettingsImpact
+                return yield* impact.plan({
+                    serviceId: input.serviceId,
+                    set: input.set,
+                    unset: input.unset,
+                    requesterId: callerId(context),
+                    requesterPlatformRole:
+                        DeploymentController.resolvePlatformRole(context),
+                })
+            })
+    }
+
+    @Implement(deploymentPeerContract.triggerAsSystem)
+    triggerAsSystem() {
+        return procedure(deploymentPeerContract.triggerAsSystem)
+            .use(requireSystemActor('runtime'))
+            .use(accessDelegated(EVENT_PEER_REASON))
+            .effect(function* ({ input, context }) {
+                const deployments = yield* DeploymentService
+                const started = yield* deployments.triggerDeploymentAsSystem(
+                    input,
+                    `fleet:${context.systemActor.source}`
+                )
+                return {
+                    deploymentId: started.id,
+                    status: started.status,
+                    message: 'Deployment queued',
+                }
+            })
+    }
+
     @Implement(deploymentContract.triggerFromEvent)
     triggerFromEvent() {
         // Not `requireAuth()`: the caller is a peer service relaying a provider event, vouched
@@ -469,6 +520,31 @@ export class DeploymentController {
                 return {
                     rollbackDeploymentId: rollback.id,
                     message: 'Rollback deployment queued successfully',
+                }
+            })
+    }
+
+    @Implement(deploymentContract.promote)
+    promote() {
+        return procedure(deploymentContract.promote)
+            .use(requireAuth())
+            .use(accessDeferred(WRITE_SCOPE_REASON))
+            .effect(function* ({ input, context }) {
+                const deployments = yield* DeploymentService
+                const promoted = yield* deployments.promoteDeployment(
+                    input.params.id,
+                    input.body.environmentId,
+                    callerId(context),
+                    input.body.reason,
+                    DeploymentController.resolvePlatformRole(context)
+                )
+                return {
+                    deploymentId: promoted.id,
+                    status: promoted.status,
+                    message:
+                        promoted.status === 'awaiting_approval'
+                            ? 'Promotion is waiting for approval'
+                            : 'Promotion queued successfully',
                 }
             })
     }

@@ -29,7 +29,6 @@ const TARGETS: Record<string, "prod" | "dev"> = {
 	"doc/Dockerfile.doc.build-time.prod": "prod",
 	"doc/Dockerfile.doc.runtime.prod": "prod",
 	"web/Dockerfile.web.build-time.prod": "prod",
-	"web/Dockerfile.web.runtime.prod": "prod",
 	"node-agent/Dockerfile.svc-node-agent": "prod",
 	"app/Dockerfile.app.dev": "dev",
 	"dependency-builder/Dockerfile.dependency-builder.dev": "dev",

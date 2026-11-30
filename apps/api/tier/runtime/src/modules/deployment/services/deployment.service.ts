@@ -114,11 +114,13 @@ import {
     resolveBuildInputs,
     resolveDeploymentRequest,
 } from './deployment-request-resolution'
+import { applySettingsToSavedService } from './settings-to-service-config'
 import {
     maskDeadLetterForRead,
     maskQueueJobForRead,
     referencedQueueJobPayload,
 } from './environment-references'
+import { resolveSecretEnvironment } from './secret-environment'
 import { evaluateDeploymentTriggerPolicy } from './deployment-trigger.policy'
 import {
     APPROVAL_JOB_HOLD_AVAILABLE_AT,
@@ -317,6 +319,15 @@ export type DeploymentServicePorts = {
     readonly host: Pick<EffectHostShape, 'runUnwrapped'>
     /** Cross-service approval guard (`SEC-072`): a production deploy needs a second person without the capability. */
     readonly approvalGuard: ApprovalGuardShape
+}
+
+/** The Dockerfile a service named, from its saved provider config (`docker/Dockerfile.web`). */
+function dockerfilePathOf(config: unknown): string | null {
+    if (typeof config !== 'object' || config === null) return null
+    const value = (config as { dockerfilePath?: unknown }).dockerfilePath
+    return typeof value === 'string' && value.trim() !== ''
+        ? value.trim()
+        : null
 }
 
 export function makeDeploymentService(ports: DeploymentServicePorts) {
@@ -1348,9 +1359,26 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
         enqueue: DeploymentQueueEnqueueInput
     }> {
         const { triggeredBy, systemActor } = actor
+
+        // DEPLOY-007: every path (manual trigger, webhook, cascade) resolves the
+        // environment row here. The legacy name is what the configuration
+        // resolver, the state machine and the preview gate understand.
+        const reference = environmentReferenceOf(input)
+        const environment =
+            resolvedEnvironment ??
+            (await resolveDeploymentEnvironment(input.serviceId, reference))
+        const requestedEnvironment = legacyEnvironmentOf(environment, reference)
+
+        // The environment kind selects the settings overlay. A preview inherits the base
+        // (`null`) because its overrides are per baseline, not per "preview".
+        const overlayKind =
+            environment === null || environment.kind === 'preview'
+                ? null
+                : environment.type
         const runtimeConfigurationSeed =
             await deploymentRepository.getRuntimeConfigurationSeed(
-                input.serviceId
+                input.serviceId,
+                overlayKind
             )
 
         if (!runtimeConfigurationSeed) {
@@ -1375,19 +1403,20 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
 
         // DEPLOY-002: resolve the whole request from the SAVED service. The client's
         // `source` may only name a dynamic ref; `execution` is ignored from here on.
+        // The registry values are the operator's last word over the legacy columns; applying
+        // them here is what makes a saved setting reach an actual deployment.
+        const storedSettings = runtimeConfigurationSeed.settings ?? {}
+        const storedService =
+            Object.keys(storedSettings).length === 0
+                ? runtimeConfigurationSeed.service
+                : applySettingsToSavedService(runtimeConfigurationSeed.service, {
+                      set: storedSettings,
+                      unset: [],
+                  })
         let settings = resolveDeploymentRequest({
-            service: runtimeConfigurationSeed.service,
+            service: storedService,
             source: input.source,
         })
-
-        // DEPLOY-007: every path (manual trigger, webhook, cascade) resolves the
-        // environment row here. The legacy name is what the configuration
-        // resolver, the state machine and the preview gate understand.
-        const reference = environmentReferenceOf(input)
-        const environment =
-            resolvedEnvironment ??
-            (await resolveDeploymentEnvironment(input.serviceId, reference))
-        const requestedEnvironment = legacyEnvironmentOf(environment, reference)
 
         // DEPLOY-106: an untrusted fork's preview builds only when the project opted in.
         // The provenance comes from the verified webhook (the PR trigger source records it,
@@ -1771,6 +1800,11 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
                         executionPlan: {
                             builder: resolvedBuilder,
                             runner: resolvedRuntimeRunner,
+                            // The Dockerfile the service named (`docker/Dockerfile.web`). Without it the
+                            // builder looked for a root Dockerfile and refused a valid repository.
+                            dockerfilePath: dockerfilePathOf(
+                                runtimeConfigurationSeed.service.providerConfig
+                            ),
                             runtimeRunnerOptions: settings.runtimeRunnerOptions,
                             customCommands: null,
                             buildArgs:
@@ -3241,6 +3275,202 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
         return rollback
     }
 
+    /**
+     * Promote a successful deployment into another environment of the same service by replaying
+     * its sealed artifact. Nothing is rebuilt: the target environment runs the exact image and
+     * digest the source environment already validated, which is what makes a promotion auditable.
+     * A production target with `requireApprovalForProduction` parks like any other production
+     * attempt, and the approval releases the held job.
+     */
+    async function promoteDeployment(
+        sourceDeploymentId: string,
+        targetEnvironmentId: string,
+        userId: string,
+        reason?: string,
+        actorPlatformRole: PlatformRole | null = null
+    ) {
+        const source = await getDeploymentById(sourceDeploymentId)
+        await assertDeploymentServiceAccess(
+            source.serviceId,
+            userId,
+            ['owner', 'maintainer', 'deployer'],
+            actorPlatformRole
+        )
+        if (source.status !== 'success') {
+            throw new RuntimeConflict({
+                reason: `Deployment '${sourceDeploymentId}' status is '${source.status}', must be 'success' to promote`,
+            })
+        }
+        const sourceManifest = isRecord(source.releaseManifest)
+            ? source.releaseManifest
+            : null
+        if (!sourceManifest) {
+            throw new RuntimeConflict({
+                reason: `Deployment '${sourceDeploymentId}' has no sealed release manifest; deploy it once with the current runtime before promoting`,
+            })
+        }
+        if (typeof sourceManifest.imagePrunedAt === 'string') {
+            throw new RuntimeConflict({
+                reason: `Deployment '${sourceDeploymentId}' image was pruned on ${sourceManifest.imagePrunedAt}; it cannot be promoted`,
+            })
+        }
+        if (!source.containerImage?.trim()) {
+            throw new RuntimeConflict({
+                reason: `Deployment '${sourceDeploymentId}' has no recorded container image to promote`,
+            })
+        }
+
+        const target = await deploymentRepository.resolveEnvironment(
+            source.serviceId,
+            targetEnvironmentId
+        )
+        if (target === null) {
+            throw new RuntimeNotFound({
+                reason: `Environment '${targetEnvironmentId}' not found in this service's project`,
+            })
+        }
+        if (target.id === source.environmentId) {
+            throw new RuntimeConflict({
+                reason: `Deployment '${sourceDeploymentId}' already targets '${target.name}'`,
+            })
+        }
+
+        const seed = await deploymentRepository.getRuntimeConfigurationSeed(
+            source.serviceId
+        )
+        if (!seed) {
+            throw new RuntimeNotFound({
+                reason: `Service '${source.serviceId}' not found`,
+            })
+        }
+        const targetLegacyEnvironment = legacyEnvironmentOf(target, target.name)
+        const resolved = await host.runUnwrapped(
+            runtimeConfigurationAccessor.resolveForDeployment({
+                serviceId: source.serviceId,
+                projectId: seed.projectId,
+                environment: targetLegacyEnvironment,
+                sourceType: source.sourceType,
+                projectSettings: seed.projectSettings,
+                serviceRecord: seed.service,
+            })
+        )
+        const requiresApproval = requiresProductionApproval({
+            environment: targetLegacyEnvironment,
+            requireApprovalForProduction:
+                resolved.effective.deployment.requireApprovalForProduction,
+        })
+
+        const deploymentId = randomUUID()
+        const promoted = await deploymentRepository.create({
+            id: deploymentId,
+            serviceId: source.serviceId,
+            triggeredBy: userId,
+            environment: target.name,
+            environmentId: target.id,
+            sourceType: source.sourceType,
+            sourceConfig: source.sourceConfig ?? undefined,
+            releaseManifest: copyReleaseManifestForRollback({
+                manifest: sourceManifest,
+                deploymentId,
+                parentDeploymentId: sourceDeploymentId,
+            }),
+            status: requiresApproval ? 'awaiting_approval' : 'queued',
+            metadata: {
+                promotedFrom: sourceDeploymentId,
+                promotedFromEnvironment: source.environment,
+                ...(reason ? { promotionReason: reason } : {}),
+            },
+        })
+
+        const projectId = await deploymentRepository.getServiceProjectId(
+            promoted.serviceId
+        )
+
+        await emitLifecycleQueued(
+            promoted,
+            source.status,
+            requiresApproval
+                ? 'Promotion awaiting production approval'
+                : 'Promotion queued'
+        )
+        await deploymentRepository.insertLog(promoted.id, {
+            level: 'info',
+            message: `Promoting deployment ${sourceDeploymentId} (${source.containerImage}) from ${source.environment} to ${target.name} — no build`,
+            phase: 'queued',
+            stage: 'promotion',
+            metadata: {
+                promotedFrom: sourceDeploymentId,
+                image: source.containerImage,
+                ...(reason ? { reason } : {}),
+            },
+        })
+
+        if (requiresApproval) {
+            const approval = await deploymentRepository.createApproval({
+                deploymentId: promoted.id,
+                requestedBy: userId,
+                requestedBySystem: null,
+                requiredRole: 'maintainer',
+                expiresAt: approvalExpiryFrom(),
+            })
+            if (approval === null) {
+                throw new RuntimeConflict({
+                    reason: `Deployment '${promoted.id}' already has an approval request`,
+                })
+            }
+            await recordApprovalEvent(promoted.serviceId, promoted.id, approval)
+        }
+
+        await enqueueApprovalAware({
+            type: 'rollback',
+            idempotencyKey: `promote:${promoted.id}`,
+            payload: {
+                deploymentId: promoted.id,
+                serviceId: promoted.serviceId,
+                ...(projectId === null ? {} : { projectId }),
+                environment: promoted.environment,
+                observability: {
+                    correlationId: randomUUID(),
+                    source: 'deployment.promote',
+                },
+                context: {
+                    fromDeploymentId: sourceDeploymentId,
+                    targetDeploymentId: sourceDeploymentId,
+                    planHash: sourceManifest.planHash ?? null,
+                },
+            },
+            maxAttempts: deploymentRetryPolicyFor('rollback').maxAttempts,
+            metadata: {
+                reason: 'deployment_promotion',
+                source: 'deployment.promote',
+                approvalPending: requiresApproval,
+            },
+        })
+
+        const now = new Date().toISOString()
+        deploymentEventService.emit(
+            'deploymentTriggered',
+            { serviceId: promoted.serviceId },
+            {
+                serviceId: promoted.serviceId,
+                deployment: promoted,
+                timestamp: now,
+            }
+        )
+        deploymentEventService.emit(
+            'serviceStatusChanged',
+            { serviceId: promoted.serviceId },
+            {
+                serviceId: promoted.serviceId,
+                deploymentId: promoted.id,
+                status: promoted.status,
+                timestamp: now,
+            }
+        )
+
+        return promoted
+    }
+
     async function getDeploymentLogs(
         deploymentId: string,
         limit: number,
@@ -4225,8 +4455,14 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
             scopes: seed.service.environmentVariableScopes,
             secretKeys: seed.service.secretEnvironmentVariables,
         })
-        return Object.keys(runtimeEnvironment).length > 0
-            ? runtimeEnvironment
+        // External secrets (`secret://<provider>/<key>[#<version>]`) are resolved HERE, at the
+        // moment the map is assembled for the runner: the ref is decrypted like any other stored
+        // value above, and only a resolved value ever reaches the workload. A missing ref fails
+        // the deployment naming the provider and the key; an empty string is never substituted.
+        const resolvedEnvironment =
+            await resolveSecretEnvironment(runtimeEnvironment)
+        return Object.keys(resolvedEnvironment).length > 0
+            ? resolvedEnvironment
             : null
     }
 
@@ -5773,6 +6009,7 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
             teardownRun,
             cancelDeployment,
             rollbackDeployment,
+            promoteDeployment,
             getDeploymentLogs,
             downloadDeploymentLogs,
             deleteDeployment,

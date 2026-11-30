@@ -1,0 +1,405 @@
+'use client'
+
+import { useRouter } from 'next/navigation'
+import { useEffect, useState } from 'react'
+
+import { ApprovalsPanel } from '@/domains/releases/components/approvals-panel'
+import { ReleasesTabs } from '@/domains/releases/components/releases-tabs'
+import {
+    useCancelRelease,
+    useReleases,
+    useRetryRelease,
+} from '@/domains/releases/hooks'
+import {
+    ENVIRONMENT_OPTIONS,
+    ledgerInput,
+    sourceLabel,
+    STATUS_OPTIONS,
+    STATUS_VALUES,
+    releaseTitle,
+} from '@/domains/releases/models'
+import { AppLink } from '@/lib/app-link'
+import { param } from '@/lib/url-state'
+import { useUrlState } from '@/lib/use-url-state'
+
+import { NewReleaseSheet } from './_components/new-release-sheet'
+
+import {
+    Badge,
+    Button,
+    clampOffset,
+    ConfirmDialog,
+    DataTable,
+    DeploymentStatusMark,
+    Duration,
+    EmptyState,
+    Field,
+    NotChecked,
+    PageFrame,
+    PageHeader,
+    Pagination,
+    ReadError,
+    SearchInput,
+    Select,
+    Textarea,
+    Time,
+    type ActionMenuItem,
+    type DataTableColumn,
+} from '@deployer/ui/dashboard'
+
+import type { ReleaseRow } from '@deployer/bff-contracts'
+
+const LIST = {
+    q: param.string(),
+    status: param.oneOf(STATUS_VALUES, 'all'),
+    env: param.string('all'),
+    service: param.string(),
+    /** The Board links here with `?run=<id>`; the page forwards to that release. */
+    run: param.string(),
+    sort: param.sort({ id: 'createdAt', direction: 'desc' }),
+    offset: param.int(0, { min: 0 }),
+    limit: param.int(20, { min: 1, max: 100 }),
+}
+
+export default function ReleasesPage() {
+    const router = useRouter()
+    const [starting, setStarting] = useState(false)
+    const { state, set } = useUrlState(LIST, { resetKeys: ['offset'] })
+    // Clearing the filters keeps the sort, the page size and the search box semantics the list
+    // contract promises; the old `reset()` dropped all of them as a side effect.
+    const clearFilters = () => {
+        set({ q: '', status: 'all', env: 'all', service: '', offset: 0 })
+    }
+
+    // `/releases?run=<id>` is the link the Board and the inbox use: open that release.
+    useEffect(() => {
+        if (state.run !== '') {
+            router.replace(`/releases/${encodeURIComponent(state.run)}`)
+        }
+    }, [state.run, router])
+
+    const query = useReleases(ledgerInput(state))
+    const data = query.data
+    const retry = () => void query.refetch()
+
+    // A page past the end (rows were removed) goes back to the last page that exists.
+    useEffect(() => {
+        if (
+            data &&
+            data.items.length === 0 &&
+            data.total > 0 &&
+            state.offset > 0
+        ) {
+            set({ offset: clampOffset(state.offset, state.limit, data.total) })
+        }
+    }, [data, state.offset, state.limit, set])
+
+    const [cancelTarget, setCancelTarget] = useState<ReleaseRow | null>(null)
+    const [reason, setReason] = useState('')
+    const cancel = useCancelRelease({
+        onDone: () => {
+            setCancelTarget(null)
+            setReason('')
+        },
+    })
+    const retryRelease = useRetryRelease({
+        onStarted: (id) => router.push(`/releases/${id}`),
+    })
+
+    const filtered =
+        state.q !== '' ||
+        state.status !== 'all' ||
+        state.env !== 'all' ||
+        state.service !== ''
+
+    // What stopped the rows from being read at all, in the operator's words; null when they were.
+    const rowSource =
+        data === undefined
+            ? null
+            : data.notChecked.includes('releases')
+              ? 'releases'
+              : data.items.length === 0 && data.notChecked.includes('services')
+                ? 'service names, so the search could not run'
+                : null
+    const rowsUnread = rowSource !== null
+    const unreadNames: string[] =
+        data === undefined || rowsUnread
+            ? []
+            : [
+                  ...(data.notChecked.includes('services')
+                      ? ['service names']
+                      : []),
+                  ...(data.notChecked.includes('projects')
+                      ? ['project names']
+                      : []),
+              ]
+
+    const columns: DataTableColumn<ReleaseRow>[] = [
+        {
+            id: 'release',
+            header: 'Release',
+            primary: true,
+            cell: (row) => (
+                <div className="min-w-0">
+                    <AppLink
+                        href={`/releases/${row.id}`}
+                        className="font-medium hover:underline"
+                    >
+                        {row.serviceName ?? row.name}
+                    </AppLink>
+                    {row.projectName === null ? null : (
+                        <p className="text-muted-foreground truncate text-xs">
+                            {row.projectName}
+                        </p>
+                    )}
+                </div>
+            ),
+        },
+        {
+            id: 'environment',
+            header: 'Environment',
+            hideBelow: 'sm',
+            cell: (row) => (
+                <span className="capitalize">{row.environment}</span>
+            ),
+        },
+        {
+            id: 'status',
+            header: 'Status',
+            sortable: true,
+            cell: (row) => <DeploymentStatusMark status={row.status} />,
+        },
+        {
+            id: 'source',
+            header: 'Source',
+            hideBelow: 'md',
+            cell: (row) => sourceLabel(row.branch, row.commit) ?? '—',
+        },
+        {
+            id: 'duration',
+            header: 'Took',
+            align: 'end',
+            hideBelow: 'lg',
+            cell: (row) =>
+                row.durationMs === null ? (
+                    <span className="text-muted-foreground">
+                        {row.inFlight ? 'Running' : '—'}
+                    </span>
+                ) : (
+                    <Duration ms={row.durationMs} />
+                ),
+        },
+        {
+            id: 'createdAt',
+            header: 'Started',
+            align: 'end',
+            sortable: true,
+            cell: (row) => <Time value={row.createdAt} />,
+        },
+    ]
+
+    const rowActions = (row: ReleaseRow): ActionMenuItem[] => [
+        { label: 'Open release', href: `/releases/${row.id}` },
+        ...(row.canRetry
+            ? [
+                  {
+                      label: 'Retry release',
+                      onSelect: () => retryRelease.mutate({ id: row.id }),
+                  },
+              ]
+            : []),
+        ...(row.canCancel
+            ? [
+                  {
+                      label: 'Cancel release',
+                      tone: 'danger' as const,
+                      separatorBefore: true,
+                      onSelect: () => setCancelTarget(row),
+                  },
+              ]
+            : []),
+    ]
+
+    return (
+        <PageFrame>
+            <PageHeader
+                title="Releases"
+                description="Every attempt to put a service into an environment, newest first."
+                actions={
+                    <Button
+                        variant="primary"
+                        onClick={() => {
+                            setStarting(true)
+                        }}
+                    >
+                        New release
+                    </Button>
+                }
+            />
+            <ReleasesTabs />
+            <ApprovalsPanel />
+
+            {unreadNames.length > 0 ? (
+                <NotChecked sources={unreadNames} onRetry={retry} />
+            ) : null}
+
+            <DataTable
+                caption="Releases"
+                rows={data?.items ?? []}
+                getRowId={(row) => row.id}
+                columns={columns}
+                sort={state.sort}
+                onSortChange={(sort) => set({ sort })}
+                toolbar={
+                    <div className="flex flex-wrap items-center gap-3">
+                        <SearchInput
+                            className="max-w-xs"
+                            aria-label="Search releases by service name"
+                            placeholder="Search by service name"
+                            value={state.q}
+                            onValueChange={(q) => set({ q })}
+                            debounceMs={250}
+                        />
+                        <Select
+                            aria-label="Status"
+                            className="w-48"
+                            value={state.status}
+                            onValueChange={(status) =>
+                                set({
+                                    status: status as (typeof STATUS_VALUES)[number],
+                                })
+                            }
+                            options={STATUS_OPTIONS}
+                        />
+                        <Select
+                            aria-label="Environment"
+                            className="w-48"
+                            value={state.env}
+                            onValueChange={(env) => set({ env })}
+                            options={
+                                ENVIRONMENT_OPTIONS.some(
+                                    (o) => o.value === state.env
+                                )
+                                    ? ENVIRONMENT_OPTIONS
+                                    : [
+                                          ...ENVIRONMENT_OPTIONS,
+                                          {
+                                              value: state.env,
+                                              label: state.env,
+                                          },
+                                      ]
+                            }
+                        />
+                        {state.service === '' ? null : (
+                            <Button
+                                variant="secondary"
+                                size="sm"
+                                onClick={() => set({ service: '' })}
+                            >
+                                {`Service ${data?.service?.name ?? state.service.slice(0, 8)}, show all`}
+                            </Button>
+                        )}
+                        {data !== undefined && !rowsUnread ? (
+                            <Badge>{`${String(data.total)} ${data.total === 1 ? 'release' : 'releases'}`}</Badge>
+                        ) : null}
+                    </div>
+                }
+                loading={query.isPending}
+                error={
+                    query.isError && !data ? (
+                        <ReadError what="the releases" onRetry={retry} />
+                    ) : undefined
+                }
+                notChecked={
+                    rowSource === null ? undefined : (
+                        <NotChecked sources={[rowSource]} onRetry={retry} />
+                    )
+                }
+                empty={
+                    filtered ? (
+                        <EmptyState
+                            title="No releases match"
+                            hint="Change the filters, or clear them to see every release."
+                            action={
+                                <Button onClick={clearFilters}>
+                                    Clear filters
+                                </Button>
+                            }
+                        />
+                    ) : (
+                        <EmptyState
+                            title="No releases yet"
+                            hint="A release appears here when you deploy a service. Open a project to ship its first one."
+                            action={
+                                <Button asChild variant="primary">
+                                    <AppLink href="/groups">
+                                        Open groups
+                                    </AppLink>
+                                </Button>
+                            }
+                        />
+                    )
+                }
+                rowActions={rowActions}
+                rowActionsLabel={(row) =>
+                    `Actions for ${row.serviceName ?? row.name}`
+                }
+                link={AppLink}
+                footer={
+                    <Pagination
+                        offset={state.offset}
+                        limit={state.limit}
+                        {...(data === undefined || rowsUnread
+                            ? {}
+                            : { total: data.total })}
+                        count={data?.items.length ?? 0}
+                        disabled={query.isFetching}
+                        onOffsetChange={(offset) => set({ offset })}
+                        onLimitChange={(limit) => set({ limit, offset: 0 })}
+                    />
+                }
+            />
+
+            <ConfirmDialog
+                open={cancelTarget !== null}
+                onOpenChange={(open) => {
+                    if (!open) {
+                        setCancelTarget(null)
+                        setReason('')
+                    }
+                }}
+                title={
+                    cancelTarget === null
+                        ? 'Cancel release?'
+                        : `Cancel the release of ${releaseTitle(cancelTarget)}?`
+                }
+                consequence="The release stops where it is and is recorded as cancelled. A build or rollout already under way is interrupted."
+                confirmLabel="Cancel release"
+                onConfirm={() =>
+                    cancelTarget === null
+                        ? undefined
+                        : cancel.mutateAsync({
+                              id: cancelTarget.id,
+                              ...(reason.trim() === ''
+                                  ? {}
+                                  : { reason: reason.trim() }),
+                          })
+                }
+                pending={cancel.pending}
+            >
+                <Field
+                    label="Reason"
+                    optional
+                    hint="Stored with the cancellation, so the record says why it stopped."
+                >
+                    <Textarea
+                        rows={3}
+                        value={reason}
+                        onChange={(event) => setReason(event.target.value)}
+                    />
+                </Field>
+            </ConfirmDialog>
+            <NewReleaseSheet open={starting} onOpenChange={setStarting} />
+        </PageFrame>
+    )
+}

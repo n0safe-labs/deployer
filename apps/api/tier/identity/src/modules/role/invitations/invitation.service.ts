@@ -24,6 +24,7 @@ import {
 import {
     InvitationRepository,
     type AcceptedInvitation,
+    type InvitationPreviewRow,
     type InvitationRow,
     type InvitationStatus,
 } from './invitation.repository'
@@ -74,6 +75,13 @@ export type InvitationServiceShape = {
         void,
         InvitationFailure,
         Ambient | DatabasePort | InvitationRepository | AuditService
+    >
+    readonly preview: (
+        token: string
+    ) => Effect.Effect<
+        InvitationPreviewRow,
+        InvitationFailure,
+        DatabasePort | InvitationRepository
     >
     readonly accept: (input: {
         readonly token: string
@@ -231,6 +239,24 @@ export class InvitationService extends Context.Service<
                     actorId: actor.userId,
                     targetId: id,
                 })
+            })
+        }
+
+        preview(
+            token: string
+        ): ReturnType<InvitationServiceShape['preview']> {
+            const repository = this.repository
+            return Effect.gen(function* () {
+                const row = yield* repository.previewByToken(
+                    hashInvitationToken(token),
+                    new Date()
+                )
+                if (row === null) {
+                    return yield* new InvitationInvalid({
+                        reason: 'this invitation link is not valid',
+                    })
+                }
+                return row
             })
         }
 

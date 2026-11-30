@@ -1,4 +1,7 @@
+import { eq } from 'drizzle-orm'
 import { Effect } from 'effect'
+
+import { apikey } from '@deployer/nest-schema/global/identity/index'
 
 import { AccessPolicy, createGlobalModule } from '@deployer/nest-effect'
 import {
@@ -59,7 +62,30 @@ export class AuthModule extends createGlobalModule(
                             'Cannot start Better Auth: this node has no platform secret (its node_config is not set up yet)'
                         )
                     }
-                    return { auth: createBetterAuth(database, env, ring).auth }
+                    // ── PUBLISH IT WHERE THE SUPERVISORS CAN SEE IT ─────────
+                    // The node's secret lives in `node_config`, and every consumer
+                    // that is NOT this process needs it in the ENVIRONMENT: the
+                    // `managed-web` supervisor signs the console with
+                    // `AUTH_SECRET` and passes it to the swarm task it creates.
+                    // Nothing set it in prod, so that supervisor refused forever:
+                    //
+                    //   managed web cannot start: the node has no platform secret
+                    //
+                    // while the secret was sitting in `node_config` the whole
+                    // time. `??=` because an operator-supplied value (compose,
+                    // `.env`) must win over the generated one.
+                    process.env.AUTH_SECRET ??= ring.value
+                    process.env.BETTER_AUTH_SECRET ??= ring.value
+                    return {
+                        auth: createBetterAuth(database, env, ring).auth,
+                        // CORS is the GATEWAY's job (`createGateway` mounts
+                        // `createCorsMiddleware` before Nest, and it answers the same
+                        // policy for `/api/auth` as for the oRPC routes). Better Auth's
+                        // `trustedOrigins` is request-aware — the console hostname of
+                        // whichever domain the request arrived on — which Nest's static
+                        // `enableCors(origin[])` cannot express.
+                        disableTrustedOriginsCors: true,
+                    }
                 },
                 inject: [
                     GLOBAL_DATABASE_CONNECTION,
@@ -76,9 +102,37 @@ export class AuthModule extends createGlobalModule(
             // Better Auth answers `getSession`; the oRPC auth plugin asks through this Effect service.
             {
                 provide: SessionResolver,
-                useFactory: (core: AuthCoreServiceShape) =>
-                    new SessionResolver.live(core.instance),
-                inject: [AuthCoreService],
+                useFactory: (
+                    core: AuthCoreServiceShape,
+                    database: NodePgDatabase
+                ) =>
+                    new SessionResolver.live(core.instance, async (keyId) => {
+                        // The ceiling the identity service recorded when the key was minted. A key
+                        // without one is legacy: `cappedApiKeyRole` caps it at the default role.
+                        const rows = await database
+                            .select({ metadata: apikey.metadata })
+                            .from(apikey)
+                            .where(eq(apikey.id, keyId))
+                            .limit(1)
+                        const raw: unknown = rows[0]?.metadata
+                        const metadata: unknown =
+                            typeof raw === 'string'
+                                ? (() => {
+                                      try {
+                                          return JSON.parse(raw) as unknown
+                                      } catch {
+                                          return null
+                                      }
+                                  })()
+                                : raw
+                        return metadata !== null &&
+                            typeof metadata === 'object' &&
+                            'credentialRole' in metadata &&
+                            typeof metadata.credentialRole === 'string'
+                            ? metadata.credentialRole
+                            : null
+                    }),
+                inject: [AuthCoreService, GLOBAL_DATABASE_CONNECTION],
             },
             // How access is decided in this process: every access check depends on it, so an app cannot run unprotected by omission.
             { provide: AccessPolicy, useFactory: accessPolicy },

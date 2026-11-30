@@ -47,6 +47,14 @@ export {
     type TargetGuardOptions,
 } from './ssrf'
 export { postJson } from './channels/http'
+export {
+    OperatorWebhookNotifier,
+    OPERATOR_WEBHOOK_TIMEOUT_MS,
+    type OperatorNotice,
+    type OperatorWebhookNotifierDeps,
+    type OperatorWebhookNotifierShape,
+    type NotifierFetch,
+} from './operator-webhook.notifier'
 export { buildNotificationMessage } from './event-message'
 export {
     normalizeNotificationEvent,

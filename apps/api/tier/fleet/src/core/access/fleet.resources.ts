@@ -19,3 +19,6 @@ export const DnsProvider = defineResource('dns.provider', { scope: 'platform' })
 export const Edge = defineResource('edge', { scope: 'platform' })
 /** Platform configuration that is not a cluster, node or provider: the managed web console and app instances. */
 export const Settings = defineResource('settings', { scope: 'platform' })
+
+/** The edge's typed middleware configuration (definitions, scoped values, chains). */
+export const Ingress = defineResource('ingress', { scope: 'platform' })

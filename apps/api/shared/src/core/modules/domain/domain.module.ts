@@ -48,8 +48,12 @@ export const CoreDomainModule = createGlobalModule({
         },
         // Services
         {
+            // An INSTANCE, not the class: `useValue` previously handed the class itself, so
+            // `conflicts.checkSubdomainAvailability(...)` was undefined and every domain attach
+            // died with a TypeError (500). `useClass` satisfies the container but the strict
+            // requirement gate then reads the methods' requirements as unmet.
             provide: DomainConflictService,
-            useValue: DomainConflictService.live,
+            useValue: new DomainConflictService.live(),
         },
         { provide: DomainRoutingService, useClass: DomainRoutingService.live },
         {

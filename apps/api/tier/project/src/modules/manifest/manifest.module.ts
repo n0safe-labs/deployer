@@ -5,6 +5,7 @@ import { ProjectCoreModule } from '@deployer/shared/core/modules/project/project
 import { DatabasePort } from '@project/core/database/database.port'
 
 import { ConfigRepoModule } from '@/modules/config-repo/config-repo.module'
+import { GroupStore } from '@/modules/group/repositories/group.repository'
 import { ProjectDomainModule } from '@/modules/project/project.module'
 import { ServiceDomainModule } from '@/modules/service/service.module'
 
@@ -32,9 +33,11 @@ export class ManifestDomainModule extends createModuleContext(
         controllers: [ManifestController],
         providers: [
             effectHostProvider(),
+            { provide: GroupStore, useValue: GroupStore.live },
             { provide: ManifestService, useValue: ManifestService.live },
         ],
         exports: [],
     },
-    DatabasePort
+    DatabasePort,
+    GroupStore
 ) {}

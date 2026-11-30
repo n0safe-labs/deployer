@@ -489,7 +489,8 @@ export function makeContainers(
             idOrName,
             'stop',
             () => client.getContainer(idOrName).stop({ t: 10 }),
-            /not running/i
+            // Docker 29 answers 304 "container already stopped" (older engines say "not running").
+            /not running|already stopped/i
         )
     const restart: ContainersShape['restart'] = (idOrName) =>
         engineCall(
@@ -516,7 +517,7 @@ export function makeContainers(
             idOrName,
             'kill',
             () => client.getContainer(idOrName).kill(),
-            /not running/i
+            /not running|already stopped/i
         )
 
     const isHealthy: ContainersShape['isHealthy'] = (idOrName) =>

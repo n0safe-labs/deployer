@@ -34,6 +34,8 @@ import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import { Input } from '@n0safe-labs/ui/components/shadcn/input'
 import { cn } from '@n0safe-labs/ui/lib/utils'
 
+import { InfoTip, Tip } from '@deployer/ui/components/setup/info-tip'
+
 export type SwarmParticipationContext = 'founding' | 'joining' | 'edit'
 
 export interface SwarmParticipationDraft {
@@ -292,63 +294,77 @@ export function SwarmParticipationForm({
             {/* ── Policy cards ────────────────────────────────────────────────── */}
             <div className="flex flex-col gap-2">
                 <div className="flex items-center justify-between gap-2">
-                    <h3 className="text-sm font-semibold">
-                        {context === 'joining'
-                            ? 'Role in the cluster'
-                            : 'Node role policy'}
-                    </h3>
+                    <div className="flex items-center gap-1.5">
+                        <h3 className="text-sm font-semibold">
+                            {context === 'joining'
+                                ? 'Role in the cluster'
+                                : 'Node role policy'}
+                        </h3>
+                        <InfoTip label="About node roles">
+                            How this node balances control-plane duties against
+                            running workloads.
+                        </InfoTip>
+                    </div>
                     <Badge variant="secondary">
                         {selectedPolicy?.name ?? draft.policy} · {effectiveRole}
                     </Badge>
                 </div>
-                <p className="text-muted-foreground text-xs">
-                    How this node balances control-plane duties vs running
-                    workloads.
-                </p>
                 <div className="grid gap-2 md:grid-cols-2">
                     {visiblePolicies.map((p) => {
                         const active = draft.policy === p.policy
                         return (
-                            <button
+                            <Tip
                                 key={p.policy}
-                                type="button"
-                                onClick={() => {
-                                    update({ policy: p.policy })
-                                }}
-                                aria-pressed={active}
-                                className={cn(
-                                    'relative flex flex-col gap-2 rounded-lg border p-4 text-left transition-all',
-                                    active
-                                        ? 'border-primary bg-primary/5 ring-primary ring-1'
-                                        : 'border-border hover:border-primary/30 hover:bg-muted/40'
-                                )}
+                                content={
+                                    <>
+                                        <span>{p.description}</span>
+                                        <span className="opacity-80">
+                                            Best for: {p.bestFor}
+                                        </span>
+                                    </>
+                                }
                             >
-                                {p.policy === recommendedPolicy && (
-                                    <Badge className="bg-primary text-primary-foreground absolute -top-2 right-3 text-[10px]">
-                                        RECOMMENDED
-                                    </Badge>
-                                )}
-                                <div className="flex items-center justify-between gap-2">
-                                    <span className="text-sm font-medium">
-                                        {p.name}
-                                    </span>
-                                    {active && (
-                                        <Check
-                                            className="text-primary h-4 w-4"
-                                            aria-hidden="true"
-                                        />
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        update({ policy: p.policy })
+                                    }}
+                                    aria-pressed={active}
+                                    className={cn(
+                                        'relative flex flex-col gap-1.5 rounded-lg border p-4 text-left transition-all',
+                                        'focus-visible:ring-ring focus-visible:ring-2 focus-visible:outline-none',
+                                        active
+                                            ? 'border-primary bg-primary/5 ring-primary ring-1'
+                                            : 'border-border hover:border-primary/30 hover:bg-muted/40'
                                     )}
-                                </div>
-                                <p className="text-muted-foreground text-xs leading-relaxed">
-                                    {p.description}
-                                </p>
-                                <span className="text-muted-foreground mt-auto text-[11px] font-medium tracking-wide uppercase">
-                                    {p.schedulesWorkloads
-                                        ? 'Runs workloads'
-                                        : 'Control plane only'}{' '}
-                                    · {p.role}
-                                </span>
-                            </button>
+                                >
+                                    {p.policy === recommendedPolicy && (
+                                        <Badge className="bg-primary text-primary-foreground absolute -top-2 right-3 text-[10px]">
+                                            RECOMMENDED
+                                        </Badge>
+                                    )}
+                                    <div className="flex items-center justify-between gap-2">
+                                        <span className="text-sm font-medium">
+                                            {p.name}
+                                        </span>
+                                        {active && (
+                                            <Check
+                                                className="text-primary h-4 w-4"
+                                                aria-hidden="true"
+                                            />
+                                        )}
+                                    </div>
+                                    <p className="text-muted-foreground line-clamp-2 text-xs leading-relaxed">
+                                        {p.description}
+                                    </p>
+                                    <span className="text-muted-foreground mt-auto text-[11px] font-medium tracking-wide uppercase">
+                                        {p.schedulesWorkloads
+                                            ? 'Runs workloads'
+                                            : 'Control plane only'}{' '}
+                                        · {p.role}
+                                    </span>
+                                </button>
+                            </Tip>
                         )
                     })}
                 </div>
@@ -358,7 +374,14 @@ export function SwarmParticipationForm({
             {joinFieldsVisible && (
                 <div className="grid gap-3 sm:grid-cols-2">
                     <label className="flex flex-col gap-1.5 text-sm">
-                        <span className="font-medium">Join token</span>
+                        <span className="flex items-center gap-1 font-medium">
+                            Join token
+                            <InfoTip label="About the join token">
+                                {context === 'joining'
+                                    ? 'Issued by a manager of the target cluster. You can also add it later from the Cluster page.'
+                                    : 'Worker or manager token issued by the controlling node.'}
+                            </InfoTip>
+                        </span>
                         <Input
                             type="password"
                             value={draft.joinToken}
@@ -368,15 +391,13 @@ export function SwarmParticipationForm({
                             placeholder="SWMTKN-1-…"
                             autoComplete="off"
                         />
-                        <span className="text-muted-foreground text-xs">
-                            {context === 'joining'
-                                ? 'Issued by a manager of the target cluster. You can also add it later from the Cluster page.'
-                                : 'Worker or manager token issued by the controlling node.'}
-                        </span>
                     </label>
                     <label className="flex flex-col gap-1.5 text-sm">
-                        <span className="font-medium">
+                        <span className="flex items-center gap-1 font-medium">
                             Control-plane addresses
+                            <InfoTip label="About control-plane addresses">
+                                Comma-separated host:port list.
+                            </InfoTip>
                         </span>
                         <Input
                             value={draft.joinAddrs}
@@ -385,9 +406,6 @@ export function SwarmParticipationForm({
                             }}
                             placeholder="10.0.0.1:2377, 10.0.0.2:2377"
                         />
-                        <span className="text-muted-foreground text-xs">
-                            Comma-separated host:port list.
-                        </span>
                     </label>
                 </div>
             )}
@@ -396,8 +414,12 @@ export function SwarmParticipationForm({
             <div className="grid gap-3 sm:grid-cols-2">
                 {effectiveMode === 'create' && (
                     <label className="flex flex-col gap-1.5 text-sm">
-                        <span className="font-medium">
+                        <span className="flex items-center gap-1 font-medium">
                             Advertise address (optional)
+                            <InfoTip label="About the advertise address">
+                                Overrides the engine&apos;s auto-advertise
+                                (fixes the multi-IP error).
+                            </InfoTip>
                         </span>
                         <Input
                             value={draft.advertiseAddr}
@@ -406,10 +428,6 @@ export function SwarmParticipationForm({
                             }}
                             placeholder="10.0.0.5:2377 or empty for loopback"
                         />
-                        <span className="text-muted-foreground text-xs">
-                            Overrides the engine&apos;s auto-advertise (fixes
-                            the multi-IP error).
-                        </span>
                     </label>
                 )}
                 {status?.joinTokens &&

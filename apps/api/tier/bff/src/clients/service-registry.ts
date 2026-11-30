@@ -18,7 +18,26 @@ import type { RouterContract } from '@orpc/contract'
  * replica, answers redirects and carries the answer back. `NODE_AGENT_SOCKET` is where the deployment mounted the socket,
  * not a node setting.
  */
-const nodeAgent = nodeAgentLink()
+/**
+ * Whether service-to-service calls ride the node agent's relay.
+ *
+ * OFF by default, and that is a deliberate, measured choice:
+ *
+ *   - the relay crashed on EVERY call — `context.request.headers.get is not a
+ *     function` on Node's plain-object headers (fixed, and the trace header now
+ *     rides along);
+ *   - with that fixed it refuses the target instead:
+ *     `Refused to dial replica project-…: address-outside-swarm-cidr`.
+ *
+ * Both are the agent's business, and until they are settled a broken relay must not
+ * take the platform's reads with it: every panel showed "couldn't read …" while all
+ * seven services were healthy. Direct DNS between services on the platform overlay is
+ * what a single-node deployment has always used, so it is the default here;
+ * `MESH_SERVICE_RELAY=on` puts calls back through the agent on a node whose relay is
+ * known-good.
+ */
+const relayEnabled = process.env.MESH_SERVICE_RELAY === 'on'
+const nodeAgent = relayEnabled ? nodeAgentLink() : undefined
 
 /**
  * How the BFF reaches a service.

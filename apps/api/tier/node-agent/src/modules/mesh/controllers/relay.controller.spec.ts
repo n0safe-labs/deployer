@@ -12,7 +12,7 @@ import { redirectTo } from '@deployer/node-agent-contracts'
 
 import { meshFixture, replicaRecord } from '../testing/mesh.fixtures'
 
-import { RelayController } from './relay.controller'
+import { headerOf, RelayController } from './relay.controller'
 
 /**
  * The relay over real oRPC RPC peers (in-memory ports instead of sockets): the caller's `relayLink` talks to the
@@ -63,11 +63,17 @@ describe('RelayController over the wire', () => {
         await expect(
             link.call(['logs', 'list'], { id: 1 }, { context: {} })
         ).resolves.toEqual({ lines: 3 })
-        expect(replica.call).toHaveBeenCalledWith(
-            ['logs', 'list'],
-            { id: 1 },
-            { context: { headers: {} } }
-        )
+        // The forward carries the CALL's trace context: hop N is a child of hop N-1.
+        // Before `headerOf`, `headers.get` threw on Node's plain-object headers, so the
+        // header was silently dropped (and every relayed call 500'd in production).
+        const [method, args, callOptions] = replica.call.mock.calls[0] as [
+            string[],
+            unknown,
+            { context: { headers: Record<string, string> } },
+        ]
+        expect(method).toEqual(['logs', 'list'])
+        expect(args).toEqual({ id: 1 })
+        expect(callOptions.context.headers.traceparent).toMatch(/^00-[0-9a-f]{32}-/)
     })
 
     it("streams a replica's stream element by element", async () => {
@@ -165,5 +171,28 @@ describe('RelayController over the wire', () => {
                 address: 'ws://10.0.0.2:3105',
             })
         )
+    })
+})
+
+describe('headerOf', () => {
+    it('reads a web Headers instance', () => {
+        const request = { headers: new Headers({ traceparent: 'w3c' }) }
+        expect(headerOf(request, 'traceparent')).toBe('w3c')
+    })
+
+    it('reads Node IncomingHttpHeaders (a plain object) — the shape that used to throw', () => {
+        const request = { headers: { traceparent: 'node-value' } }
+        expect(headerOf(request, 'traceparent')).toBe('node-value')
+    })
+
+    it('takes the first value when Node repeats a header', () => {
+        const request = { headers: { traceparent: ['first', 'second'] } }
+        expect(headerOf(request, 'traceparent')).toBe('first')
+    })
+
+    it('answers undefined for a missing header or no request at all', () => {
+        expect(headerOf({ headers: {} }, 'traceparent')).toBeUndefined()
+        expect(headerOf({ headers: new Headers() }, 'traceparent')).toBeUndefined()
+        expect(headerOf(undefined, 'traceparent')).toBeUndefined()
     })
 })

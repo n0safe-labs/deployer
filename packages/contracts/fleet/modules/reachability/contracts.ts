@@ -199,6 +199,18 @@ export const ingressStateSchema = z.object({
         public: z.string().nullable(),
     }),
     edge: publicEdgeViewSchema,
+    /**
+     * The last public-edge operation that failed, kept so the lane can show the
+     * provider's reason after the toast and a reload. Cleared by the next success.
+     */
+    failure: z
+        .object({
+            operation: z.string(),
+            message: z.string(),
+            at: z.string(),
+        })
+        .nullable()
+        .optional(),
     /** DNS records the lanes need, as last converged (`manual` = no provider owns the zone). */
     dns: z.array(
         z.object({
@@ -307,6 +319,27 @@ export const updateIngressInputSchema = z.object({
         ])
         .optional(),
     consoleVisibility: routeVisibilitySchema.optional(),
+    /**
+     * Where the platform's own surfaces are published. Omitted = keep the current
+     * value; a null host/path clears an override.
+     */
+    surfaces: z
+        .object({
+            console: z
+                .object({
+                    enabled: z.boolean().optional(),
+                    host: z.string().min(3).max(253).nullable().optional(),
+                    path: z.string().nullable().optional(),
+                })
+                .optional(),
+            api: z
+                .object({
+                    host: z.string().min(3).max(253).nullable().optional(),
+                    path: z.string().nullable().optional(),
+                })
+                .optional(),
+        })
+        .optional(),
 })
 
 export type UpdateIngressInput = z.output<typeof updateIngressInputSchema>
@@ -468,6 +501,8 @@ export const getIngressContract = ingressOps
     .output(ingressStateSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
+
+
 
 /**
  * Change the lanes.

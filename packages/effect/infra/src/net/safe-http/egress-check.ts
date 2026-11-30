@@ -5,10 +5,24 @@ import { EgressDenied } from './errors'
 import { EgressPolicy } from './policy'
 import { ResolvedAddress } from './types'
 
+/**
+ * `Bun.dns.lookup`, with IPv4 answers first.
+ *
+ * The caller connects to the FIRST validated address. In a dual-stack answer that ordering decides
+ * the whole request, and a container with no IPv6 egress resolved to the AAAA first and reported
+ * "Connection failed" for a public console that answers fine over IPv4. Every answer is still
+ * validated; only the preference changes.
+ */
 export const defaultResolve = async (
     host: string
 ): Promise<readonly ResolvedAddress[]> =>
-    (await Bun.dns.lookup(host)).map(({ address }) => ({ address }))
+    (await Bun.dns.lookup(host))
+        .map(({ address }) => ({ address }))
+        .sort(
+            (a, b) =>
+                Number(a.address.includes(':')) -
+                Number(b.address.includes(':'))
+        )
 
 export const DENIED_BY_POLICY: ReadonlySet<AddressClass> =
     new Set<AddressClass>([

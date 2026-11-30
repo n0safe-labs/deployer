@@ -186,7 +186,13 @@ export class PreviewProvisioningService extends Context.Service<
             this.slots = Semaphore.makeUnsafe(concurrency)
         }
 
-        /** The preview host under the service's primary domain, or null when the service has no domain mapping. */
+        /**
+         * The preview host, or null when the service has no domain mapping.
+         *
+         * A preview is ONE label under the shared zone. The service's own domain can be a subdomain
+         * (`agent.sebille.dev`), whose wildcard certificate does not exist on a free zone; the host
+         * then moves to the zone above it (`preview-x.sebille.dev`), where `*.sebille.dev` covers it.
+         */
         private resolveHost(
             serviceId: string,
             previewName: string
@@ -195,7 +201,10 @@ export class PreviewProvisioningService extends Context.Service<
                 const routing = yield* DomainRouting
                 const urls = yield* routing.resolveServiceUrls(serviceId)
                 const primary = urls.find((u) => u.isPrimary) ?? urls[0]
-                return primary ? `${previewName}.${primary.domain}` : null
+                if (!primary) return null
+                const labels = primary.domain.split('.').filter(Boolean)
+                const zone = labels.length > 2 ? labels.slice(1).join('.') : primary.domain
+                return `${previewName}.${zone}`
             })
         }
 
@@ -335,16 +344,9 @@ export class PreviewProvisioningService extends Context.Service<
                 const policy = yield* store.findPolicyForService(
                     input.serviceId
                 )
-                if (input.prNumber == null) {
-                    return {
-                        admission: {
-                            allowed: true,
-                            reason: 'not_a_pull_request',
-                        },
-                        deploymentId: null,
-                        ttlHours: policy.ttlHours,
-                    } satisfies PreviewPlan
-                }
+                // A branch preview has no pull request; it is admitted exactly like one and gets a
+                // row. Returning early here wrote no row for every `preview*` branch, so the host
+                // existed with nothing recording or expiring it.
 
                 // A preview RUN names its ROOT deployment: attach to that one, never to
                 // whichever service (a dependency of the run) deployed most recently.

@@ -100,5 +100,3 @@ vendor/
 
 # e2e harness runtime state (playwright/boot-stack.sh writes the admin password)
 playwright/.env.e2e
-apps/web/playwright-report/
-apps/web/test-results/

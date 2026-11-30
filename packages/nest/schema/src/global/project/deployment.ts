@@ -21,8 +21,10 @@ import {
 import type {
     NetworkDnsRecordType,
     PreviewDatabaseStrategy,
+    ServiceConfigFile,
     ServicePortMapping,
     ServiceProcess,
+    ServiceSidecar,
 } from '@deployer/contracts-entities'
 import { user } from '@deployer/nest-schema/global/identity/auth'
 import { sourceTypeEnum } from '@deployer/nest-schema/global/platform/deployment'
@@ -110,6 +112,8 @@ export const services = pgTable(
         projectId: uuid('project_id')
             .notNull()
             .references(() => projects.id, { onDelete: 'cascade' }),
+        /** The tree group that holds it; null until the tree is written. `project_id` stays for the legacy owner. */
+        groupId: uuid('group_id'),
         name: text('name').notNull(), // Service name, e.g., "web", "api", "docs"
         description: text('description'), // Optional service description
         type: serviceTypeEnum('type').notNull(), // dokploy-style service type
@@ -147,6 +151,16 @@ export const services = pgTable(
          * runner (Dokploy "ports"). `port` above stays the primary container port.
          */
         portMappings: jsonb('port_mappings').$type<ServicePortMapping[]>(),
+        /**
+         * POD: extra containers started beside the primary one. NULL = the
+         * service is a single container. Realized only by the compose runner.
+         */
+        sidecars: jsonb('sidecars').$type<ServiceSidecar[]>(),
+        /**
+         * POD: files written per deployment and bind-mounted read-only at their
+         * target (ConfigMap equivalent). NULL = no file mount.
+         */
+        configFiles: jsonb('config_files').$type<ServiceConfigFile[]>(),
         // Encrypted at rest (PROJ-020): the whole map is sealed, so a backup or a
         // log line sees no variable name and no value. The driver form is a jsonb
         // scalar holding the envelope; the column stays jsonb.
@@ -393,6 +407,7 @@ export const services = pgTable(
             table.projectId,
             table.name
         ),
+        index('services_group_idx').on(table.groupId),
     ]
 )
 

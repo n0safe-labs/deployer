@@ -64,6 +64,7 @@ describe('InvitationService', () => {
         list: vi.fn(),
         emailTaken: vi.fn(),
         pendingByToken: vi.fn(),
+        previewByToken: vi.fn(),
         inviterRole: vi.fn(),
         revoke: vi.fn(),
         accept: vi.fn(),
@@ -273,6 +274,34 @@ describe('InvitationService', () => {
             )
         )
         expect(inactive).toBeInstanceOf(InvitationInvalid)
+    })
+
+    it('previews a token in any state by its hash, and refuses an unknown one', async () => {
+        repo.previewByToken.mockImplementationOnce(() =>
+            Effect.succeed({
+                email: 'new@example.com',
+                role: 'operator',
+                invitedBy: 'Ada',
+                expiresAt: new Date('2026-11-19T12:00:00Z'),
+                status: 'expired',
+            })
+        )
+        const row = await Effect.runPromise(
+            run(Actor.user('a1', 'admin'), (i) => i.preview('x'.repeat(43)))
+        )
+        expect(row).toMatchObject({ invitedBy: 'Ada', status: 'expired' })
+        expect(repo.previewByToken).toHaveBeenCalledWith(
+            hashInvitationToken('x'.repeat(43)),
+            expect.any(Date)
+        )
+
+        repo.previewByToken.mockImplementationOnce(() => Effect.succeed(null))
+        const unknown = await Effect.runPromise(
+            Effect.flip(
+                run(Actor.user('a1', 'admin'), (i) => i.preview('y'.repeat(43)))
+            )
+        )
+        expect(unknown).toBeInstanceOf(InvitationInvalid)
     })
 
     it('accepts a token exactly once and reports a spent one as invalid', async () => {

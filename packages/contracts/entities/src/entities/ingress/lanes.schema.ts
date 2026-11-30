@@ -93,6 +93,50 @@ export const publicLaneSchema = z.object({
 })
 export type PublicLane = z.output<typeof publicLaneSchema>
 
+/** The lane-generated default: no host override, no path prefix. */
+const defaultSurface = { host: null, path: null } as const
+const defaultConsoleSurface = { ...defaultSurface, enabled: true } as const
+
+/** A hostname: dotted labels, no scheme, no path. */
+const SURFACE_HOST =
+    /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/i
+
+/** One platform surface: an optional explicit host and path, else the lane-generated host. */
+export const platformSurfaceSchema = z.object({
+    /** A hostname to publish on instead of the lane-generated one (`null` = generated). */
+    host: z
+        .string()
+        .min(3)
+        .max(253)
+        .regex(SURFACE_HOST, 'Enter a hostname, such as console.example.com')
+        .nullable(),
+    /**
+     * A path prefix on that host (`null` = the root). The API strips it before the
+     * request reaches it; the console is served at the host root.
+     */
+    path: z
+        .string()
+        .regex(/^\/[A-Za-z0-9/_-]*$/)
+        .nullable(),
+})
+
+/**
+ * Where the platform's own surfaces are published.
+ *
+ * The lanes give every surface a generated host (`web.<domain>`, `api.<domain>`).
+ * These overrides let an operator put the console and the API on different
+ * domains, or on one domain with the API under `/api`. `console.enabled = false`
+ * means the stack runs without the dashboard (the API's HTML console remains at
+ * `platform-web-console`'s path).
+ */
+export const ingressSurfacesSchema = z.object({
+    console: platformSurfaceSchema
+        .extend({ enabled: z.boolean() })
+        .default(defaultConsoleSurface),
+    api: platformSurfaceSchema.default(defaultSurface),
+})
+export type IngressSurfaces = z.output<typeof ingressSurfacesSchema>
+
 /** The stack's lanes. A cluster-wide setting, replicated by the mesh. */
 export const ingressLanesSchema = z.object({
     /** Host port the node doors bind (local, LAN and private lanes). */
@@ -126,6 +170,11 @@ export const ingressLanesSchema = z.object({
      * `public` explicitly (NET-008).
      */
     consoleVisibility: routeVisibilitySchema,
+    /** Explicit hosts/paths for the console and the API (null = lane-generated). */
+    surfaces: ingressSurfacesSchema.default({
+        console: defaultConsoleSurface,
+        api: defaultSurface,
+    }),
 })
 export type IngressLanes = z.output<typeof ingressLanesSchema>
 
@@ -148,6 +197,10 @@ export function defaultIngressLanes(
         },
         public: null,
         consoleVisibility: 'private',
+        surfaces: {
+            console: { enabled: true, host: null, path: null },
+            api: { host: null, path: null },
+        },
     }
 }
 

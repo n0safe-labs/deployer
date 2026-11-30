@@ -35,10 +35,13 @@ instead of spawning a second, container-based copy of its process.
 
 The node's **mesh agent** and its **doors** are not supervised services by default: the agent is a plain
 host-network container (it must exist before Swarm, which binds its mesh address), started by setup
-or by `NodeAgentBootstrapService`, and it runs the doors itself. Opt-in (`NODE_AGENT_SWARM_MODE=true`)
-it IS supervised — `node-agent/node-agent.supervisor.ts` runs it as a `node-local` GLOBAL service and the
-two launchers skip their container, so one node never has two owners of the socket/interface. See
-`docs/edge-mesh-architecture.md` and `docs/architecture/node-agent-service.md`.
+or by `NodeAgentBootstrapService`, and it runs the doors itself. In the compose-managed dev stack it is a
+compose service instead (`node-agent` in `docker-compose.services.dev.yml`): the launchers recognise it by
+the `com.docker.compose.project` label and ADOPT it without ever replacing it, so compose owns its image
+and env. Opt-in (`NODE_AGENT_SWARM_MODE=true`) it IS supervised — `node-agent/node-agent.supervisor.ts` runs
+it as a `node-local` GLOBAL service and the two launchers skip their container, so one node never has two
+owners of the socket/interface. See `docs/edge-mesh-architecture.md` and
+`docs/architecture/node-agent-service.md`.
 
 Swarm service specs need three things beyond the obvious fields; getting them wrong breaks
 node-local services:
@@ -102,6 +105,16 @@ the edge-connector supervisor, the DNS plane, the domain gate) only ever talks t
 and `cloudflare-tunnel` (`services/fleet/src/modules/providers/edge/cloudflare-tunnel`).
 Cluster-wide state goes through `ClusterSettings` (replicated by the mesh), never a
 node-local store.
+
+## Operator notification relay
+
+`OperatorWebhookNotifier` (`core/modules/notifications/operator-webhook.notifier.ts`) is the
+platform's own env-configured chat relay, separate from the project channel store: one
+`DEPLOYER_NOTIFY_WEBHOOK_URL` (absent = disabled) and an optional
+`DEPLOYER_NOTIFY_WEBHOOK_SECRET` that signs `<timestamp>.<json>` with HMAC-SHA256. Delivery is
+fire-and-forget with a 5 s timeout and one retry on 5xx; a failure warns with the target host
+only. Deployment terminal transitions are emitted from the execution workflow's
+`emitTransition`, schedule execution failures from `ServiceScheduleRunner`.
 
 ## Boot model: apps start behind setup, and onboarding belongs to `apps/setup`
 

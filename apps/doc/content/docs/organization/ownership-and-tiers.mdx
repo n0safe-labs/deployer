@@ -1,0 +1,52 @@
+---
+title: Ownership and tiers
+description: "Every service has an owner and a tier, what the tiers mean, and how they decide who is told and what is protected."
+order: 3
+---
+
+Two facts on every service answer the questions people ask in an incident: who do I ask, and how much does this matter.
+
+## Owner
+
+The owner is the person or team to ask about a service. You set it when you add a service, beside the tier. In the graph and on the service page it tells you who to contact when the service fails or when you are about to change something that depends on it. For Northwind, the shop service is owned by the Storefront team and the tracking service by the Platform team.
+
+## Where they come from
+
+<DocCallout tone="warning" title="Planned: inherited from a group">
+    Owner and tier will be a section of every group. A service inherits them from the nearest group that sets one and can override them. Set the Storefront team as owner and standard as tier on the storefront group, and every service created there starts with both; the checkout service overrides the tier to critical. A group's blueprint can include them, so Add service opens already filled in. Today you set them on each service.
+</DocCallout>
+
+## Tier
+
+The tier says how much a service matters.
+
+| Tier | Meaning |
+| --- | --- |
+| Critical | An outage is an incident. The service gets the strongest protection and the most urgent alerts |
+| Standard | The normal case: outages matter but can wait for working hours |
+| Best effort | Nobody should be woken for it: tools, experiments, previews |
+
+## What the tier changes
+
+The tier is not a label only. Deployer uses it where it generates defaults and where it decides who is told.
+
+- **Routing.** A critical service gets a safer generated path: detection of failing copies, a circuit breaker, copies spread over zones and a stricter rate limit at the edge. See [Load balancers](/docs/traffic/load-balancers).
+- **Alerts.** Alerts for a critical service go to its owner first. See [Monitoring and alerts](/docs/operate/monitoring-and-alerts).
+- **Approvals.** The tier is the input for deciding which releases need an approval. See [Policies and governance](/docs/organization/policies-and-governance).
+
+<DocCallout tone="warning" title="Planned: alerts and approvals by tier">
+    Owner and tier exist on every service today. Routing alerts by owner and tier, and requiring approvals by tier, are planned. The generated routing changes for critical services are part of the model.
+</DocCallout>
+
+## Planned: scorecards
+
+<DocCallout tone="warning" title="Planned">
+    A product made of several services already has one place, its group. Deployer will compute a scorecard for each service and roll it up by group. The scorecard answers whether a service has an owner, a tier, a health probe, backups and objectives, so you can see which services are not production-ready. The result is a service catalog with owners, groups and APIs, built on the graph.
+</DocCallout>
+
+## Next
+
+- [Monitoring and alerts](/docs/operate/monitoring-and-alerts)
+- [Policies and governance](/docs/organization/policies-and-governance)
+- [Groups and settings](/docs/concepts/groups-and-settings)
+- [Services and components](/docs/concepts/services-and-components)

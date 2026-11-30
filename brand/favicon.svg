@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img">
+  <title>Deployer</title>
+  <rect width="64" height="64" rx="14" fill="#16201D"/>
+  <g transform="translate(13.414 10.000) scale(0.189655)">
+    <g fill="#F7F8F5"><rect x="0" y="0" width="60" height="232"/></g>
+    <g stroke="#4FA596"><path d="M60,30 H114 A52,52 0 0 1 166,82 V150 A52,52 0 0 1 114,202 H60" fill="none" stroke-width="60" stroke-linecap="butt"/></g>
+  </g>
+</svg>

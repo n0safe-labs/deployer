@@ -1,0 +1,80 @@
+---
+title: Routes and traffic splits
+description: "How a request is matched to a service, changed on the way, and shared between releases, with a worked example for one domain."
+order: 4
+---
+
+Layers 5 to 7 decide where a request goes after it has been accepted: the route map picks a destination, route actions adjust the request, and a traffic split shares it between releases.
+
+## Route maps (layer 5)
+
+A route map holds host rules and the path rules under them. A rule can match on:
+
+- the host;
+- the path, as a prefix, an exact value or a pattern;
+- a header or a query value;
+- the method.
+
+Rules have a priority, and a default route catches whatever nothing else matched. The default is one host rule per domain. A single-service domain sends the root path to its public component.
+
+## Several services on one domain
+
+When services share a domain, for example the primary service on the apex and others under /api and /admin, Deployer generates one path rule per service from each component's base path. If an API declares a base path, the rule strips that prefix before the request reaches it, so the API sees clean paths.
+
+## Route actions (layer 6)
+
+Once a route matches, actions shape the request and response.
+
+| Action | Default |
+|---|---|
+| Rewrite and prefix strip | Strips the base path when the API declares one. |
+| Redirects | None unless you add them. |
+| Request and response headers | Adds X-Request-Id and the forwarding headers. |
+| CORS | Set per route. |
+| Compression | On for text. |
+| Retries | Two retries on connection failure, for idempotent methods only. You can change the errors, the count and the per-try timeout. |
+| Timeout | The API's request timeout. |
+| Fault injection | Available for tests. |
+| Error pages | From the maintenance page set on the nearest group. |
+
+## Traffic splits (layer 7)
+
+By default, 100% of traffic goes to the live release. A split changes that.
+
+- **Weights** share traffic between releases or services.
+- **Canary steps**: during a canary rollout, the weights follow the component's canary steps, gated by its objectives. See [rollouts and rollback](/docs/operate/rollouts-and-rollback).
+- **Header or cookie routing** sends chosen requests to a particular version.
+- **Mirroring** copies requests to a shadow that gets the traffic but whose answers are dropped.
+
+A preview's own route is never weighted into production.
+
+## Worked example: shop.com
+
+shop.com in production (the domain a group above the services owns): the storefront at the root, the API under /api, the back office under /admin, and a new checkout taking 10% of traffic.
+
+<Mermaid chart={`flowchart TD
+  D[shop.com global 443] --> E[Edge policy]
+  E --> R[Route map by path]
+  R --> S[Root to storefront]
+  R --> A[Api path to api]
+  R --> B[Admin path to back office]
+  S --> W{Split 90 and 10}
+  W --> R41[Release 41 3 copies 90 percent]
+  W --> R42[Release 42 canary 10 percent]
+  A --> AL[Strip prefix and 2 retries]
+  B --> SI[Sign-in required]
+  R41 --> BE[Eu west and us east least requests]
+  AL --> OC[1 copy no balancer]`} />
+
+All of this is generated from five facts: the domain a group above sets, the storefront marked primary, the API's base path, the back office's tool exposure, and a canary rollout on the storefront. The domain is global because the service is placed in two regions. The API has one copy, so it needs no balancer, only a route. The back office is a tool, so sign-in is put in front of it.
+
+## Taking over a route map
+
+Suppose you want /blog to point at a hosted blog outside the platform. Take over the route map and add a rule that sends /blog to an outside endpoint. Only the route map is detached. The certificate, the balancers and the edge policy stay generated, and the storefront, API and back office rules you did not touch stay as they were, with their origins still shown.
+
+## Next
+
+- [Load balancers](/docs/traffic/load-balancers)
+- [Edge protection](/docs/traffic/edge-protection)
+- [Tracing a request](/docs/traffic/tracing-a-request)
+- [Releases](/docs/operate/releases)

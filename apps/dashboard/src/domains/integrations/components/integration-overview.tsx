@@ -1,0 +1,525 @@
+'use client'
+
+import { useMemo, useState } from 'react'
+
+import { AppLink } from '@/lib/app-link'
+
+import {
+    Badge,
+    Button,
+    KeyValueList,
+    Panel,
+    SkeletonCard,
+    Stack,
+    StatusMark,
+    TextInput,
+    Time,
+    type KeyValueItem,
+} from '@deployer/ui/dashboard'
+
+import {
+    channelCapabilities,
+    gitlabCapabilities,
+    githubCapabilities,
+    registryCapabilities,
+    STATE_TONE,
+    STATE_WORD,
+    type Capability,
+    type GithubAccount,
+} from '../capabilities'
+import { useDeliveries, useGithubAppCheck, useGithubRepos } from '../hooks'
+
+import type {
+    IntegrationChannel,
+    IntegrationGithubApp,
+    IntegrationGithubRepo,
+    IntegrationGitlabAccount,
+} from '@deployer/bff-contracts'
+import { useFleetImages } from '@/domains/fleet/hooks'
+import { hostOf } from '@/domains/registries/mock-data'
+
+/**
+ * The detail panel of one integration: what it is, what it can do, and the facts behind each
+ * claim. The same blocks serve every kind, so a GitHub App, a GitLab account, a registry and a
+ * notification channel cannot drift into three different ideas of "connected".
+ */
+
+function CapabilitiesBlock({
+    what,
+    capabilities,
+}: {
+    what: string
+    capabilities: readonly Capability[]
+}) {
+    return (
+        <Panel title="What this can do" description={what} padded>
+            <ul className="divide-border divide-y">
+                {capabilities.map((capability) => (
+                    <li key={capability.id} className="flex items-start justify-between gap-4 py-3 first:pt-0 last:pb-0">
+                        <div className="min-w-0">
+                            <p className="font-medium">{capability.label}</p>
+                            <p className="text-muted-foreground text-sm">{capability.description}</p>
+                            {capability.detail === undefined ? null : (
+                                <p className="text-muted-foreground mt-1 text-xs">{capability.detail}</p>
+                            )}
+                        </div>
+                        <StatusMark
+                            tone={STATE_TONE[capability.state]}
+                            word={STATE_WORD[capability.state]}
+                        />
+                    </li>
+                ))}
+            </ul>
+        </Panel>
+    )
+}
+
+/** Every repository the installation reaches, searchable, with what each one offers. */
+function RepositoriesBlock({
+    repos,
+    pending,
+}: {
+    repos: readonly IntegrationGithubRepo[]
+    pending: boolean
+}) {
+    const [query, setQuery] = useState('')
+    const shown = useMemo(() => {
+        const needle = query.trim().toLowerCase()
+        const filtered =
+            needle === ''
+                ? repos
+                : repos.filter(
+                      (repo) =>
+                          repo.fullName.toLowerCase().includes(needle) ||
+                          (repo.language ?? '').toLowerCase().includes(needle)
+                  )
+        return [...filtered].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+    }, [repos, query])
+
+    return (
+        <Panel
+            title="Repositories it can read"
+            description="Everything the installation reaches, across every account. Private repositories are marked."
+            meta={pending ? undefined : String(repos.length)}
+            padded
+        >
+            {pending ? (
+                <SkeletonCard lines={6} />
+            ) : repos.length === 0 ? (
+                <p className="text-muted-foreground text-sm">
+                    No repository was listed for this integration.
+                </p>
+            ) : (
+                <>
+                    <TextInput
+                        value={query}
+                        onChange={(event) => {
+                            setQuery(event.target.value)
+                        }}
+                        placeholder="Filter by name or language"
+                        aria-label="Filter repositories"
+                    />
+                    <p className="text-muted-foreground mt-2 text-xs">
+                        {shown.length} of {repos.length}
+                    </p>
+                    <ul className="divide-border mt-2 max-h-96 divide-y overflow-y-auto">
+                        {shown.map((repo) => (
+                            <li
+                                key={repo.fullName}
+                                className="flex flex-wrap items-center justify-between gap-2 py-2"
+                            >
+                                <a
+                                    href={repo.htmlUrl}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="min-w-0 font-mono text-sm underline-offset-2 hover:underline"
+                                >
+                                    {repo.fullName}
+                                </a>
+                                <span className="text-muted-foreground flex flex-wrap items-center gap-2 text-xs">
+                                    {repo.private ? <Badge>Private</Badge> : null}
+                                    {repo.language === null ? null : <span>{repo.language}</span>}
+                                    <span className="font-mono">{repo.defaultBranch}</span>
+                                    <Time value={repo.updatedAt} />
+                                </span>
+                            </li>
+                        ))}
+                    </ul>
+                </>
+            )}
+        </Panel>
+    )
+}
+
+/** The images this node holds for a registry, so the count in the table has a list behind it. */
+function ImagesBlock({ registry }: { registry: { url: string } }) {
+    const images = useFleetImages({ q: '', limit: 200, offset: 0 })
+    const host = hostOf(registry.url)
+    const rows = useMemo(() => {
+        const items = images.data?.items ?? []
+        const dockerHub = host === 'registry-1.docker.io' || host === 'docker.io'
+        return items
+            .filter((image) => {
+                const first = image.name.split('/')[0] ?? ''
+                const bareName = !first.includes('.') && !first.includes(':')
+                // Docker Hub images carry no host, so a bare name belongs to it.
+                if (dockerHub) return bareName
+                try {
+                    return new URL(`https://${image.name}`).host === host
+                } catch {
+                    return false
+                }
+            })
+            .slice(0, 50)
+    }, [images.data, host])
+
+    return (
+        <Panel
+            title="Images on this node"
+            description={`Images whose host is ${host}. The registry itself is not queried for its catalogue.`}
+            meta={images.isPending ? undefined : String(rows.length)}
+            padded
+        >
+            {images.isPending ? (
+                <SkeletonCard lines={4} />
+            ) : rows.length === 0 ? (
+                <p className="text-muted-foreground text-sm">
+                    No image on this node names this registry.
+                </p>
+            ) : (
+                <ul className="divide-border max-h-72 divide-y overflow-y-auto">
+                    {rows.map((image) => (
+                        <li key={image.id} className="flex items-center justify-between gap-3 py-2">
+                            <span className="min-w-0 font-mono text-xs break-all">{image.name}</span>
+                            <span className="text-muted-foreground shrink-0 text-xs">
+                                {image.tag ?? '—'}
+                            </span>
+                        </li>
+                    ))}
+                </ul>
+            )}
+        </Panel>
+    )
+}
+
+/** The newest deliveries of one channel: the evidence behind "it works". */
+function DeliveriesBlock({ channelId }: { channelId: string }) {
+    const query = useDeliveries({ channelId })
+    const rows = (query.data?.pages ?? []).flatMap((page) => page.deliveries).slice(0, 10)
+    return (
+        <Panel
+            title="Recent deliveries"
+            description="The newest attempts the platform made to this channel."
+            meta={query.isPending ? undefined : String(rows.length)}
+            padded
+        >
+            {query.isPending ? (
+                <SkeletonCard lines={4} />
+            ) : rows.length === 0 ? (
+                <p className="text-muted-foreground text-sm">Nothing has been sent yet.</p>
+            ) : (
+                <ul className="divide-border divide-y">
+                    {rows.map((delivery) => (
+                        <li key={delivery.id} className="flex items-center justify-between gap-3 py-2">
+                            <span className="min-w-0">
+                                <span className="block text-sm">
+                                    {delivery.eventLabel ?? delivery.eventType ?? 'Test'}
+                                </span>
+                                <span className="text-muted-foreground block text-xs">
+                                    <Time value={delivery.createdAt} />
+                                    {delivery.statusCode === null ? '' : ` · HTTP ${String(delivery.statusCode)}`}
+                                    {delivery.error === null ? '' : ` · ${delivery.error}`}
+                                </span>
+                            </span>
+                            <StatusMark
+                                tone={delivery.status === 'delivered' ? 'live' : delivery.status === 'failed' ? 'fault' : 'idle'}
+                                word={delivery.status}
+                            />
+                        </li>
+                    ))}
+                </ul>
+            )}
+        </Panel>
+    )
+}
+
+function AccountsBlock({
+    accounts,
+    installed,
+    pending,
+}: {
+    accounts: readonly GithubAccount[]
+    installed: boolean | null
+    pending: boolean
+}) {
+    if (pending) return <SkeletonCard lines={3} />
+    return (
+        <Panel
+            title="Accounts it is installed on"
+            description="A GitHub App is installed once per account, so your personal account and every organisation is its own installation with its own repositories."
+            padded
+        >
+            {installed === false ? (
+                <p className="text-muted-foreground text-sm">
+                    The app is not installed on any account yet.
+                </p>
+            ) : accounts.length === 0 ? (
+                <p className="text-muted-foreground text-sm">
+                    {installed === null
+                        ? 'Not checked with GitHub yet.'
+                        : 'Installed, but no repository was listed.'}
+                </p>
+            ) : (
+                <ul className="divide-border divide-y">
+                    {accounts.map((account) => (
+                        <li key={account.login} className="flex items-center justify-between gap-4 py-2 first:pt-0 last:pb-0">
+                            <span className="font-mono text-sm">{account.login}</span>
+                            <span className="text-muted-foreground text-sm">
+                                {String(account.repos)} {account.repos === 1 ? 'repository' : 'repositories'}
+                                {account.privateRepos > 0 ? ` · ${String(account.privateRepos)} private` : ''}
+                            </span>
+                        </li>
+                    ))}
+                </ul>
+            )}
+        </Panel>
+    )
+}
+
+function GithubAppOverview({ app }: { app: IntegrationGithubApp }) {
+    const check = useGithubAppCheck(app.id, true)
+    const repos = useGithubRepos(app.id, app.kind === 'app' || app.kind === 'token')
+
+    const accounts = useMemo<GithubAccount[]>(() => {
+        const byOwner = new Map<string, GithubAccount>()
+        for (const repo of repos.data?.repos ?? []) {
+            const entry = byOwner.get(repo.owner) ?? {
+                login: repo.owner,
+                repos: 0,
+                privateRepos: 0,
+            }
+            entry.repos += 1
+            if (repo.private) entry.privateRepos += 1
+            byOwner.set(repo.owner, entry)
+        }
+        return [...byOwner.values()].sort((a, b) => b.repos - a.repos)
+    }, [repos.data])
+
+    const facts = check.data
+    const capabilities = githubCapabilities({
+        installed: facts?.installed ?? null,
+        repoCount: facts?.repoCount ?? repos.data?.repos.length ?? null,
+        accounts,
+        active: app.isActive,
+        token: app.kind === 'token',
+    })
+
+    const identity: KeyValueItem[] = [
+        { label: 'Type', value: app.kind === 'app' ? 'GitHub App' : 'Access token' },
+        ...(app.appId === null ? [] : [{ label: 'App id', value: app.appId, mono: true }]),
+        {
+            label: 'Status',
+            value: app.isActive ? 'Active' : 'Inactive',
+        },
+        { label: 'Added', value: <Time value={app.createdAt} /> },
+        { label: 'Last changed', value: <Time value={app.updatedAt} /> },
+        ...(facts === undefined
+            ? []
+            : [{ label: 'Last checked with GitHub', value: <Time value={facts.checkedAt} /> }]),
+    ]
+
+    return (
+        <Stack gap={6}>
+            <Panel
+                title="Integration"
+                meta={<Badge>{app.kind === 'app' ? 'App' : 'Token'}</Badge>}
+                padded
+            >
+                <KeyValueList items={identity} />
+            </Panel>
+
+            {app.kind === 'app' ? (
+                <AccountsBlock
+                    accounts={accounts}
+                    installed={facts?.installed ?? null}
+                    pending={repos.isPending}
+                />
+            ) : null}
+
+            <RepositoriesBlock repos={repos.data?.repos ?? []} pending={repos.isPending} />
+
+            <CapabilitiesBlock
+                what={
+                    app.kind === 'app'
+                        ? 'Granted by the installation and the app’s permissions.'
+                        : 'Granted by the token’s scope. Tokens cannot receive events.'
+                }
+                capabilities={capabilities}
+            />
+
+            <Panel
+                title="Where to look next"
+                description="The pages that hold the rest of the story."
+                padded
+            >
+                <ul className="space-y-2 text-sm">
+                    <li>
+                        <AppLink href="/settings/integrations/deliveries" className="underline underline-offset-2">
+                            Webhook deliveries
+                        </AppLink>{' '}
+                        — every event GitHub sent and what the platform did with it.
+                    </li>
+                    <li>
+                        <AppLink href="/settings/integrations/webhooks" className="underline underline-offset-2">
+                            Webhook endpoints
+                        </AppLink>{' '}
+                        — the addresses and their subscriptions.
+                    </li>
+                    <li>
+                        <AppLink href="/settings/registries" className="underline underline-offset-2">
+                            Registries
+                        </AppLink>{' '}
+                        — where the images built from these repositories are stored.
+                    </li>
+                </ul>
+            </Panel>
+
+            {facts?.message === undefined || facts.message === null ? null : (
+                <Panel title="GitHub’s answer" padded>
+                    <p className="text-muted-foreground text-sm">{facts.message}</p>
+                </Panel>
+            )}
+        </Stack>
+    )
+}
+
+function GitlabAccountOverview({ account }: { account: IntegrationGitlabAccount }) {
+    const identity: KeyValueItem[] = [
+        { label: 'Type', value: 'GitLab account' },
+        { label: 'Address', value: account.url, mono: true },
+        { label: 'Status', value: account.isActive ? 'Active' : 'Inactive' },
+        { label: 'Added', value: <Time value={account.createdAt} /> },
+        { label: 'Last changed', value: <Time value={account.updatedAt} /> },
+    ]
+    return (
+        <Stack gap={6}>
+            <Panel title="Integration" meta={<Badge>GitLab</Badge>} padded>
+                <KeyValueList items={identity} />
+            </Panel>
+            <CapabilitiesBlock
+                what="What this account does for the platform."
+                capabilities={gitlabCapabilities({ url: account.url, active: account.isActive })}
+            />
+        </Stack>
+    )
+}
+
+function ChannelOverview({ channel }: { channel: IntegrationChannel }) {
+    const identity: KeyValueItem[] = [
+        { label: 'Type', value: channel.kind },
+        { label: 'Target', value: channel.maskedTarget ?? '—', mono: true },
+        { label: 'Status', value: channel.enabled ? 'On' : 'Off' },
+        { label: 'Receives', value: channel.allEvents ? 'Every event' : channel.receives.join(', ') },
+        { label: 'Added', value: <Time value={channel.createdAt} /> },
+    ]
+    return (
+        <Stack gap={6}>
+            <Panel title="Integration" meta={<Badge>{channel.kind}</Badge>} padded>
+                <KeyValueList items={identity} />
+            </Panel>
+            <CapabilitiesBlock
+                what="What this channel does when something happens."
+                capabilities={channelCapabilities({
+                    kind: channel.kind,
+                    enabled: channel.enabled,
+                    lastAttempt: channel.lastAttempt?.status ?? null,
+                })}
+            />
+            <DeliveriesBlock channelId={channel.id} />
+
+            {channel.lastAttempt?.status === 'failed' ? (
+                <Panel title="The last attempt failed" padded>
+                    <p className="text-muted-foreground text-sm">
+                        {channel.lastAttempt.error ?? 'No reason was recorded.'}
+                    </p>
+                </Panel>
+            ) : null}
+        </Stack>
+    )
+}
+
+export function GithubAppIntegration({ app }: { app: IntegrationGithubApp }) {
+    return <GithubAppOverview app={app} />
+}
+
+export function GitlabIntegration({ account }: { account: IntegrationGitlabAccount }) {
+    return <GitlabAccountOverview account={account} />
+}
+
+export function ChannelIntegration({ channel }: { channel: IntegrationChannel }) {
+    return <ChannelOverview channel={channel} />
+}
+
+/** The registry row is browser-local; the panel says so instead of implying a server record. */
+export function RegistryIntegrationPanel({
+    registry,
+}: {
+    registry: {
+        name: string
+        url: string
+        type: string
+        username: string
+        credential: 'valid' | 'rejected' | 'none'
+        status: 'reachable' | 'unauthorized' | 'unchecked'
+        lastCheckedAt: string | null
+        lastUsedAt: string | null
+    }
+}) {
+    return (
+        <Stack gap={6}>
+            <Panel title="Integration" meta={<Badge>{registry.type}</Badge>} padded>
+                <KeyValueList
+                    items={[
+                        { label: 'Address', value: registry.url, mono: true },
+                        { label: 'User', value: registry.username === '' ? '—' : registry.username, mono: true },
+                        { label: 'Status', value: registry.status },
+                        {
+                            label: 'Last checked',
+                            value:
+                                registry.lastCheckedAt === null ? (
+                                    'Never'
+                                ) : (
+                                    <Time value={registry.lastCheckedAt} />
+                                ),
+                        },
+                        {
+                            label: 'Last used',
+                            value:
+                                registry.lastUsedAt === null ? (
+                                    'Never'
+                                ) : (
+                                    <Time value={registry.lastUsedAt} />
+                                ),
+                        },
+                    ]}
+                />
+            </Panel>
+            <CapabilitiesBlock
+                what="What this registry does for the platform."
+                capabilities={registryCapabilities({
+                    credential: registry.credential,
+                    status: registry.status,
+                })}
+            />
+
+            <ImagesBlock registry={registry} />
+            <Panel title="Stored in this browser" padded>
+                <p className="text-muted-foreground text-sm">
+                    Registry credentials live in this browser, not on the server: a registry added
+                    here is not shared with another person or another machine. The image is still
+                    pulled with these credentials at build time.
+                </p>
+            </Panel>
+        </Stack>
+    )
+}

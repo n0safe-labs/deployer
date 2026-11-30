@@ -4,155 +4,103 @@ import { NoEnabledApplicationsError } from '../errors'
 
 import { ApplicationDetector } from './application-detector.service'
 
-import type { Workspace } from '../schemas'
+import type { TurboRunner } from './turbo-runner.service'
+import type { WorkspaceScanner } from './workspace-scanner.service'
+
+import type { TurboTask } from '../schemas'
 
 /**
  * The detection rule, encoded as a test.
  *
- * The rule has three parts that a future edit is most likely to break, and each
- * is asserted separately below:
+ * Turbo's answer is the input: these cases pin the two halves of the rule that a
+ * future edit is most likely to break
  *
- *  - `all` resolves to EVERY application, not a lookup of a workspace named
- *    "all" — it is the default profile, not an application name
- *  - a profile that names no application is IGNORED, because a profile may exist
- *    purely to group infrastructure
- *  - a profile that names an application the repository does not contain is
- *    FATAL, because it means the compose file and the workspace tree diverged
+ *  - an application is a workspace under `apps/` with NO dependents
+ *    (`apps/api/shared` is under `apps/` and is a library: the tier apps import it)
+ *  - a graph with no such workspace is a typed refusal, because building an empty
+ *    union means every application boots against packages that were never published
  *
- * The `COMPOSE_PROFILES` value is injected rather than read from `process.env`,
- * so these cases do not depend on how the test runner was started.
+ * and they assert that nothing else (a profile, an env value, a list of names) can
+ * change the answer.
  */
 
-/** A workspace map with just the fields the detector reads. */
-function workspaces(...names: string[]): Map<string, Workspace> {
-    return new Map(
-        names.map((name) => [
-            name,
-            { name, dir: `packages/${name}`, internalDeps: [] },
-        ])
-    )
+/** One task of Turbo's dry run: only the fields the detector reads. */
+function task(
+    pkg: string,
+    directory: string,
+    imports: string[] = []
+): TurboTask {
+    return {
+        package: pkg,
+        directory,
+        dependents: [],
+        dependencies: imports.map((name) => `${name}#build`),
+    }
 }
 
-/** The applications this repository has (the API tier counts as six), plus one non-application package. */
-const REPO = workspaces(
-    '@deployer/bff',
-    '@deployer/svc-health',
-    '@deployer/svc-identity',
-    '@deployer/svc-project',
-    '@deployer/svc-runtime',
-    '@deployer/svc-fleet',
-    '@deployer/web',
-    '@deployer/setup',
-    '@deployer/doc',
-    '@n0safe-labs/type-guards'
-)
-
-/** What the `api` and `services` profiles enable, sorted as the detector returns it. */
-const TIER = [
-    '@deployer/bff',
-    '@deployer/svc-fleet',
-    '@deployer/svc-health',
-    '@deployer/svc-identity',
-    '@deployer/svc-project',
-    '@deployer/svc-runtime',
-]
-
-const detector = new ApplicationDetector()
-
-function detect(value: string): string[] {
-    return detector.detect(REPO, { COMPOSE_PROFILES: value })
+function detectorFor(tasks: TurboTask[]): ApplicationDetector {
+    // The detector asks Turbo for the plan and the scanner only when Turbo cannot see `apps/`.
+    const turbo = {
+        buildPlan: () => Promise.resolve({ tasks }),
+    } as unknown as TurboRunner
+    const scanner = { scan: () => ({ workspaces: new Map() }) } as unknown as WorkspaceScanner
+    return new ApplicationDetector(turbo, scanner)
 }
 
 describe('ApplicationDetector', () => {
-    it('resolves `all` to every application, sorted', () => {
-        expect(detect('all')).toEqual(
-            [
-                ...TIER,
-                '@deployer/doc',
-                '@deployer/setup',
-                '@deployer/web',
-            ].sort()
-        )
+    it('takes the dependency-free workspaces under apps/ as the applications', async () => {
+        const detector = detectorFor([
+            task('@deployer/shared', 'apps/api/shared'),
+            task('@deployer/bff', 'apps/api/tier/bff', ['@deployer/shared']),
+            task('@deployer/bff', 'apps/api/tier/bff'),
+            task('@deployer/svc-fleet', 'apps/api/tier/fleet'),
+            task('@deployer/setup', 'apps/setup'),
+            task('@deployer/dashboard', 'apps/dashboard'),
+            task('@deployer/doc', 'apps/doc'),
+            task('@deployer/tokens', 'packages/tokens'),
+        ])
+
+        await expect(detector.detect('/repo')).resolves.toEqual([
+            '@deployer/bff',
+            '@deployer/dashboard',
+            '@deployer/doc',
+            '@deployer/setup',
+            '@deployer/svc-fleet',
+        ])
     })
 
-    it('resolves `api` to the whole API tier, not to a monolith package', () => {
-        expect(detect('api')).toEqual(TIER)
-        expect(detect('api')).not.toContain('@deployer/api')
+    it('never treats a package outside apps/ as an application, even with no dependents', async () => {
+        const detector = detectorFor([
+            task('@deployer/bff', 'apps/api/tier/bff'),
+            task('@deployer/catalog-tooling', 'packages/catalog-tooling'),
+        ])
+
+        await expect(detector.detect('/repo')).resolves.toEqual([
+            '@deployer/bff',
+        ])
     })
 
-    it('resolves `api` and `services` to the same applications', () => {
-        expect(detect('services')).toEqual(detect('api'))
+    it('reads the edges in either direction: a workspace stops being an application once something imports it', async () => {
+        const standalone = await detectorFor([
+            task('@deployer/web', 'apps/web'),
+            task('@deployer/dashboard', 'apps/dashboard'),
+        ]).detect('/repo')
+        expect(standalone).toContain('@deployer/web')
+
+        const nowImported = await detectorFor([
+            task('@deployer/web', 'apps/web'),
+            task('@deployer/dashboard', 'apps/dashboard', ['@deployer/web']),
+        ]).detect('/repo')
+        expect(nowImported).not.toContain('@deployer/web')
     })
 
-    it('resolves a single-application profile to that one application', () => {
-        expect(detect('doc')).toEqual(['@deployer/doc'])
-    })
+    it('refuses a graph with no application under apps/', async () => {
+        const detector = detectorFor([
+            task('@deployer/tokens', 'packages/tokens'),
+        ])
 
-    it('unions several profiles, without duplicates', () => {
-        expect(detect('api,web')).toEqual([...TIER, '@deployer/web'].sort())
-        expect(detect('api,api,doc')).toEqual(['@deployer/doc', ...TIER].sort())
-    })
-
-    it('tolerates whitespace around profile names', () => {
-        expect(detect(' api , web ')).toEqual([...TIER, '@deployer/web'].sort())
-    })
-
-    it('unions a multi-application profile with a single-application one', () => {
-        const resolved = detect('services,web')
-        expect(resolved).toContain('@deployer/web')
-        expect(resolved).toContain('@deployer/bff')
-        expect(resolved).toContain('@deployer/svc-runtime')
-        expect(resolved).toHaveLength(7)
-    })
-
-    it('reports a profile whose workspace is missing, rather than silently skipping it', () => {
-        // Skipping a missing `@deployer/svc-*` would build an incomplete union for
-        // containers that import it.
-        const withoutTier = workspaces('@deployer/web', '@deployer/doc')
-        expect(() =>
-            detector.detect(withoutTier, { COMPOSE_PROFILES: 'services' })
-        ).toThrow(NoEnabledApplicationsError)
-    })
-
-    it('lets `all` short-circuit the other profiles in the same value', () => {
-        // `all` means every application, so naming one alongside it adds nothing.
-        expect(detect('all,api')).toEqual(detect('all'))
-    })
-
-    it('ignores a profile that names no application', () => {
-        // A profile may exist purely to group infrastructure. It contributes no
-        // application, and the union still resolves from the rest.
-        expect(detect('observability,api')).toEqual(TIER)
-    })
-
-    it('rejects a value that names no application at all', () => {
-        expect(() => detect('observability')).toThrow(
+        await expect(detector.detect('/repo')).rejects.toBeInstanceOf(
             NoEnabledApplicationsError
         )
-    })
-
-    it('rejects an empty or whitespace-only value', () => {
-        expect(() => detect('')).toThrow(NoEnabledApplicationsError)
-        expect(() => detect('  ,  ')).toThrow(NoEnabledApplicationsError)
-    })
-
-    it('rejects an unset value rather than silently enabling everything', () => {
-        // The container must be started through a compose profile. Defaulting to
-        // "all" here would build packages for applications that are not running,
-        // and hide the misconfiguration instead of naming it.
-        expect(() => detector.detect(REPO, {})).toThrow(
-            NoEnabledApplicationsError
-        )
-    })
-
-    it('rejects a profile whose workspace the repository does not contain', () => {
-        // The converse of the "ignores" case above: the profile IS an
-        // application name, but the tree has no such workspace — so the compose
-        // file and the workspace have diverged, which is fatal rather than
-        // ignored.
-        const withoutTier = workspaces('@deployer/web')
-        expect(() =>
-            detector.detect(withoutTier, { COMPOSE_PROFILES: 'api' })
-        ).toThrow(NoEnabledApplicationsError)
     })
 })

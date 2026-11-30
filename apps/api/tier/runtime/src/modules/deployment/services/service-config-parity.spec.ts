@@ -117,6 +117,18 @@ const PLAN_CASES: Readonly<Record<string, () => SavedServiceConfig>> = {
         withField('processes', [{ name: 'web', role: 'web', replicas: 2 }]),
     portMappings: () =>
         withField('portMappings', [{ containerPort: 9091, protocol: 'tcp' }]),
+    sidecars: () =>
+        withField('sidecars', [
+            { name: 'exporter', image: 'oliver006/redis_exporter:v1' },
+        ]),
+    configFiles: () =>
+        withField('configFiles', [
+            {
+                name: 'redis.conf',
+                target: '/etc/redis/redis.conf',
+                content: 'maxmemory 256mb\n',
+            },
+        ]),
     resourceLimits: () =>
         withField('resourceLimits', { cpu: '1', memory: '1g' }),
     healthCheckPath: () => withField('healthCheckPath', '/healthz'),

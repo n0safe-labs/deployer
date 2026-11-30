@@ -1,0 +1,320 @@
+'use client'
+
+import {
+    keepPreviousData,
+    useInfiniteQuery,
+    useQuery,
+} from '@tanstack/react-query'
+
+import { orpc, orpcClient } from '@/lib/orpc'
+import { useMutationToast } from '@/lib/use-mutation-toast'
+
+import type {
+    AccessApiKey,
+    AccessAuditExport,
+    AccessOverview,
+} from '@deployer/bff-contracts'
+
+/**
+ * The Access section's data, one hook per screen read and one per action.
+ *
+ * Every mutation refreshes the whole `access` scope: a role change moves the people list, the
+ * person, the overview counts and the audit log at once, and one scope is cheaper to get right
+ * than five keys.
+ */
+
+const ACCESS_SCOPE = () => [orpc.access.key()]
+
+// ── Reads ────────────────────────────────────────────────────────────────────
+
+/** Who is looking, what they hold, whether they have confirmed with a passkey, and the counts. */
+export function useAccessOverview() {
+    return useQuery({
+        ...orpc.access.overview.queryOptions(),
+        // The step-up window is five minutes: refresh often enough that "unlocked" does not outlive it.
+        refetchInterval: 30_000,
+        placeholderData: keepPreviousData,
+    })
+}
+
+export interface PeopleFilters {
+    q: string
+    role: string
+    status: 'all' | 'suspended'
+    sort: 'name' | 'email' | 'createdAt'
+    direction: 'asc' | 'desc'
+    limit: number
+    offset: number
+}
+
+export function usePeople(filters: PeopleFilters) {
+    return useQuery({
+        ...orpc.access.users.list.queryOptions({
+            input: {
+                query: {
+                    ...(filters.q === '' ? {} : { q: filters.q }),
+                    ...(filters.role === '' ? {} : { role: filters.role }),
+                    status: filters.status,
+                    sort: filters.sort,
+                    direction: filters.direction,
+                    limit: filters.limit,
+                    offset: filters.offset,
+                },
+            },
+        }),
+        placeholderData: keepPreviousData,
+    })
+}
+
+export function usePerson(userId: string) {
+    return useQuery({
+        ...orpc.access.users.get.queryOptions({
+            input: { params: { id: userId } },
+        }),
+        placeholderData: keepPreviousData,
+    })
+}
+
+export function useRoleCatalogue() {
+    return useQuery({
+        ...orpc.access.roles.list.queryOptions(),
+        placeholderData: keepPreviousData,
+    })
+}
+
+export function useInvitations() {
+    return useQuery({
+        ...orpc.access.invitations.list.queryOptions(),
+        placeholderData: keepPreviousData,
+    })
+}
+
+export function useApiKeys() {
+    return useQuery({
+        ...orpc.access.keys.list.queryOptions(),
+        placeholderData: keepPreviousData,
+    })
+}
+
+export interface AuditFilters {
+    action: string
+    actorId: string
+    targetId: string
+}
+
+/** Blank fields are left out: the service treats a present value as an exact match. */
+function auditQuery(filters: AuditFilters) {
+    return {
+        ...(filters.action === '' ? {} : { action: filters.action }),
+        ...(filters.actorId === '' ? {} : { actorId: filters.actorId }),
+        ...(filters.targetId === '' ? {} : { targetId: filters.targetId }),
+    }
+}
+
+/** The audit log, newest first, paged by the id cursor so rows do not shift while new ones arrive. */
+export function useAuditLog(filters: AuditFilters) {
+    return useInfiniteQuery(
+        orpc.access.audit.list.infiniteOptions({
+            input: (beforeId: number | undefined) => ({
+                query: {
+                    ...auditQuery(filters),
+                    ...(beforeId === undefined ? {} : { beforeId }),
+                    limit: 50,
+                },
+            }),
+            initialPageParam: undefined as number | undefined,
+            getNextPageParam: (last) => last.nextBeforeId ?? undefined,
+            placeholderData: keepPreviousData,
+        })
+    )
+}
+
+// ── Capabilities and step-up ─────────────────────────────────────────────────
+
+export interface AccessCapabilities {
+    /** `false` until the overview has answered once. */
+    known: boolean
+    /**
+     * Whether the caller holds a capability. While it is unknown this says yes: the control stays
+     * usable and the server, which is the authority, refuses what the caller may not do.
+     */
+    can: (capability: string) => boolean
+    viewer: AccessOverview['viewer'] | undefined
+}
+
+export function useAccessCapabilities(): AccessCapabilities {
+    const overview = useAccessOverview()
+    const viewer = overview.data?.viewer
+    return {
+        known: viewer !== undefined,
+        can: (capability) =>
+            viewer === undefined || viewer.capabilities.includes(capability),
+        viewer,
+    }
+}
+
+export type StepUpState =
+    | { kind: 'unlocked'; expiresAt: string | null }
+    | { kind: 'needed'; steppedUp: boolean }
+    | { kind: 'unknown' }
+
+/**
+ * Whether critical actions are unlocked for this session. `unknown` means the status could not be
+ * read: the actions stay available and the server asks if it needs the proof.
+ */
+export function useStepUp(): StepUpState {
+    const overview = useAccessOverview()
+    const stepUp = overview.data?.stepUp
+    if (stepUp === undefined || stepUp === null) return { kind: 'unknown' }
+    const live =
+        stepUp.critical &&
+        (stepUp.expiresAt === null || Date.parse(stepUp.expiresAt) > Date.now())
+    return live
+        ? { kind: 'unlocked', expiresAt: stepUp.expiresAt }
+        : { kind: 'needed', steppedUp: stepUp.steppedUp }
+}
+
+// ── People actions ───────────────────────────────────────────────────────────
+
+export function useChangeRole(onDone?: () => void) {
+    return useMutationToast({
+        ...orpc.access.users.setRole.mutationOptions(),
+        label: 'Change role',
+        success: 'Role changed',
+        invalidate: ACCESS_SCOPE(),
+        onSuccess: () => onDone?.(),
+    })
+}
+
+export function useSuspension(suspended: boolean, onDone?: () => void) {
+    return useMutationToast({
+        ...orpc.access.users.setSuspension.mutationOptions(),
+        label: suspended ? 'Suspend person' : 'Reinstate person',
+        success: suspended ? 'Person suspended' : 'Person reinstated',
+        invalidate: ACCESS_SCOPE(),
+        onSuccess: () => onDone?.(),
+    })
+}
+
+export function useSetPassword(onDone?: () => void) {
+    return useMutationToast({
+        ...orpc.access.users.setPassword.mutationOptions(),
+        label: 'Set password',
+        success: 'Password set',
+        invalidate: ACCESS_SCOPE(),
+        onSuccess: () => onDone?.(),
+    })
+}
+
+export function useRevokeSession(onDone?: () => void) {
+    return useMutationToast({
+        ...orpc.access.users.revokeSession.mutationOptions(),
+        label: 'Revoke session',
+        success: 'Session revoked',
+        invalidate: ACCESS_SCOPE(),
+        onSuccess: () => onDone?.(),
+    })
+}
+
+export function useDeletePerson(onDone?: () => void) {
+    return useMutationToast({
+        ...orpc.access.users.delete.mutationOptions(),
+        label: 'Delete person',
+        success: 'Person deleted',
+        invalidate: ACCESS_SCOPE(),
+        onSuccess: () => onDone?.(),
+    })
+}
+
+// ── Role actions ─────────────────────────────────────────────────────────────
+
+export function useCreateRole(onDone?: () => void) {
+    return useMutationToast({
+        ...orpc.access.roles.create.mutationOptions(),
+        label: 'Create role',
+        success: 'Role created',
+        invalidate: ACCESS_SCOPE(),
+        onSuccess: () => onDone?.(),
+    })
+}
+
+export function useUpdateRole(onDone?: () => void) {
+    return useMutationToast({
+        ...orpc.access.roles.update.mutationOptions(),
+        label: 'Save role',
+        success: 'Role saved',
+        invalidate: ACCESS_SCOPE(),
+        onSuccess: () => onDone?.(),
+    })
+}
+
+export function useDeleteRole(onDone?: () => void) {
+    return useMutationToast({
+        ...orpc.access.roles.delete.mutationOptions(),
+        label: 'Delete role',
+        success: 'Role deleted',
+        invalidate: ACCESS_SCOPE(),
+        onSuccess: () => onDone?.(),
+    })
+}
+
+// ── Invitation and key actions ───────────────────────────────────────────────
+
+export function useInvite(onIssued: (token: string, email: string) => void) {
+    return useMutationToast({
+        ...orpc.access.invitations.create.mutationOptions(),
+        label: 'Create invitation',
+        success: 'Invitation created',
+        invalidate: ACCESS_SCOPE(),
+        onSuccess: (issued) =>
+            onIssued(issued.token, issued.invitation.email),
+    })
+}
+
+export function useRevokeInvitation(onDone?: () => void) {
+    return useMutationToast({
+        ...orpc.access.invitations.revoke.mutationOptions(),
+        label: 'Revoke invitation',
+        success: 'Invitation revoked',
+        invalidate: ACCESS_SCOPE(),
+        onSuccess: () => onDone?.(),
+    })
+}
+
+export function useMintKey(
+    onMinted: (key: string, apiKey: AccessApiKey) => void
+) {
+    return useMutationToast({
+        ...orpc.access.keys.create.mutationOptions(),
+        label: 'Create API key',
+        success: 'API key created',
+        invalidate: ACCESS_SCOPE(),
+        onSuccess: (minted) => onMinted(minted.key, minted.apiKey),
+    })
+}
+
+export function useRevokeKey(onDone?: () => void) {
+    return useMutationToast({
+        ...orpc.access.keys.revoke.mutationOptions(),
+        label: 'Revoke API key',
+        success: 'API key revoked',
+        invalidate: ACCESS_SCOPE(),
+        onSuccess: () => onDone?.(),
+    })
+}
+
+// ── Audit export ─────────────────────────────────────────────────────────────
+
+/** Exports every row the filters select, not only the rows scrolled into view. */
+export function useAuditExport(onExported: (result: AccessAuditExport) => void) {
+    return useMutationToast({
+        mutationFn: (filters: AuditFilters) =>
+            orpcClient.access.audit.export({ query: auditQuery(filters) }),
+        label: 'Export audit log',
+        success: (result) =>
+            result.truncated
+                ? `Audit log exported: first ${String(result.rows)} rows`
+                : 'Audit log exported',
+        onSuccess: (result) => onExported(result),
+    })
+}

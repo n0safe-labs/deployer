@@ -1,0 +1,68 @@
+---
+title: Your first hour
+description: "What you can have running after an hour on Deployer, in the order to do it, and how to read the screens as you go."
+order: 1
+---
+
+This page is the map for a first session. By the end you will have set up a small shop with a database, put a domain on it, shipped a release and rolled it back.
+
+## What you will have after an hour
+
+- A **root group**, the company, with one **group** below it for the product one team owns and releases on its own schedule.
+- **Environments** declared on a group, such as production or staging, and chosen by the service.
+- A **service** made of a web app and a database, wired together, in that group.
+- A **domain** that reaches the web app.
+- A **release** that went out, and a **rollback** that took it back.
+
+Nothing here needs prior setup beyond a running Deployer with at least one node. The fleet and nodes are covered in [Fleet and nodes](/docs/organization/fleet-and-nodes).
+
+## The sequence
+
+<DocStepFlow steps={[
+  { title: "Start from the root group", description: "The root group is your company. Give it a name and, if you have one, the base domain every group below will use." },
+  { title: "Create one group", description: "Name it after what your team owns, for example shop. It sits under the root and inherits what the root says." },
+  { title: "Declare an environment", description: "Declare production, or staging if you want to practise first, on the root or on the group. Services below choose from them." },
+  { title: "Add a service with a database", description: "Open Add service inside the group, choose Several things together, then a web app with a database. See Add your first service." },
+  { title: "Connect where the code comes from", description: "Connect a git host or a registry, then pick the repository or image." },
+  { title: "Attach a domain", description: "Point a name at the web app and wait for it to verify." },
+  { title: "Start a release", description: "Read the release plan, press the button, watch it finish." },
+  { title: "Roll back", description: "Return the whole service to the previous release in one action." }
+]} />
+
+The next two pages walk through the service, the release and the rollback: [Add your first service](/docs/getting-started/add-your-first-service) and [Ship your first release](/docs/getting-started/ship-your-first-release).
+
+<DocCallout tone="warning" title="Planned">
+Today's screens show one level of groups below the company, called projects, and environments are declared on each project. Nested groups and settings inherited from the root group will arrive with the tree; until then, repeat the base domain and environments in each project. See [Groups and settings](/docs/concepts/groups-and-settings).
+</DocCallout>
+
+## How to read the screens
+
+Deployer keeps one picture of everything you run. A group, a service, a domain, a database and a git host are all things in the same graph. Where something sits is its parent; how it talks to something else is a line between them.
+
+<Mermaid chart={`flowchart TD
+  R[Root group northwind] --> G[Group shop]
+  G --> S[Service shop]
+  S --> I[Instance shop at production]
+  I --> W[Web app]
+  I --> B[Database]
+  W --> B
+  G --> D[Domain]`} />
+
+Three habits make the screens easier to read.
+
+**Containment is not a line.** A service belongs to a group the way a file belongs to a folder. Lines are reserved for connections: a request path, a binding, a tool attached to a service. Environments are not folders either: a service has one instance per environment it runs in.
+
+**The Infrastructure screen starts closed.** It shows the root group's children and opens one group at a time. Open a group to see its services and subgroups; open a service to see its instances, then their components. Connections to something hidden are lifted to the nearest visible parent and merged, so ten services in a closed group calling one database show as one line labelled "10 links".
+
+**Findings are computed.** Deployer flags mistakes such as production depending on a staging service, a domain that points nowhere, or a failing service that others depend on. Nobody draws these by hand; open them from the graph.
+
+<DocCallout tone="warning" title="What is available today">
+Single-source services from a git host or an image, domains, releases and container logs are available. Components, runners, previews and the request path are designed in the product, and the platform does not yet apply all of them to what runs. The [status page](/docs/reference/status) lists each one.
+</DocCallout>
+
+## Next
+
+- [Add your first service](/docs/getting-started/add-your-first-service)
+- [Ship your first release](/docs/getting-started/ship-your-first-release)
+- [One graph](/docs/concepts/one-graph)
+- [Groups and settings](/docs/concepts/groups-and-settings)

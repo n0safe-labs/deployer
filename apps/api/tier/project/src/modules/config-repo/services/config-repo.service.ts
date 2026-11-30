@@ -157,6 +157,9 @@ class ConfigRepoServiceImpl {
                 const lock = existing
                     ? readManifestLock(existing.metadata)
                     : null
+                const groupTree = snapshot.groups.find(
+                    (entry) => entry.projectId === existing?.id
+                )
                 const state = {
                     project: {
                         name: existing?.name ?? project.name,
@@ -173,6 +176,8 @@ class ConfigRepoServiceImpl {
                             kind: row.kind,
                             description: row.description,
                         })),
+                    groups: groupTree?.groups ?? [],
+                    projectGroupId: groupTree?.projectGroupId ?? null,
                     services: snapshot.services.filter(
                         (row) => row.projectId === existing?.id
                     ),

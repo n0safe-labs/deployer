@@ -61,6 +61,11 @@ export type BuildArtifactInput = {
     deploymentId: string
     serviceId: string
     builder: DeploymentBuilderKind | null
+    /**
+     * The Dockerfile the service names, relative to the repository root (`docker/Dockerfile.web`).
+     * Stored on the service's provider config; the build cannot find it otherwise.
+     */
+    dockerfilePath?: string | null
     sourceCheckout: DeploymentSourceCheckoutContext | null
     fallbackContainerImage: string | null
     customCommands?: CustomCommandsConfig | null
@@ -301,6 +306,9 @@ export class DeploymentArtifactBuilder extends Context.Service<
                     buildContextPath,
                     {
                         allowDockerfileGuardBypass: isCustomManagedBuilder,
+                        ...(input.dockerfilePath?.trim()
+                            ? { dockerfilePath: input.dockerfilePath.trim() }
+                            : {}),
                     }
                 )
 
@@ -428,18 +436,24 @@ export class DeploymentArtifactBuilder extends Context.Service<
                                 buildContextPath,
                                 deploymentId: input.deploymentId,
                                 serviceId: input.serviceId,
-                                dockerfileName: customDockerfileName,
+                                dockerfileName:
+                                    customDockerfileName ??
+                                    (input.dockerfilePath?.trim()
+                                        ? input.dockerfilePath.trim()
+                                        : null),
                                 imageTag: createImageTag({
                                     serviceId: input.serviceId,
                                     deploymentId: input.deploymentId,
                                     builder,
                                 }),
-                                // The publisher re-points this tag at every successful build; without it here
-                                // the cache was seeded and never read, so every redeploy rebuilt from scratch.
-                                cacheFrom: [
-                                    createImageCacheTag(input.serviceId),
-                                    ...cacheRefs.importRefs,
-                                ],
+                                // Only registry descriptors: a single-node build already has the
+                                // daemon's own layer cache, and passing the service's local tag as
+                                // `cachefrom` makes the engine try to RESTORE it as a cache image. On
+                                // a containerd image store that restore fails ("creating image
+                                // moby-dangling@… failed because it already exists, but failed to
+                                // resolve") and the whole build dies — the cache must never be able
+                                // to fail the build it was meant to speed up.
+                                cacheFrom: cacheRefs.importRefs,
                                 ...(cacheRefs.exportRefs.length > 0
                                     ? { cacheTo: cacheRefs.exportRefs }
                                     : {}),
@@ -780,6 +794,8 @@ function assertBuilderContextGuards(
     contextPath: string,
     options?: {
         allowDockerfileGuardBypass?: boolean
+        /** The Dockerfile the service named, relative to the context. */
+        dockerfilePath?: string
     }
 ) {
     return Effect.gen(function* () {
@@ -787,9 +803,13 @@ function assertBuilderContextGuards(
             if (options?.allowDockerfileGuardBypass) {
                 return
             }
-            if (!existsSync(path.join(contextPath, 'Dockerfile'))) {
+            const named = options?.dockerfilePath?.trim() ?? ''
+            if (!existsSync(path.join(contextPath, named === '' ? 'Dockerfile' : named))) {
                 return yield* new RuntimeInvalid({
-                    reason: "Builder 'dockerfile' requires a Dockerfile in the source context",
+                    reason:
+                        named === ''
+                            ? "Builder 'dockerfile' requires a Dockerfile in the source context"
+                            : `Builder 'dockerfile': the configured Dockerfile '${named}' is not in the source context`,
                 })
             }
             return

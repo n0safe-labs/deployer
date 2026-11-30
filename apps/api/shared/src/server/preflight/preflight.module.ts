@@ -11,6 +11,7 @@ import {
     type PreflightServiceShape,
 } from './preflight.service'
 import { WAIT_FOR_DEPENDENCIES, type PreflightPolicy } from './runner'
+import { formatPreflightReport } from './types'
 
 import type { PreflightDependency } from './types'
 import type { Pool } from 'pg'
@@ -92,6 +93,22 @@ export class PreflightModule {
                         ): ServiceReadinessPort => ({
                             isReady: () =>
                                 Effect.runPromise(preflight.isReady()),
+                            detail: () => {
+                                const report = preflight.reportOrNull()
+                                if (report === null) {
+                                    return Promise.resolve(
+                                        'dependency checks have not run yet'
+                                    )
+                                }
+                                const failing = formatPreflightReport(report).filter(
+                                    (line) => line.startsWith('✗')
+                                )
+                                return Promise.resolve(
+                                    failing.length === 0
+                                        ? null
+                                        : failing.join('; ')
+                                )
+                            },
                         }),
                         inject: [PreflightService],
                     },

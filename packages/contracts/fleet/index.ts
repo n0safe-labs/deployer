@@ -6,6 +6,7 @@
 
 export * from './modules/cluster'
 export * from './modules/events'
+export * from './modules/ingress'
 export * from './modules/mesh'
 export * from './modules/nodes'
 export * from './modules/platform'
@@ -18,6 +19,7 @@ export * from './modules/secret'
 import { oc } from '@orpc/contract'
 
 import { clusterContract } from './modules/cluster'
+import { ingressContract } from './modules/ingress'
 import { nodesContract } from './modules/nodes'
 import { platformContract } from './modules/platform'
 import { providerSchemaContract } from './modules/provider-schema'
@@ -40,6 +42,7 @@ import { secretContract } from './modules/secret'
  */
 export const fleetServiceContract = oc.router({
     cluster: clusterContract,
+    ingress: ingressContract,
     nodes: nodesContract,
     platform: platformContract,
     providerSchema: providerSchemaContract,

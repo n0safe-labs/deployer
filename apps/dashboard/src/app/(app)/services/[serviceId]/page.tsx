@@ -1,0 +1,868 @@
+'use client'
+
+import { useRouter } from 'next/navigation'
+import { useState, type ReactNode } from 'react'
+
+import { useAttachServiceDomain, useDetachServiceDomain, useRemoveServiceById, useService, useUpdateServiceById } from '@/domains/services/hooks'
+import { AppLink } from '@/lib/app-link'
+import { isNotFound } from '@/lib/orpc'
+import { GraphLink } from '@/components/graph-link'
+import { nodeIds } from '@/domains/infra/types'
+
+import {
+    Badge,
+    Button,
+    ConfirmDialog,
+    CopyButton,
+    DataTable,
+    deploymentStatus,
+    DeploymentStatusMark,
+    EmptyState,
+    errorMessage,
+    Field,
+    FormSheet,
+    InlineAlert,
+    KeyValueList,
+    Missing,
+    NotChecked,
+    PageFrame,
+    PageHeader,
+    Panel,
+    ReadError,
+    rules,
+    Select,
+    StatusBadge,
+    StatusMark,
+    Switch,
+    Textarea,
+    Time,
+    TextInput,
+    useFormState,
+    type DataTableColumn,
+    type Tone,
+} from '@deployer/ui/dashboard'
+
+import { ServiceComponentsPanel } from '@/domains/topology/components/service-components-panel'
+import { ComposeSourcePanel } from '@/domains/topology/components/compose-review'
+import { composeNeedsReview } from '@/domains/topology/compose-source'
+import { DraftNotice } from '@/domains/tree/components/setup/draft-notice'
+import { MoveSheet } from '@/domains/tree/components/move-sheet'
+import { useProjectTopology } from '@/domains/topology/store'
+import { ServicePlacementPanel } from '@/domains/tree/components/service-placement-panel'
+import { instancesOf, visibleEnvironments } from '@/domains/tree/environments'
+import { groupById, internalName, pathOfNode } from '@/domains/tree/path'
+import { resolveSetting } from '@/domains/tree/settings'
+import { useTree } from '@/domains/tree/store'
+
+import { InstanceScope } from './_components/instance-scope'
+import { ServiceCrumbs } from './_components/service-crumbs'
+import { ServiceSkeleton } from './_components/service-skeleton'
+import { ServiceTabs } from './_components/service-tabs'
+import { useServiceRoute } from './_components/params'
+import { addressOf, serviceTypeLabel } from '@/lib/service-labels'
+import { NewReleaseSheet } from '@/app/(app)/releases/_components/new-release-sheet'
+
+import type {
+    ProjectServiceDomain,
+    ProjectServiceView,
+} from '@deployer/bff-contracts'
+
+type ServiceData = ProjectServiceView['service']
+type Release = ProjectServiceView['releases'][number]
+
+function EditServiceSheet({
+    projectId,
+    service,
+    open,
+    onOpenChange,
+}: {
+    projectId: string
+    service: ServiceData
+    open: boolean
+    onOpenChange: (open: boolean) => void
+}) {
+    const form = useFormState({
+        initial: {
+            name: service.name,
+            description: service.description ?? '',
+            port: service.port === null ? '' : String(service.port),
+            healthCheckPath: service.healthCheckPath ?? '',
+        },
+        rules: {
+            name: [rules.required('Enter a service name'), rules.maxLength(100)],
+            description: [rules.maxLength(500)],
+            healthCheckPath: [rules.maxLength(300)],
+            port: [
+                (value: string) =>
+                    value.trim() === '' ||
+                    (/^\d+$/.test(value.trim()) &&
+                        Number(value) >= 1 &&
+                        Number(value) <= 65535)
+                        ? undefined
+                        : 'Enter a port between 1 and 65535',
+            ],
+        },
+    })
+    const save = useUpdateServiceById(
+        service.id,
+        { label: 'Save service', success: 'Service saved' },
+        {
+            onSuccess: () => {
+                onOpenChange(false)
+            },
+        }
+    )
+    return (
+        <FormSheet
+            open={open}
+            onOpenChange={(next) => {
+                if (!next) form.reset()
+                onOpenChange(next)
+            }}
+            title={`Edit ${service.name}`}
+            submitLabel="Save service"
+            pending={save.pending}
+            submitDisabled={!form.dirty}
+            onSubmit={form.submit((values) => {
+                save.mutate({
+                    name: values.name.trim(),
+                    description: values.description.trim() || null,
+                    port: values.port.trim() === '' ? null : Number(values.port),
+                    healthCheckPath: values.healthCheckPath.trim() || null,
+                })
+            })}
+            error={save.error ? errorMessage(save.error) : undefined}
+        >
+            <div className="space-y-4">
+                <Field label="Name" error={form.error('name')} required>
+                    <TextInput {...form.bind('name')} autoComplete="off" />
+                </Field>
+                <Field label="Description" error={form.error('description')} optional>
+                    <Textarea {...form.bind('description')} rows={2} />
+                </Field>
+                {service.type === 'worker' ? null : (
+                    <Field
+                        label="Port"
+                        hint="The port the service listens on. Empty means none."
+                        error={form.error('port')}
+                        optional
+                    >
+                        <TextInput {...form.bind('port')} inputMode="numeric" autoComplete="off" />
+                    </Field>
+                )}
+                {service.type === 'application' ? (
+                    <Field
+                        label="Health check path"
+                        hint="A path that answers 200 when the service is ready, like /health. Empty turns the check off."
+                        error={form.error('healthCheckPath')}
+                        optional
+                    >
+                        <TextInput {...form.bind('healthCheckPath')} mono autoComplete="off" />
+                    </Field>
+                ) : null}
+            </div>
+        </FormSheet>
+    )
+}
+
+function AddAddressSheet({
+    serviceId,
+    domains,
+    open,
+    onOpenChange,
+}: {
+    serviceId: string
+    domains: ProjectServiceView['attachableDomains']
+    open: boolean
+    onOpenChange: (open: boolean) => void
+}) {
+    const [domainId, setDomainId] = useState('')
+    const [primary, setPrimary] = useState(false)
+    const form = useFormState({
+        initial: { subdomain: '', basePath: '' },
+        rules: {
+            subdomain: [
+                rules.matches(
+                    /^$|^[a-z0-9]+(-[a-z0-9]+)*$/i,
+                    'Use letters, numbers and dashes, without dots'
+                ),
+                rules.maxLength(63),
+            ],
+            basePath: [
+                (value: string) =>
+                    value.trim() === '' || value.trim().startsWith('/')
+                        ? undefined
+                        : 'Start the path with a slash, like /api',
+                rules.maxLength(255),
+            ],
+        },
+    })
+    const attach = useAttachServiceDomain(serviceId, {
+        onSuccess: () => {
+            form.reset()
+            setDomainId('')
+            setPrimary(false)
+            onOpenChange(false)
+        },
+    })
+    return (
+        <FormSheet
+            open={open}
+            onOpenChange={(next) => {
+                if (!next) {
+                    form.reset()
+                    setDomainId('')
+                    setPrimary(false)
+                }
+                onOpenChange(next)
+            }}
+            title="Add an address"
+            description="Choose a verified domain, and optionally a subdomain or a path."
+            submitLabel="Add address"
+            pending={attach.pending}
+            submitDisabled={domainId === ''}
+            onSubmit={form.submit((values) => {
+                attach.mutate({
+                    projectDomainId: domainId,
+                    subdomain: values.subdomain.trim() || null,
+                    basePath: values.basePath.trim() || null,
+                    isPrimary: primary,
+                })
+            })}
+            error={attach.error ? errorMessage(attach.error) : undefined}
+        >
+            <div className="space-y-4">
+                <Field label="Domain" hint="Only verified domains of the group are listed." required>
+                    <Select
+                        value={domainId}
+                        onValueChange={setDomainId}
+                        placeholder="Choose a domain"
+                        options={domains.map((domain) => ({
+                            value: domain.id,
+                            label: domain.domain,
+                        }))}
+                    />
+                </Field>
+                <Field
+                    label="Subdomain"
+                    hint="Leave empty to use the domain itself."
+                    error={form.error('subdomain')}
+                    optional
+                >
+                    <TextInput {...form.bind('subdomain')} mono />
+                </Field>
+                <Field
+                    label="Path"
+                    hint="Like /api, to share one address between services. Leave empty for the whole address."
+                    error={form.error('basePath')}
+                    optional
+                >
+                    <TextInput {...form.bind('basePath')} mono autoComplete="off" />
+                </Field>
+                <Switch
+                    checked={primary}
+                    onCheckedChange={setPrimary}
+                    label="Make it the primary address"
+                    description="The address shown first for this service."
+                />
+            </div>
+        </FormSheet>
+    )
+}
+
+// ── overview pieces ──────────────────────────────────────────────────────────
+
+/** A release belongs to an instance when it went to that environment. A shared instance has no filter. */
+function inScope(release: Release, environment: string | null): boolean {
+    return environment === null || release.environment.toLowerCase() === environment.toLowerCase()
+}
+
+interface Need {
+    id: string
+    tone: Tone
+    word: string
+    text: ReactNode
+    action?: ReactNode
+}
+
+function NeedsPanel({ needs, unreadReleases, retry }: { needs: Need[]; unreadReleases: boolean; retry: () => void }) {
+    return (
+        <section id="needs-doing" aria-label="What needs doing" className="scroll-mt-4">
+            <Panel title="What needs doing" meta={String(needs.length)}>
+                {needs.length === 0 ? (
+                    unreadReleases ? (
+                        <NotChecked sources={['releases']} onRetry={retry} />
+                    ) : (
+                        <p className="px-4 py-4 text-sm">Nothing needs doing. Every check this page can make passed.</p>
+                    )
+                ) : (
+                    <ul className="divide-border divide-y">
+                        {needs.map((need) => (
+                            <li key={need.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3">
+                                <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+                                    <StatusMark tone={need.tone} word={need.word} />
+                                    <span className="text-sm">{need.text}</span>
+                                </div>
+                                {need.action}
+                            </li>
+                        ))}
+                    </ul>
+                )}
+            </Panel>
+        </section>
+    )
+}
+
+function ReleaseRow({ release }: { release: Release }) {
+    return (
+        <AppLink
+            href={`/releases?run=${release.id}`}
+            className="hover:bg-muted/60 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 px-4 py-3 transition-colors"
+        >
+            <span className="truncate font-medium">
+                {release.name}
+                <span className="text-muted-foreground font-normal">
+                    {' '}
+                    in {release.environment}
+                    {release.branch ? `, ${release.branch}` : ''}
+                    {release.commit ? ` at ${release.commit}` : ''}
+                </span>
+            </span>
+            <DeploymentStatusMark status={release.status} />
+            <span className="text-muted-foreground text-xs">
+                <Time value={release.createdAt} />
+            </span>
+        </AppLink>
+    )
+}
+
+export default function ServicePage() {
+    const { projectId, serviceId, groupPath } = useServiceRoute()
+    const { state } = useTree()
+    const router = useRouter()
+    const query = useService(serviceId)
+    const topology = useProjectTopology(projectId)
+    const toggle = useUpdateServiceById(serviceId, { label: 'Update service', success: 'Service updated' })
+    const detach = useDetachServiceDomain(serviceId)
+    const remove = useRemoveServiceById(serviceId, {
+        onSuccess: () => {
+            router.push(`/groups/${groupPath}`)
+        },
+    })
+    const [deploying, setDeploying] = useState(false)
+    const [editing, setEditing] = useState(false)
+    const [moving, setMoving] = useState(false)
+    const [addingAddress, setAddingAddress] = useState(false)
+    const [deleting, setDeleting] = useState(false)
+    const [detaching, setDetaching] = useState<ProjectServiceDomain | null>(null)
+    /** The chosen instance id; null shows all of them. */
+    const [instanceId, setInstanceId] = useState<string | null>(null)
+
+    const data = query.data
+    const retry = () => void query.refetch()
+
+    if (query.isPending) return <ServiceSkeleton />
+    if (!data) {
+        return (
+            <PageFrame>
+                <PageHeader title="Service" breadcrumbs={<ServiceCrumbs serviceId={serviceId} name="Service" />} />
+                {isNotFound(query.error) ? (
+                    <Missing
+                        what="service with this id"
+                        hint="It was deleted, or the link is from before it existed. Open its group to see what is there."
+                        action={{
+                            label: groupPath === '' ? 'Open groups' : 'Open the group',
+                            href: groupPath === '' ? '/groups' : `/groups/${groupPath}`,
+                        }}
+                    />
+                ) : (
+                    <ReadError what="this service" onRetry={retry} />
+                )}
+            </PageFrame>
+        )
+    }
+
+    const { service } = data
+    const unread = (name: ProjectServiceView['notChecked'][number]) =>
+        data.notChecked.includes(name)
+    const requiredDependents =
+        data.impact?.dependents.filter((dependent) => dependent.required) ?? []
+
+    // ── what is it, and which instance are we looking at ──
+    const path = pathOfNode(state, serviceId)
+    const instances = instancesOf(state, serviceId)
+    const chosen = instances.find((instance) => instance.id === instanceId)
+    const scopeEnvironment = chosen?.environment ?? null
+    const shared = instances.length === 1 && instances[0]?.environment === null
+    const scopeWords = shared ? 'the shared instance' : chosen === undefined ? 'all instances' : (chosen.environment ?? 'the shared instance')
+
+    // ── is it healthy right now: the newest release in scope, since checks themselves are sample data ──
+    const releases = unread('releases') ? [] : data.releases.filter((release) => inScope(release, scopeEnvironment))
+    const latest = releases[0]
+    const earlier = releases.slice(1)
+    const health: { tone: Tone; word: string; note: string } = !service.active
+        ? { tone: 'idle', word: 'Paused', note: 'Nothing runs until you resume the service.' }
+        : unread('releases')
+          ? { tone: 'idle', word: 'Not checked', note: 'The releases could not be read, so the state is unknown.' }
+          : latest === undefined
+            ? { tone: 'idle', word: 'Not released yet', note: `No release went to ${scopeWords} yet.` }
+            : { ...deploymentStatus(latest.status), note: 'From the latest release.' }
+
+    // ── what needs doing ──
+    const needs: Need[] = []
+    const topologyService = topology.state.services.find((entry) => entry.serviceId === serviceId)
+    const composeSource = topologyService?.compose
+    const composeBlocked = composeNeedsReview(composeSource)
+    const unfinished =
+        topologyService?.components.filter((component) => component.source !== undefined && component.source.location.trim() === '') ?? []
+    if (!service.active) {
+        needs.push({
+            id: 'paused',
+            tone: 'idle',
+            word: 'Paused',
+            text: 'The service is paused, so it serves nothing.',
+            action: (
+                <Button size="sm" loading={toggle.pending} onClick={() => { toggle.mutate({ active: true }) }}>
+                    Resume service
+                </Button>
+            ),
+        })
+    }
+    if (latest?.status === 'failed') {
+        needs.push({
+            id: 'failed',
+            tone: 'fault',
+            word: 'Failed',
+            text: `The latest release (${latest.name}) failed.`,
+            action: (
+                <Button asChild size="sm">
+                    <AppLink href={`/releases?run=${latest.id}`}>See why it failed</AppLink>
+                </Button>
+            ),
+        })
+    }
+    if (latest?.status === 'awaiting_approval') {
+        needs.push({
+            id: 'approval',
+            tone: 'fault',
+            word: 'Blocked',
+            text: `The release ${latest.name} is waiting for someone to approve it.`,
+            action: (
+                <Button asChild size="sm">
+                    <AppLink href={`/releases?run=${latest.id}`}>Open the release</AppLink>
+                </Button>
+            ),
+        })
+    }
+    const approvals = resolveSetting(state, serviceId, 'releases.approvals')
+    const approvalsOn = approvals !== null && approvals.value !== false && !['none', 'off', 'no', 'never', '0', ''].includes(String(approvals.value).toLowerCase())
+    if (approvals?.locked === true && approvals.enforcedBy !== null && approvalsOn) {
+        needs.push({
+            id: 'policy',
+            tone: 'idle',
+            word: 'Locked',
+            text: `${groupById(state, approvals.enforcedBy)?.name ?? 'A group above'} requires approval before a release goes out, and this service cannot change that.`,
+        })
+    }
+    if (visibleEnvironments(state, serviceId).length > 0 && shared) {
+        needs.push({
+            id: 'environments',
+            tone: 'idle',
+            word: 'To do',
+            text: 'The groups above declare environments, but this service runs in none of them.',
+            action: (
+                <Button asChild size="sm">
+                    <a href="#placement">Choose where it runs</a>
+                </Button>
+            ),
+        })
+    }
+    if (composeBlocked && composeSource !== undefined) {
+        needs.push({
+            id: 'compose',
+            tone: 'fault',
+            word: 'Blocked',
+            text: `The compose file ${composeSource.path} changed since a reviewer accepted it, so releases wait.`,
+            action: (
+                <Button asChild size="sm">
+                    <a href="#compose-source">Review the change</a>
+                </Button>
+            ),
+        })
+    }
+    if (unfinished.length > 0) {
+        needs.push({
+            id: 'unfinished',
+            tone: 'idle',
+            word: 'To do',
+            // The alert with the button sits in the components panel; this row only points to it.
+            text:
+                unfinished.length === 1
+                    ? 'One component has no source chosen.'
+                    : `${String(unfinished.length)} components have no source chosen.`,
+            action: (
+                <Button asChild size="sm">
+                    <a href="#components">Go to the components</a>
+                </Button>
+            ),
+        })
+    }
+
+    const addressColumns: DataTableColumn<ProjectServiceDomain>[] = [
+        {
+            id: 'url',
+            header: 'Address',
+            primary: true,
+            cell: (domain) => (
+                <span className="flex items-center gap-2">
+                    <span className="font-mono">
+                        {addressOf(domain.domain, domain.subdomain, domain.basePath)}
+                    </span>
+                    {domain.primary ? <Badge>Primary</Badge> : null}
+                </span>
+            ),
+        },
+        {
+            id: 'tls',
+            header: 'HTTPS',
+            hideBelow: 'sm',
+            cell: (domain) =>
+                domain.sslEnabled ? (
+                    <StatusMark tone="live" word="On" />
+                ) : (
+                    <StatusMark tone="idle" word="Off" />
+                ),
+        },
+    ]
+
+    return (
+        <PageFrame>
+            <PageHeader
+                title={service.name}
+                description={service.description ?? undefined}
+                meta={
+                    path === '' ? undefined : (
+                        <span className="flex flex-wrap items-center gap-1 text-sm">
+                            Internal name <span className="text-foreground font-mono break-all">{internalName(path)}</span>
+                            <CopyButton value={internalName(path)} label="internal name" />
+                        </span>
+                    )
+                }
+                breadcrumbs={<ServiceCrumbs serviceId={serviceId} name={service.name} />}
+                actions={
+                    <>
+                        <Button
+                            variant="primary"
+                            disabled={composeBlocked}
+                            title={composeBlocked ? 'Review the compose change before releasing' : undefined}
+                            onClick={() => {
+                                setDeploying(true)
+                            }}
+                        >
+                            Deploy
+                        </Button>
+                        <Button
+                            onClick={() => {
+                                setEditing(true)
+                            }}
+                        >
+                            Edit service
+                        </Button>
+                        <Button
+                            onClick={() => {
+                                setMoving(true)
+                            }}
+                        >
+                            Move service
+                        </Button>
+                        {service.active ? (
+                            <Button
+                                loading={toggle.pending}
+                                onClick={() => {
+                                    toggle.mutate({ active: false })
+                                }}
+                            >
+                                Pause service
+                            </Button>
+                        ) : (
+                            <Button
+                                loading={toggle.pending}
+                                onClick={() => {
+                                    toggle.mutate({ active: true })
+                                }}
+                            >
+                                Resume service
+                            </Button>
+                        )}
+                        <GraphLink nodeId={nodeIds.treeGroup(groupPath)} label="Show group in graph" />
+                    </>
+                }
+            />
+            <ServiceTabs serviceId={serviceId} />
+
+            {query.isError ? (
+                <InlineAlert
+                    tone="warn"
+                    title="This page may be out of date"
+                    action={<Button size="sm" onClick={retry}>Try again</Button>}
+                >
+                    The last refresh failed, so you are seeing what was read before. Try again, and check that the API is reachable if it keeps failing.
+                </InlineAlert>
+            ) : null}
+
+            {toggle.isError ? (
+                <InlineAlert
+                    tone="warn"
+                    title="Couldn’t update the service"
+                    action={<Button size="sm" onClick={retry}>Reload</Button>}
+                >
+                    {errorMessage(toggle.error)}
+                </InlineAlert>
+            ) : null}
+
+            <section aria-label="Status" className="border-border bg-card space-y-3 rounded-lg border p-4">
+                <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+                    <div className="min-w-0 space-y-1">
+                        <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                            <span className="text-muted-foreground text-sm">Right now in {scopeWords}</span>
+                            <StatusBadge tone={health.tone} word={health.word} />
+                        </p>
+                        <p className="text-muted-foreground text-sm">
+                            {health.note}
+                            {latest !== undefined && service.active ? (
+                                <>
+                                    {' '}
+                                    <Time value={latest.createdAt} />.
+                                </>
+                            ) : null}
+                        </p>
+                    </div>
+                    <p className="text-sm">
+                        {needs.length === 0 ? (
+                            'Nothing needs doing.'
+                        ) : (
+                            <a href="#needs-doing" className="text-primary font-medium hover:underline">
+                                {needs.length === 1 ? '1 thing needs doing' : `${String(needs.length)} things need doing`}
+                            </a>
+                        )}
+                    </p>
+                </div>
+                <InstanceScope instances={instances} value={chosen?.id ?? null} onChange={setInstanceId} />
+            </section>
+
+            <DraftNotice serviceId={serviceId} />
+
+            {composeSource === undefined ? null : (
+                <div id="compose-source" className="scroll-mt-4">
+                    <ComposeSourcePanel projectId={projectId} serviceId={serviceId} source={composeSource} />
+                </div>
+            )}
+
+            <div id="components" className="scroll-mt-4 space-y-6">
+                <ServiceComponentsPanel projectId={projectId} serviceId={serviceId} />
+            </div>
+
+            <div id="placement" className="scroll-mt-4">
+                <ServicePlacementPanel serviceId={serviceId} onMove={() => { setMoving(true) }} />
+            </div>
+
+            <Panel title={`Latest release${shared || chosen === undefined ? '' : ` in ${scopeWords}`}`}>
+                {unread('releases') ? (
+                    <NotChecked sources={['releases']} onRetry={retry} />
+                ) : latest === undefined ? (
+                    <EmptyState
+                        title={shared || chosen === undefined ? 'No release for this service yet' : `No release in ${scopeWords} yet`}
+                        hint="A release starts when you push to the tracked branch or start one with Deploy."
+                        action={
+                            <Button
+                                disabled={composeBlocked}
+                                title={composeBlocked ? 'Review the compose change before releasing' : undefined}
+                                onClick={() => {
+                                    setDeploying(true)
+                                }}
+                            >
+                                Deploy
+                            </Button>
+                        }
+                    />
+                ) : (
+                    <ReleaseRow release={latest} />
+                )}
+            </Panel>
+
+            <NeedsPanel needs={needs} unreadReleases={unread('releases')} retry={retry} />
+
+            <Panel title="Details" padded>
+                <KeyValueList
+                    items={[
+                        { label: 'Kind', value: serviceTypeLabel(service.type) },
+                        { label: 'Repository', value: service.sourceUrl, mono: true, hidden: service.providerId === 'container-registry' },
+                        { label: 'Branch', value: service.branch, mono: true, hidden: service.providerId === 'container-registry' },
+                        { label: 'Image', value: service.image, mono: true, hidden: service.image === null },
+                        { label: 'Port', value: service.port === null ? null : String(service.port) },
+                        { label: 'Health check path', value: service.healthCheckPath, mono: true },
+                        { label: 'Service id', value: service.id, mono: true },
+                        { label: 'Created', value: <Time value={service.createdAt} /> },
+                        { label: 'Updated', value: <Time value={service.updatedAt} /> },
+                    ]}
+                />
+            </Panel>
+
+            <Panel
+                title="Addresses"
+                meta={unread('domains') ? undefined : String(data.domains.length)}
+                actions={
+                    <Button
+                        disabled={data.attachableDomains.length === 0}
+                        onClick={() => {
+                            setAddingAddress(true)
+                        }}
+                    >
+                        Add address
+                    </Button>
+                }
+                description={
+                    !unread('projectDomains') && data.attachableDomains.length === 0
+                        ? 'Verify a domain in the group first, then add addresses under it.'
+                        : undefined
+                }
+            >
+                <DataTable
+                    caption="Addresses"
+                    rows={data.domains}
+                    getRowId={(domain) => domain.id}
+                    columns={addressColumns}
+                    maxHeight="none"
+                    notChecked={
+                        unread('domains') ? (
+                            <NotChecked sources={['addresses']} onRetry={retry} />
+                        ) : undefined
+                    }
+                    empty={
+                        <EmptyState
+                            title="This service has no address yet"
+                            hint="Add an address under one of the group's verified domains to reach it from the internet."
+                            action={
+                                <AppLink
+                                    href={`/groups/${groupPath}?tab=settings&section=domains`}
+                                    className="text-primary text-sm font-medium hover:underline"
+                                >
+                                    Manage the group&apos;s domains
+                                </AppLink>
+                            }
+                        />
+                    }
+                    rowActions={(domain) => [
+                        {
+                            label: 'Remove address',
+                            tone: 'danger',
+                            onSelect: () => {
+                                setDetaching(domain)
+                            },
+                        },
+                    ]}
+                    rowActionsLabel={(domain) => `Actions for ${domain.domain}`}
+                />
+            </Panel>
+
+            {earlier.length > 0 ? (
+                <Panel
+                    title="Earlier releases"
+                    meta={`${String(earlier.length)} of ${String(Math.max(data.releasesTotal - 1, earlier.length))}`}
+                    actions={
+                        <AppLink
+                            href="/releases"
+                            className="text-primary text-sm font-medium hover:underline"
+                        >
+                            All releases
+                        </AppLink>
+                    }
+                >
+                    <ul className="divide-border divide-y">
+                        {earlier.map((release) => (
+                            <li key={release.id}>
+                                <ReleaseRow release={release} />
+                            </li>
+                        ))}
+                    </ul>
+                </Panel>
+            ) : null}
+
+            <Panel
+                title="Delete service"
+                padded
+                description="Deleting removes the service, its sub-services and their release records."
+            >
+                {unread('impact') ? (
+                    <NotChecked sources={['what depends on this service']} onRetry={retry} />
+                ) : requiredDependents.length > 0 ? (
+                    <InlineAlert tone="warn" title="Other services need this one">
+                        Remove the dependency from {requiredDependents.map((d) => d.name).join(', ')} before deleting.
+                    </InlineAlert>
+                ) : null}
+                <div className="mt-3">
+                    <Button
+                        variant="danger"
+                        disabled={requiredDependents.length > 0}
+                        onClick={() => {
+                            setDeleting(true)
+                        }}
+                    >
+                        Delete service
+                    </Button>
+                </div>
+            </Panel>
+
+            <EditServiceSheet
+                key={service.updatedAt}
+                projectId={projectId}
+                service={service}
+                open={editing}
+                onOpenChange={setEditing}
+            />
+            <MoveSheet open={moving} onOpenChange={setMoving} nodeId={serviceId} />
+            <AddAddressSheet
+                serviceId={serviceId}
+                domains={data.attachableDomains}
+                open={addingAddress}
+                onOpenChange={setAddingAddress}
+            />
+            <ConfirmDialog
+                open={detaching !== null}
+                onOpenChange={(open) => {
+                    if (!open) setDetaching(null)
+                }}
+                title={`Remove address ${detaching ? addressOf(detaching.domain, detaching.subdomain, detaching.basePath) : ''}?`}
+                consequence="The service stops answering on this address. The domain stays in the group."
+                confirmLabel="Remove address"
+                pending={detach.pending}
+                onConfirm={() =>
+                    detaching ? detach.mutateAsync(detaching.id) : undefined
+                }
+            />
+            <ConfirmDialog
+                open={deleting}
+                onOpenChange={setDeleting}
+                title={`Delete service ${service.name}?`}
+                consequence={[
+                    'This removes the service and its release records. It cannot be undone.',
+                    data.impact && data.impact.children.length > 0
+                        ? `Its ${String(data.impact.children.length)} sub-services are deleted too.`
+                        : '',
+                ]
+                    .filter((line) => line !== '')
+                    .join(' ')}
+                confirmLabel="Delete service"
+                confirmPhrase={service.name}
+                pending={remove.pending}
+                onConfirm={() => remove.mutateAsync()}
+            />
+            <NewReleaseSheet
+                open={deploying}
+                onOpenChange={setDeploying}
+                projectId={projectId}
+                serviceId={serviceId}
+            />
+        </PageFrame>
+    )
+}

@@ -8,7 +8,7 @@
  * The read operations answer `{ error }` instead of failing; the write operations fail with a
  * `FleetUpstreamFailed` (a 502) carrying Cloudflare's reason.
  */
-import { Context, Effect } from 'effect'
+import { Context, Effect, Schedule } from 'effect'
 
 import type { RequirementsOf } from '@n0safe-labs/effect-core'
 
@@ -23,6 +23,7 @@ import {
     CloudflareAppService,
     type CloudflareAppServiceShape,
 } from './cloudflare-app.service'
+import { DEPLOYER_DNS_COMMENT } from '../../shared/dns-provider.interface'
 import {
     CloudflareDnsProviderService,
     type CloudflareDnsProviderServiceShape,
@@ -204,13 +205,18 @@ const applyIngressRules = (
         // through the same tunnel, and the damage was silent: the next request for
         // a dropped hostname answered 1033 "unable to resolve" while the tunnel
         // and its CNAME both still looked healthy.
-        const current = yield* attempt(() =>
+        //
+        // A tunnel created a moment ago has NO configuration yet: Cloudflare answers 404 with code 1055
+        // ("Configuration for tunnel not found"). That is the EMPTY case, not a failure — treating it as one made the
+        // first "serve the public lane" impossible: the tunnel and its token existed, the routing never did.
+        const existingRules: CloudflareIngressRule[] = yield* attempt(() =>
             client.zeroTrust.tunnels.cloudflared.configurations.get(tunnelId, {
                 account_id: accountId,
             })
+        ).pipe(
+            Effect.map((current) => current.config?.ingress ?? []),
+            Effect.catchIf(isNotFound, () => Effect.succeed([]))
         )
-        const existingRules: CloudflareIngressRule[] =
-            current.config?.ingress ?? []
 
         // Keep the other hostnames' rules; drop this hostname's previous rule(s),
         // the wildcard this lane used to own (a renamed domain must stop routing
@@ -307,6 +313,16 @@ const isNotFound = (error: unknown): boolean => {
     const { status, name } = error as { status?: unknown; name?: unknown }
     return status === 404 || name === 'NotFoundError'
 }
+
+/**
+ * Cloudflare refuses to delete a tunnel that still has connectors (`1022 This tunnel has active
+ * connections`). The connector stops once its lane is written off, and its connections take a few
+ * seconds to disappear on Cloudflare's side, so the delete is retried briefly before reporting.
+ */
+const isActiveConnections = (error: unknown): boolean =>
+    /"code"\s*:\s*1022\b/.test(
+        error instanceof Error ? error.message : String(error)
+    )
 
 /** Live tunnel health: Cloudflare status + active connection count. */
 type TunnelHealth = {
@@ -534,6 +550,7 @@ export class CloudflareTunnelService extends Context.Service<
                                     content: `${tunnelId}.cfargotunnel.com`,
                                     ttl: 1,
                                     proxied: true,
+                                    comment: DEPLOYER_DNS_COMMENT,
                                 }
                             )
                             dnsRecord = record.id
@@ -637,12 +654,27 @@ export class CloudflareTunnelService extends Context.Service<
                         account_id: accountId,
                     })
                 ).pipe(
+                    // The connector may still be closing its connections. `teardownPublicEdge`
+                    // writes the lane off and re-converges the connector first, so this only has
+                    // to cover the launcher's poll (5s) and Cloudflare dropping the connections.
+                    // Keep the total under the service-client deadline (15s).
+                    Effect.retry({
+                        while: isActiveConnections,
+                        schedule: Schedule.spaced('2 seconds'),
+                        times: 6,
+                    }),
                     Effect.catch((error) =>
                         isNotFound(error)
                             ? Effect.logInfo(
                                   `Cloudflare tunnel ${tunnelId} was already deleted`
                               )
-                            : Effect.fail(error)
+                            : Effect.fail(
+                                  new FleetUpstreamFailed({
+                                      reason: isActiveConnections(error)
+                                          ? `Cloudflare still reports active connections on tunnel ${tunnelId}, so it refused the delete. Stop its connector (or wait a few minutes) and try again.`
+                                          : `Cloudflare refused to delete tunnel ${tunnelId}: ${error instanceof Error ? error.message : String(error)}`,
+                                  })
+                              )
                     )
                 )
                 yield* Effect.logInfo(

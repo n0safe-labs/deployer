@@ -6,6 +6,8 @@
 
 export * from './modules/config-repo'
 export * from './modules/domain'
+export * from './modules/group'
+export * from './modules/group-access'
 export * from './modules/manifest'
 export * from './modules/project'
 export * from './modules/service'
@@ -14,6 +16,7 @@ import { oc } from '@orpc/contract'
 
 import { configRepoContract } from './modules/config-repo'
 import { domainContract } from './modules/domain'
+import { groupContract } from './modules/group'
 import { manifestContract } from './modules/manifest'
 import { projectContract } from './modules/project'
 import { serviceContract } from './modules/service'
@@ -33,6 +36,7 @@ import { serviceContract } from './modules/service'
 export const projectServiceContract = oc.router({
     configRepo: configRepoContract,
     domain: domainContract,
+    group: groupContract,
     manifest: manifestContract,
     project: projectContract,
     service: serviceContract,

@@ -38,6 +38,7 @@ import {
 } from '@deployer/shared/core/modules/edge/edge-state.store'
 
 import { FleetInvalid } from '../../../../core/fleet.errors'
+import { CloudflareDomainService } from '../../dns/cloudflare/services/cloudflare-domain.service'
 import {
     CloudflareTunnelService,
     type CloudflareTunnelServiceShape,
@@ -100,10 +101,12 @@ const accountOf = (lane: PublicLane) =>
 const ingressPlan = (): EdgeIngressPlan => ({ publishedPorts: [], tls: 'edge' })
 
 /** Whether, and how, a node that is not a member yet can join through this edge. Pure. */
-const joinPathOf = (ctx: EdgeContext, status: EdgeStatus): PublicJoinPath => ({
+const joinPathOf = (ctx: EdgeContext, status: EdgeStatus): PublicJoinPath => {
+    const host = ctx.surfaces?.api.host ?? `api.${ctx.lane.domain}`
+    return {
     via: DESCRIPTOR.label,
     available: status.provisioned,
-    target: `https://api.${ctx.lane.domain}`,
+    target: `https://${host}${ctx.surfaces?.api.path ?? ''}`,
     hostHeader: null,
     sources: status.provisioned
         ? Number(
@@ -114,7 +117,8 @@ const joinPathOf = (ctx: EdgeContext, status: EdgeStatus): PublicJoinPath => ({
     detail: status.provisioned
         ? 'A node anywhere dials the public domain; a connector carries it in. No node opens a port and the joiner needs no public address.'
         : (status.detail ?? 'The tunnel is not created yet.'),
-})
+    }
+}
 
 type TunnelApi = CloudflareTunnelServiceShape
 type StoreApi = EdgeStateStoreShape
@@ -122,6 +126,7 @@ type StoreApi = EdgeStateStoreShape
 /** What running the edge needs from the context: its three collaborators, and whatever the tunnel API itself needs. */
 type EdgeNeeds =
     | CloudflareTunnelService
+    | CloudflareDomainService
     | EdgeStateStore
     | CloudflaredSettings
     // Every tunnel operation needs the same services, so one of them stands for all.
@@ -211,13 +216,30 @@ export class CloudflareTunnelEdge extends Context.Service<
                 let current: TunnelState | null = yield* readState(store)
 
                 // Moving to another account: the old tunnel would keep its connectors' token valid and route nothing, so
-                // remove it first.
+                // remove it first. Best effort: Cloudflare may still see the old connector (1022) and the service
+                // retries briefly, then reports why the switch could not finish.
                 if (current !== null && current.accountId !== accountId)
                     yield* teardownWith(tunnels, store)
                 current = yield* readState(store)
                 // The wildcard this tunnel routed BEFORE this call: a renamed lane domain must not
                 // keep its old `*.<domain>` rule, or the tunnel keeps serving a name the stack dropped.
                 const previousWildcard = current?.wildcard ?? null
+
+                // GUARD: a new lane domain (or a new tunnel) needs a zone this account owns.
+                // A second-level name inside one of its zones is allowed: the tunnel serves it
+                // over HTTP, and the lane says what TLS would need (see `inspect`).
+                if (current === null || current.wildcard !== wildcard) {
+                    const domains = yield* CloudflareDomainService
+                    const state = yield* domains.inspect(
+                        accountId,
+                        ctx.lane.domain
+                    )
+                    if (state.status === 'missing') {
+                        return yield* new FleetInvalid({
+                            reason: state.detail,
+                        })
+                    }
+                }
 
                 if (current === null) {
                     yield* Effect.logInfo(
@@ -275,7 +297,8 @@ export class CloudflareTunnelEdge extends Context.Service<
                     // through `docker inspect`.
                     env: [`TUNNEL_TOKEN=${current.token}`],
                     command: ['cloudflared'],
-                    args: ['tunnel', '--no-autoupdate', 'run'],
+                    // HTTP/2 is the reliable transport when the host cannot enlarge the QUIC receive buffer.
+                    args: ['tunnel', '--protocol', 'http2', '--no-autoupdate', 'run'],
                     replicas: settings.replicas(),
                 } satisfies EdgeConnectorSpec
             })
@@ -340,7 +363,7 @@ export class CloudflareTunnelEdge extends Context.Service<
                     detail:
                         health.error ??
                         (health.connections === 0
-                            ? 'No connector is connected yet — the connector service may still be starting.'
+                            ? 'No connector is connected yet — the deployment starts it from this lane’s spec within seconds; if it stays down, check the connector container’s logs.'
                             : null),
                     facts: [
                         { label: 'Tunnel', value: current.tunnelId },

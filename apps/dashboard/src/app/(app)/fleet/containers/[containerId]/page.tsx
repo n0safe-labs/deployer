@@ -1,0 +1,128 @@
+'use client'
+
+import { useParams } from 'next/navigation'
+
+import { useContainer } from '@/domains/containers/hooks'
+import { containerMark } from '@/domains/fleet/labels'
+import { AppLink } from '@/lib/app-link'
+import { param } from '@/lib/url-state'
+import { useUrlState } from '@/lib/use-url-state'
+
+import {
+    Breadcrumbs,
+    Button,
+    EmptyState,
+    MonoId,
+    PageFrame,
+    PageHeader,
+    ReadError,
+    SegmentedControl,
+    SkeletonCard,
+    StatusMark,
+} from '@deployer/ui/dashboard'
+
+import { ContainerActions } from './_components/container-actions'
+import { FilesTab } from './_components/files-tab'
+import { LogsTab } from './_components/logs-tab'
+import { OverviewTab } from './_components/overview-tab'
+import { ProcessesTab } from './_components/processes-tab'
+import { TerminalTab } from './_components/terminal-tab'
+
+const TABS = ['overview', 'logs', 'processes', 'files', 'terminal'] as const
+const TAB_LABEL: Record<(typeof TABS)[number], string> = {
+    overview: 'Overview',
+    logs: 'Logs',
+    processes: 'Processes',
+    files: 'Files',
+    terminal: 'Terminal',
+}
+
+const DETAIL = {
+    tab: param.oneOf(TABS, 'overview'),
+    path: param.string('/'),
+    open: param.string(),
+}
+
+export default function ContainerDetailPage() {
+    const params = useParams<{ containerId: string }>()
+    const containerId = decodeURIComponent(params.containerId)
+    const { state, set } = useUrlState(DETAIL)
+    const { query, container } = useContainer(containerId)
+    const data = query.data
+    const retry = () => void query.refetch()
+
+    const crumbs = (
+        <Breadcrumbs
+            link={AppLink}
+            items={[
+                { label: 'Fleet', href: '/fleet' },
+                { label: 'Containers', href: '/fleet/containers' },
+                { label: container?.name ?? 'Container' },
+            ]}
+        />
+    )
+
+    if (container === undefined) {
+        return (
+            <PageFrame>
+                <PageHeader title="Container" breadcrumbs={crumbs} />
+                {query.isError && !data ? (
+                    <ReadError what="the container" onRetry={retry} />
+                ) : data?.notChecked.includes('containers') ? (
+                    <ReadError what="the containers on this node" onRetry={retry} />
+                ) : data ? (
+                    <EmptyState
+                        title="This container is not on the node"
+                        hint="It was removed, or the address is wrong. The list shows what the engine runs now."
+                        action={
+                            <Button asChild variant="secondary">
+                                <AppLink href="/fleet/containers">Back to containers</AppLink>
+                            </Button>
+                        }
+                    />
+                ) : (
+                    <SkeletonCard lines={5} />
+                )}
+            </PageFrame>
+        )
+    }
+
+    const subject = { id: container.id, name: container.name, image: container.image }
+    const running = container.status === 'running'
+
+    return (
+        <PageFrame>
+            <PageHeader
+                title={container.name}
+                breadcrumbs={crumbs}
+                meta={
+                    <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                        <StatusMark {...containerMark(container.status, container.health)} />
+                        <span className="font-mono text-xs break-all">{container.image ?? 'No image'}</span>
+                        <MonoId value={container.id} short />
+                    </span>
+                }
+                actions={<ContainerActions container={container} />}
+            />
+            <SegmentedControl
+                aria-label="Container view"
+                value={state.tab}
+                onValueChange={(tab) => set({ tab: tab as (typeof TABS)[number] })}
+                options={TABS.map((tab) => ({ value: tab, label: TAB_LABEL[tab] }))}
+            />
+            {state.tab === 'overview' ? <OverviewTab container={container} /> : null}
+            {state.tab === 'logs' ? <LogsTab containerId={container.id} name={container.name} /> : null}
+            {state.tab === 'processes' ? <ProcessesTab subject={subject} running={running} /> : null}
+            {state.tab === 'files' ? (
+                <FilesTab
+                    subject={subject}
+                    dir={state.path}
+                    openPath={state.open}
+                    onDirChange={(path) => set({ path, open: '' })}
+                    onOpenChange={(open) => set({ open })}
+                />
+            ) : null}
+            {state.tab === 'terminal' ? <TerminalTab subject={subject} running={running} /> : null}
+        </PageFrame>
+    )
+}

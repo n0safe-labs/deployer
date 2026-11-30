@@ -41,6 +41,7 @@ import { SwarmCluster, type SwarmClusterShape } from '@deployer/swarm'
 import { attempt } from '../../../core/effects'
 import { RuntimeConflict } from '../../../core/runtime.errors'
 import { resolveContainerImage } from '../base/container-image.guard'
+import { assertSingleContainerRunnerSupportsPod } from '../base/pod-guard'
 import {
     healthCheckPathOf,
     resolveWorkloadHealthcheck,
@@ -440,6 +441,11 @@ export class SwarmRuntimeRunner extends Context.Service<
         ) {
             return Effect.gen({ self: this }, function* () {
                 yield* this.assertClusterReady(cluster, docker)
+                yield* Effect.try({
+                    try: () =>
+                        assertSingleContainerRunnerSupportsPod(input, RUNNER_TYPE),
+                    catch: (cause) => cause,
+                })
 
                 const {
                     deployment,
@@ -725,10 +731,18 @@ export class SwarmRuntimeRunner extends Context.Service<
                         : [],
                     labels: managedLabels,
                     containerLabels: {},
-                    mounts: yield* Effect.try({
-                        try: () => buildStorageMounts(input),
-                        catch: (cause) => cause,
-                    }),
+                    mounts: [
+                        ...(yield* Effect.try({
+                            try: () => buildStorageMounts(input),
+                            catch: (cause) => cause,
+                        })),
+                        ...(deployment.mounts ?? []).map((mount) => ({
+                            type: mount.type,
+                            source: mount.source,
+                            target: mount.target,
+                            readOnly: mount.readOnly === true,
+                        })),
+                    ],
                     ...(secrets.length > 0 ? { secrets } : {}),
                     ...(configs.length > 0 ? { configs } : {}),
                     placementPreferences: placement.preferences,
@@ -740,26 +754,62 @@ export class SwarmRuntimeRunner extends Context.Service<
                     // they already use.
                     networks,
                     healthcheck,
+                    // PROJ-042: the saved rolling-update shape; defaults stay the safe
+                    // start-first/one-at-a-time/rollback behaviour.
                     updateConfig: {
-                        parallelism: 1,
-                        delayMs: 0,
-                        order: 'start-first',
-                        failureAction: 'rollback',
+                        parallelism: deployment.updateParallelism ?? 1,
+                        delayMs: deployment.updateDelayMs ?? 0,
+                        order: deployment.updateOrder ?? 'start-first',
+                        failureAction:
+                            deployment.updateFailureAction ?? 'rollback',
+                        ...(typeof deployment.updateMonitorMs === 'number'
+                            ? { monitorMs: deployment.updateMonitorMs }
+                            : {}),
+                        ...(typeof deployment.updateMaxFailureRatio === 'number'
+                            ? {
+                                  maxFailureRatio:
+                                      deployment.updateMaxFailureRatio,
+                              }
+                            : {}),
                     },
                     // DEPLOY-069: the app port the health probe and the route target.
                     // The VIP endpoint needs it to front the tasks' port; a command-only
                     // probe has no port to publish.
-                    endpointPorts:
-                        workloadHealthcheck?.endpointPort === null ||
-                        workloadHealthcheck?.endpointPort === undefined
-                            ? []
-                            : [
-                                  {
-                                      targetPort:
-                                          workloadHealthcheck.endpointPort,
-                                      protocol: 'tcp' as const,
-                                  },
-                              ],
+                    endpointPorts: (() => {
+                        const ports = new Map<
+                            string,
+                            {
+                                targetPort: number
+                                publishedPort?: number
+                                protocol: 'tcp' | 'udp'
+                            }
+                        >()
+                        const healthPort =
+                            workloadHealthcheck?.endpointPort ?? null
+                        if (healthPort !== null) {
+                            ports.set(`${String(healthPort)}:tcp`, {
+                                targetPort: healthPort,
+                                protocol: 'tcp',
+                            })
+                        }
+                        for (const mapping of deployment.portMappings ?? []) {
+                            const key = `${String(mapping.containerPort)}:${mapping.protocol}`
+                            const existing = ports.get(key)
+                            ports.set(key, {
+                                targetPort: mapping.containerPort,
+                                protocol: mapping.protocol,
+                                ...(mapping.hostPort === undefined
+                                    ? existing?.publishedPort === undefined
+                                        ? {}
+                                        : {
+                                              publishedPort:
+                                                  existing.publishedPort,
+                                          }
+                                    : { publishedPort: mapping.hostPort }),
+                            })
+                        }
+                        return [...ports.values()]
+                    })(),
                     capabilitiesAdd: [],
                     // DEPLOY-061/PROJ-042: state the restart behaviour instead of inheriting
                     // an engine default nobody wrote down. Absent a saved policy the previous

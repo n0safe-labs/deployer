@@ -15,6 +15,10 @@ import type { EnvService } from '@deployer/shared/config/env/env.module'
 import type { EdgeContext } from '@deployer/shared/core/modules/edge/edge-provider'
 import { EdgeProviderRegistry } from '@deployer/shared/core/modules/edge/edge-provider.registry'
 import {
+    ClusterSettings,
+    type ClusterSettingsShape,
+} from '@deployer/shared/core/modules/mesh-node/cluster-settings'
+import {
     TEST_TUNNEL_ID,
     testEdgeRegistry,
 } from '@deployer/shared/core/modules/edge/testing/edge-registry.fixture'
@@ -166,7 +170,25 @@ function setup(initial: IngressLanes = defaultIngressLanes()) {
     } as unknown as NodeDoorClient
     const refresher = {
         refresh: vi.fn(),
-    } as unknown as TraefikConfigRefresherShape // The fakes need nothing from the context beyond what is provided here, so the DNS registry's
+    } as unknown as TraefikConfigRefresherShape
+    // One stored value, so a failed operation can be read back by `getState`.
+    let edgeFailure: unknown = null
+    const clusterSettings = {
+        read: (_key: string, _schema: unknown, fallback: unknown) =>
+            Effect.succeed(edgeFailure ?? fallback),
+        readEntry: () =>
+            Effect.succeed(
+                edgeFailure === null
+                    ? null
+                    : { value: edgeFailure, revision: 1 }
+            ),
+        write: (_key: string, value: unknown) => {
+            edgeFailure = value
+            return Effect.void
+        },
+        available: () => Effect.succeed(true),
+        readAll: () => Effect.succeed({}),
+    } as unknown as ClusterSettingsShape // The fakes need nothing from the context beyond what is provided here, so the DNS registry's
     // adapter requirements are discharged.
     const service = provideTo(
         new IngressEdgeService.live(),
@@ -177,6 +199,7 @@ function setup(initial: IngressLanes = defaultIngressLanes()) {
                     lanesService as never
                 ),
                 Effect.provideService(EdgeProviderRegistry, registry as never),
+                Effect.provideService(ClusterSettings, clusterSettings as never),
                 Effect.provideService(PublicEdgeService, publicEdge as never),
                 Effect.provideService(EdgeDnsService, dns as never),
                 // The real public edge reads the registry and the nodes' rows; the fake
@@ -649,13 +672,14 @@ describe('IngressEdgeService', () => {
     })
 
     describe('teardownPublicEdge', () => {
-        it('tears the provider down, then turns the lane off and drops its records', async () => {
+        it('turns the lane off first, then tears the provider down and drops its records', async () => {
             const { service, order, dns, getLanes } = setup({
                 ...defaultIngressLanes(),
                 public: { ...tunnelInput, acknowledgedInboundPorts: false },
             })
             await run(service.teardownPublicEdge())
-            expect(order).toEqual(['teardown:test-tunnel', 'setLanes:none'])
+            // The connector must be gone before Cloudflare will delete its tunnel (1022).
+            expect(order).toEqual(['setLanes:none', 'teardown:test-tunnel'])
             expect(getLanes().public).toBeNull()
             expect(dns.removeRecords).toHaveBeenCalledWith(
                 '*.apps.example.com',
@@ -663,18 +687,24 @@ describe('IngressEdgeService', () => {
             )
         })
 
-        it('reports a provider failure instead of pretending the edge is gone', async () => {
-            const { service, tunnel, lanesService } = setup({
+        it('restores the lane when the provider refuses, instead of orphaning the edge', async () => {
+            const { service, tunnel, lanesService, getLanes } = setup({
                 ...defaultIngressLanes(),
                 public: { ...tunnelInput, acknowledgedInboundPorts: false },
             })
             vi.mocked(tunnel.teardown).mockReturnValueOnce(
                 Effect.fail(new Error('provider down'))
             )
-            await expect(run(service.teardownPublicEdge())).rejects.toThrow(
-                'provider down'
-            )
-            expect(lanesService.setLanes).not.toHaveBeenCalled()
+            const error = await failure(service.teardownPublicEdge())
+
+            expect(error.kind).toBe('bad_gateway')
+            expect(error.message).toMatch(/provider down/)
+            // Off, then back: leaving it off would hide the tunnel that still exists.
+            expect(lanesService.setLanes).toHaveBeenCalledTimes(2)
+            expect(getLanes().public).not.toBeNull()
+            // The reason stays on the lane after the toast is gone.
+            const state = await run(service.getState())
+            expect(state.edge.active?.status.detail).toMatch(/provider down/)
         })
     })
 

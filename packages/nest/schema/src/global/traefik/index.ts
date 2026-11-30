@@ -924,3 +924,5 @@ export const traefikMiddlewares = pgTable(
         },
     ]
 )
+
+export * from './ingress'

@@ -17,6 +17,7 @@ import {
     type DnsProviderRegistryServiceShape,
 } from '@/modules/providers/dns/shared/dns-provider-registry.service'
 import type { DnsProviderAccountRef } from '@/modules/providers/dns/shared/dns-provider.interface'
+import { DEPLOYER_DNS_COMMENT } from '@/modules/providers/dns/shared/dns-provider.interface'
 
 import type { LaneDnsRecordPlan } from './lane-dns-plan'
 
@@ -151,6 +152,7 @@ function convergeRecord(
                 content,
                 ttl: 1,
                 proxied: plan.proxied,
+                comment: DEPLOYER_DNS_COMMENT,
             })
             // A write that came back empty did not create anything; reporting `synced` would be a claim.
             if (!created.id)

@@ -1,0 +1,767 @@
+'use client'
+
+import { Box, Database, FileText, Layers, LayoutTemplate, MoreHorizontal } from 'lucide-react'
+import { useEffect, useState, type ComponentType, type ReactNode } from 'react'
+
+import { AppLink } from '@/lib/app-link'
+import { useSourceConnections } from '@/domains/source/hooks'
+import { useGithubBranches, useGithubRepos } from '@/domains/integrations/hooks'
+import { bestDetection, messageOf, splitRepository } from '@/domains/source/detect'
+import { defaultBuild, emptySource, sourceFromImage } from '@/domains/source/model'
+import { findTemplate, TEMPLATES, validateVariable, type TemplateEntry, type TemplateService } from '@/domains/templates/mock-data'
+import { orpcClient } from '@/lib/orpc'
+
+import { Button, Checkbox, cn, Field, InlineAlert, SegmentedControl, Select, Textarea, TextInput } from '@deployer/ui/dashboard'
+
+import { composeServicesFromDetection, parseCompose, planFromDetection, planSplit, type PlannedComponent } from '../../compose'
+import { composeSourceFrom, snapshotOfCompose, type ComposeSnapshot, type ComposeSource } from '../../compose-source'
+import { freshName, newDraft, type ComponentDraft, type LinkDraft } from '../../create-draft'
+import { profileFor, STACKS, type PortDraftSeed } from '../../primitive-profile'
+import { PRIMITIVE_GROUP_LABEL, PRIMITIVES, primitiveInfo, type Primitive, type PrimitiveGroup } from '../../types'
+
+/** What the person chose on the first screen. The sheet turns it into component drafts. */
+export type Launch =
+    | { kind: 'app' }
+    | { kind: 'stack'; stackId: string }
+    | { kind: 'template'; templateId?: string; values?: Record<string, string> }
+    | { kind: 'compose'; components: PlannedComponent[]; compose?: ComposeSource; links?: LinkDraft[] }
+    | { kind: 'primitive'; primitive: Primitive; preset?: string }
+
+const DATABASE_QUICK: readonly { label: string; primitive: Primitive; preset: string }[] = [
+    { label: 'PostgreSQL', primitive: 'database', preset: 'postgres' },
+    { label: 'MySQL', primitive: 'database', preset: 'mysql' },
+    { label: 'MongoDB', primitive: 'database', preset: 'mongo' },
+    { label: 'Redis', primitive: 'cache', preset: 'redis' },
+]
+
+const GROUP_ORDER: readonly PrimitiveGroup[] = ['serve', 'run', 'data', 'support', 'edge']
+
+const HTTP_PORTS = new Set([80, 443, 2368, 3000, 5678, 8000, 8001, 8080, 8123, 8888, 9000])
+
+const PRESET_BY_IMAGE: readonly { match: RegExp; primitive: Primitive; preset: string }[] = [
+    { match: /^postgres/, primitive: 'database', preset: 'postgres' },
+    { match: /^mysql/, primitive: 'database', preset: 'mysql' },
+    { match: /^mariadb/, primitive: 'database', preset: 'mariadb' },
+    { match: /^mongo/, primitive: 'database', preset: 'mongo' },
+    { match: /^clickhouse/, primitive: 'database', preset: 'clickhouse' },
+    { match: /^redis/, primitive: 'cache', preset: 'redis' },
+    { match: /^valkey/, primitive: 'cache', preset: 'valkey' },
+    { match: /^memcached/, primitive: 'cache', preset: 'memcached' },
+    { match: /^minio/, primitive: 'object-storage', preset: 'minio' },
+    { match: /^garage/, primitive: 'object-storage', preset: 'garage' },
+    { match: /^rabbitmq/, primitive: 'queue', preset: 'rabbitmq' },
+    { match: /^nats/, primitive: 'queue', preset: 'nats' },
+    { match: /^redpanda/, primitive: 'queue', preset: 'redpanda' },
+]
+
+/**
+ * A template service becomes the primitive that runs it. Its image decides a data
+ * service (Redis is a cache, MinIO object storage); the template's category decides
+ * an application.
+ */
+function templatePrimitive(template: TemplateEntry, service: TemplateService): Primitive {
+    if (service.kind === 'worker') return 'worker'
+    const image = service.image.trim().toLowerCase()
+    if (service.kind === 'database') {
+        return PRESET_BY_IMAGE.find((entry) => entry.match.test(image))?.primitive ?? 'database'
+    }
+    switch (template.category) {
+        case 'api':
+            return 'api'
+        case 'static':
+            return 'static-site'
+        case 'worker':
+            return 'worker'
+        case 'database':
+            return /^(minio|garage)/.test(image) ? 'object-storage' : 'database'
+        case 'queue':
+            return /^(rabbitmq|nats|redpanda)/.test(image) ? 'queue' : 'cache'
+        default:
+            return /^nginx|^httpd/.test(image) ? 'static-site' : 'webapp'
+    }
+}
+
+function presetForImage(primitive: Primitive, image: string): string | null {
+    const found = PRESET_BY_IMAGE.find((entry) => entry.primitive === primitive && entry.match.test(image.trim().toLowerCase()))
+    if (found !== undefined) return found.preset
+    return profileFor(primitive).presets.some((entry) => entry.value === 'other') ? 'other' : null
+}
+
+/** Templates whose application is built from the repository named by REPOSITORY_URL. */
+function templateBuildsFromRepo(template: TemplateEntry, service: TemplateService): boolean {
+    if (!template.variables.some((variable) => variable.key === 'REPOSITORY_URL')) return false
+    return service.kind === 'application' || service.image.trim() === 'Built from your repository'
+}
+
+/** The source a template service runs: its image, or the repository its REPOSITORY_URL names. */
+function templateSource(template: TemplateEntry, service: TemplateService, values: Record<string, string> | undefined) {
+    if (templateBuildsFromRepo(template, service)) return { ...emptySource('git-url'), location: (values?.REPOSITORY_URL ?? '').trim() }
+    return sourceFromImage(service.image.trim())
+}
+
+function templatePorts(service: TemplateService, primitive: Primitive, seeded: readonly PortDraftSeed[], composite: boolean): PortDraftSeed[] {
+    if (service.port === null) return []
+    const match = profileFor(primitive).ports.find((port) => port.number === service.port) ?? seeded.find((port) => port.number === service.port)
+    const protocol = seeded.find((port) => port.number === service.port)?.protocol ?? (HTTP_PORTS.has(service.port) ? 'http' : 'tcp')
+    return [{ number: service.port, name: match?.name ?? 'http', protocol, exposure: service.exposed ? 'public' : composite ? 'service' : 'project', publishedAs: null }]
+}
+
+function draftsFromTemplate(template: TemplateEntry, values: Record<string, string> | undefined): ComponentDraft[] {
+    const composite = template.services.length > 1
+    return template.services.map((service) => {
+        const primitive = templatePrimitive(template, service)
+        const preset = presetForImage(primitive, service.image)
+        const base = newDraft(primitive, composite ? service.name : 'main', composite, preset ?? undefined)
+        const config = { ...base.config }
+        if (service.storageGb !== null && 'storageGiB' in config) config.storageGiB = String(service.storageGb)
+        return {
+            ...base,
+            source: templateSource(template, service, values),
+            build: template.build === 'dockerfile' ? { ...defaultBuild(), builder: 'dockerfile' as const } : template.build === 'nixpacks' ? { ...defaultBuild(), builder: 'nixpacks' as const } : defaultBuild(),
+            runner: { ...base.runner, cpu: String(service.cpu), memory: `${String(service.memoryMb)}m` },
+            ports: templatePorts(service, primitive, base.ports, composite),
+            config,
+        }
+    })
+}
+
+/** The drafts a choice starts from. The group's settings are applied afterwards by the sheet
+ * (`group-defaults.ts`), so this stays the same whichever group is picked.
+ */
+export function draftsFor(launch: Launch): ComponentDraft[] {
+    switch (launch.kind) {
+        case 'app':
+            return [newDraft('webapp', 'main', false)]
+        case 'template': {
+            const template = launch.templateId === undefined ? undefined : findTemplate(launch.templateId)
+            return template === undefined ? [] : draftsFromTemplate(template, launch.values)
+        }
+        case 'primitive':
+            return [newDraft(launch.primitive, 'main', false, launch.preset)]
+        case 'stack': {
+            const stack = STACKS.find((entry) => entry.id === launch.stackId)
+            if (stack === undefined) return []
+            const taken: string[] = []
+            return stack.parts.map((part) => {
+                const name = freshName(part.primitive, taken, part.name)
+                taken.push(name)
+                return newDraft(part.primitive, name, true, part.preset)
+            })
+        }
+        case 'compose': {
+            const composite = launch.components.length > 1
+            const taken: string[] = []
+            const repo = launch.compose
+            return launch.components.map((planned) => {
+                const name = freshName(planned.primitive, taken, planned.name)
+                taken.push(name)
+                const base = newDraft(planned.primitive, composite ? name : 'main', composite)
+                // A service the compose file BUILDS comes from the repository the file came from;
+                // one it only names an image for is pulled as that image.
+                const builds = repo !== undefined && planned.build !== null
+                const source = builds
+                    ? {
+                          ...emptySource('github'),
+                          connectionId: repo.appId,
+                          location: `${repo.owner}/${repo.repo}`,
+                          refType: 'branch' as const,
+                          ref: repo.branch.trim() === '' ? 'main' : repo.branch.trim(),
+                          rootDirectory: planned.build ?? '',
+                      }
+                    : planned.image === null || planned.image === '' ? base.source : sourceFromImage(planned.image)
+                return {
+                    ...base,
+                    source,
+                    build: builds ? { ...defaultBuild(), builder: 'dockerfile' as const, dockerfilePath: planned.dockerfile ?? 'Dockerfile', context: '.' } : base.build,
+                    runner: { ...base.runner, command: planned.command ?? '' },
+                    replicas: String(planned.replicas),
+                    ports: planned.ports.map((port) => ({ number: port.number, name: port.name, protocol: port.protocol, exposure: port.exposure, publishedAs: port.publishedAs })),
+                }
+            })
+        }
+    }
+}
+
+/** A quiet word on a launch choice: what it needs here ("needs a git host"), or "ready". */
+function NeedBadge({ text }: { text: string | undefined }) {
+    if (text === undefined) return null
+    return <span className="border-border text-muted-foreground inline-flex h-5 items-center rounded-md border px-1.5 text-xs whitespace-nowrap">{text}</span>
+}
+
+/** What each launch choice needs in the chosen group, from readiness. Missing while it is still being read. */
+export interface LaunchBadges {
+    app?: string
+    template?: string
+    database?: string
+}
+
+function Choice({ icon: Icon, title, hint, onClick, highlighted = false, badge, children }: { icon: ComponentType<{ className?: string; 'aria-hidden'?: boolean }>; title: string; hint: string; onClick: () => void; highlighted?: boolean; badge?: string | undefined; children?: ReactNode }) {
+    return (
+        <div className={cn('border-border bg-card flex flex-col rounded-lg border', highlighted && 'border-primary')}>
+            <button type="button" onClick={onClick} className="hover:bg-muted flex flex-1 items-start gap-3 rounded-lg p-4 text-left">
+                <Icon aria-hidden className="text-muted-foreground mt-0.5 size-5 shrink-0" />
+                <span className="min-w-0 space-y-1">
+                    <span className="block font-medium">{title}</span>
+                    <span className="text-muted-foreground block text-sm">{hint}</span>
+                    <NeedBadge text={badge} />
+                </span>
+            </button>
+            {children}
+        </div>
+    )
+}
+
+function TemplateChooser({ onPick }: { onPick: (launch: Launch) => void }) {
+    const [templateId, setTemplateId] = useState('')
+    const [values, setValues] = useState<Record<string, string>>({})
+    const template = templateId === '' ? undefined : findTemplate(templateId)
+    const repository = template?.variables.find((variable) => variable.key === 'REPOSITORY_URL')
+    const repositoryValue = values.REPOSITORY_URL ?? ''
+    const repositoryProblem = repository === undefined ? undefined : validateVariable(repository, repositoryValue)
+    const otherRequired = template?.variables.filter((variable) => variable.required && variable.generated !== true && variable.key !== 'REPOSITORY_URL') ?? []
+
+    return (
+        <section aria-label="Template" className="space-y-3">
+            <h3 className="font-display text-lg font-semibold">Pick a template</h3>
+            <ul className="grid gap-2 sm:grid-cols-2">
+                {TEMPLATES.map((entry) => (
+                    <li key={entry.id}>
+                        <button
+                            type="button"
+                            aria-pressed={entry.id === templateId}
+                            onClick={() => {
+                                setTemplateId(entry.id)
+                                setValues({})
+                            }}
+                            className={cn('border-border bg-card hover:bg-muted w-full rounded-lg border p-3 text-left', entry.id === templateId && 'border-primary')}
+                        >
+                            <span className="block font-medium">{entry.name}</span>
+                            <span className="text-muted-foreground block text-sm">{entry.description}</span>
+                            <span className="text-muted-foreground mt-1 block text-xs">
+                                {entry.services.map((service) => service.name).join(', ')} · v{entry.version}
+                            </span>
+                        </button>
+                    </li>
+                ))}
+            </ul>
+
+            {template === undefined ? null : (
+                <div className="border-border bg-card space-y-3 rounded-lg border p-4">
+                    <p className="text-muted-foreground text-sm">{template.about}</p>
+                    <ul className="text-muted-foreground list-disc space-y-1 pl-5 text-sm">
+                        {template.services.map((service) => (
+                            <li key={service.name}>
+                                {service.name}: {service.image}
+                                {service.port === null ? '' : `, port ${String(service.port)}`}
+                            </li>
+                        ))}
+                    </ul>
+                    {repository === undefined ? null : (
+                        <Field label={repository.label} hint={repository.description} required>
+                            <TextInput
+                                value={repositoryValue}
+                                onChange={(event) => {
+                                    setValues({ REPOSITORY_URL: event.target.value })
+                                }}
+                                placeholder="https://github.com/acme/app"
+                                autoComplete="off"
+                            />
+                            {repositoryValue.trim() !== '' && repositoryProblem !== undefined ? <InlineAlert tone="warn">{repositoryProblem}</InlineAlert> : null}
+                        </Field>
+                    )}
+                    {otherRequired.length === 0 ? null : (
+                        <p className="text-muted-foreground text-sm">
+                            Set {otherRequired.map((variable) => variable.key).join(', ')} on the service&apos;s variables after it is created.
+                        </p>
+                    )}
+                    <Button
+                        type="button"
+                        disabled={repository !== undefined && (repositoryValue.trim() === '' || repositoryProblem !== undefined)}
+                        onClick={() => {
+                            onPick({ kind: 'template', templateId: template.id, values })
+                        }}
+                    >
+                        Use {template.name}
+                    </Button>
+                </div>
+            )}
+        </section>
+    )
+}
+
+/**
+ * The first screen: a few short choices, not a form. These are ways to start; once the service
+ * exists, everything about it is a setting, finished later on its own page.
+ */
+export function LaunchStep({ onPick, badges = {} }: { onPick: (launch: Launch) => void; badges?: LaunchBadges }) {
+    const [stacksOpen, setStacksOpen] = useState(false)
+    const [templatesOpen, setTemplatesOpen] = useState(false)
+    const [moreOpen, setMoreOpen] = useState(false)
+    const [composeOpen, setComposeOpen] = useState(false)
+    const [composeMode, setComposeMode] = useState<'paste' | 'repository'>('paste')
+    const [composeText, setComposeText] = useState('')
+    const [composeError, setComposeError] = useState<string | null>(null)
+    const [composeProposal, setComposeProposal] = useState<{ components: PlannedComponent[]; bindings: { consumer: string; provider: string; envVar: string | null }[]; warnings: string[]; snapshot: ComposeSnapshot; path: string } | null>(null)
+    const [composeCandidates, setComposeCandidates] = useState<{ path: string; kind: string; serviceCount?: number }[]>([])
+    const [composePath, setComposePath] = useState('')
+    const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set())
+    const [accountId, setAccountId] = useState('')
+    const [repository, setRepository] = useState('')
+    const [branch, setBranch] = useState('')
+    const [reading, setReading] = useState(false)
+
+    const { connections } = useSourceConnections()
+    const accounts = connections.filter((entry) => entry.kind === 'github')
+    const location = splitRepository(repository)
+    const repos = useGithubRepos(accountId === '' ? null : accountId, accountId !== '')
+    const branches = useGithubBranches(accountId === '' ? null : accountId, location.owner, location.repo, accountId !== '' && location.repo !== '')
+
+    // The one connected account is the account, as everywhere else in the form.
+    useEffect(() => {
+        if (accountId !== '' || accounts.length !== 1) return
+        const only = accounts[0]
+        if (only !== undefined) setAccountId(only.id)
+    }, [accountId, accounts])
+
+    const chooseRepository = (fullName: string) => {
+        setRepository(fullName)
+        setComposeProposal(null)
+        setComposeError(null)
+        const chosen = repos.data?.repos.find((entry) => entry.fullName === fullName)
+        setBranch(chosen?.defaultBranch ?? '')
+    }
+
+    const chooseBranch = (next: string) => {
+        setBranch(next)
+        setComposeProposal(null)
+        setComposeError(null)
+    }
+
+    const toggleComponent = (name: string) => {
+        setSelected((current) => {
+            const next = new Set(current)
+            if (next.has(name)) next.delete(name)
+            else next.add(name)
+            return next
+        })
+    }
+
+    const readPasted = () => {
+        setComposeError(null)
+        setComposeProposal(null)
+        const parsed = parseCompose(composeText)
+        if (parsed.errors.length > 0) {
+            setComposeError(parsed.errors.join(' '))
+            return
+        }
+        const plan = planSplit(parsed, { type: 'single', name: 'main' })
+        const wiring = planSplit(parsed, { type: 'split' })
+        const components = plan.services[0]?.components ?? []
+        if (components.length === 0) {
+            setComposeError('The file declares no service the platform can read. Check the services section.')
+            return
+        }
+        setComposeProposal({
+            components,
+            bindings: wiring.bindings.map((binding) => ({ consumer: binding.consumer, provider: binding.provider, envVar: binding.envVar })),
+            warnings: plan.warnings,
+            snapshot: snapshotOfCompose('compose.yaml', parsed.services, parsed.namedVolumes, parsed.networks),
+            path: 'compose.yaml',
+        })
+        setSelected(new Set(components.map((entry) => entry.name)))
+    }
+
+    /**
+     * Read the compose file through the provider. The same detector the Builder uses also
+     * parses a compose file and returns its services, so the proposal is built from what
+     * GitHub actually contains, not from a paste that might be stale.
+     */
+    const readRepository = async (options: { composeFile?: string } = {}) => {
+        if (accountId === '' || location.owner === '' || location.repo === '') {
+            setComposeError('Choose an account and a repository first.')
+            return
+        }
+        setReading(true)
+        setComposeError(null)
+        setComposeProposal(null)
+        try {
+            const data = await orpcClient.integrations.githubDetect({
+                params: { id: accountId, owner: location.owner, repo: location.repo },
+                query: {
+                    ...(branch.trim() === '' ? {} : { ref: branch.trim() }),
+                    ...(options.composeFile === undefined || options.composeFile === '' ? {} : { composeFile: options.composeFile }),
+                },
+            })
+            const best = bestDetection(data)
+            const config = best?.config
+            if (config === undefined || (config.composeServices ?? []).length === 0) {
+                setComposeCandidates(config?.composeCandidates ?? [])
+                setComposeError(
+                    best?.builderId === 'docker_compose'
+                        ? 'That compose file declares no service the platform can read.'
+                        : 'No compose file was found in this repository at that branch. Choose another file or paste it instead.'
+                )
+                return
+            }
+            const services = composeServicesFromDetection(config)
+            const path = config.composeFile ?? options.composeFile ?? 'compose.yaml'
+            const coverage = planFromDetection(config, { type: 'single', name: 'main' })
+            const wiring = planFromDetection(config, { type: 'split' })
+            const components = coverage.plan.services[0]?.components ?? []
+            setComposeCandidates(config.composeCandidates ?? [])
+            setComposePath(path)
+            setComposeProposal({
+                components,
+                bindings: wiring.plan.bindings.map((binding) => ({ consumer: binding.consumer, provider: binding.provider, envVar: binding.envVar })),
+                warnings: coverage.plan.warnings,
+                snapshot: snapshotOfCompose(path, services),
+                path,
+            })
+            setSelected(new Set(components.map((entry) => entry.name)))
+        } catch (error) {
+            setComposeError(messageOf(error, 'The repository could not be read.'))
+        } finally {
+            setReading(false)
+        }
+    }
+
+    const selectedComponents = composeProposal?.components.filter((entry) => selected.has(entry.name)) ?? []
+
+    const useCompose = () => {
+        if (composeProposal === null || selectedComponents.length === 0) return
+        const compose =
+            composeMode === 'repository' && accountId !== '' && location.repo !== ''
+                ? composeSourceFrom({
+                      appId: accountId,
+                      owner: location.owner,
+                      repo: location.repo,
+                      branch,
+                      snapshot: composeProposal.snapshot,
+                      at: new Date().toISOString(),
+                  })
+                : undefined
+        // The file's own dependencies become the wires, so the imported service starts from what
+        // the compose author declared instead of a guess from the primitives.
+        const links: LinkDraft[] = composeProposal.bindings
+            .filter((binding) => selected.has(binding.consumer) && selected.has(binding.provider))
+            .map((binding, index) => ({
+                key: `compose-${String(index)}`,
+                from: binding.consumer,
+                to: binding.provider,
+                alias: binding.provider,
+                envVar: binding.envVar ?? '',
+                enabled: true,
+                why: binding.envVar === null ? 'The compose file declares the dependency.' : `${binding.envVar} points at ${binding.provider}.`,
+            }))
+        onPick({ kind: 'compose', components: selectedComponents, links, ...(compose === undefined ? {} : { compose }) })
+    }
+
+    return (
+        <div className="space-y-6">
+            <div className="grid gap-3 sm:grid-cols-2">
+                <Choice
+                    icon={Box}
+                    title="Application"
+                    hint="One thing you build from code or run from an image: a website, an API, a worker."
+                    badge={badges.app}
+                    onClick={() => {
+                        onPick({ kind: 'app' })
+                    }}
+                />
+                <Choice
+                    icon={Layers}
+                    title="Several things together"
+                    hint="A web app with its database, a worker and a cache, released and removed as one."
+                    onClick={() => {
+                        setStacksOpen((open) => !open)
+                    }}
+                />
+                <Choice
+                    icon={LayoutTemplate}
+                    title="Template"
+                    hint="Start from a ready-made project. Once it exists you edit its settings like any other service."
+                    badge={badges.template}
+                    onClick={() => {
+                        setTemplatesOpen((open) => !open)
+                    }}
+                />
+                <Choice
+                    icon={FileText}
+                    title="Compose file"
+                    hint="Paste a docker-compose file and we read its services, ports and links."
+                    onClick={() => {
+                        setComposeOpen((open) => !open)
+                    }}
+                />
+            </div>
+
+            {templatesOpen ? <TemplateChooser onPick={onPick} /> : null}
+
+            {stacksOpen ? (
+                <section aria-label="Combinations" className="space-y-2">
+                    <h3 className="font-display text-lg font-semibold">Pick a combination</h3>
+                    <ul className="grid gap-2 sm:grid-cols-2">
+                        {STACKS.map((stack) => (
+                            <li key={stack.id}>
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        onPick({ kind: 'stack', stackId: stack.id })
+                                    }}
+                                    className="border-border bg-card hover:bg-muted w-full rounded-lg border p-3 text-left"
+                                >
+                                    <span className="block font-medium">{stack.label}</span>
+                                    <span className="text-muted-foreground block text-sm">{stack.hint}</span>
+                                </button>
+                            </li>
+                        ))}
+                    </ul>
+                </section>
+            ) : null}
+
+            {composeOpen ? (
+                <section aria-label="Compose file" className="space-y-4">
+                    <SegmentedControl
+                        aria-label="Where the compose file comes from"
+                        value={composeMode}
+                        onValueChange={(next) => {
+                            setComposeMode(next === 'repository' ? 'repository' : 'paste')
+                            setComposeProposal(null)
+                            setComposeError(null)
+                        }}
+                        options={[
+                            { value: 'paste', label: 'Paste it' },
+                            { value: 'repository', label: 'From a repository' },
+                        ]}
+                    />
+
+                    {composeMode === 'paste' ? (
+                        <>
+                            <Field label="Compose file" hint="Paste the text of your docker-compose.yml. A pasted file is read now; it cannot be watched for changes later.">
+                                <Textarea
+                                    value={composeText}
+                                    mono
+                                    rows={8}
+                                    placeholder={'services:\n  web:\n    image: ghcr.io/acme/web:latest\n    ports:\n      - "3000:3000"'}
+                                    onChange={(event) => {
+                                        setComposeText(event.target.value)
+                                        setComposeProposal(null)
+                                        setComposeError(null)
+                                    }}
+                                />
+                            </Field>
+                            <Button disabled={composeText.trim() === ''} onClick={readPasted}>
+                                Read the file
+                            </Button>
+                        </>
+                    ) : accounts.length === 0 ? (
+                        <InlineAlert tone="warn" title="No GitHub account">
+                            Connect a GitHub app in{' '}
+                            <AppLink href="/settings/integrations" className="underline">
+                                Integrations
+                            </AppLink>{' '}
+                            so the compose file can be read from its repository and watched for changes.
+                        </InlineAlert>
+                    ) : (
+                        <div className="space-y-4">
+                            <div className="grid gap-4 sm:grid-cols-2">
+                                <Field label="Account" hint="The GitHub app or token that can read the repository.">
+                                    <Select
+                                        value={accountId === '' ? undefined : accountId}
+                                        onValueChange={(next) => {
+                                            setAccountId(next)
+                                            setRepository('')
+                                            setBranch('')
+                                            setComposeProposal(null)
+                                            setComposeError(null)
+                                        }}
+                                        placeholder="Choose an account"
+                                        options={accounts.map((entry) => ({ value: entry.id, label: entry.name, description: entry.detail }))}
+                                    />
+                                </Field>
+                                <Field label="Repository" hint="The repository that holds the compose file.">
+                                    {repos.data !== undefined && repos.data.repos.length > 0 ? (
+                                        <Select
+                                            value={repository === '' ? undefined : repository}
+                                            onValueChange={chooseRepository}
+                                            placeholder="Choose a repository"
+                                            options={repos.data.repos.map((entry) => ({
+                                                value: entry.fullName,
+                                                label: entry.fullName,
+                                                description: `${entry.private ? 'Private' : 'Public'} · ${entry.defaultBranch}`,
+                                            }))}
+                                        />
+                                    ) : (
+                                        <TextInput value={repository} onChange={(event) => { setRepository(event.target.value.trim()); setBranch(''); setComposeProposal(null); setComposeError(null) }} placeholder="acme/api" mono autoComplete="off" />
+                                    )}
+                                </Field>
+                            </div>
+                            <div className="grid gap-4 sm:grid-cols-[1fr_auto]">
+                                <Field label="Branch" hint="The file is read at this branch and watched there.">
+                                    {branches.data !== undefined && branches.data.branches.length > 0 ? (
+                                        <Select
+                                            value={branch === '' ? undefined : branch}
+                                            onValueChange={chooseBranch}
+                                            placeholder="The repository’s default branch"
+                                            options={branches.data.branches.map((entry) => ({ value: entry.name, label: entry.name }))}
+                                        />
+                                    ) : (
+                                        <TextInput value={branch} onChange={(event) => { chooseBranch(event.target.value.trim()) }} placeholder="main" mono autoComplete="off" />
+                                    )}
+                                </Field>
+                                <div className="flex items-end pb-1">
+                                    <Button loading={reading} disabled={accountId === '' || location.repo === ''} onClick={() => { void readRepository() }}>
+                                        Read the compose file
+                                    </Button>
+                                </div>
+                            </div>
+                            {repos.error !== null ? (
+                                <InlineAlert tone="warn" title="The repositories could not be listed">
+                                    {messageOf(repos.error, 'GitHub did not answer. Type the repository above.')}
+                                </InlineAlert>
+                            ) : null}
+                            {composeCandidates.length > 1 ? (
+                                <Field label="Compose file" hint="The repository has several compose files. The one read is selected.">
+                                    <Select
+                                        value={composePath === '' ? undefined : composePath}
+                                        onValueChange={(path) => {
+                                            setComposePath(path)
+                                            void readRepository({ composeFile: path })
+                                        }}
+                                        placeholder="Choose a compose file"
+                                        options={composeCandidates.map((entry) => ({
+                                            value: entry.path,
+                                            label: entry.path,
+                                            description: `${entry.kind}${entry.serviceCount === undefined ? '' : ` · ${String(entry.serviceCount)} services`}`,
+                                        }))}
+                                    />
+                                </Field>
+                            ) : null}
+                        </div>
+                    )}
+
+                    {composeError !== null ? (
+                        <InlineAlert tone="warn" title="The file could not be read">
+                            {composeError}
+                        </InlineAlert>
+                    ) : null}
+
+                    {composeProposal === null ? null : (
+                        <div className="space-y-3" role="status">
+                            {composeProposal.warnings.map((warning) => (
+                                <InlineAlert key={warning} tone="warn">
+                                    {warning}
+                                </InlineAlert>
+                            ))}
+                            <p className="text-sm">
+                                Found {composeProposal.components.length} compose {composeProposal.components.length === 1 ? 'service' : 'services'} in{' '}
+                                <span className="font-mono">{composeProposal.path}</span>. Choose which ones become components of this service.
+                            </p>
+                            <ul className="divide-border divide-y rounded-lg border">
+                                {composeProposal.components.map((component) => (
+                                    <li key={component.name} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2">
+                                        <Checkbox
+                                            checked={selected.has(component.name)}
+                                            onCheckedChange={() => { toggleComponent(component.name) }}
+                                            label={
+                                                <span>
+                                                    {component.name}{' '}
+                                                    <span className="text-muted-foreground">({primitiveInfo(component.primitive).label.toLowerCase()})</span>
+                                                </span>
+                                            }
+                                        />
+                                        <span className="text-muted-foreground font-mono text-xs">
+                                            {component.image ?? component.build ?? 'build from the repository'}
+                                            {component.ports.length === 0 ? '' : ` · ${component.ports.map((port) => `${port.name} ${String(port.number)}`).join(', ')}`}
+                                        </span>
+                                    </li>
+                                ))}
+                            </ul>
+                            {composeProposal.bindings.length === 0 ? null : (
+                                <p className="text-muted-foreground text-xs">
+                                    Connections the file declares:{' '}
+                                    {composeProposal.bindings
+                                        .map((binding) => `${binding.consumer} → ${binding.provider}${binding.envVar === null ? '' : ` (${binding.envVar})`}`)
+                                        .join(', ')}
+                                    .
+                                </p>
+                            )}
+                            {selectedComponents.length === 0 ? (
+                                <InlineAlert tone="warn">Choose at least one compose service to continue.</InlineAlert>
+                            ) : null}
+                            <div className="flex flex-wrap items-center gap-3">
+                                <Button variant="primary" disabled={selectedComponents.length === 0} onClick={useCompose}>
+                                    Use {String(selectedComponents.length)} {selectedComponents.length === 1 ? 'component' : 'components'} as one service
+                                </Button>
+                                <span className="text-muted-foreground text-xs">
+                                    {composeMode === 'repository'
+                                        ? 'The file is recorded as this service’s source. Later changes to it must be reviewed before a release.'
+                                        : 'A pasted file is not watched for changes.'}
+                                </span>
+                            </div>
+                            <p className="text-muted-foreground text-xs">
+                                They start as components of one service. To give each its own copies, routes and releases, split the service from its Components tab after creating it.
+                            </p>
+                        </div>
+                    )}
+                </section>
+            ) : null}
+
+            <section aria-label="Databases" className="space-y-2">
+                <h3 className="font-display flex items-center gap-2 text-lg font-semibold">
+                    <Database aria-hidden className="size-5" />
+                    Just a database
+                    <NeedBadge text={badges.database} />
+                </h3>
+                <div className="flex flex-wrap gap-2">
+                    {DATABASE_QUICK.map((entry) => (
+                        <Button
+                            key={entry.label}
+                            onClick={() => {
+                                onPick({ kind: 'primitive', primitive: entry.primitive, preset: entry.preset })
+                            }}
+                        >
+                            {entry.label}
+                        </Button>
+                    ))}
+                    <Button
+                        variant="quiet"
+                        iconStart={<MoreHorizontal aria-hidden />}
+                        aria-expanded={moreOpen}
+                        onClick={() => {
+                            setMoreOpen((open) => !open)
+                        }}
+                    >
+                        More types
+                    </Button>
+                </div>
+            </section>
+
+            {moreOpen ? (
+                <section aria-label="More types" className="space-y-4">
+                    {GROUP_ORDER.map((group) => (
+                        <div key={group} className="space-y-2">
+                            <h3 className="text-muted-foreground text-sm font-medium">{PRIMITIVE_GROUP_LABEL[group]}</h3>
+                            <ul className="grid gap-2 sm:grid-cols-2">
+                                {PRIMITIVES.filter((entry) => entry.group === group).map((entry) => (
+                                    <li key={entry.value}>
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                onPick({ kind: 'primitive', primitive: entry.value })
+                                            }}
+                                            className="border-border bg-card hover:bg-muted w-full rounded-lg border p-3 text-left"
+                                        >
+                                            <span className="block font-medium">{entry.label}</span>
+                                            <span className="text-muted-foreground block text-sm">{entry.hint}</span>
+                                        </button>
+                                    </li>
+                                ))}
+                            </ul>
+                        </div>
+                    ))}
+                </section>
+            ) : null}
+        </div>
+    )
+}

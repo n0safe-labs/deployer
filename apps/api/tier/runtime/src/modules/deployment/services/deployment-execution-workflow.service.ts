@@ -13,6 +13,7 @@ import type {
     RouteSyncResult,
 } from '@deployer/shared/core/modules/domain/services/domain-routing.service'
 import type { EgressServiceShape } from '@deployer/shared/core/modules/egress/egress.service'
+import type { OperatorWebhookNotifierShape } from '@deployer/shared/core/modules/notifications/operator-webhook.notifier'
 import { isRecord } from '@n0safe-labs/type-guards'
 
 import type { RuntimeRunnerRegistryShape } from '@/modules/runners/runtime-runner-registry.service'
@@ -121,6 +122,8 @@ export type DeploymentExecutionWorkflowPorts = {
     readonly egress: EgressServiceShape
     /** DEPLOY-054: runs the release-phase (pre/post-deploy) commands in one-shot containers. */
     readonly deploymentCommand: Context.Service.Shape<typeof DeploymentCommand>
+    /** Optional operator chat relay; absent in a spec that does not exercise notifications. */
+    readonly operatorNotifier?: OperatorWebhookNotifierShape | null
 }
 
 export function makeDeploymentExecutionWorkflow(
@@ -134,7 +137,51 @@ export function makeDeploymentExecutionWorkflow(
         domainRoutingService,
         egress,
         deploymentCommand,
+        operatorNotifier,
     } = ports
+
+    /**
+     * Best-effort operator chat notice for a TERMINAL transition.
+     *
+     * The status write has already committed by the time `emitTransition` runs, so a slow
+     * relay, a failed lookup or an unreachable chat never changes the deployment outcome.
+     * `notify` itself never rejects; the guard here only protects the row lookup.
+     */
+    function notifyTerminal(deploymentId: string, status: DeploymentStatus) {
+        if (
+            operatorNotifier === undefined ||
+            operatorNotifier === null ||
+            (status !== 'success' && status !== 'failed')
+        )
+            return
+        void (async () => {
+            try {
+                const deployment =
+                    await deploymentRepository.findById(deploymentId)
+                if (deployment === null) return
+                await operatorNotifier.notify({
+                    event:
+                        status === 'success'
+                            ? 'deployment.succeeded'
+                            : 'deployment.failed',
+                    serviceId: deployment.serviceId,
+                    environment: deployment.environment,
+                    deploymentId,
+                    status,
+                    message:
+                        status === 'success'
+                            ? 'Deployment succeeded'
+                            : 'Deployment failed',
+                    ...(deployment.domainUrl === null ||
+                    deployment.domainUrl === undefined
+                        ? {}
+                        : { url: deployment.domainUrl }),
+                })
+            } catch {
+                // The deployment row is the record; the chat notice is an extra.
+            }
+        })()
+    }
 
     /**
      * DEPLOY-085: the workflow owns a deployment's live progress. Every write it makes is mirrored on the typed
@@ -160,6 +207,7 @@ export function makeDeploymentExecutionWorkflow(
             { deploymentId },
             { deploymentId, phase, progress, timestamp }
         )
+        notifyTerminal(deploymentId, status)
     }
 
     /** Appends a log row and publishes it; the row is the record, the event is what a live viewer sees. */
@@ -1444,6 +1492,23 @@ export function makeDeploymentExecutionWorkflow(
                     restartDelaySeconds:
                         runtimeRunnerOptions?.restartDelaySeconds,
                     stopGraceSeconds: runtimeRunnerOptions?.stopGraceSeconds,
+                    updateParallelism: runtimeRunnerOptions?.updateParallelism,
+                    updateDelayMs: runtimeRunnerOptions?.updateDelayMs,
+                    updateOrder: runtimeRunnerOptions?.updateOrder,
+                    updateFailureAction:
+                        runtimeRunnerOptions?.updateFailureAction,
+                    updateMonitorMs: runtimeRunnerOptions?.updateMonitorMs,
+                    updateMaxFailureRatio:
+                        runtimeRunnerOptions?.updateMaxFailureRatio,
+                    ...(runtimeRunnerOptions?.mounts === undefined
+                        ? {}
+                        : { mounts: runtimeRunnerOptions.mounts }),
+                    ...(runtimeRunnerOptions?.portMappings === undefined
+                        ? {}
+                        : { portMappings: runtimeRunnerOptions.portMappings }),
+                    ...(runtimeRunnerOptions?.placement === undefined
+                        ? {}
+                        : { placement: runtimeRunnerOptions.placement }),
                 },
                 artifact,
                 healthCheck,
@@ -1896,7 +1961,8 @@ export function makeDeploymentExecutionWorkflow(
             }
             await appendLog(deploymentId, {
                 level: 'error',
-                message: 'Container lifecycle failed',
+                // The cause belongs in the line a person reads, not only in metadata the screen drops.
+                message: `Container lifecycle failed: ${message}`,
                 phase: 'failed',
                 step: 'container_lifecycle',
                 stage: 'container_lifecycle',

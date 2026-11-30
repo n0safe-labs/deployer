@@ -189,7 +189,8 @@ export function deriveAttentionItems(
             severity: 'blocking',
             title: `${name} — last deployment failed`,
             detail: `${deployment.environment} · ${deployment.errorMessage ?? 'no error message reported'}`,
-            href: '/dashboard/deployments',
+            // The run itself: a person opening "last deployment failed" wants the failing release.
+            href: `/releases?run=${encodeURIComponent(deployment.id)}`,
             owner: { capability: 'deployment:create' },
             createdAt: deployment.createdAt,
             seenAt: null,

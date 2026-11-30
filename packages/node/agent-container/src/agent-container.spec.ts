@@ -1,10 +1,12 @@
 import { hostname } from 'node:os'
 
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 
 import {
+    currentNodeAgentImage,
     DEFAULT_DOOR_IMAGE,
     declaredPublicAddress,
+    ensureNodeAgentContainer,
     NODE_AGENT_ADMIN_VOLUME,
     NODE_AGENT_CONTAINER_NAME,
     NODE_AGENT_DATA_VOLUME,
@@ -19,6 +21,7 @@ import {
     NODE_AGENT_USER,
     nodeAgentContainerEnv,
     nodeAgentContainerSpec,
+    nodeAgentHealthcheck,
     primaryLanAddress,
 } from './agent-container'
 
@@ -215,8 +218,13 @@ describe('hardening (F-05)', () => {
             }
         ).HostConfig
 
-    it('runs as the agent user, never root', () => {
+    it('runs as root, because NET_ADMIN is inert for every other uid', () => {
+        // Docker's CapAdd only fills the bounding set: a non-zero uid starts with empty permitted/effective sets, so the
+        // overlay never comes up. The old `1001:1001` spec is exactly how the mesh stayed down on every node.
         expect(host().User).toBe(NODE_AGENT_USER)
+        expect(NODE_AGENT_USER).toBe('0')
+        expect(host().CapAdd).toContain('NET_ADMIN')
+        // Still overridable: a deployment that knows what it is doing may name its own user.
         expect(host({ user: '2000:2000' }).User).toBe('2000:2000')
     })
 
@@ -231,18 +239,40 @@ describe('hardening (F-05)', () => {
         ).not.toHaveProperty('GroupAdd')
     })
 
-    it('drops every capability, then adds back only NET_ADMIN and NET_BIND_SERVICE', () => {
+    it('drops every capability, then adds back only what the overlay, the door and the DNS stub use', () => {
         expect(host().CapDrop).toEqual(['ALL'])
-        expect(host().CapAdd).toEqual(['NET_ADMIN', 'NET_BIND_SERVICE'])
-        // No WireGuard interface to create: the only capability left is binding the DNS stub's :53.
-        expect(host({ wireguard: false }).CapAdd).toEqual(['NET_BIND_SERVICE'])
+        expect(host().CapAdd).toEqual([
+            'NET_ADMIN',
+            'NET_BIND_SERVICE',
+            // Root with CapDrop ALL has no DAC_OVERRIDE, so the 1001-owned volumes of the previous posture (and of a
+            // fresh image path) would be unreadable to it.
+            'DAC_OVERRIDE',
+            // The door socket is chowned to the deployment's user and then chmodded.
+            'CHOWN',
+            'FOWNER',
+        ])
+        // No WireGuard interface to create: the rest is unchanged.
+        expect(host({ wireguard: false }).CapAdd).toEqual([
+            'NET_BIND_SERVICE',
+            'DAC_OVERRIDE',
+            'CHOWN',
+            'FOWNER',
+        ])
     })
 
-    it('keeps the seccomp profile and forbids privilege escalation', () => {
-        expect(host().SecurityOpt).toEqual([
-            'no-new-privileges=true',
-            'seccomp=default',
-        ])
+    it('forbids privilege escalation and keeps the daemon default seccomp profile', () => {
+        // `seccomp=default` is not a valid value (Docker parses it as profile JSON and refuses to start the
+        // container), and `unconfined` would drop the filter: so there is deliberately no seccomp entry.
+        expect(host().SecurityOpt).toEqual(['no-new-privileges=true'])
+    })
+
+    it('probes the door where it binds, never loopback', () => {
+        // The peer door binds the node's LAN address (the agent resolves its own advertise address from the host's
+        // interfaces), so a `127.0.0.1` probe answers `Connection refused` forever and marks every task unhealthy.
+        const [, probe] = nodeAgentHealthcheck()
+        expect(probe).toContain('addr show')
+        expect(probe).not.toContain('127.0.0.1')
+        expect(probe).toContain('/health')
     })
 
     it('has a read-only rootfs with /tmp as the only writable scratch path', () => {
@@ -272,14 +302,10 @@ describe('hardening (F-05)', () => {
         })
     })
 
-    it('healthchecks its own liveness endpoint', () => {
+    it('healthchecks its own liveness endpoint, through the shared builder', () => {
         expect(host().Healthcheck).toMatchObject({
-            Test: [
-                'CMD-SHELL',
-                expect.stringContaining(
-                    `127.0.0.1:${String(NODE_AGENT_PORT)}/health`
-                ),
-            ],
+            // Same array as the swarm shape: the probe cannot drift between the two containers.
+            Test: nodeAgentHealthcheck(),
             Retries: 3,
         })
     })
@@ -289,5 +315,203 @@ describe('hardening (F-05)', () => {
         expect(nodeAgentContainerEnv({})).toContain(
             `${NODE_AGENT_SANDBOX_ENV}=${NODE_AGENT_SANDBOX}`
         )
+    })
+})
+
+describe('NODE_AGENT_ADVERTISE_URL (what the creating process stamps on the agent)', () => {
+    const original = process.env.NODE_AGENT_ADVERTISE_URL
+    afterEach(() => {
+        if (original === undefined) delete process.env.NODE_AGENT_ADVERTISE_URL
+        else process.env.NODE_AGENT_ADVERTISE_URL = original
+    })
+    const advertised = (env: readonly string[]) =>
+        env.find((entry) => entry.startsWith('MESH_ADVERTISE_URL='))
+
+    it('"auto" leaves the variable out, so the host-network agent resolves its own address', () => {
+        process.env.NODE_AGENT_ADVERTISE_URL = 'auto'
+        expect(advertised(nodeAgentContainerEnv({}))).toBeUndefined()
+    })
+
+    it('a URL is used as given, so every creator stamps the same value', () => {
+        process.env.NODE_AGENT_ADVERTISE_URL = 'ws://10.0.0.5:3106/mesh/ws'
+        expect(advertised(nodeAgentContainerEnv({}))).toBe(
+            'MESH_ADVERTISE_URL=ws://10.0.0.5:3106/mesh/ws'
+        )
+    })
+
+    it('an explicit option still wins over the environment', () => {
+        process.env.NODE_AGENT_ADVERTISE_URL = 'auto'
+        expect(
+            advertised(
+                nodeAgentContainerEnv({ advertiseUrl: 'ws://node-a:3106/mesh/ws' })
+            )
+        ).toBe('MESH_ADVERTISE_URL=ws://node-a:3106/mesh/ws')
+    })
+
+    it('two creators with the same setting produce the same env, so neither replaces the other', () => {
+        process.env.NODE_AGENT_ADVERTISE_URL = 'auto'
+        expect(nodeAgentContainerEnv({})).toEqual(nodeAgentContainerEnv({}))
+    })
+})
+
+describe('ensureNodeAgentContainer: a healthy agent is left alone', () => {
+    const options = { image: 'agent:1' }
+    /** The env a container created from this spec really has: the spec's own, not a second computation of it. */
+    const createdEnv = () =>
+        nodeAgentContainerSpec(options).Env as string[]
+    const original = process.env.NODE_AGENT_ADVERTISE_URL
+    afterEach(() => {
+        if (original === undefined) delete process.env.NODE_AGENT_ADVERTISE_URL
+        else process.env.NODE_AGENT_ADVERTISE_URL = original
+    })
+
+    /** What an INSPECTED container carries: the env we passed, plus what its image declares on its own. */
+    const INHERITED = [
+        'PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
+        'BUN_INSTALL_BIN=/usr/local/bin',
+        'BUN_INSTALL_GLOBAL_STORE=0',
+    ]
+
+    function fakeEngine(
+        existingEnv: readonly string[] | null,
+        options: { composeOwned?: boolean; running?: boolean } = {}
+    ) {
+        const calls: string[] = []
+        const engine = {
+            inspect: () =>
+                Promise.resolve(
+                    existingEnv === null
+                        ? null
+                        : {
+                              id: 'old',
+                              running: options.running ?? true,
+                              image: 'agent:1',
+                              managed: true,
+                              composeOwned: options.composeOwned ?? false,
+                              env: existingEnv,
+                          }
+                ),
+            create: () => {
+                calls.push('create')
+                return Promise.resolve('new')
+            },
+            start: () => {
+                calls.push('start')
+                return Promise.resolve()
+            },
+            remove: () => {
+                calls.push('remove')
+                return Promise.resolve()
+            },
+            imageExists: () => Promise.resolve(true),
+            pull: () => {
+                calls.push('pull')
+                return Promise.resolve()
+            },
+        }
+        return { engine, calls }
+    }
+
+    it('keeps a container created from this very spec, despite the env its image adds', async () => {
+        process.env.NODE_AGENT_ADVERTISE_URL = 'auto'
+        const wanted = createdEnv()
+        const { engine, calls } = fakeEngine([...wanted, ...INHERITED])
+        await expect(ensureNodeAgentContainer(engine, options)).resolves.toBe(
+            'running'
+        )
+        expect(calls).toEqual([])
+    })
+
+    it('replaces it when a variable we set has a different value', async () => {
+        process.env.NODE_AGENT_ADVERTISE_URL = 'auto'
+        const wanted = createdEnv().map((entry) =>
+            entry.startsWith('MESH_WIREGUARD_PORT=')
+                ? 'MESH_WIREGUARD_PORT=1'
+                : entry
+        )
+        const { engine, calls } = fakeEngine([...wanted, ...INHERITED])
+        await expect(ensureNodeAgentContainer(engine, options)).resolves.toBe(
+            'replaced'
+        )
+        expect(calls).toContain('create')
+    })
+
+    it('replaces it when it still carries an optional variable we no longer stamp', async () => {
+        process.env.NODE_AGENT_ADVERTISE_URL = 'auto'
+        const stale = [
+            ...createdEnv(),
+            'MESH_ADVERTISE_URL=ws://172.20.0.5:3106/mesh/ws',
+            ...INHERITED,
+        ]
+        const { engine } = fakeEngine(stale)
+        await expect(ensureNodeAgentContainer(engine, options)).resolves.toBe(
+            'replaced'
+        )
+    })
+
+    it('keeps it when an optional variable is wanted and already there', async () => {
+        process.env.NODE_AGENT_ADVERTISE_URL = 'ws://10.0.0.5:3106/mesh/ws'
+        const { engine, calls } = fakeEngine([
+            ...createdEnv(),
+            ...INHERITED,
+        ])
+        await expect(ensureNodeAgentContainer(engine, options)).resolves.toBe(
+            'running'
+        )
+        expect(calls).toEqual([])
+    })
+
+    it('adopts a container compose started, even when its env differs', async () => {
+        // The managed stacks declare the agent as a compose service, so the compose file is the source of its image and
+        // env. Replacing it here would delete a container `docker compose` still tracks, and the next `up` would fail
+        // on the name.
+        const { engine, calls } = fakeEngine(
+            [`${NODE_AGENT_SANDBOX_ENV}=nonroot-v1`],
+            { composeOwned: true }
+        )
+        await expect(ensureNodeAgentContainer(engine, options)).resolves.toBe(
+            'running'
+        )
+        expect(calls).toEqual([])
+    })
+
+    it('starts a stopped compose container instead of recreating it', async () => {
+        const { engine, calls } = fakeEngine([], {
+            composeOwned: true,
+            running: false,
+        })
+        await expect(ensureNodeAgentContainer(engine, options)).resolves.toBe(
+            'started'
+        )
+        expect(calls).toEqual(['start'])
+    })
+})
+
+describe('currentNodeAgentImage: what a rollout may replace', () => {
+    const engine = (composeOwned: boolean) => ({
+        inspect: () =>
+            Promise.resolve({
+                id: 'old',
+                running: true,
+                image: 'agent:1',
+                managed: true,
+                composeOwned,
+                env: [],
+            }),
+        create: () => Promise.resolve('new'),
+        start: () => Promise.resolve(),
+        remove: () => Promise.resolve(),
+        imageExists: () => Promise.resolve(true),
+        pull: () => Promise.resolve(),
+    })
+
+    it('reports our own container', async () => {
+        await expect(currentNodeAgentImage(engine(false))).resolves.toBe(
+            'agent:1'
+        )
+    })
+
+    it('reports nothing for a compose container: its image is the compose file’s', async () => {
+        await expect(currentNodeAgentImage(engine(true))).resolves.toBeNull()
     })
 })

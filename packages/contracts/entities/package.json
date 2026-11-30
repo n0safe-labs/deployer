@@ -35,7 +35,8 @@
         "@deployer/orpc-utils": "*",
         "@deployer/provider-schema": "*",
         "@n0safe-labs/type-guards": "^1.0.0",
-        "zod": "catalog:utils"
+        "zod": "catalog:utils",
+        "@deployer/capabilities": "*"
     },
     "devDependencies": {
         "@types/node": "catalog:build",

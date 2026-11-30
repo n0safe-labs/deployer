@@ -9,6 +9,35 @@ import { serveMeshPeer } from '../../../core/orpc/serve'
 import { parseTraceparent } from '../../../observability/trace'
 import { MeshRelay, relayEvents } from '../services/relay.service'
 
+/**
+ * One header off the CALL's request, whichever transport handed it over.
+ *
+ * oRPC's `context.request` is a web `Request` in some hosts and Node's own request
+ * (`IncomingHttpHeaders` — a plain object) in others. `headers.get` therefore does
+ * not always exist, and calling it anyway threw on EVERY relayed call:
+ *
+ *   TypeError: context.request?.headers?.get is not a function
+ *   (In 'context.request?.headers?.get("traceparent")')
+ *
+ * — a 500 from the agent, which is what every service-to-service read went through,
+ * so the whole dashboard showed "couldn't read" panels while every service was
+ * healthy. Both shapes are read here; a header that is absent either way stays
+ * `undefined`, which the relay already handles.
+ */
+export function headerOf(request: unknown, name: string): string | undefined {
+    if (request === null || typeof request !== 'object') return undefined
+    const headers: unknown = Reflect.get(request, 'headers')
+    if (headers === null || headers === undefined) return undefined
+    if (typeof (headers as { get?: unknown }).get === 'function') {
+        return (headers as Headers).get(name) ?? undefined
+    }
+    const value: unknown =
+        Reflect.get(headers, name) ?? Reflect.get(headers, name.toLowerCase())
+    if (typeof value === 'string') return value
+    if (Array.isArray(value) && typeof value[0] === 'string') return value[0]
+    return undefined
+}
+
 const relay = nodeAgentContract.relay
 
 /**
@@ -31,7 +60,10 @@ export class RelayController extends MeshController {
                     // A forwarded call carries its trace in the CALL context; the relay's input carries the headers to
                     // forward on. Joining the two is what makes hop N a child of hop N-1. Only `traceparent` is taken:
                     // the upgrade's credential must never be forwarded to a replica.
-                    const traceparent = context.request?.headers?.get('traceparent')
+                    const traceparent = headerOf(
+                        context.request,
+                        'traceparent'
+                    )
                     const headers =
                         typeof traceparent === 'string' &&
                         parseTraceparent(traceparent) !== null

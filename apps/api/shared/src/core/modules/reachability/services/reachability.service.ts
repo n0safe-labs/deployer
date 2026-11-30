@@ -259,7 +259,13 @@ export class ReachabilityService extends Context.Service<
                     return null
                 const scheme =
                     edges.ingressPlan(current).tls === 'none' ? 'http' : 'https'
-                return `${scheme}://api.${lane.domain}`
+                // The API's public base follows the operator's surface settings: a custom
+                // host/path (e.g. `https://console.example.com/api`) replaces the lane's
+                // generated `api.<domain>`. Every consumer — the GitHub manifest callback,
+                // the access-point probe, joining nodes — must use the same base.
+                const surface = current.surfaces.api
+                const host = surface.host ?? `api.${lane.domain}`
+                return `${scheme}://${host}${surface.path ?? ''}`
             })
         }
 

@@ -1,0 +1,389 @@
+import { Context, Effect } from 'effect'
+
+import type {
+    NetworkDnsProviders,
+    NetworkDnsRecordCheck,
+    NetworkDnsRecords,
+    NetworkDnsZones,
+    NetworkDomainQuery,
+    NetworkDomainState,
+    NetworkOverview,
+    NetworkPublicIp,
+    NetworkTunnelAccount,
+    NetworkTunnels,
+} from '@deployer/bff-contracts'
+import {
+    cloudflareProviderContract,
+    dnsProviderAppContract,
+    reachabilityContract,
+} from '@deployer/fleet-contracts'
+
+import {
+    optional,
+    type Section,
+} from '../../shared/services/screen-read.service'
+import {
+    classifyTunnelAccounts,
+    isStackTunnel,
+    toNetworkDnsProvider,
+    toNetworkDnsRecord,
+    toNetworkOverview,
+    toNetworkTunnel,
+    unreadOverview,
+} from '../network-mappers'
+import { NetworkClientsPort } from '../network.ports'
+
+type ZonesQuery = { providerId: string }
+type RecordsQuery = {
+    providerId: string
+    zoneId: string
+    type?: 'A' | 'AAAA' | 'CNAME' | 'TXT' | undefined
+    name?: string | undefined
+    page?: number | undefined
+    pageSize?: number | undefined
+}
+type RecordCheckQuery = {
+    providerId: string
+    zoneId: string
+    recordName: string
+    recordType?: 'A' | 'AAAA' | 'CNAME' | 'TXT' | undefined
+    recordContent?: string | undefined
+}
+
+const DEFAULT_PAGE_SIZE = 50
+
+/** The reason the first failed section carries, for a block that names what it could not read. */
+function firstFailure(sections: readonly Section[]): string | null {
+    return sections.find((section) => !section.ok)?.reason ?? null
+}
+
+/**
+ * The Network's reads: the lanes, tunnels, DNS accounts, zones and records.
+ *
+ * ── WHY EVERY SOURCE IS OPTIONAL ────────────────────────────────────────────
+ * The ingress, the DNS accounts and each account's tunnels are separate answers from separate
+ * providers. A Cloudflare outage must not blank the lanes, and one account whose token was
+ * revoked must not hide the tunnels of another. Each read is folded under `optional`, and a
+ * failure is NAMED (`notChecked`, `readError`) with its block left empty, never `0`.
+ *
+ * ── WHY THE PROVIDER'S SOFT `error` COUNTS AS NOT CHECKED ───────────────────
+ * The zone, record and tunnel lists answer `200` with an `error` field when the provider
+ * refused. An empty `records` next to an `error` is not "the zone has no records".
+ */
+class NetworkReadServiceImpl {
+    /** The lanes page. */
+    overview(): Effect.Effect<NetworkOverview, never, NetworkClientsPort> {
+        return Effect.gen(function* () {
+            const clients = yield* NetworkClientsPort
+            const reachability = clients.effectFor(
+                'fleet',
+                reachabilityContract
+            )
+            const sections: Section[] = []
+            const ingress = yield* optional(
+                sections,
+                'ingress',
+                reachability.getIngress({})
+            )
+            const now = new Date()
+            return ingress === null
+                ? unreadOverview(now)
+                : toNetworkOverview(ingress, now)
+        })
+    }
+
+    /** Tunnels of every DNS account that can run them, each read on its own. */
+    tunnels(): Effect.Effect<NetworkTunnels, never, NetworkClientsPort> {
+        return Effect.gen(function* () {
+            const clients = yield* NetworkClientsPort
+            const dns = clients.effectFor('fleet', dnsProviderAppContract)
+            const cloudflare = clients.effectFor(
+                'fleet',
+                cloudflareProviderContract
+            )
+            const reachability = clients.effectFor(
+                'fleet',
+                reachabilityContract
+            )
+            const sections: Section[] = []
+
+            const [providers, ingress] = yield* Effect.all(
+                [
+                    optional(sections, 'dnsProviders', dns.list({})),
+                    optional(sections, 'ingress', reachability.getIngress({})),
+                ] as const,
+                { concurrency: 'unbounded' }
+            )
+
+            const { eligible, excluded } = classifyTunnelAccounts(
+                providers?.providers ?? []
+            )
+            const resources =
+                ingress?.edge.active?.status.resources ?? []
+
+            const accounts = yield* Effect.all(
+                eligible.map((account) =>
+                    Effect.gen(function* () {
+                        const own: Section[] = []
+                        const listed = yield* optional(
+                            own,
+                            'tunnels',
+                            cloudflare.listTunnels({
+                                params: { providerId: account.id },
+                            })
+                        )
+                        const readError =
+                            listed === null
+                                ? (firstFailure(own) ??
+                                  'The provider did not answer.')
+                                : (listed.error ?? null)
+                        const row: NetworkTunnelAccount = {
+                            providerId: account.id,
+                            providerName: account.name,
+                            tunnels:
+                                listed === null || readError !== null
+                                    ? []
+                                    : listed.tunnels.map((tunnel) =>
+                                          toNetworkTunnel(
+                                              tunnel,
+                                              isStackTunnel(
+                                                  resources,
+                                                  account.id,
+                                                  tunnel.id
+                                              )
+                                          )
+                                      ),
+                            readError,
+                        }
+                        return row
+                    })
+                ),
+                { concurrency: 4 }
+            )
+
+            return {
+                accounts,
+                excluded,
+                notChecked: sections.flatMap((section) =>
+                    section.ok
+                        ? []
+                        : [section.name as NetworkTunnels['notChecked'][number]]
+                ),
+                generatedAt: new Date().toISOString(),
+            }
+        })
+    }
+
+    /** The DNS accounts, with the live state each last reported. */
+    dnsProviders(): Effect.Effect<
+        NetworkDnsProviders,
+        never,
+        NetworkClientsPort
+    > {
+        return Effect.gen(function* () {
+            const clients = yield* NetworkClientsPort
+            const dns = clients.effectFor('fleet', dnsProviderAppContract)
+            const sections: Section[] = []
+            const listed = yield* optional(sections, 'dnsProviders', dns.list({}))
+            return {
+                providers: (listed?.providers ?? []).map(toNetworkDnsProvider),
+                notChecked: listed === null ? ['dnsProviders' as const] : [],
+            }
+        })
+    }
+
+    /** Whether the chosen account can host `*.<domain>` (zone, delegable parent, or neither). */
+    inspectDomain(
+        query: NetworkDomainQuery
+    ): Effect.Effect<NetworkDomainState, unknown, NetworkClientsPort> {
+        return Effect.gen(function* () {
+            const clients = yield* NetworkClientsPort
+            const cloudflare = clients.effectFor(
+                'fleet',
+                cloudflareProviderContract
+            )
+            return yield* cloudflare.inspectDomain({
+                params: { providerId: query.providerId },
+                query: { domain: query.domain },
+            })
+        })
+    }
+
+    /** The zones one account can manage. */
+    dnsZones(
+        query: ZonesQuery
+    ): Effect.Effect<NetworkDnsZones, never, NetworkClientsPort> {        return Effect.gen(function* () {
+            const clients = yield* NetworkClientsPort
+            const cloudflare = clients.effectFor(
+                'fleet',
+                cloudflareProviderContract
+            )
+            const sections: Section[] = []
+            const listed = yield* optional(
+                sections,
+                'zones',
+                cloudflare.listZones({
+                    params: { providerId: query.providerId },
+                })
+            )
+            const detail =
+                listed === null ? firstFailure(sections) : (listed.error ?? null)
+            if (listed === null || detail !== null) {
+                return {
+                    zones: [],
+                    notChecked: ['zones' as const],
+                    detail: detail ?? 'The provider did not answer.',
+                }
+            }
+            return {
+                zones: listed.zones.map((zone) => ({
+                    id: zone.id,
+                    name: zone.name,
+                    status: zone.status,
+                    nameServers: zone.nameServers ?? [],
+                })),
+                notChecked: [],
+                detail: null,
+            }
+        })
+    }
+
+    /** One page of a zone's records, filtered by type and exact name at the provider. */
+    dnsRecords(
+        query: RecordsQuery
+    ): Effect.Effect<NetworkDnsRecords, never, NetworkClientsPort> {
+        const page = query.page ?? 1
+        const pageSize = query.pageSize ?? DEFAULT_PAGE_SIZE
+        return Effect.gen(function* () {
+            const clients = yield* NetworkClientsPort
+            const cloudflare = clients.effectFor(
+                'fleet',
+                cloudflareProviderContract
+            )
+            const sections: Section[] = []
+            const listed = yield* optional(
+                sections,
+                'records',
+                cloudflare.listRecords({
+                    params: {
+                        providerId: query.providerId,
+                        zoneId: query.zoneId,
+                    },
+                    query: {
+                        ...(query.type === undefined
+                            ? {}
+                            : { type: query.type }),
+                        ...(query.name === undefined || query.name === ''
+                            ? {}
+                            : { name: query.name }),
+                        page,
+                        pageSize,
+                    },
+                })
+            )
+            const detail =
+                listed === null ? firstFailure(sections) : (listed.error ?? null)
+            if (listed === null || detail !== null) {
+                return {
+                    records: [],
+                    total: 0,
+                    page,
+                    pageSize,
+                    notChecked: ['records' as const],
+                    detail: detail ?? 'The provider did not answer.',
+                }
+            }
+            return {
+                records: listed.records.map(toNetworkDnsRecord),
+                total: listed.total,
+                page: listed.page,
+                pageSize: listed.pageSize,
+                notChecked: [],
+                detail: null,
+            }
+        })
+    }
+
+    /** What a name answers in a zone right now. */
+    dnsRecordCheck(
+        query: RecordCheckQuery
+    ): Effect.Effect<NetworkDnsRecordCheck, never, NetworkClientsPort> {
+        return Effect.gen(function* () {
+            const clients = yield* NetworkClientsPort
+            const cloudflare = clients.effectFor(
+                'fleet',
+                cloudflareProviderContract
+            )
+            const sections: Section[] = []
+            const checked = yield* optional(
+                sections,
+                'record',
+                cloudflare.checkRecord({
+                    params: {
+                        providerId: query.providerId,
+                        zoneId: query.zoneId,
+                    },
+                    query: {
+                        recordName: query.recordName,
+                        ...(query.recordType === undefined
+                            ? {}
+                            : { recordType: query.recordType }),
+                        ...(query.recordContent === undefined
+                            ? {}
+                            : { recordContent: query.recordContent }),
+                    },
+                })
+            )
+            const detail =
+                checked === null
+                    ? firstFailure(sections)
+                    : (checked.error ?? null)
+            if (checked === null || detail !== null) {
+                return {
+                    exists: null,
+                    records: [],
+                    matchesContent: null,
+                    notChecked: ['record' as const],
+                    detail: detail ?? 'The provider did not answer.',
+                }
+            }
+            return {
+                exists: checked.exists,
+                records: checked.records.map(toNetworkDnsRecord),
+                matchesContent: checked.matchContent,
+                notChecked: [],
+                detail: null,
+            }
+        })
+    }
+
+    /** The address this API reaches the internet from. */
+    publicIp(): Effect.Effect<NetworkPublicIp, never, NetworkClientsPort> {
+        return Effect.gen(function* () {
+            const clients = yield* NetworkClientsPort
+            const reachability = clients.effectFor(
+                'fleet',
+                reachabilityContract
+            )
+            const sections: Section[] = []
+            const answer = yield* optional(
+                sections,
+                'publicIp',
+                reachability.getPublicIp({})
+            )
+            return answer === null
+                ? { ip: null, notChecked: ['publicIp' as const] }
+                : { ip: answer.ip, notChecked: [] }
+        })
+    }
+}
+
+export type NetworkReadServiceShape = NetworkReadServiceImpl
+
+/** A `Context.Service`, so a procedure `yield*`s it instead of taking it in a constructor. */
+export class NetworkReadService extends Context.Service<
+    NetworkReadService,
+    NetworkReadServiceShape
+>()('bff/NetworkReadService') {
+    static readonly live = NetworkReadServiceImpl
+}

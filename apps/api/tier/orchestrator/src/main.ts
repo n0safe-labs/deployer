@@ -10,6 +10,7 @@ import { bootstrapApiServer } from '@deployer/shared/server'
 
 import { OrchestratorServiceModule } from './app.module'
 import { PhaseRunner } from './modules/orchestrator/phase-runner'
+import { ApiServiceProvisioner } from './modules/provisioning/api-service-provisioner.service'
 import { SetupSessionService } from './modules/setup-session/setup-session.service'
 
 import type { Server } from 'node:http'
@@ -30,6 +31,25 @@ void bootstrapApiServer({
         // The phase runner goes FIRST: it is the boot decision, and the setup
         // session's ingress work must never delay it.
         const runner = app.get(PhaseRunner)
+
+        // A configured node never provisions the tier again, so the install-time
+        // overlay attach is the only one it would ever get. Re-attach on every boot
+        // (idempotent, no-op before the overlay exists) or the BFF loses the name
+        // `svc-orchestrator` after a restart and the console reports "the engine did
+        // not answer". Non-fatal: provisioning still attaches on a fresh install.
+        try {
+            await app
+                .get<ApiServiceProvisioner['Service']>(
+                    ApiServiceProvisioner
+                )
+                .ensureSelfOnOverlay()
+        } catch (error: unknown) {
+            console.error(
+                '[Orchestrator] could not join the platform overlay:',
+                error
+            )
+        }
+
         runner.start()
 
         // The setup session is released explicitly — no module does this work at

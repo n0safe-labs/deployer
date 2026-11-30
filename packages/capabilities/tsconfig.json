@@ -1,0 +1,15 @@
+{
+    "extends": "./node_modules/@n0safe-labs/config-typescript/config/base.json",
+    "compilerOptions": {
+        "outDir": "dist",
+        "declaration": true,
+        "declarationMap": true,
+        "esModuleInterop": true,
+        "skipLibCheck": true,
+        "moduleResolution": "bundler",
+        "paths": {
+            "@deployer/capabilities/*": ["./src/*"]
+        }
+    },
+    "include": ["pkg-build.config.ts", "vitest.config.mts", "src/**/*"]
+}

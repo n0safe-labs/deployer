@@ -169,13 +169,15 @@ function matchesEvent(
     if (rule.event !== input.event) {
         return false
     }
-    if (rule.branchPattern && input.branch) {
-        if (!branchMatches(rule.branchPattern, input.branch)) {
+    // A rule that names a branch does not apply to an event that has no branch. The old
+    // behaviour skipped the check, so a push rule matched every tag and every webhook.
+    if (rule.branchPattern) {
+        if (!input.branch || !branchMatches(rule.branchPattern, input.branch)) {
             return false
         }
     }
-    if (rule.tagPattern && input.tag) {
-        if (!globMatch(rule.tagPattern, input.tag)) {
+    if (rule.tagPattern) {
+        if (!input.tag || !globMatch(rule.tagPattern, input.tag)) {
             return false
         }
     }
@@ -230,8 +232,12 @@ export class GithubDeploymentRuleService extends Context.Service<
                 }
 
                 return {
-                    action: 'deploy',
-                    reason: 'no_rule_matched',
+                    // No rules at all: nothing gates deployment, so the project deploys as it
+                    // always did. But once a project HAS rules, an event no rule matched is a
+                    // deliberate skip — otherwise "deploy main only" deployed every branch.
+                    action: active.length === 0 ? 'deploy' : 'skip',
+                    reason:
+                        active.length === 0 ? 'no_rules' : 'no_rule_matched',
                 } satisfies GithubRuleEvaluationResult
             })
         }

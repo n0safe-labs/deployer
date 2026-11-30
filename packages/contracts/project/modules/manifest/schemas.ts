@@ -268,6 +268,12 @@ export const manifestBuilderSchema = z
 export const manifestServiceSchema = z
     .object({
         name: z.string().min(1).max(100),
+        /**
+         * The declared group this service sits in. `null` (or omitted) = the
+         * project's own root group, so a file without groups still means
+         * "everything at the top".
+         */
+        group: z.string().min(1).nullable().optional(),
         type: serviceTypeSchema.default('application'),
         description: z.string().nullable().optional(),
         provider: manifestProviderSchema,
@@ -352,6 +358,20 @@ export const manifestEnvironmentSchema = z
 export type ManifestEnvironment = z.infer<typeof manifestEnvironmentSchema>
 
 /**
+ * A group in the project's tree. `parent: null` (or omitted) means the
+ * project's own root group, so the file never names the tree above it.
+ * Identity is the NAME: a rename is a remove + create, not a silent move.
+ */
+export const manifestGroupSchema = z
+    .object({
+        name: z.string().min(1).max(100),
+        parent: z.string().min(1).nullable().optional(),
+        description: z.string().nullable().optional(),
+    })
+    .strict()
+export type ManifestGroup = z.infer<typeof manifestGroupSchema>
+
+/**
  * `repository` — optional source metadata for the config-as-code feature.
  * Recorded only; the git-backed store is owned elsewhere.
  */
@@ -385,10 +405,65 @@ export const deployerManifestSchema = z
         preview: manifestPreviewSchema.optional(),
         /** Project-level verified domains. Described; not applied in this slice. */
         domains: z.array(z.string().min(1)).default([]),
+        /** The group tree below this project's own group. */
+        groups: z.array(manifestGroupSchema).default([]),
         services: z.array(manifestServiceSchema).default([]),
     })
     .strict()
     .superRefine((manifest, ctx) => {
+        const groupNames = new Set<string>()
+        const parentOf = new Map<string, string | null>()
+        for (const group of manifest.groups) {
+            if (groupNames.has(group.name)) {
+                ctx.addIssue({
+                    code: 'custom',
+                    path: ['groups'],
+                    message: `Duplicate group "${group.name}".`,
+                })
+            }
+            groupNames.add(group.name)
+            parentOf.set(group.name, group.parent ?? null)
+        }
+        for (const group of manifest.groups) {
+            if (group.parent !== undefined && group.parent !== null) {
+                if (!groupNames.has(group.parent)) {
+                    ctx.addIssue({
+                        code: 'custom',
+                        path: ['groups'],
+                        message: `Group "${group.name}" has unknown parent "${group.parent}".`,
+                    })
+                } else {
+                    const seen = new Set<string>([group.name])
+                    let cursor: string | null = group.parent
+                    while (cursor !== null) {
+                        if (seen.has(cursor)) {
+                            ctx.addIssue({
+                                code: 'custom',
+                                path: ['groups'],
+                                message: `Group "${group.name}" is its own ancestor.`,
+                            })
+                            break
+                        }
+                        seen.add(cursor)
+                        cursor = parentOf.get(cursor) ?? null
+                    }
+                }
+            }
+        }
+        for (const service of manifest.services) {
+            if (
+                service.group !== undefined &&
+                service.group !== null &&
+                !groupNames.has(service.group)
+            ) {
+                ctx.addIssue({
+                    code: 'custom',
+                    path: ['services'],
+                    message: `"${service.name}" is in unknown group "${service.group}".`,
+                })
+            }
+        }
+
         const names = new Set<string>()
         for (const service of manifest.services) {
             if (names.has(service.name)) {
@@ -462,6 +537,7 @@ export const manifestChangeSchema = z.object({
     entity: z.enum([
         'project',
         'environment',
+        'group',
         'service',
         'dependency',
         'config',
@@ -555,7 +631,14 @@ export const manifestPlanSchema = z.object({
 export type ManifestPlan = z.infer<typeof manifestPlanSchema>
 
 export const manifestAppliedChangeSchema = z.object({
-    entity: z.enum(['project', 'environment', 'service', 'dependency', 'lock']),
+    entity: z.enum([
+        'project',
+        'environment',
+        'group',
+        'service',
+        'dependency',
+        'lock',
+    ]),
     name: z.string(),
     action: z.enum(['create', 'update']),
 })

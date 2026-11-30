@@ -36,6 +36,8 @@ import type { EventConsumerRegistryShape } from '@deployer/shared/core/modules/e
 import { EventsModule } from '@deployer/shared/core/modules/events/events.module'
 import { CoreEventSyncService } from '@deployer/shared/core/modules/events/index'
 import { LocalEventOutboxRepository } from '@deployer/shared/core/modules/events/outbox/local-event-outbox.repository'
+import { OperatorWebhookNotifier } from '@deployer/shared/core/modules/notifications/operator-webhook.notifier'
+import type { OperatorWebhookNotifierShape } from '@deployer/shared/core/modules/notifications/operator-webhook.notifier'
 import { GitModule } from '@deployer/shared/core/modules/git/git/git.module'
 import { GitService } from '@deployer/shared/core/modules/git/git/services/git.service'
 import { ProjectCoreModule } from '@deployer/shared/core/modules/project/project-core.module'
@@ -97,6 +99,7 @@ import { DeploymentQueueWorker } from './queue/deployment-queue.worker.service'
 import { DeploymentQueueRepository } from './queue/repositories/deployment-queue.repository'
 import { DeploymentRunRepository } from './repositories/deployment-run.repository'
 import { DeploymentRepository } from './repositories/deployment.repository'
+import { DeploymentSettingsImpact } from './services/deployment-settings-impact.service'
 import { DeploymentContainerLinkService } from './services/container-link.service'
 import { DeploymentProbeService } from './services/deployment-probe.service'
 import {
@@ -181,6 +184,10 @@ export class DeploymentDomainModule extends createModuleContext({
     controllers: [DeploymentController],
     providers: [
         {
+            provide: DeploymentSettingsImpact,
+            useClass: DeploymentSettingsImpact.live,
+        },
+        {
             provide: DeploymentRepository,
             useFactory: (database: GlobalDatabaseServiceShape) =>
                 new DeploymentRepository(database),
@@ -222,7 +229,8 @@ export class DeploymentDomainModule extends createModuleContext({
                 egress: Context.Service.Shape<typeof EgressService>,
                 deploymentCommand: Context.Service.Shape<
                     typeof DeploymentCommand
-                >
+                >,
+                operatorNotifier: OperatorWebhookNotifierShape
             ) =>
                 makeDeploymentExecutionWorkflow({
                     deploymentRepository,
@@ -232,6 +240,7 @@ export class DeploymentDomainModule extends createModuleContext({
                     domainRoutingService,
                     egress,
                     deploymentCommand,
+                    operatorNotifier,
                 }),
             inject: [
                 DeploymentRepositoryPort,
@@ -241,10 +250,21 @@ export class DeploymentDomainModule extends createModuleContext({
                 DomainRoutingService,
                 EgressService,
                 DeploymentCommand,
+                OperatorWebhookNotifier,
             ],
         },
         // DEPLOY-054: the one-shot container executor for the release-phase commands.
         { provide: DeploymentCommand, useClass: DeploymentCommand.live },
+        // The operator chat relay: env-configured, absent URL means disabled.
+        {
+            provide: OperatorWebhookNotifier,
+            useFactory: (env: EnvService) =>
+                new OperatorWebhookNotifier.live(
+                    env.get('DEPLOYER_NOTIFY_WEBHOOK_URL') ?? null,
+                    env.get('DEPLOYER_NOTIFY_WEBHOOK_SECRET') ?? null
+                ),
+            inject: [EnvService],
+        },
         // The command container joins the workload's network, and that default (the platform
         // overlay) is resolved from the same env the docker runner reads.
         { provide: RunnerEnvPort, useExisting: EnvService },

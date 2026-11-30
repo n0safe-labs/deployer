@@ -1,0 +1,165 @@
+import {
+    boolean,
+    index,
+    integer,
+    jsonb,
+    pgEnum,
+    pgTable,
+    text,
+    timestamp,
+    uniqueIndex,
+    uuid,
+} from 'drizzle-orm/pg-core'
+
+import { services } from '@deployer/nest-schema/global/project/deployment'
+
+/**
+ * Scheduled one-shot workloads of a service.
+ *
+ * A schedule is configuration (when, with what, under which overlap policy); a run is
+ * the durable record of ONE attempt, written before the container starts so a restart
+ * leaves a trace instead of a silently forgotten job.
+ *
+ * `expression` means a 5-field cron expression for `cron` and a duration (`30s`, `15m`,
+ * `6h`, `1d`) for `interval` — the parsing lives in `@deployer/capabilities/schedule`,
+ * which refuses an unsupported form by naming the field.
+ */
+export const serviceScheduleKindEnum = pgEnum('service_schedule_kind', [
+    'cron',
+    'interval',
+])
+
+/** What a due occurrence does while a previous run of the same schedule is still running. */
+export const serviceScheduleOverlapEnum = pgEnum('service_schedule_overlap', [
+    'skip',
+    'allow',
+    'replace',
+])
+
+export const serviceScheduleRunStatusEnum = pgEnum(
+    'service_schedule_run_status',
+    ['queued', 'running', 'success', 'failed', 'skipped']
+)
+
+export const serviceScheduleRunTriggerEnum = pgEnum(
+    'service_schedule_run_trigger',
+    ['clock', 'manual', 'webhook']
+)
+
+/**
+ * One ordered step of a schedule. A single-command schedule stores no steps and is
+ * treated as one implicit step by the executor.
+ */
+export type ScheduleStepDefinition = {
+    readonly name: string
+    /** Overrides the service's deployed image for this step. */
+    readonly image?: string | null
+    /** Absent or null runs the image entrypoint. */
+    readonly command?: string | null
+    readonly env?: Readonly<Record<string, string>> | null
+    readonly timeoutSeconds?: number | null
+}
+
+export type ScheduleStepStatus = 'success' | 'failed' | 'skipped'
+
+/** What one step did, recorded on the run so a multi-step failure is explainable. */
+export type ScheduleStepResult = {
+    readonly name: string
+    readonly status: ScheduleStepStatus
+    readonly exitCode: number | null
+    readonly containerId: string | null
+    readonly error: string | null
+    readonly attempts: number
+    readonly startedAt: string
+    readonly finishedAt: string
+    readonly durationMs: number
+}
+
+export const serviceSchedules = pgTable(
+    'service_schedules',
+    {
+        id: uuid('id').primaryKey().defaultRandom(),
+        serviceId: uuid('service_id')
+            .notNull()
+            .references(() => services.id, { onDelete: 'cascade' }),
+        /** Operator-facing name; unique per service, so a schedule is addressable by name. */
+        name: text('name').notNull(),
+        enabled: boolean('enabled').default(true).notNull(),
+        scheduleKind: serviceScheduleKindEnum('schedule_kind').notNull(),
+        /** Cron (5 fields) or interval duration; see the table comment. */
+        expression: text('expression').notNull(),
+        /** IANA zone the cron fields are read in; interval schedules ignore it. */
+        timezone: text('timezone').default('UTC').notNull(),
+        overlap: serviceScheduleOverlapEnum('overlap')
+            .default('skip')
+            .notNull(),
+        /** The shell command run inside a one-shot container of the service's image. */
+        command: text('command'),
+        /**
+         * Ordered steps, run one after another in fresh containers. Null means the
+         * single `command` above is the whole schedule (one implicit step).
+         */
+        steps: jsonb('steps').$type<ScheduleStepDefinition[]>(),
+        /** Additional attempts after a non-zero exit. */
+        retries: integer('retries').default(0).notNull(),
+        /** Wall clock of ONE attempt; the container is killed when it expires. */
+        timeoutSeconds: integer('timeout_seconds').default(600).notNull(),
+        /** Lifetime of the whole run (all attempts); a run older than this is dead. */
+        ttlSeconds: integer('ttl_seconds').default(3600).notNull(),
+        /** Optimistic concurrency for edits from two operators. */
+        rowVersion: integer('row_version').default(0).notNull(),
+        createdAt: timestamp('created_at')
+            .$defaultFn(() => new Date())
+            .notNull(),
+        updatedAt: timestamp('updated_at')
+            .$defaultFn(() => new Date())
+            .notNull(),
+    },
+    (table) => [
+        uniqueIndex('service_schedules_service_name_uniq').on(
+            table.serviceId,
+            table.name
+        ),
+        index('service_schedules_service_idx').on(table.serviceId),
+        // The due scan reads enabled schedules only.
+        index('service_schedules_enabled_idx').on(table.enabled),
+    ]
+)
+
+export const serviceScheduleRuns = pgTable(
+    'service_schedule_runs',
+    {
+        id: uuid('id').primaryKey().defaultRandom(),
+        scheduleId: uuid('schedule_id')
+            .notNull()
+            .references(() => serviceSchedules.id, { onDelete: 'cascade' }),
+        status: serviceScheduleRunStatusEnum('status')
+            .default('queued')
+            .notNull(),
+        trigger: serviceScheduleRunTriggerEnum('trigger').notNull(),
+        startedAt: timestamp('started_at'),
+        finishedAt: timestamp('finished_at'),
+        /** The container's exit code; null while it runs and when it never started. */
+        exitCode: integer('exit_code'),
+        containerId: text('container_id'),
+        error: text('error'),
+        /** Per-step status and exit, in execution order; null for single-step runs. */
+        stepResults: jsonb('step_results').$type<ScheduleStepResult[]>(),
+        createdAt: timestamp('created_at')
+            .$defaultFn(() => new Date())
+            .notNull(),
+    },
+    (table) => [
+        // The history page and the overlap probe both read one schedule's recent runs.
+        index('service_schedule_runs_schedule_created_idx').on(
+            table.scheduleId,
+            table.createdAt
+        ),
+        index('service_schedule_runs_status_idx').on(table.status),
+    ]
+)
+
+export type ServiceScheduleRow = typeof serviceSchedules.$inferSelect
+export type NewServiceScheduleRow = typeof serviceSchedules.$inferInsert
+export type ServiceScheduleRunRow = typeof serviceScheduleRuns.$inferSelect
+export type NewServiceScheduleRunRow = typeof serviceScheduleRuns.$inferInsert

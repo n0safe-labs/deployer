@@ -13,7 +13,6 @@ import {
     cacheDirFor,
 } from '../services/turbo-runner.service'
 import { UnionPlanner } from '../services/union-planner.service'
-import { WorkspaceScanner } from '../services/workspace-scanner.service'
 
 interface BuildOptions {
     /** Repository root inside this container. */
@@ -67,8 +66,7 @@ export class BuildCommand extends CommandRunner {
     constructor(
         private readonly planner: UnionPlanner,
         private readonly turbo: TurboRunner,
-        private readonly detector: ApplicationDetector,
-        private readonly scanner: WorkspaceScanner
+        private readonly detector: ApplicationDetector
     ) {
         super()
     }
@@ -88,16 +86,15 @@ export class BuildCommand extends CommandRunner {
             )
         }
 
-        // ── THE ENABLED SET COMES FROM COMPOSE, NOT FROM A FLAG LIST ────────
-        // `--application` remains for a hand-run (and for tests), but the
-        // compose profile passes nothing: the enablement is whatever
-        // `COMPOSE_PROFILES` says, which is the same value that decided which
-        // application containers exist. A second list here is how the union and
-        // the running services drift apart.
+        // ── THE ENABLED SET COMES FROM THE REPOSITORY'S OWN GRAPH ──────────
+        // `--application` remains for a hand-run (and for tests); the container passes nothing.
+        // The detector reads `apps/` for the roots and the manifests for the leaves, so a
+        // renamed or relocated application cannot fall out of the union and no compose profile
+        // has to be kept in step with the workspace tree.
         const applications =
             options.application !== undefined && options.application.length > 0
                 ? options.application
-                : this.detector.detect(this.scanner.scan(root).workspaces)
+                : await this.detector.detect(root)
 
         this.logger.info(`repository root: ${root}`)
         this.logger.info(`enabled applications: ${applications.join(', ')}`)

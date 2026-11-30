@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2064%2064'%20width='64'%20height='64'%20role='img'%3E%20%3Crect%20width='64'%20height='64'%20rx='14'%20fill='%2316201D'/%3E%20%3Cg%20transform='translate(13.414%2010.000)%20scale(0.189655)'%3E%20%3Cg%20fill='%23F7F8F5'%3E%3Crect%20x='0'%20y='0'%20width='60'%20height='232'/%3E%3C/g%3E%20%3Cg%20stroke='%234FA596'%3E%3Cpath%20d='M60,30%20H114%20A52,52%200%200%201%20166,82%20V150%20A52,52%200%200%201%20114,202%20H60'%20fill='none'%20stroke-width='60'%20stroke-linecap='butt'/%3E%3C/g%3E%20%3C/g%3E%20%3C/svg%3E" />
+        <!--head-meta-->
+        <!--styles-->
+    </head>
+
+    <body>
+        <div id="root"><!--app-html--></div>
+        <!--initial-state-->
+        <!--
+    NOTE: no comment in this template may contain a literal "-->" sequence —
+        doing so terminates the HTML comment early and corrupts the document,
+        which silently stops Vite's HTML transform from processing the tags
+        below. The client entry script is deliberately NOT declared here. The
+        SSR library injects it (TemplateParserService.getClientScriptTag) with a
+        HARDCODED, root-absolute "/src/views/entry-client.tsx" path, and that
+        injection runs AFTER Vite's HTML transform — so it can never be
+        rewritten to Vite's base. Rather than fight that, the /vite asset proxy
+        (core/gateway) maps the library's root-absolute asset paths onto the
+        configured base. That keeps the single-prefix whitelist while letting
+        the library emit whatever it likes. -->
+    </body>
+</html>

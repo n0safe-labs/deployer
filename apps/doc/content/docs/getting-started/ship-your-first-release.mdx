@@ -1,0 +1,84 @@
+---
+title: Ship your first release
+description: "Connect a code source, decide what triggers a release, start one, watch it, roll it back and attach a domain."
+order: 3
+---
+
+This page takes the service you added and puts it on the internet. It assumes the service already has a provider, builder and runner chosen.
+
+## Connect where it comes from
+
+A provider is used through a connected account. In Integrations, connect a git host: GitHub through an app or token, or a GitLab account. For an image, add a registry credential in Registries, such as Docker Hub or GHCR.
+
+<DocCallout tone="warning" title="Planned">
+Bitbucket, Gitea or Forgejo, plain git URLs and archives are designed in the product, and registry connections are shown with sample data. Connections to GitHub and GitLab are the ones to start with.
+</DocCallout>
+
+## Set the trigger
+
+The trigger decides what starts a release. Choose one:
+
+| Trigger | A release starts when |
+|---|---|
+| Every push | New commits arrive on the chosen branch. |
+| Every new tag | A tag is created, optionally matching a pattern. |
+| New image | A new image appears on the chosen tag. |
+| Upstream release | The service you depend on releases. |
+| Manual | Only when you start it. |
+
+Use Manual for your first release so nothing starts by surprise.
+
+<DocCallout tone="warning" title="Planned">
+Waiting for your CI checks before deploying is planned. Today a push deploys without waiting.
+</DocCallout>
+
+## Start a release and read the plan
+
+Press the release button on the service. Before anything runs, Deployer shows the release plan: the order in which it will touch the parts of the service. A release of several components is not one deploy.
+
+<Mermaid chart={`flowchart LR
+  A[Jobs before release] --> B[Data stores]
+  B --> C[Tools, workers, scheduled tasks]
+  C --> D[Functions and APIs, then web apps]
+  D --> E[Gateways and proxies]`} />
+
+- A one-off job that runs first, such as one that updates the database structure. If it fails, the release stops and nothing else changes.
+- Data stores, only if their image actually changes. A pinned tag is left alone.
+- Tools, then workers, then scheduled tasks. The schedule and command are updated.
+- Functions and APIs, then web apps and static sites.
+- Gateways and proxies last.
+
+For the shop, the plan is short: the database is left alone because its tag is pinned, then the web app is released.
+
+## Watch it
+
+Stay on the service page. You can follow the containers and their logs on your own servers as each part starts. A release is done when every part in the plan has finished and the health probe of each long-running part passes.
+
+## Roll back
+
+If the release is wrong, roll back. Rollback applies to the whole service, not to one component, so the web app and anything released with it return together. Check the History tab to see which earlier releases are offered.
+
+<DocCallout tone="info" title="State of rollback">
+Rollback of a whole multi-component service is designed in the product. Check the History tab for what is offered today.
+</DocCallout>
+
+## Choose the environment
+
+A release goes to an instance of the service, one per environment it runs in, such as shop@staging. The environments are declared on a group and share a promotion order, usually development, then staging, then production. Release into the first, check it, and promote the same image to the next in that order rather than rebuilding it.
+
+<DocCallout tone="warning" title="Planned">
+Promoting the same image along the promotion order, with an approval in front of production, is planned. Today you start a release on the environment you choose.
+</DocCallout>
+
+## Attach a domain
+
+A domain belongs to the environment it serves. Add it for that environment, point it at the web app and wait for it to verify. A domain that is routed but not yet verified shows a warning on the graph; a domain that points nowhere shows one too.
+
+By default, production gets the service name under the base domain of the nearest group that sets one, such as shop.example.com. Staging gets a staging subdomain and previews get their own. For the full path from the name to the process, see [Domains and certificates](/docs/traffic/domains-and-certificates).
+
+## Next
+
+- [Releases](/docs/operate/releases)
+- [Rollouts and rollback](/docs/operate/rollouts-and-rollback)
+- [Domains and certificates](/docs/traffic/domains-and-certificates)
+- [A company on Deployer](/docs/guides/a-company-on-deployer)

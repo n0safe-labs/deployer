@@ -1,0 +1,30 @@
+import { createModuleContext } from '@deployer/nest-effect'
+
+import { ServiceClientRegistry } from '@/clients/service-registry'
+
+import { ScreenReadService } from '../shared/services/screen-read.service'
+
+import { ReleasesController } from './controllers/releases.controller'
+import { ReleasesClientsPort } from './releases.ports'
+import { ReleaseInsightsService } from './services/release-insights.service'
+import { ReleasePreviewsService } from './services/release-previews.service'
+import { ReleasesService } from './services/releases.service'
+
+/**
+ * Releases — the dashboard's Releases section.
+ *
+ * Declares the readers it consumes, like every module in this tier (visibility follows Nest, so a
+ * sibling's providers are not borrowed). The typed clients come from the `@Global()`
+ * `ServiceClientsModule`; the port names the one registry member the screens call through.
+ * Nothing here touches the platform database: every fact lives in a service.
+ */
+export class ReleasesModule extends createModuleContext({
+    controllers: [ReleasesController],
+    providers: [
+        { provide: ScreenReadService, useClass: ScreenReadService.live },
+        { provide: ReleasesClientsPort, useExisting: ServiceClientRegistry },
+        { provide: ReleasesService, useClass: ReleasesService.live },
+        { provide: ReleasePreviewsService, useClass: ReleasePreviewsService.live },
+        { provide: ReleaseInsightsService, useClass: ReleaseInsightsService.live },
+    ],
+}) {}

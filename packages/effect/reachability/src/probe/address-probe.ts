@@ -1,6 +1,6 @@
 import { Effect } from 'effect'
 
-import { SafeHttp, toOrigin } from '@deployer/effect-infra'
+import { SafeHttp } from '@deployer/effect-infra'
 
 import { AddressProbeResult, ProbeAddressOptions } from './types'
 
@@ -20,9 +20,15 @@ export const probeAddress = (
         const clean = address.trim().replace(/\/+$/, '')
         if (clean === '') return { valid: false, reason: 'Address is empty' }
 
-        const origin = toOrigin(clean)
+        // The address may name a PREFIX (`https://console.example.com/api`), not just an
+        // origin: appending the probe path after it is what keeps the API route on the
+        // public host. Using the URL origin here silently probed `/health` on the console
+        // instead of `/api/health` and reported a healthy access point as unreachable.
+        const base = /^[a-z][a-z0-9+.-]*:\/\//i.test(clean)
+            ? clean
+            : `https://${clean}`
         const candidates = options.paths.flatMap((path) => {
-            const url = `${origin}${path}`
+            const url = `${base}${path}`
             return options.tryBothSchemes
                 ? [url, url.replace(/^https:/, 'http:')]
                 : [url]

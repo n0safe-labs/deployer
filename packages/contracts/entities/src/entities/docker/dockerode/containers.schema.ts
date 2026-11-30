@@ -90,7 +90,12 @@ export const dockerodeContainerListSchema = z.object({
                         GlobalIPv6Address: z.string().optional(),
                         Gateway: z.string().optional(),
                         MacAddress: z.string().optional(),
-                        Aliases: z.array(z.string()).optional(),
+                        // Docker 29 sends NULL for an endpoint with no aliases; a strict array dropped the whole
+    // container (the fleet list was empty with 44 containers on the engine).
+    Aliases: z.preprocess(
+        (value) => (value === null ? undefined : value),
+        z.array(z.string()).optional()
+    ),
                     })
                 )
                 .optional(),
@@ -127,7 +132,12 @@ export const dockerodeNetworkAttachmentSchema = z.object({
     /** MAC address on this network */
     MacAddress: z.string().optional(),
     /** DNS aliases for this endpoint */
-    Aliases: z.array(z.string()).optional(),
+    // Docker 29 sends NULL for an endpoint with no aliases; a strict array dropped the whole
+    // container (the fleet list was empty with 44 containers on the engine).
+    Aliases: z.preprocess(
+        (value) => (value === null ? undefined : value),
+        z.array(z.string()).optional()
+    ),
     /** DNS server IPs */
     DnsNames: z.array(z.string()).optional(),
 })

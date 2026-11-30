@@ -126,9 +126,9 @@ export class PreviewTtlCleanupService extends Context.Service<
 export const PREVIEW_TTL_CLEANUP = Symbol('fleet:preview-ttl-cleanup')
 
 /**
- * The fiber is forked while the module is still being built, when the Effect context is not populated yet:
- * the first run failed with `Cannot destructure property 'db' from null`. Waiting a moment lets the
- * application finish starting.
+ * The fork is requested while the module is still being built; `EffectHost` holds it until Nest
+ * bootstrap, when the app's Effect context has every port. The extra delay merely keeps the first
+ * sweep off the startup path.
  */
 const STARTUP_DELAY_MS = 10_000
 

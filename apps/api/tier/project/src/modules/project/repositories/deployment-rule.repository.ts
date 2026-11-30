@@ -106,7 +106,7 @@ export class DeploymentRuleStoreImpl {
                     ([, value]) => value !== undefined
                 )
             )
-            const row = yield* rules.update(ruleId, updates)
+            const row = yield* rules.update(projectId, ruleId, updates)
             return row ? transformDeploymentRule(row) : null
         })
     }
@@ -118,7 +118,7 @@ export class DeploymentRuleStoreImpl {
             if (existing?.projectId !== projectId) {
                 return false
             }
-            return yield* rules.delete(ruleId)
+            return yield* rules.delete(projectId, ruleId)
         })
     }
 }

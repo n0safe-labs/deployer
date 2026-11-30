@@ -25,6 +25,7 @@ import {
 } from '@project/core/utils/actor.utils'
 
 import { ServiceNetworkService } from '../services/service-network.service'
+import { ServiceSettingsService } from '../services/service-settings.service'
 import { ServiceService } from '../services/service.service'
 
 /**
@@ -497,6 +498,90 @@ export class ServiceController {
                     input.params.id,
                     input.body,
                     actorFromContext(context).userId
+                )
+            })
+    }
+
+    // ========================================
+    // SETTINGS
+    // ========================================
+
+    @Implement(serviceContract.settings.read)
+    settingsRead() {
+        return procedure(serviceContract.settings.read)
+            .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    Service.can('read').on(input.params.serviceId)
+                )
+            )
+            .effect(function* ({ input }) {
+                const settings = yield* ServiceSettingsService
+                return yield* settings.read(input.params.serviceId, {
+                    environmentKind: input.query?.environmentKind ?? null,
+                })
+            })
+    }
+
+    @Implement(serviceContract.settings.patch)
+    settingsPatch() {
+        return procedure(serviceContract.settings.patch)
+            .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    Service.can('update').on(input.params.serviceId)
+                )
+            )
+            .effect(function* ({ input }) {
+                const settings = yield* ServiceSettingsService
+                return yield* settings.patch(input.params.serviceId, {
+                    set: input.body.set,
+                    unset: input.body.unset,
+                    environmentKind: input.body.environmentKind ?? null,
+                    ...(input.body.expectedEtag === undefined
+                        ? {}
+                        : { expectedEtag: input.body.expectedEtag }),
+                })
+            })
+    }
+
+    @Implement(serviceContract.settings.impact)
+    settingsImpact() {
+        return procedure(serviceContract.settings.impact)
+            .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    Service.can('read').on(input.params.id)
+                )
+            )
+            .effect(function* ({ input }) {
+                const settings = yield* ServiceSettingsService
+                return yield* settings.preview(input.params.id, {
+                    set: input.body.set,
+                    unset: input.body.unset,
+                    environmentKind: input.body.environmentKind ?? null,
+                })
+            })
+    }
+
+    @Implement(serviceContract.settings.explain)
+    settingsExplain() {
+        return procedure(serviceContract.settings.explain)
+            .use(requireAuth())
+            .use(
+                accessRequired(({ input }) =>
+                    Service.can('read').on(input.params.serviceId)
+                )
+            )
+            .effect(function* ({ input }) {
+                const settings = yield* ServiceSettingsService
+                return yield* settings.explain(
+                    input.params.serviceId,
+                    input.query.key,
+                    {
+                        environmentKind:
+                            input.query?.environmentKind ?? null,
+                    }
                 )
             })
     }

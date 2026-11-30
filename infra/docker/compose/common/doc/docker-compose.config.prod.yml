@@ -14,8 +14,18 @@ services:
       args:
         - NODE_ENV=production
         - BUILDKIT_INLINE_CACHE=1
-    ports:
-      - "127.0.0.1:${NEXT_PUBLIC_DOC_PORT:-3020}:3020"
+    # NO `ports:` HERE, deliberately.
+    #
+    # The only consumer of this file is `doc-prod`, the PRODUCER that builds the
+    # image and exits (`command: echo`). A `ports:` list is a SEQUENCE, so
+    # `extends` would have appended it back into that producer — and a builder
+    # that binds 3020 makes the whole prod stack fail with
+    # `Bind for 127.0.0.1:3020 failed: port is already allocated` whenever
+    # anything else on the host (a dev stack, a local docs server) holds it.
+    # Measured: that is exactly how the first prod `up` died.
+    #
+    # In production the docs are a swarm service the orchestrator schedules and
+    # the ingress routes, so the published host port was never used anyway.
     environment:
       NODE_ENV: production
       NEXT_PUBLIC_DOC_URL: ${NEXT_PUBLIC_DOC_URL:-http://localhost:${NEXT_PUBLIC_DOC_PORT:-3020}}

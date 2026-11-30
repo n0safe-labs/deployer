@@ -16,6 +16,7 @@ import type { RequirementsOf } from '@n0safe-labs/effect-core'
 
 import { RuntimeInvalid } from '../../../core/runtime.errors'
 import { resolveContainerImage } from '../base/container-image.guard'
+import { assertSingleContainerRunnerSupportsPod } from '../base/pod-guard'
 import {
     healthCheckPathOf,
     resolveWorkloadHealthcheck,
@@ -330,6 +331,11 @@ export class DockerRuntimeRunner extends Context.Service<
             return Effect.gen({ self: this }, function* () {
                 const docker = yield* DockerEngine
                 const env = yield* RunnerEnvPort
+                yield* Effect.try({
+                    try: () =>
+                        assertSingleContainerRunnerSupportsPod(input, RUNNER_TYPE),
+                    catch: (cause) => cause,
+                })
                 const {
                     deployment,
                     artifact,
@@ -382,14 +388,30 @@ export class DockerRuntimeRunner extends Context.Service<
                 const resolvedConvergenceConfig =
                     resolveRuntimeConvergenceConfig(convergenceConfig)
                 // DEPLOY-056: Traefik reaches a container by NAME, and a name only resolves on a
-                // network the ingress also joined. An unset network therefore defaults to the
-                // platform overlay instead of Docker's node-local bridge (the 502 default).
+                // network the ingress also joined. `bridge` is Docker's node-local bridge, which the
+                // ingress never joins — and it is every service's stored default — so a container
+                // asking for it would be published as a route that can only answer 502. Both `bridge`
+                // and "no choice" therefore mean the platform network; `host` and an explicit overlay
+                // stay as they were asked for.
                 // ponytail: attach only, do not create the overlay here (a plain-docker host has
                 // no swarm manager); it is bootstrapped with the platform. Add an ensure when the
                 // standalone runner must work on a bare engine (DEPLOY-058).
+                // A compose stack names the network its ingress joins
+                // (`DEPLOYER_RUNTIME_NETWORK`); a swarm stack leaves it unset and the
+                // platform overlay is the ingress network.
+                const configuredNetwork = (
+                    env.get('DEPLOYER_RUNTIME_NETWORK') ?? ''
+                ).trim()
+                const platformNetwork =
+                    configuredNetwork !== ''
+                        ? configuredNetwork
+                        : platformOverlayForPrefix(env.get('DEPLOYER_PREFIX'))
+                const requestedNetwork = deployment.networkMode
                 const networkMode =
-                    deployment.networkMode ??
-                    platformOverlayForPrefix(env.get('DEPLOYER_PREFIX'))
+                    requestedNetwork === undefined ||
+                    requestedNetwork === 'bridge'
+                        ? platformNetwork
+                        : requestedNetwork
                 const fallbackName = `deployer-${deployment.serviceId.slice(0, 12)}-${deployment.deploymentId.slice(0, 8)}`
                 const containerName =
                     artifact.containerName ??
@@ -421,9 +443,7 @@ export class DockerRuntimeRunner extends Context.Service<
                     ...(deployment.environment
                         ? { 'deployer.environment': deployment.environment }
                         : {}),
-                    ...(deployment.networkMode
-                        ? { 'deployer.network_mode': deployment.networkMode }
-                        : {}),
+                    'deployer.network_mode': networkMode,
                     'deployer.runtime_runner': RUNNER_TYPE,
                     'deployer.image_ref': containerImage,
                 }
@@ -462,11 +482,48 @@ export class DockerRuntimeRunner extends Context.Service<
                     deployment.memoryLimitBytes > 0
                         ? { Memory: Math.trunc(deployment.memoryLimitBytes) }
                         : {}),
+                    ...((deployment.portMappings ?? []).filter(
+                        (mapping) => mapping.hostPort !== undefined
+                    ).length > 0
+                        ? {
+                              PortBindings: Object.fromEntries(
+                                  (deployment.portMappings ?? [])
+                                      .filter(
+                                          (mapping) =>
+                                              mapping.hostPort !== undefined
+                                      )
+                                      .map((mapping) => [
+                                          `${String(mapping.containerPort)}/${mapping.protocol}`,
+                                          [
+                                              {
+                                                  HostPort: String(
+                                                      mapping.hostPort
+                                                  ),
+                                              },
+                                          ],
+                                      ])
+                              ),
+                          }
+                        : {}),
                     ...(storageMaterialization.binds.length > 0
                         ? { Binds: storageMaterialization.binds }
                         : {}),
-                    ...(storageMaterialization.mounts.length > 0
-                        ? { Mounts: storageMaterialization.mounts }
+                    ...(storageMaterialization.mounts.length > 0 ||
+                    (deployment.mounts?.length ?? 0) > 0
+                        ? {
+                              Mounts: [
+                                  ...storageMaterialization.mounts,
+                                  ...(deployment.mounts ?? []).map(
+                                      (mount) => ({
+                                          Type: mount.type,
+                                          Source: mount.source,
+                                          Target: mount.target,
+                                          ReadOnly:
+                                              mount.readOnly === true,
+                                      })
+                                  ),
+                              ],
+                          }
                         : {}),
                 }
 
@@ -488,6 +545,23 @@ export class DockerRuntimeRunner extends Context.Service<
                         containerImage
                     )
                     if (containerId === null) {
+                        // The container name is one per service (`<service>-<runner>`), so the
+                        // PREVIOUS successful deployment still owns it. Docker refuses to create a
+                        // second container under a name in use, and that container is ours
+                        // (`deployer.managed`): replacing it is what a redeploy means. Only the
+                        // same deployment's leftovers were cleared before, so a service's second
+                        // deploy always failed with a 409 name conflict.
+                        const occupied = yield* docker.containers.list({
+                            filters: { name: [containerName] },
+                        })
+                        for (const previous of occupied) {
+                            if (
+                                previous.Labels?.['deployer.managed'] !== 'true'
+                            ) {
+                                continue
+                            }
+                            yield* docker.containers.remove(previous.Id)
+                        }
                         yield* docker.containers.stopByDeployment(
                             deployment.deploymentId
                         )
@@ -519,6 +593,18 @@ export class DockerRuntimeRunner extends Context.Service<
                                 : {}),
                             ...(sanitizedEnvironmentVariables.length > 0
                                 ? { Env: sanitizedEnvironmentVariables }
+                                : {}),
+                            ...((deployment.portMappings ?? []).length > 0
+                                ? {
+                                      ExposedPorts: Object.fromEntries(
+                                          (deployment.portMappings ?? []).map(
+                                              (mapping) => [
+                                                  `${String(mapping.containerPort)}/${mapping.protocol}`,
+                                                  {},
+                                              ]
+                                          )
+                                      ),
+                                  }
                                 : {}),
                             ...(containerHealthcheck
                                 ? { Healthcheck: containerHealthcheck }

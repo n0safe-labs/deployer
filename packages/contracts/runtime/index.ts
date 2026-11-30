@@ -7,11 +7,18 @@
 export * from './modules/deployment'
 export * from './modules/docker'
 export * from './modules/database'
+export * from './modules/observability'
+export * from './modules/schedule'
 
 import { oc } from '@orpc/contract'
 
-import { deploymentContract } from './modules/deployment'
+import {
+    deploymentContract,
+    deploymentSettingsImpactContract,
+} from './modules/deployment'
 import { dockerContract } from './modules/docker'
+import { observabilityContract } from './modules/observability'
+import { scheduleContract } from './modules/schedule'
 
 /**
  * The WHOLE runtime service, as one contract.
@@ -25,9 +32,24 @@ import { dockerContract } from './modules/docker'
  * The keys are the namespaces the platform already uses, so a nested path
  * (`runtime.user.findById`) stays valid and matches the HTTP route.
  */
-export const runtimeContract = oc.router({
+// An explicit annotation: the inferred router type crossed TS7056 once the deployment
+// contract grew. The annotation keeps both namespaces typed without serialising the whole
+// inference.
+export const runtimeContract: {
+    deployment: typeof deploymentContract
+    docker: typeof dockerContract
+    observability: typeof observabilityContract
+    schedules: typeof scheduleContract
+} = oc.router({
     deployment: deploymentContract,
     docker: dockerContract,
+    observability: observabilityContract,
+    schedules: scheduleContract,
+})
+
+/** A tiny router for clients that bind one procedure (the full router hits TS7056). */
+export const runtimeImpactContract = oc.router({
+    settingsImpact: deploymentSettingsImpactContract,
 })
 
 export type RuntimeContract = typeof runtimeContract

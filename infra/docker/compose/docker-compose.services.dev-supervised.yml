@@ -100,7 +100,7 @@ services:
       service: setup
     container_name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-setup-dev
     # The entry point, so every profile selects it.
-    profiles: ["all", "services", "web"]
+    profiles: ["all", "services"]
     # ── NO dep-output MOUNT, AND THE PACKAGES ARE BAKED ────────────────────
     # This profile is swarm-managed: there is no `dependency-builder` service to
     # produce the shared volume, and the apps are SCHEDULED — a scheduled task
@@ -177,7 +177,7 @@ services:
     <<: *no-pull
     image: ${DEPLOYER_SVC_ORCHESTRATOR_IMAGE:-deployer-svc-orchestrator:dev}
     container_name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-svc-orchestrator
-    profiles: ["all", "services", "web"]
+    profiles: ["all", "services"]
     depends_on:
       # ITS OWN IMAGE, then every image IT schedules. Setup used to gate on these
       # because setup did the scheduling; that moved here, so the waits moved too.
@@ -223,6 +223,8 @@ services:
       DEPLOYER_SVC_RUNTIME_IMAGE: ${DEPLOYER_SVC_RUNTIME_IMAGE:-deployer-svc-runtime:dev}
       DEPLOYER_SVC_REPLICAS: ${DEPLOYER_SVC_REPLICAS:-1}
       NODE_AGENT_IMAGE: ${NODE_AGENT_IMAGE:-deployer-svc-node-agent:dev}
+      # MANAGED mode: compose owns the agent here (swarm is the default everywhere else).
+      NODE_AGENT_SWARM_MODE: ${NODE_AGENT_SWARM_MODE:-false}
       DEFAULT_ADMIN_EMAIL: ${DEFAULT_ADMIN_EMAIL:-}
       DEFAULT_ADMIN_PASSWORD: ${DEFAULT_ADMIN_PASSWORD:-}
       ADMIN_BOOTSTRAP: ${ADMIN_BOOTSTRAP:-auto}
@@ -312,7 +314,7 @@ services:
   # `/app/apps/@deployer/svc-health`, a directory that never exists.
 
   build-svc-bff:
-    profiles: ["all", "services", "web"]
+    profiles: ["all", "services"]
     build:
       context: ../../..
       dockerfile: ./infra/docker/builder/app/Dockerfile.app.dev
@@ -332,7 +334,7 @@ services:
     restart: "no"
 
   build-svc-health:
-    profiles: ["all", "services", "web"]
+    profiles: ["all", "services"]
     build:
       context: ../../..
       dockerfile: ./infra/docker/builder/app/Dockerfile.app.dev
@@ -352,7 +354,7 @@ services:
     restart: "no"
 
   build-svc-orchestrator:
-    profiles: ["all", "services", "web"]
+    profiles: ["all", "services"]
     build:
       context: ../../..
       dockerfile: ./infra/docker/builder/app/Dockerfile.app.dev
@@ -371,7 +373,7 @@ services:
     restart: "no"
 
   build-svc-identity:
-    profiles: ["all", "services", "web"]
+    profiles: ["all", "services"]
     build:
       context: ../../..
       dockerfile: ./infra/docker/builder/app/Dockerfile.app.dev
@@ -391,7 +393,7 @@ services:
     restart: "no"
 
   build-svc-project:
-    profiles: ["all", "services", "web"]
+    profiles: ["all", "services"]
     build:
       context: ../../..
       dockerfile: ./infra/docker/builder/app/Dockerfile.app.dev
@@ -411,7 +413,7 @@ services:
     restart: "no"
 
   build-svc-fleet:
-    profiles: ["all", "services", "web"]
+    profiles: ["all", "services"]
     build:
       context: ../../..
       dockerfile: ./infra/docker/builder/app/Dockerfile.app.dev
@@ -431,7 +433,7 @@ services:
     restart: "no"
 
   build-svc-runtime:
-    profiles: ["all", "services", "web"]
+    profiles: ["all", "services"]
     build:
       context: ../../..
       dockerfile: ./infra/docker/builder/app/Dockerfile.app.dev
@@ -458,7 +460,7 @@ services:
   # than a compiled binary, and needs `wireguard-tools`/`iproute2` for the
   # dataplane.
   build-svc-node-agent:
-    profiles: ["all", "services", "web"]
+    profiles: ["all", "services"]
     build:
       context: ../../..
       dockerfile: ./infra/docker/builder/node-agent/Dockerfile.svc-node-agent
@@ -471,47 +473,6 @@ services:
     image: ${NODE_AGENT_IMAGE:-deployer-svc-node-agent:dev}
     <<: *no-pull
     entrypoint: ["echo", "mesh agent v2 image built: ${NODE_AGENT_IMAGE:-deployer-svc-node-agent:dev}"]
-    restart: "no"
-
-  # The web app's IMAGE. Compose also RUNS it here (unlike the API tier), because
-  # the dashboard is a front-end rather than cluster infrastructure — see
-  # `MANAGED_WEB_APP_EXTERNAL: "true"` above. `--profile web` selects it.
-  build-web:
-    profiles: ["all", "web"]
-    build:
-      context: ../../..
-      dockerfile: ./infra/docker/builder/app/Dockerfile.app.dev
-      args:
-        - APP=@deployer/web
-        # ── `APP_SRC_DIR` IS NOT OPTIONAL, EVEN WHEN IT LOOKS DERIVABLE ─────
-        # The Dockerfile WORKDIRs into `/app/apps/${APP_SRC_DIR}`. Omit it and
-        # the WORKDIR becomes `/app/apps` — a directory that exists, so nothing
-        # fails at build time. The damage only shows at RUNTIME: `bun run dev`
-        # then walks UP to the monorepo ROOT package.json and runs
-        #
-        #   $ dotenv -e .env -e .env.local -- bun scripts/compose.ts --file docker-compose.services.dev.yml
-        #   error: Module not found "scripts/compose.ts"
-        #   error: script "dev" exited with code 1   (deployer-managed-web 0/1, forever)
-        #
-        # `scripts/compose.ts` is not in a pruned image, and the exit code named a
-        # missing MODULE rather than a missing WORKDIR — so the crash read as a
-        # broken script instead of a one-argument omission.
-        - APP_SRC_DIR=web
-        - APP_DEPS_MODE=baked
-        # ── THE WEB APP CANNOT DROP ITS devDependencies EITHER ─────────────
-        # Same reason as setup: this image's CMD is `bun run dev`, which runs
-        # `scripts/entrypoint.dev.ts` and starts the Next.js SERVER plus its
-        # compiler. `next` and the toolchain are RUNTIME dependencies here, not
-        # build-time ones — unlike the six `svc-*` images, which start with
-        # `bun --bun src/main.ts` and need nothing else.
-        #
-        # The measured 1082 MB -> 507 MB saving belongs to those services. Applying
-        # it here deleted `next`, and the container could not boot.
-        - APP_INSTALL_PRODUCTION=0
-        - BUILDKIT_INLINE_CACHE=1
-    image: ${MANAGED_WEB_APP_IMAGE:-deployer-web:dev}
-    <<: *no-pull
-    command: ["echo", "web image built: ${MANAGED_WEB_APP_IMAGE:-deployer-web:dev}"]
     restart: "no"
 
 networks:

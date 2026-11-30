@@ -18,11 +18,7 @@ import type {
 } from '@deployer/contracts-entities'
 import { setupQueryClient } from '@deployer/ui/components/setup/query-client'
 import { markSetupComplete } from '@deployer/ui/components/setup/setup-storage'
-import {
-    type SetupSummaryRow,
-    SetupSummary,
-    StepIndicator,
-} from '@deployer/ui/components/setup/step-indicator'
+import { StepIndicator } from '@deployer/ui/components/setup/step-indicator'
 import { ClusterStep } from '@deployer/ui/components/setup/steps/cluster-step'
 import { JoinClusterStep } from '@deployer/ui/components/setup/steps/join-cluster-step'
 import { LocalAccountStep } from '@deployer/ui/components/setup/steps/local-account-step'
@@ -35,20 +31,34 @@ import {
 } from '@deployer/ui/components/setup/steps/progress-step'
 import { RemoteTokenStep } from '@deployer/ui/components/setup/steps/remote-token-step'
 import {
+    ReviewStep,
+    type ReviewRow,
+} from '@deployer/ui/components/setup/steps/review-step'
+import {
     foundingDraftToSelection,
     joinDraftToSelection,
     type SwarmParticipationDraft,
 } from '@deployer/ui/components/setup/swarm-participation-form'
 import type { SetupWizardApi } from '@deployer/ui/components/setup/types'
+import { InfoTip } from '@deployer/ui/components/setup/info-tip'
+import { startBlockers } from '@deployer/ui/components/setup/wizard-validation'
+import {
+    ActionBar,
+    EmptyActionBar,
+    useWizardFooter,
+    WizardFooterProvider,
+} from '@deployer/ui/components/setup/wizard-footer'
 
 type WizardStep =
     | 'mode'
     | 'remote-token'
     | 'join-cluster'
+    | 'remote-review'
     | 'remote-progress'
     | 'cluster'
     | 'local-account'
     | 'local-database'
+    | 'local-review'
     | 'local-progress'
     | 'complete'
 
@@ -103,9 +113,19 @@ const initialState: WizardState = {
     recovery: false,
 }
 
-const remoteLabels = ['Mode', 'Join token', 'Cluster', 'Setup', 'Done']
-const localLabels = ['Mode', 'Cluster', 'Database', 'Account', 'Setup', 'Done']
-const defaultLabels = ['Mode', 'Configure', 'Verify', 'Setup', 'Done']
+const remoteLabels = ['Mode', 'Join token', 'Role', 'Review', 'Setup', 'Done']
+const localLabels = [
+    'Mode',
+    'Cluster',
+    'Database',
+    'Account',
+    'Review',
+    'Setup',
+    'Done',
+]
+// Before the operator picks a path the real steps are unknown: show the shape
+// of the journey, without a total.
+const defaultLabels = ['Mode', 'Configure', 'Review', 'Install', 'Done']
 
 function managedWebLabel(value: 'managed' | 'api-only' | null): string | null {
     if (value === null) return null
@@ -119,6 +139,7 @@ function stepOrder(state: Pick<WizardState, 'mode'>): WizardStep[] {
             'mode',
             'remote-token',
             'join-cluster',
+            'remote-review',
             'remote-progress',
             'complete',
         ]
@@ -129,6 +150,7 @@ function stepOrder(state: Pick<WizardState, 'mode'>): WizardStep[] {
             'cluster',
             'local-database',
             'local-account',
+            'local-review',
             'local-progress',
             'complete',
         ]
@@ -144,9 +166,14 @@ export interface SetupWizardProps {
      * serve both apps.
      */
     api: SetupWizardApi
+    /**
+     * Show the wizard's own title bar. A host that already frames the page with
+     * a brand bar (the setup app) turns it off so the title is not repeated.
+     */
+    showHeader?: boolean
 }
 
-export function SetupWizard({ api }: SetupWizardProps) {
+export function SetupWizard({ api, showHeader = true }: SetupWizardProps) {
     // Own the React Query context HERE rather than relying on an ancestor: the
     // wizard is mounted from several SSR entry paths, and a missing (or
     // duplicated) provider is fatal at render time — "No QueryClient set, use
@@ -154,12 +181,12 @@ export function SetupWizard({ api }: SetupWizardProps) {
     // wizard self-contained regardless of how the host composes providers.
     return (
         <QueryClientProvider client={setupQueryClient}>
-            <SetupWizardContent api={api} />
+            <SetupWizardContent api={api} showHeader={showHeader} />
         </QueryClientProvider>
     )
 }
 
-function SetupWizardContent({ api }: SetupWizardProps) {
+function SetupWizardContent({ api, showHeader = true }: SetupWizardProps) {
     const {
         useSetupState,
         useTriggerInitialize,
@@ -217,7 +244,8 @@ function SetupWizardContent({ api }: SetupWizardProps) {
             setupState.bootstrapStrategy === 'remote' ? 'remote' : 'local'
         setState((prev) => ({
             ...prev,
-            step: 'local-progress',
+            // A remote run must land on the remote progress view, not the local one.
+            step: strategy === 'remote' ? 'remote-progress' : 'local-progress',
             mode: strategy,
             recovery: true,
         }))
@@ -285,59 +313,90 @@ function SetupWizardContent({ api }: SetupWizardProps) {
         }))
     }, [])
 
+    // Collecting the role only moves on to the review: nothing starts until the
+    // operator confirms there.
     const handleJoinClusterContinue = useCallback(
         (draft: SwarmParticipationDraft) => {
-            setState((s) => ({
-                ...s,
-                step: 'remote-progress',
-                swarm: draft,
-            }))
-            setStreamRequested(true)
-            const { token } = state.remote
-            if (token) {
-                runTrigger({
-                    strategy: 'remote',
-                    token,
-                    serverUrl: apiBaseUrl(),
-                    swarm: joinDraftToSelection(draft),
-                    ...(state.managedWeb === null
-                        ? {}
-                        : { managedWeb: state.managedWeb }),
-                })
-            }
+            setState((s) => ({ ...s, step: 'remote-review', swarm: draft }))
         },
-        [state.remote, state.managedWeb, runTrigger, apiBaseUrl]
+        []
     )
 
-    const handleLocalAccountContinue = useCallback(
-        (data: { username: string; email: string; password: string }) => {
-            const merged = { ...state.local, ...data }
-            setState((s) => ({
-                ...s,
-                step: 'local-progress',
-                local: merged,
-            }))
-            setStreamRequested(true)
+    // What still blocks an install, from the ONE definition the step buttons and
+    // the review screen also use. Checked again right before anything starts, so
+    // no combination of clicks can run an install with a required value missing.
+    const blockers = startBlockers({
+        mode: state.mode,
+        remoteToken: state.remote.token,
+        local: state.local,
+    })
+
+    const startRemote = useCallback(() => {
+        if (blockers.length > 0) return
+        setState((s) => ({ ...s, step: 'remote-progress' }))
+        setStreamRequested(true)
+        const { token } = state.remote
+        if (token) {
             runTrigger({
-                strategy: 'local',
-                name: merged.username,
-                email: merged.email,
-                password: merged.password,
+                strategy: 'remote',
+                token,
                 serverUrl: apiBaseUrl(),
-                existingDatabaseUrl:
-                    merged.dbMode === 'existing' ? merged.dbUrl : undefined,
-                // This branch FOUNDS the cluster, so the swarm selection is a
-                // founding one (mode is implied: this node starts the swarm).
-                swarm: foundingDraftToSelection(state.swarm),
-                // The dashboard decision, forwarded to the API as its
-                // `MANAGED_WEB_APP_ENABLED` seed so it applies to THIS fresh instance.
+                swarm: joinDraftToSelection(state.swarm),
                 ...(state.managedWeb === null
                     ? {}
                     : { managedWeb: state.managedWeb }),
             })
+        }
+    }, [
+        blockers,
+        state.remote,
+        state.swarm,
+        state.managedWeb,
+        runTrigger,
+        apiBaseUrl,
+    ])
+
+    const handleLocalAccountContinue = useCallback(
+        (data: { username: string; email: string; password: string }) => {
+            setState((s) => ({
+                ...s,
+                step: 'local-review',
+                local: { ...s.local, ...data },
+            }))
         },
-        [state.local, state.swarm, state.managedWeb, runTrigger, apiBaseUrl]
+        []
     )
+
+    const startLocal = useCallback(() => {
+        if (blockers.length > 0) return
+        const local = state.local
+        setState((s) => ({ ...s, step: 'local-progress' }))
+        setStreamRequested(true)
+        runTrigger({
+            strategy: 'local',
+            name: local.username,
+            email: local.email,
+            password: local.password,
+            serverUrl: apiBaseUrl(),
+            existingDatabaseUrl:
+                local.dbMode === 'existing' ? local.dbUrl : undefined,
+            // This branch FOUNDS the cluster, so the swarm selection is a
+            // founding one (mode is implied: this node starts the swarm).
+            swarm: foundingDraftToSelection(state.swarm),
+            // The dashboard decision, forwarded to the API as its
+            // `MANAGED_WEB_APP_ENABLED` seed so it applies to THIS fresh instance.
+            ...(state.managedWeb === null
+                ? {}
+                : { managedWeb: state.managedWeb }),
+        })
+    }, [
+        blockers,
+        state.local,
+        state.swarm,
+        state.managedWeb,
+        runTrigger,
+        apiBaseUrl,
+    ])
 
     const handleLocalDatabaseContinue = useCallback(
         (data: {
@@ -363,6 +422,15 @@ function SetupWizardContent({ api }: SetupWizardProps) {
     }, [retainedTrigger, triggerInit])
 
     const handleStartOver = useCallback(() => {
+        // Starting over drops every field. Ask first, but only when there is
+        // something to lose (past the first screen).
+        if (
+            state.step !== 'mode' &&
+            typeof window !== 'undefined' &&
+            !window.confirm('Start over? Everything you entered will be cleared.')
+        ) {
+            return
+        }
         setState({ ...initialState })
         setStreamRequested(false)
         setRetainedTrigger(null)
@@ -370,7 +438,7 @@ function SetupWizardContent({ api }: SetupWizardProps) {
         // start over, so an in-flight server init should be re-adopted.
         setRecoveryAdopted(false)
         triggerInit.reset()
-    }, [triggerInit])
+    }, [triggerInit, state.step])
 
     const error = triggerInit.error ?? initializeStream.error
     // "Start over" is disabled while the SERVER owns the run: resetting the client
@@ -398,6 +466,9 @@ function SetupWizardContent({ api }: SetupWizardProps) {
 
     // One focus move per step: the card is remounted by `key`, so its heading is
     // the first thing a keyboard or screen-reader user lands on.
+    // The pinned action bar: steps declare what it shows (`StepFooter`), this
+    // component draws it once, below the scrolling body of the card.
+    const footer = useWizardFooter()
     const cardRef = useRef<HTMLDivElement | null>(null)
     useEffect(() => {
         const heading = cardRef.current?.querySelector('h2')
@@ -406,72 +477,90 @@ function SetupWizardContent({ api }: SetupWizardProps) {
         heading.focus({ preventScroll: true })
     }, [state.step])
 
-    const summary: readonly SetupSummaryRow[] = useMemo(() => {
-        if (state.mode === 'remote') {
-            return [
-                { label: 'Mode', value: 'Join an existing cluster' },
-                {
-                    label: 'Role',
-                    value:
-                        state.swarm.policy === 'worker'
-                            ? 'Worker'
-                            : state.swarm.policy === 'manager'
-                              ? 'Manager'
-                              : 'Mixed',
-                },
-                {
-                    label: 'Join token',
-                    value: state.remote.token ? 'received' : null,
-                },
-                { label: 'Dashboard', value: managedWebLabel(state.managedWeb) },
-            ]
-        }
-        return [
-            {
-                label: 'Mode',
-                value: state.mode === 'local' ? 'New instance' : null,
-            },
-            {
-                label: 'Cluster',
-                value:
-                    state.mode === 'local'
-                        ? state.swarm.policy === 'manager'
-                            ? 'Swarm · dedicated master'
-                            : 'Swarm · mixed'
-                        : null,
-            },
-            {
-                label: 'Database',
-                value:
-                    state.mode === 'local'
-                        ? state.local.dbMode === 'managed'
-                            ? 'Managed PostgreSQL'
-                            : state.local.dbUrl
-                              ? 'Existing PostgreSQL'
-                              : null
-                        : null,
-            },
-            {
-                label: 'Admin',
-                value:
-                    state.local.username || state.local.email
-                        ? (state.local.email || state.local.username)
-                        : null,
-            },
-            {
-                label: 'Dashboard',
-                value: managedWebLabel(state.managedWeb),
-            },
-        ]
-    }, [state])
+    // One error surface for both progress views: the same failure reads the
+    // same way whichever branch the operator is on.
+    const errorAlert = error ? (
+        <Alert variant="destructive" className="mt-4" role="alert">
+            <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
+                <span>{getErrorMessage(error)}</span>
+                <span className="flex items-center gap-2">
+                    <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={retryStep}
+                        disabled={!retainedTrigger}
+                    >
+                        Retry
+                    </Button>
+                    <Button variant="ghost" size="sm" onClick={handleStartOver}>
+                        Start over
+                    </Button>
+                </span>
+            </AlertDescription>
+        </Alert>
+    ) : null
+
+    // What the review step reads back. The password is never shown.
+    const reviewRows: readonly ReviewRow[] =
+        state.mode === 'remote'
+            ? [
+                  { label: 'Mode', value: 'Join an existing cluster' },
+                  {
+                      label: 'Role',
+                      value:
+                          state.swarm.policy === 'worker'
+                              ? 'Worker'
+                              : state.swarm.policy === 'manager'
+                                ? 'Manager'
+                                : 'Mixed',
+                  },
+                  { label: 'Join token', value: 'received' },
+                  {
+                      label: 'Dashboard',
+                      value: managedWebLabel(state.managedWeb) ?? 'default',
+                  },
+              ]
+            : [
+                  { label: 'Mode', value: 'New instance' },
+                  {
+                      label: 'Cluster',
+                      value:
+                          state.swarm.policy === 'manager'
+                              ? 'Swarm · dedicated master'
+                              : 'Swarm · mixed',
+                  },
+                  {
+                      label: 'Database',
+                      value:
+                          state.local.dbMode === 'managed'
+                              ? 'Managed PostgreSQL'
+                              : 'Existing PostgreSQL',
+                  },
+                  { label: 'Admin username', value: state.local.username },
+                  { label: 'Admin email', value: state.local.email },
+                  { label: 'Admin password', value: '••••••••' },
+                  {
+                      label: 'Dashboard',
+                      value: managedWebLabel(state.managedWeb) ?? 'default',
+                  },
+              ]
 
     return (
         <div
             className={cn(
-                'flex min-h-0 flex-1 flex-col gap-6',
-                inProgress && 'h-full'
+                // One centred column at a readable width: an installer is a
+                // sequence of single decisions, not a dashboard.
+                'mx-auto flex w-full max-w-2xl flex-col gap-6',
+                'relative isolate'
             )}
         >
+            {/* Ambient accent: one soft glow behind the header gives the page a
+          focal point without adding a decorative image to load. */}
+            <div
+                aria-hidden
+                className="pointer-events-none absolute inset-x-0 -top-10 -z-10 h-72 bg-[radial-gradient(60%_100%_at_50%_0%,color-mix(in_oklab,var(--primary)_16%,transparent),transparent)]"
+            />
+            {showHeader ? (
             <header className="flex shrink-0 items-center justify-between gap-4">
                 <div className="flex items-center gap-3">
                     <div className="bg-foreground text-background relative flex size-9 items-center justify-center rounded-lg">
@@ -493,37 +582,34 @@ function SetupWizardContent({ api }: SetupWizardProps) {
                     <ModeToggle />
                 </div>
             </header>
+            ) : null}
 
-            <div className="grid min-h-0 flex-1 gap-6 lg:grid-cols-[minmax(0,236px)_minmax(0,1fr)]">
-                <div className="hidden min-h-0 flex-col justify-between gap-5 lg:flex">
-                    <StepIndicator
-                        current={current}
-                        total={total}
-                        labels={labels}
-                        onSelect={goToStep}
-                    />
-                    <SetupSummary rows={summary} />
-                </div>
+            <StepIndicator
+                current={current}
+                total={total}
+                labels={labels}
+                onSelect={goToStep}
+                showTotal={state.mode !== null}
+            />
 
-                <div className="flex min-h-0 flex-col gap-3">
-                    <div className="lg:hidden">
-                        <StepIndicator
-                            current={current}
-                            total={total}
-                            labels={labels}
-                            onSelect={goToStep}
-                        />
-                    </div>
-
+            <div className="flex min-h-0 flex-col">
+                    <WizardFooterProvider value={footer.context}>
+                    <div
+                        // ONE height for every step: from the viewport (dvh follows the
+                        // mobile browser bar), with a floor so it never collapses and a cap
+                        // so it does not stretch on a large monitor. A longer step scrolls
+                        // INSIDE the card; a shorter one leaves space; the pinned bar below
+                        // never moves. The rem term is the page chrome around the card:
+                        // brand bar, padding, step bar, the line under the card.
+                        className="border-border bg-card relative flex h-[clamp(26rem,calc(100dvh_-_16rem),42rem)] flex-col overflow-hidden rounded-2xl border shadow-[0_1px_2px_rgba(0,0,0,0.12),0_16px_40px_-20px_rgba(0,0,0,0.4)]"
+                    >
                     <div
                         ref={cardRef}
                         key={state.step}
                         className={cn(
-                            'border-border/80 bg-card/90 relative flex min-h-0 flex-col rounded-2xl border p-6 shadow-[0_18px_50px_-30px_rgba(0,0,0,0.55)] backdrop-blur-sm md:p-8',
+                            'flex min-h-0 flex-1 flex-col p-5 sm:p-7 md:p-9',
                             'motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-1 motion-safe:duration-300',
-                            inProgress
-                                ? 'flex-1 overflow-hidden'
-                                : 'overflow-y-auto'
+                            inProgress ? 'overflow-hidden' : 'overflow-y-auto'
                         )}
                     >
                 {state.step === 'mode' ? (
@@ -570,6 +656,42 @@ function SetupWizardContent({ api }: SetupWizardProps) {
                     />
                 ) : null}
 
+                {state.step === 'remote-review' ? (
+                    <ReviewStep
+                        rows={reviewRows}
+                        blockers={blockers}
+                        willDo={[
+                            'This node authenticates with the join token and enters the cluster.',
+                            'It takes the role you chose and syncs the shared identity.',
+                            'Progress is shown live; you can safely reload the page.',
+                        ]}
+                        startLabel="Join the cluster"
+                        onBack={() => {
+                            setState((s) => ({ ...s, step: 'join-cluster' }))
+                        }}
+                        onStart={startRemote}
+                    />
+                ) : null}
+
+                {state.step === 'local-review' ? (
+                    <ReviewStep
+                        rows={reviewRows}
+                        blockers={blockers}
+                        willDo={[
+                            state.local.dbMode === 'managed'
+                                ? 'A managed PostgreSQL database is provisioned on this machine.'
+                                : 'The existing PostgreSQL database is checked and initialised.',
+                            'The admin account is created and this node founds the cluster.',
+                            'Progress is shown live; you can safely reload the page.',
+                        ]}
+                        startLabel="Start installation"
+                        onBack={() => {
+                            setState((s) => ({ ...s, step: 'local-account' }))
+                        }}
+                        onStart={startLocal}
+                    />
+                ) : null}
+
                 {state.step === 'remote-progress' ? (
                     <>
                         <ProgressStep
@@ -580,30 +702,7 @@ function SetupWizardContent({ api }: SetupWizardProps) {
                                 { mode: 'remote' } satisfies ProgressStepContext
                             }
                         />
-                        {error ? (
-                            <Alert variant="destructive" className="mt-4">
-                                <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
-                                    <span>{getErrorMessage(error)}</span>
-                                    <span className="flex items-center gap-2">
-                                        <Button
-                                            variant="outline"
-                                            size="sm"
-                                            onClick={retryStep}
-                                            disabled={!retainedTrigger}
-                                        >
-                                            Retry
-                                        </Button>
-                                        <Button
-                                            variant="ghost"
-                                            size="sm"
-                                            onClick={handleStartOver}
-                                        >
-                                            Start over
-                                        </Button>
-                                    </span>
-                                </AlertDescription>
-                            </Alert>
-                        ) : null}
+                        {errorAlert}
                     </>
                 ) : null}
 
@@ -662,40 +761,33 @@ function SetupWizardContent({ api }: SetupWizardProps) {
                                 } satisfies ProgressStepContext
                             }
                         />
-                        {error ? (
-                            <Alert variant="destructive" className="mt-4">
-                                <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
-                                    <span>{getErrorMessage(error)}</span>
-                                    <span className="flex items-center gap-2">
-                                        <Button
-                                            variant="outline"
-                                            size="sm"
-                                            onClick={retryStep}
-                                            disabled={!retainedTrigger}
-                                        >
-                                            Retry
-                                        </Button>
-                                        <Button
-                                            variant="ghost"
-                                            size="sm"
-                                            onClick={handleStartOver}
-                                        >
-                                            Start over
-                                        </Button>
-                                    </span>
-                                </AlertDescription>
-                            </Alert>
-                        ) : null}
+                        {errorAlert}
                     </>
                 ) : null}
                     </div>
-                </div>
+                    {/* The pinned bar: outside the scrolling, keyed body, so it never
+                        moves or re-animates between steps. Hidden while a run streams
+                        (that screen has its own Retry / Start over). */}
+                    {inProgress ? null : (
+                        <div className="border-border bg-card shrink-0 border-t px-5 py-3 sm:px-7 sm:py-4 md:px-9">
+                            {footer.view ? (
+                                <ActionBar view={footer.view} />
+                            ) : (
+                                <EmptyActionBar />
+                            )}
+                        </div>
+                    )}
+                    </div>
+                    </WizardFooterProvider>
             </div>
 
-            <footer className="text-muted-foreground flex items-center justify-between text-xs">
-                <span>
-                    Node identity persists to the local SQLite registry on this
-                    machine.
+            <footer className="text-muted-foreground flex shrink-0 items-center justify-between gap-3 text-xs">
+                <span className="flex items-center gap-1">
+                    Saved on this machine
+                    <InfoTip label="Where the node identity is saved">
+                        Node identity persists to the local SQLite registry on
+                        this machine.
+                    </InfoTip>
                 </span>
                 <button
                     type="button"
@@ -706,7 +798,7 @@ function SetupWizardContent({ api }: SetupWizardProps) {
                             ? 'A run is in progress on this node'
                             : undefined
                     }
-                    className="hover:text-foreground transition-colors disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:text-inherit"
+                    className="hover:text-foreground shrink-0 whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:text-inherit"
                 >
                     Start over
                 </button>

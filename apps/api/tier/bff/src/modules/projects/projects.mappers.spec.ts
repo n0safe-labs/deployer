@@ -1,0 +1,216 @@
+import { describe, expect, it } from 'vitest'
+
+import {
+    buildMembers,
+    buildServiceCreate,
+    configString,
+    hasServiceSource,
+    latestPerService,
+    toProjectListQuery,
+} from './projects.mappers'
+
+describe('toProjectListQuery', () => {
+    it('applies the defaults and omits an empty search', () => {
+        expect(toProjectListQuery({ search: '  ' })).toEqual({
+            limit: 20,
+            offset: 0,
+            sortBy: 'updatedAt',
+            sortDirection: 'desc',
+        })
+    })
+
+    it('turns a search into a name filter', () => {
+        expect(
+            toProjectListQuery({ search: 'api', sortBy: 'name' })
+        ).toMatchObject({
+            sortBy: 'name',
+            filter: { name: { operator: 'ilike', value: 'api' } },
+        })
+    })
+})
+
+describe('latestPerService', () => {
+    it('keeps the newest release of each service', () => {
+        const map = latestPerService([
+            {
+                id: 'a',
+                serviceId: 's1',
+                status: 'failed',
+                createdAt: '2026-01-01T00:00:00Z',
+            },
+            {
+                id: 'b',
+                serviceId: 's1',
+                status: 'success',
+                createdAt: '2026-01-02T00:00:00Z',
+            },
+            {
+                id: 'c',
+                serviceId: 's2',
+                status: 'building',
+                createdAt: '2026-01-01T00:00:00Z',
+            },
+        ])
+        expect(map.get('s1')?.id).toBe('b')
+        expect(map.get('s2')?.id).toBe('c')
+    })
+})
+
+describe('buildMembers', () => {
+    const project = { ownerId: 'u1', createdAt: '2026-01-01T00:00:00Z' }
+
+    it('adds the owner, who has no collaborator row', () => {
+        const rows = buildMembers(
+            project,
+            [
+                {
+                    userId: 'u2',
+                    role: 'member',
+                    invitedAt: '2026-01-02T00:00:00Z',
+                    acceptedAt: null,
+                },
+            ],
+            [{ id: 'u1', name: 'Ada', email: 'ada@example.com' }]
+        )
+        expect(rows.map((r) => r.userId)).toEqual(['u1', 'u2'])
+        expect(rows[0]).toMatchObject({
+            isOwner: true,
+            name: 'Ada',
+            state: 'active',
+        })
+        expect(rows[1]).toMatchObject({
+            isOwner: false,
+            name: null,
+            state: 'pending',
+        })
+    })
+
+    it('does not list the owner twice after a transfer', () => {
+        const rows = buildMembers(
+            project,
+            [
+                {
+                    userId: 'u1',
+                    role: 'owner',
+                    invitedAt: '2026-01-01T00:00:00Z',
+                    acceptedAt: '2026-01-01T00:00:00Z',
+                },
+            ],
+            null
+        )
+        expect(rows).toHaveLength(1)
+        expect(rows[0]?.name).toBeNull()
+    })
+})
+
+describe('buildServiceCreate', () => {
+    it('builds a git service with the manual runner', () => {
+        const input = buildServiceCreate('p1', {
+            name: ' api ',
+            source: 'git',
+            repositoryUrl: 'https://example.com/r.git',
+            port: 3000,
+            healthCheckPath: '/health',
+        })
+        expect(input).toMatchObject({
+            projectId: 'p1',
+            name: 'api',
+            providerId: 'github',
+            builderId: 'manual',
+            port: 3000,
+            healthCheckPath: '/health',
+        })
+        expect(configString(input.providerConfig, 'sourceUrl')).toBe(
+            'https://example.com/r.git'
+        )
+        expect(configString(input.providerConfig, 'branch')).toBe('main')
+    })
+
+    it('builds an image service that stores the reference', () => {
+        const input = buildServiceCreate('p1', {
+            name: 'db',
+            source: 'image',
+            image: 'redis:7',
+        })
+        expect(input.providerId).toBe('container-registry')
+        expect(configString(input.providerConfig, 'image')).toBe('redis:7')
+    })
+
+    it('stores the kind, start command, limits and restart policy', () => {
+        const input = buildServiceCreate('p1', {
+            name: 'jobs',
+            source: 'image',
+            image: 'org/jobs:1',
+            kind: 'worker',
+            startCommand: ' node worker.js ',
+            memoryLimit: '512m',
+            cpuLimit: '0.5',
+            restartPolicy: 'on-failure',
+        })
+        expect(input).toMatchObject({
+            type: 'worker',
+            resourceLimits: { memory: '512m', cpu: '0.5' },
+            restartPolicy: { condition: 'on-failure' },
+            builderConfig: { startCommand: 'node worker.js' },
+        })
+    })
+
+    it('stores a pod on the compose runner, keeping the registry image', () => {
+        const input = buildServiceCreate('p1', {
+            name: 'redis-pod',
+            source: 'image',
+            image: 'redis:7-alpine',
+            port: 6379,
+            sidecars: [
+                {
+                    name: 'redis-exporter',
+                    image: 'oliver006/redis_exporter:v1.62.0',
+                },
+            ],
+            configFiles: [
+                {
+                    name: 'redis.conf',
+                    target: '/etc/redis/redis.conf',
+                    content: 'maxmemory 256mb\n',
+                },
+            ],
+        })
+        expect(input).toMatchObject({
+            providerId: 'container-registry',
+            builderId: 'compose',
+            sidecars: [{ name: 'redis-exporter' }],
+            configFiles: [{ target: '/etc/redis/redis.conf' }],
+        })
+        expect(configString(input.providerConfig, 'image')).toBe(
+            'redis:7-alpine'
+        )
+        expect(input.builderConfig).toMatchObject({
+            strategy: 'rolling',
+            networkMode: 'bridge',
+            declaredServices: [
+                { name: 'primary', image: 'redis:7-alpine', ports: [] },
+                {
+                    name: 'redis-exporter',
+                    image: 'oliver006/redis_exporter:v1.62.0',
+                    ports: [],
+                },
+            ],
+        })
+    })
+
+    it('keeps the manual runner when no pod is declared', () => {
+        const input = buildServiceCreate('p1', {
+            name: 'api',
+            source: 'image',
+            image: 'org/api:1',
+        })
+        expect(input.builderId).toBe('manual')
+    })
+
+    it('knows when the chosen source is missing its field', () => {
+        expect(hasServiceSource({ name: 'x', source: 'git' })).toBe(false)
+        expect(
+            hasServiceSource({ name: 'x', source: 'image', image: 'a' })
+        ).toBe(true)
+    })
+})

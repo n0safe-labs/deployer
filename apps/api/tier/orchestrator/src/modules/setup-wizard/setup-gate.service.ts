@@ -1,5 +1,6 @@
 import { Logger } from '@nestjs/common'
-import { Context } from 'effect'
+import { createHash } from 'node:crypto'
+import { Context, Effect } from 'effect'
 
 import { runSyncUnwrapped } from '@n0safe-labs/effect-core'
 
@@ -361,13 +362,68 @@ class SetupGateServiceImpl {
      * true.
      */
     private persist(input: unknown): void {
-        const existing = runSyncUnwrapped(this.nodeConfig.find())
         // The operator's explicit URL wins; otherwise fall back to a database the
-        // compose profile PROVIDED (`MANAGED_GLOBAL_DB_*`). Both mean "use this
-        // database"; only the source differs.
-        const databaseUrl =
+        // compose profile PROVIDED (`MANAGED_GLOBAL_DB_*`) or to one this setup
+        // already PROVISIONED (adopted below). All three mean "use this database";
+        // only the source differs.
+        this.writeChoices(
             this.databaseUrlFrom(input) ?? this.managedDatabaseUrl()
+        )
+    }
 
+    /**
+     * Record a database the ORCHESTRATOR provisioned.
+     *
+     * The wizard's "provision a database" answer persists `databaseUrl = null`,
+     * and the install job cannot create one ("No database to install into: the
+     * install job needs a connection string"). So the handover provisions the
+     * swarm Postgres itself and writes the URL here — BEFORE the job runs — which
+     * is also what makes a retry idempotent: the next run reads this URL instead
+     * of minting a second database with a different password.
+     *
+     * `databaseProvisioning` stays `local`: the platform owns this database (it
+     * created it), and the API's global-db supervisor is the thing that adopts
+     * such a database rather than treating it as an operator's external one.
+     */
+    /**
+     * The password for the database this setup provisions.
+     *
+     * DERIVED, never random. Postgres keeps the password it was initialised with,
+     * so a fresh value per attempt authenticates against nothing:
+     *
+     *   password authentication failed for user "deployer"
+     *
+     * on every retry, while the service, the container and the volume are all
+     * healthy. The node's platform secret is the one value that is stable from the
+     * first attempt onwards, and hashing it keeps the secret itself out of the
+     * connection string.
+     */
+    databasePassword(): string {
+        const ring = runSyncUnwrapped(
+            this.nodeConfig
+                .ensurePlatformSecret()
+                .pipe(Effect.andThen(this.nodeConfig.platformSecretRing()))
+        )
+        if (ring === null) {
+            throw new Error(
+                'Cannot provision a database before the node has a platform secret'
+            )
+        }
+        return createHash('sha256')
+            .update(`${ring.value}:global-db`)
+            .digest('hex')
+            .slice(0, 32)
+    }
+
+    adoptProvisionedDatabase(databaseUrl: string): void {
+        this.writeChoices(databaseUrl)
+        this.logger.log(
+            'Database provisioned by setup — the install job will migrate it'
+        )
+    }
+
+    private writeChoices(databaseUrl: string | null): void {
+        const existing = runSyncUnwrapped(this.nodeConfig.find())
         runSyncUnwrapped(
             this.nodeConfig.upsert({
                 nodeId: existing?.nodeId ?? crypto.randomUUID(),
@@ -440,8 +496,15 @@ class SetupGateServiceImpl {
         if (managed.enabled) return resolveManagedGlobalDbUrl(managed)
 
         const url = this.env.get('MANAGED_GLOBAL_DB_URL')
-        return typeof url === 'string' && url.trim().length > 0
-            ? url.trim()
+        if (typeof url === 'string' && url.trim().length > 0) return url.trim()
+
+        // A URL this setup already provisioned (and persisted): a RETRY must use
+        // it rather than provision a second database. This is also what the
+        // handover passes to the install job, so "where setup dials" and "where
+        // the tier's `databaseUrl` points" stay the same string.
+        const persisted = runSyncUnwrapped(this.nodeConfig.find())?.databaseUrl
+        return typeof persisted === 'string' && persisted.trim().length > 0
+            ? persisted.trim()
             : null
     }
 }

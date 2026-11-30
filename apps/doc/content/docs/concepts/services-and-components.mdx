@@ -1,0 +1,69 @@
+---
+title: Services and components
+description: "A service is a named unit in one group, made of one or more components, each of which is one kind of thing."
+order: 4
+---
+
+A service is the unit you create, release, scale and remove. This page explains what it holds and what you declare on it.
+
+## What a service is
+
+A service is a named unit that lives in exactly one group, and it is always a leaf of the tree. It is not "a web app". It holds one or more **components**, and each component is one primitive: a web app, a tool, a database, a worker. A web app and its database are one service with two components. They are created, released, scaled and removed together, and they reach each other privately.
+
+A component declares three things on its own: where it comes from (the provider), how it is built (the builder) and how it runs (the runner). See [Provider, builder and runner](/docs/concepts/provider-builder-runner).
+
+## An example: a web app and its database
+
+The service `northwind/storefront/shop` is critical, owned by the payments team, and runs in production and staging.
+
+| Component | Primitive | Comes from | Ports | Runs as |
+| --- | --- | --- | --- | --- |
+| web | Web app | GitHub, built with Railpack | http 3000, reaches the internet | 2 copies, rolling updates, health check on the home page |
+| db | Database | Docker Hub image postgres:16, no build | postgres 5432, reaches this service only | 1 copy, a kept volume of 10 GiB, daily backups |
+
+The web app reaches the database as DATABASE_URL. That link is private and needs nothing else, because both components belong to the same service.
+
+## What a service declares
+
+| Declaration | What it says |
+| --- | --- |
+| Name, address, reach | Its path in the tree and its internal name, the path reversed: `shop.storefront.northwind.internal`. How far its ports reach is decided by each port's exposure, a distance up the tree. |
+| Environments | The environments it runs in, chosen from those declared above it. One instance each, with its own copies and links. None means one instance shared by all. |
+| Components | Each one with its primitive, provider, builder, runner, placement, rollout and ports. |
+| Component links | Wires between components of the same service. Private. |
+| Bindings | Wires to another service: a name, an injected variable, and optionally an environment on each end. The consumer must be inside the distance the provider's port reaches. |
+| Tier and owner | Critical, standard or best effort, and who to ask. Used to route alerts and to require approvals. |
+| Settings | The same sections a group has: runner defaults, routing, variables, releases and so on. They override what the service inherits. |
+
+Only the name is required when you add a service. Everything else can be filled in on the service page, and a service that is not finished says so there.
+
+<DocCallout tone="warning" title="Planned">
+A service will inherit most of these from the groups above it, and show where each value came from. Today each service carries its own settings. See [Groups and settings](/docs/concepts/groups-and-settings).
+</DocCallout>
+
+## Why keep components together
+
+Grouping lets the service decide what it shows to the outside. Inside a service, a database port defaults to reaching only its sibling components, not the whole group. The web app is the part that faces the internet. A release of several components touches them in a fixed order and shows that order before you press the button:
+
+1. One-off jobs that run before a release, such as a database update. If one fails, the release stops and nothing else changes.
+2. Data components, only when their image actually changes. A pinned tag is left alone.
+3. Tools, then workers, then scheduled tasks.
+4. Functions and APIs, then web apps and static sites.
+5. Gateways and proxies.
+
+Rollback applies to the whole service.
+
+## Variables and secrets
+
+Today a variable holds a value you type, such as DATABASE_URL.
+
+<DocCallout tone="warning" title="Planned">
+A variable will also be able to be a reference to an outside secret manager, resolved at release and never kept by Deployer. Sealed values will be usable but never readable again, and variable groups, declared on a group, will let several services share the same variables with a stated precedence. Secret managers will become providers, like Git hosts and registries.
+</DocCallout>
+
+## Next
+
+- [Primitives](/docs/concepts/primitives)
+- [Provider, builder and runner](/docs/concepts/provider-builder-runner)
+- [Bindings and the network](/docs/concepts/bindings-and-the-network)
+- [Add your first service](/docs/getting-started/add-your-first-service)

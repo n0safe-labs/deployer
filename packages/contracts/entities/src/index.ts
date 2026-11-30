@@ -114,6 +114,17 @@ export {
     servicePortMappingSchema,
     servicePortMappingsSchema,
     serviceTopologyIssues,
+    POD_PRIMARY_CONTAINER_NAME,
+    SERVICE_CONFIG_FILE_MAX_BYTES,
+    SERVICE_MAX_SIDECARS,
+    serviceSidecarNameSchema,
+    serviceSidecarSchema,
+    serviceSidecarsSchema,
+    serviceSidecarsInputSchema,
+    serviceConfigFileSchema,
+    serviceConfigFilesSchema,
+    serviceConfigFilesInputSchema,
+    servicePodIssues,
 } from './entities/service.schema'
 
 export type {
@@ -122,6 +133,9 @@ export type {
     ServiceProcessRole,
     ServicePortMapping,
     ServiceTopologyIssue,
+    ServicePodIssue,
+    ServiceSidecar,
+    ServiceConfigFile,
     Service,
     ServiceEffectiveConfig,
     ServiceWithEffectiveConfig,
@@ -483,3 +497,6 @@ export * from './entities/traefik/index'
 export * from './entities/swarm/index'
 export * from './contracts/platform-domain.builder'
 export * from './types/domain.types'
+export * from './entities/service/component.schema'
+export * from './entities/service/component.logic'
+export * from './entities/settings/index'

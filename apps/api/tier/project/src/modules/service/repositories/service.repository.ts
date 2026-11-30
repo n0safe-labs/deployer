@@ -11,8 +11,10 @@ import {
     serviceRunnerConfigUnionSchema,
     implementedContractSchema,
     previewSourceTemplateSchema,
+    serviceConfigFilesSchema,
     servicePortMappingsSchema,
     serviceProcessesSchema,
+    serviceSidecarsSchema,
 } from '@deployer/contracts-entities'
 import { resolveNodeId } from '@deployer/env'
 import { readTraefikConfig } from '@deployer/nest-schema/codecs/codec-registry'
@@ -98,6 +100,13 @@ export function toDto(row: ServiceRow) {
     const portMappings = row.portMappings
         ? (servicePortMappingsSchema.safeParse(row.portMappings).data ?? null)
         : null
+    // POD: legacy garbage must not reach the read model as a typed pod.
+    const sidecars = row.sidecars
+        ? (serviceSidecarsSchema.safeParse(row.sidecars).data ?? null)
+        : null
+    const configFiles = row.configFiles
+        ? (serviceConfigFilesSchema.safeParse(row.configFiles).data ?? null)
+        : null
     return {
         ...row,
         // PROJ-047: DB columns are free-form text; the contract narrows them.
@@ -137,6 +146,8 @@ export function toDto(row: ServiceRow) {
         network,
         processes,
         portMappings,
+        sidecars,
+        configFiles,
         createdAt: row.createdAt.toISOString(),
         updatedAt: row.updatedAt.toISOString(),
     }
@@ -371,6 +382,8 @@ async function insertChildrenRecursive(
                 port: child.port ?? null,
                 processes: child.processes ?? null,
                 portMappings: child.portMappings ?? null,
+                sidecars: child.sidecars ?? null,
+                configFiles: child.configFiles ?? null,
                 environmentVariables: environmentValues,
                 secretEnvironmentVariables: secretKeys,
                 environmentVariableScopes: scopes,
@@ -720,6 +733,8 @@ export class ServiceStoreImpl {
                                     port: input.port ?? null,
                                     processes: input.processes ?? null,
                                     portMappings: input.portMappings ?? null,
+                                    sidecars: input.sidecars ?? null,
+                                    configFiles: input.configFiles ?? null,
                                     environmentVariables: environmentValues,
                                     secretEnvironmentVariables: secretKeys,
                                     environmentVariableScopes: scopes,

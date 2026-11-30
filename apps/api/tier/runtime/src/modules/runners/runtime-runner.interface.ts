@@ -112,6 +112,31 @@ export type RuntimeDeploymentContext = {
     restartDelaySeconds?: number
     /** PROJ-042: shutdown grace a task gets before it is killed. */
     stopGraceSeconds?: number
+    /** Rolling-update shape a scheduler-backed runner uses. */
+    updateParallelism?: number
+    updateDelayMs?: number
+    updateOrder?: 'start-first' | 'stop-first'
+    updateFailureAction?: 'rollback' | 'pause' | 'continue'
+    updateMonitorMs?: number
+    updateMaxFailureRatio?: number
+    /** Scheduler placement resolved from the service settings. */
+    placement?: {
+        readonly constraints: readonly string[]
+        readonly strategy?: 'spread' | 'none'
+    }
+    /** Extra container ports and optional node ports the deployment publishes. */
+    portMappings?: readonly {
+        readonly containerPort: number
+        readonly hostPort?: number
+        readonly protocol: 'tcp' | 'udp'
+    }[]
+    /** User-declared mounts (named volumes or host paths), beside the platform storage binding. */
+    mounts?: readonly {
+        readonly type: 'volume' | 'bind' | 'tmpfs'
+        readonly source: string
+        readonly target: string
+        readonly readOnly?: boolean
+    }[]
     /** Replica count resolved from the service config (DEPLOY-060); swarm honours it, a single container cannot. */
     replicas?: number
     networkMode?: string

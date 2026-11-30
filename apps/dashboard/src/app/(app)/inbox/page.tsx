@@ -1,0 +1,299 @@
+'use client'
+
+import { useState } from 'react'
+
+import { useDismiss, useInbox, useMarkSeen, useSnooze } from '@/domains/inbox/hooks'
+import { AppLink } from '@/lib/app-link'
+import { humanizeStamps } from '@/lib/humanize'
+import { param } from '@/lib/url-state'
+import { useUrlState } from '@/lib/use-url-state'
+
+import {
+    Badge,
+    ConfirmDialog,
+    DataTable,
+    EmptyState,
+    NotChecked,
+    PageFrame,
+    PageHeader,
+    Pagination,
+    ReadError,
+    clampOffset,
+    SegmentedControl,
+    Select,
+    StatusMark,
+    Time,
+    type ActionMenuItem,
+    Button,
+} from '@deployer/ui/dashboard'
+
+import { ApprovalSheet } from './_components/approval-sheet'
+import { InboxTabs } from './_components/inbox-tabs'
+import {
+    KINDS,
+    kindFilterLabel,
+    kindWord,
+    severityMark,
+    SNOOZE_CHOICES,
+    snoozeUntil,
+    sourceWords,
+} from './_components/inbox-model'
+
+import type { InboxItem } from '@deployer/bff-contracts'
+
+const STATES = ['open', 'snoozed', 'dismissed'] as const
+
+const LIST = {
+    state: param.oneOf(STATES, 'open'),
+    kind: param.oneOf(KINDS, 'all'),
+    approval: param.string(),
+    offset: param.int(0, { min: 0 }),
+    limit: param.int(20, { min: 1, max: 100 }),
+}
+
+const STATE_COPY = {
+    open: {
+        title: 'Nothing needs you right now',
+        hint: 'Approvals, capacity requests, failed releases, silent nodes and edge or mesh faults show up here the moment they happen.',
+    },
+    snoozed: {
+        title: 'No snoozed rows',
+        hint: 'Snooze a row from the open list to quiet it for up to a day. It comes back when the time is up.',
+    },
+    dismissed: {
+        title: 'No dismissed rows',
+        hint: 'Dismiss a row from the open list to quiet it until its evidence changes. A dismissed row stays here, and a changed one returns to the open list.',
+    },
+} as const
+
+export default function InboxPage() {
+    const { state, set, reset } = useUrlState(LIST, { resetKeys: ['offset'] })
+    const query = useInbox(state.state)
+    const markSeen = useMarkSeen()
+    const snooze = useSnooze()
+    const dismiss = useDismiss()
+    const [dismissing, setDismissing] = useState<InboxItem | null>(null)
+
+    const data = query.data
+    const retry = () => void query.refetch()
+    const all = data?.items ?? []
+    const rows = state.kind === 'all' ? all : all.filter((row) => row.kind === state.kind)
+    const offset = clampOffset(state.offset, state.limit, rows.length)
+    const page = rows.slice(offset, offset + state.limit)
+    const unseen = all.filter((row) => row.seenAt === null).length
+    const unread = data ? sourceWords(data.notChecked) : []
+
+    const rowActions = (row: InboxItem): ActionMenuItem[] => {
+        const open: ActionMenuItem = { label: 'Open', href: row.to }
+        if (state.state !== 'open') return [open]
+        if (!row.quietable) {
+            return [
+                open,
+                {
+                    label: 'Snooze and dismiss are off: a blocking row stays until it is fixed',
+                    disabled: true,
+                    separatorBefore: true,
+                },
+            ]
+        }
+        return [
+            open,
+            ...SNOOZE_CHOICES.map((choice, index) => ({
+                label: choice.label,
+                separatorBefore: index === 0,
+                onSelect: () => {
+                    snooze.mutate({
+                        fingerprint: row.fingerprint,
+                        until: snoozeUntil(new Date(), choice.hours),
+                    })
+                },
+            })),
+            {
+                label: 'Dismiss',
+                tone: 'danger' as const,
+                separatorBefore: true,
+                onSelect: () => {
+                    setDismissing(row)
+                },
+            },
+        ]
+    }
+
+    return (
+        <PageFrame>
+            <PageHeader
+                title="Inbox"
+                description="Everything that needs a person: decisions, capacity requests and faults the platform found."
+                actions={
+                    state.state === 'open' ? (
+                        <Button
+                            variant="secondary"
+                            loading={markSeen.pending}
+                            disabled={unseen === 0}
+                            title={unseen === 0 ? 'Nothing new to mark' : undefined}
+                            onClick={() => {
+                                markSeen.mutate({})
+                            }}
+                        >
+                            Mark all as seen
+                        </Button>
+                    ) : undefined
+                }
+            />
+            <InboxTabs />
+
+            {data && unread.length > 0 && rows.length > 0 ? (
+                <NotChecked sources={unread} onRetry={retry}>
+                    Rows from these sources may be missing. The rows below came from the sources that answered.
+                </NotChecked>
+            ) : null}
+
+            <DataTable
+                caption="Inbox rows"
+                rows={page}
+                getRowId={(row) => row.fingerprint}
+                columns={[
+                    {
+                        id: 'title',
+                        header: 'Needs you',
+                        primary: true,
+                        cell: (row) => (
+                            <span className="flex flex-wrap items-center gap-2">
+                                <AppLink href={row.to} className="font-medium hover:underline">
+                                    {row.title}
+                                </AppLink>
+                                {row.seenAt === null && state.state === 'open' ? (
+                                    <Badge>New</Badge>
+                                ) : null}
+                                {row.snoozedUntil !== null ? (
+                                    <span className="text-muted-foreground text-xs">
+                                        Back <Time value={row.snoozedUntil} />
+                                    </span>
+                                ) : null}
+                            </span>
+                        ),
+                    },
+                    {
+                        id: 'severity',
+                        header: 'Severity',
+                        cell: (row) => <StatusMark {...severityMark(row.severity)} />,
+                    },
+                    {
+                        id: 'kind',
+                        header: 'Kind',
+                        hideBelow: 'md',
+                        cell: (row) => kindWord(row.kind),
+                    },
+                    {
+                        id: 'detail',
+                        header: 'Detail',
+                        hideBelow: 'lg',
+                        cell: (row) => (
+                            <span className="text-muted-foreground line-clamp-2">{humanizeStamps(row.detail)}</span>
+                        ),
+                    },
+                    {
+                        id: 'createdAt',
+                        header: 'Since',
+                        align: 'end',
+                        hideBelow: 'sm',
+                        cell: (row) => <Time value={row.createdAt} />,
+                    },
+                ]}
+                toolbar={
+                    <div className="flex flex-wrap items-center gap-3">
+                        <SegmentedControl
+                            aria-label="Show"
+                            value={state.state}
+                            onValueChange={(next) => {
+                                set({ state: next as (typeof STATES)[number] })
+                            }}
+                            options={[
+                                { value: 'open', label: 'Open' },
+                                { value: 'snoozed', label: 'Snoozed' },
+                                { value: 'dismissed', label: 'Dismissed' },
+                            ]}
+                        />
+                        <Select
+                            aria-label="Kind"
+                            value={state.kind}
+                            onValueChange={(next) => {
+                                set({ kind: next as (typeof KINDS)[number] })
+                            }}
+                            options={KINDS.map((kind) => ({
+                                value: kind,
+                                label: kindFilterLabel(kind),
+                            }))}
+                        />
+                    </div>
+                }
+                loading={query.isPending}
+                error={
+                    query.isError && !data ? (
+                        <ReadError what="the inbox" onRetry={retry} />
+                    ) : undefined
+                }
+                notChecked={
+                    data && rows.length === 0 && unread.length > 0 ? (
+                        <NotChecked sources={unread} onRetry={retry}>
+                            No rows came from the sources that answered, and the sources above could
+                            not be read. The inbox may not be empty.
+                        </NotChecked>
+                    ) : undefined
+                }
+                empty={
+                    state.kind === 'all' ? (
+                        <EmptyState {...STATE_COPY[state.state]} />
+                    ) : (
+                        <EmptyState
+                            title="No rows of this kind"
+                            hint="Change the kind to see the rest of the queue."
+                            action={<Button onClick={reset}>Clear filters</Button>}
+                        />
+                    )
+                }
+                rowActions={rowActions}
+                rowActionsLabel={(row) => `Actions for ${row.title}`}
+                link={AppLink}
+                footer={
+                    <Pagination
+                        offset={offset}
+                        limit={state.limit}
+                        total={rows.length}
+                        disabled={query.isFetching}
+                        onOffsetChange={(next) => {
+                            set({ offset: next })
+                        }}
+                        onLimitChange={(limit) => {
+                            set({ limit, offset: 0 })
+                        }}
+                    />
+                }
+            />
+
+            <ConfirmDialog
+                open={dismissing !== null}
+                onOpenChange={(open) => {
+                    if (!open) setDismissing(null)
+                }}
+                title={`Dismiss “${dismissing?.title ?? ''}”?`}
+                consequence="It leaves your open list and comes back only if its evidence changes. The condition itself is not resolved."
+                confirmLabel="Dismiss row"
+                destructive={false}
+                pending={dismiss.pending}
+                onConfirm={async () => {
+                    if (dismissing) {
+                        await dismiss.mutateAsync({ fingerprint: dismissing.fingerprint })
+                    }
+                }}
+            />
+
+            <ApprovalSheet
+                approvalId={state.approval === '' ? null : state.approval}
+                onClose={() => {
+                    set({ approval: '' })
+                }}
+            />
+        </PageFrame>
+    )
+}

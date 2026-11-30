@@ -2763,6 +2763,69 @@ describe('DeploymentService', () => {
     })
 
     // ========================================
+    // promoteDeployment
+    // ========================================
+
+    describe('promoteDeployment', () => {
+        it('replays the successful artifact into the target environment without rebuilding', async () => {
+            mockRepository.findById.mockResolvedValue(mockSuccessDeployment)
+            const promotedRow = {
+                ...mockSuccessDeployment,
+                id: 'deploy-promoted',
+                status: 'queued' as const,
+                environment: 'staging',
+                environmentId: 'env-staging',
+            }
+            mockRepository.create.mockResolvedValue(promotedRow)
+            mockRepository.resolveEnvironment.mockResolvedValue({
+                id: 'env-staging',
+                name: 'staging',
+                type: 'staging',
+                kind: 'stable',
+            })
+
+            const promoted = await service.promoteDeployment(
+                'deploy-2',
+                'env-staging',
+                'user-1',
+                'rehearsal'
+            )
+
+            expect(promoted.id).toBe('deploy-promoted')
+            expect(mockRepository.create).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    environment: 'staging',
+                    environmentId: 'env-staging',
+                    metadata: expect.objectContaining({
+                        promotedFrom: 'deploy-2',
+                        promotionReason: 'rehearsal',
+                    }),
+                })
+            )
+
+            const jobs = await service.listQueueJobs({ limit: 100, offset: 0 })
+            const replay = jobs.items.find((job) => job.type === 'rollback')
+            expect(replay?.payload.context).toEqual(
+                expect.objectContaining({
+                    targetDeploymentId: 'deploy-2',
+                })
+            )
+        })
+
+        it('refuses to promote a source that did not succeed', async () => {
+            mockRepository.findById.mockResolvedValue(mockFailedDeployment)
+
+            await expect(
+                service.promoteDeployment('deploy-failed', 'env-staging', 'user-1')
+            ).rejects.toMatchObject({
+                _tag: 'RuntimeConflict',
+                reason: expect.stringContaining("must be 'success'"),
+            })
+            expect(mockRepository.create).not.toHaveBeenCalled()
+        })
+    })
+
+    // ========================================
     // getDeploymentLogs
     // ========================================
 

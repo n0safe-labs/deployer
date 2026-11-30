@@ -52,6 +52,13 @@ export type EdgeContext = {
     nodes: readonly EdgeNodeFacts[]
     /** Name for resources created on the provider side; unique per stack, stable across retries. */
     resourceName: string
+    /** The platform's API surface, when the operator moved it off `api.<domain>`. */
+    surfaces?: {
+        readonly api: {
+            readonly host: string | null
+            readonly path: string | null
+        }
+    }
 }
 
 /** A host port Traefik must publish on every node, and the entrypoint behind it. */

@@ -4,7 +4,10 @@ import path from 'node:path'
 
 import { Context, Effect } from 'effect'
 
-import type { ComposeRealizationPlan } from '@deployer/contracts-entities'
+import type {
+    ComposeModel,
+    ComposeRealizationPlan,
+} from '@deployer/contracts-entities'
 import {
     DockerEngine,
     imageDigestFromReference,
@@ -18,8 +21,14 @@ import {
     RegistryCredentials,
     type RegistryCredentialsRequirements,
 } from '../registry-credentials.service'
+import { resolveContainerImage } from '../base/container-image.guard'
 
 import { SwarmComposeRealizer } from '../swarm/swarm-compose-realizer.service'
+import {
+    buildPodComposeModel,
+    podConfigDirectory,
+    writePodConfigFiles,
+} from './compose-pod'
 
 import type {
     DeploymentRuntimeRunner,
@@ -107,18 +116,68 @@ export class ComposeRuntimeRunner extends Context.Service<
                 const buildContextPath = buildContextPathFor(
                     deployment.deploymentId
                 )
-                const composeFile = COMPOSE_CANDIDATES.find((candidate) =>
-                    existsSync(path.join(buildContextPath, candidate))
-                )
-                if (composeFile === undefined) {
-                    return yield* new RuntimeInvalid({
-                        reason: `Compose file not found in ${buildContextPath}: the 'docker_compose' runner realizes the project the builder built, and no docker-compose.yml/compose.yaml is there`,
+                const sidecars = input.runtimeRunnerOptions?.sidecars ?? []
+                const configFiles = input.runtimeRunnerOptions?.configFiles ?? []
+                const podMode = sidecars.length > 0 || configFiles.length > 0
+
+                let parsed: ComposeModel
+                if (podMode) {
+                    // A declared pod is rendered, not read: there is no compose
+                    // file to parse for a service that is only an image + sidecars.
+                    const image = yield* Effect.try({
+                        try: () =>
+                            resolveContainerImage(
+                                input.artifact,
+                                deployment,
+                                RUNNER_TYPE
+                            ),
+                        catch: (cause) => cause,
                     })
+                    const configSources = yield* attempt(() =>
+                        writePodConfigFiles(
+                            podConfigDirectory(
+                                process.env.WORKSPACE_DIR ??
+                                    '/tmp/deployer-workspace',
+                                deployment.deploymentId
+                            ),
+                            configFiles
+                        )
+                    )
+                    const startupCommand =
+                        input.executorOptions?.startupCommand
+                    parsed = yield* Effect.try({
+                        try: () =>
+                            buildPodComposeModel({
+                                image,
+                                sidecars,
+                                configSources,
+                                primaryEnvironment: Object.entries(
+                                    input.executorOptions
+                                        ?.environmentVariables ?? {}
+                                ).map(([key, value]) => `${key}=${value}`),
+                                primaryCommand: startupCommand
+                                    ? ['sh', '-lc', startupCommand]
+                                    : [],
+                            }),
+                        catch: (cause) => cause,
+                    })
+                } else {
+                    const composeFile = COMPOSE_CANDIDATES.find((candidate) =>
+                        existsSync(path.join(buildContextPath, candidate))
+                    )
+                    if (composeFile === undefined) {
+                        return yield* new RuntimeInvalid({
+                            reason: `Compose file not found in ${buildContextPath}: the 'docker_compose' runner realizes the project the builder built, and no docker-compose.yml/compose.yaml is there`,
+                        })
+                    }
+                    const yamlText = yield* attempt(() =>
+                        readFile(
+                            path.join(buildContextPath, composeFile),
+                            'utf8'
+                        )
+                    )
+                    parsed = yield* realizer.parseComposeYaml(yamlText)
                 }
-                const yamlText = yield* attempt(() =>
-                    readFile(path.join(buildContextPath, composeFile), 'utf8')
-                )
-                const parsed = yield* realizer.parseComposeYaml(yamlText)
 
                 // A build-only service's image is the one compose build produced.
                 const projectName = `deployer-${deployment.deploymentId.slice(0, 12)}`
@@ -147,8 +206,12 @@ export class ComposeRuntimeRunner extends Context.Service<
                     { concurrency: 'unbounded', discard: true }
                 )
 
-                const compatibility =
-                    yield* realizer.validateCompatibility(resolved)
+                // A rendered pod is fully controlled by the platform (images,
+                // no published ports, no build), so the compatibility scan is
+                // only meaningful for a compose file written by an operator.
+                const compatibility = podMode
+                    ? { issues: [] }
+                    : yield* realizer.validateCompatibility(resolved)
                 const blocking = compatibility.issues.filter(
                     (issue) => issue.severity === 'error'
                 )

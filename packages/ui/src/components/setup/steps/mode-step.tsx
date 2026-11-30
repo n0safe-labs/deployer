@@ -1,10 +1,13 @@
 'use client'
 
-import { Network, Sparkles, ArrowRight, Check } from 'lucide-react'
+import { Network, Sparkles } from 'lucide-react'
 import { useState } from 'react'
 
-import { Button } from '@n0safe-labs/ui/components/shadcn/button'
 import { cn } from '@n0safe-labs/ui/lib/utils'
+
+import { Tip } from '@deployer/ui/components/setup/info-tip'
+import { StepHeader } from '@deployer/ui/components/setup/step-layout'
+import { StepFooter } from '@deployer/ui/components/setup/wizard-footer'
 
 interface Props {
     initialMode: 'local' | 'remote' | null
@@ -18,22 +21,21 @@ export function ModeStep({ initialMode, onContinue }: Props) {
 
     return (
         <div className="flex flex-col gap-7">
-            <div className="flex flex-col gap-2">
-                <h2 className="text-2xl font-semibold tracking-tight text-balance">
-                    How do you want to start?
-                </h2>
-                <p className="text-muted-foreground text-sm leading-relaxed text-pretty">
-                    You can spin up a brand new instance from scratch, or wire
-                    this node into a cluster that&apos;s already up and running.
-                    You&apos;ll be able to invite more nodes later either way.
-                </p>
-            </div>
+            <StepHeader
+                eyebrow="Welcome"
+                title="How do you want to start?"
+                description="Start a new instance, or join one that is already running."
+            />
 
-            <div className="grid gap-4 md:grid-cols-2">
+            <div
+                role="radiogroup"
+                aria-label="Setup mode"
+                className="grid gap-4 md:grid-cols-2"
+            >
                 <ModeCard
                     icon={Sparkles}
                     title="Set up a new instance"
-                    subtitle="Become the founding node"
+                    subtitle="This node starts the cluster"
                     description="Start from a clean slate. You'll create the admin account and the database that this cluster will be built on."
                     highlights={[
                         'Create admin account',
@@ -64,19 +66,16 @@ export function ModeStep({ initialMode, onContinue }: Props) {
                 />
             </div>
 
-            <div className="flex justify-end">
-                <Button
-                    disabled={!selected}
-                    onClick={() => {
+            <StepFooter
+                next={{
+                    label: 'Continue',
+                    disabled: selected === null,
+                    disabledReason: 'Pick one of the two options first',
+                    onClick: () => {
                         if (selected) onContinue(selected)
-                    }}
-                    className="gap-2"
-                    size="lg"
-                >
-                    Continue
-                    <ArrowRight className="h-4 w-4" />
-                </Button>
-            </div>
+                    },
+                }}
+            />
         </div>
     )
 }
@@ -101,72 +100,66 @@ function ModeCard({
     tag: string
 }) {
     return (
-        <button
-            type="button"
-            onClick={onClick}
-            aria-pressed={selected}
-            className={cn(
-                'group relative flex flex-col gap-4 rounded-xl border p-5 text-left transition-all duration-200',
-                'hover:border-primary/40 hover:bg-muted/40',
-                selected
-                    ? 'border-primary bg-primary/[0.04] ring-primary shadow-[0_0_0_4px_rgba(167,139,250,0.08)] ring-1'
-                    : 'border-border bg-background/40'
-            )}
+        <Tip
+            content={
+                <>
+                    <span>{description}</span>
+                    <ul className="list-disc pl-4 opacity-90">
+                        {highlights.map((h) => (
+                            <li key={h}>{h}</li>
+                        ))}
+                    </ul>
+                </>
+            }
         >
-            <div className="flex items-start justify-between gap-3">
-                <div
-                    className={cn(
-                        'flex h-11 w-11 items-center justify-center rounded-lg transition-colors',
-                        selected
-                            ? 'bg-primary text-primary-foreground'
-                            : 'bg-muted text-foreground'
-                    )}
-                >
-                    <Icon className="h-5 w-5" aria-hidden="true" />
-                </div>
-                <span
-                    className={cn(
-                        'rounded-md px-2 py-1 font-mono text-[10px] font-medium tracking-[0.18em] transition-colors',
-                        selected
-                            ? 'bg-primary/10 text-primary'
-                            : 'bg-muted/60 text-muted-foreground'
-                    )}
-                >
-                    {tag}
-                </span>
-            </div>
-
-            <div className="flex flex-col gap-1">
-                <h3 className="text-foreground text-base leading-tight font-semibold">
-                    {title}
-                </h3>
-                <p className="text-muted-foreground/90 text-xs font-medium tracking-wide uppercase">
-                    {subtitle}
-                </p>
-                <p className="text-muted-foreground mt-1.5 text-sm leading-relaxed text-pretty">
-                    {description}
-                </p>
-            </div>
-
-            <ul className="border-border/60 mt-auto flex flex-col gap-1.5 border-t pt-3">
-                {highlights.map((h) => (
-                    <li
-                        key={h}
-                        className="text-muted-foreground flex items-center gap-2 text-xs"
+            <button
+                type="button"
+                onClick={onClick}
+                role="radio"
+                aria-checked={selected}
+                className={cn(
+                    'group relative flex flex-col gap-4 rounded-xl border p-5 text-left transition-all duration-200',
+                    'hover:border-primary/40 hover:bg-muted/40 focus-visible:ring-ring focus-visible:ring-2 focus-visible:outline-none',
+                    selected
+                        ? 'border-primary bg-primary/[0.04] ring-primary shadow-[0_0_0_4px_color-mix(in_oklab,var(--primary)_10%,transparent)] ring-1'
+                        : 'border-border bg-background/40'
+                )}
+            >
+                <div className="flex items-start justify-between gap-3">
+                    <div
+                        className={cn(
+                            'flex h-11 w-11 items-center justify-center rounded-lg transition-colors',
+                            selected
+                                ? 'bg-primary text-primary-foreground'
+                                : 'bg-muted text-foreground'
+                        )}
                     >
-                        <Check
-                            className={cn(
-                                'h-3.5 w-3.5 shrink-0 transition-colors',
-                                selected
-                                    ? 'text-primary'
-                                    : 'text-muted-foreground/60'
-                            )}
-                            aria-hidden="true"
-                        />
-                        <span>{h}</span>
-                    </li>
-                ))}
-            </ul>
-        </button>
+                        <Icon className="h-5 w-5" aria-hidden="true" />
+                    </div>
+                    <span
+                        className={cn(
+                            'rounded-md px-2 py-1 font-mono text-[10px] font-medium tracking-[0.18em] transition-colors',
+                            selected
+                                ? 'bg-primary/10 text-primary'
+                                : 'bg-muted/60 text-muted-foreground'
+                        )}
+                    >
+                        {tag}
+                    </span>
+                </div>
+
+                <div className="flex flex-col gap-1">
+                    <h3 className="text-foreground text-base leading-tight font-semibold">
+                        {title}
+                    </h3>
+                    <p className="text-foreground/80 text-sm font-medium">
+                        {subtitle}
+                    </p>
+                    <p className="text-muted-foreground line-clamp-3 text-sm leading-relaxed">
+                        {description}
+                    </p>
+                </div>
+            </button>
+        </Tip>
     )
 }

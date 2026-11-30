@@ -12,10 +12,11 @@ import {
 } from '@deployer/shared/core/authz/declaration-rules'
 
 import { ConfigRepoController } from './modules/config-repo/controllers/config-repo.controller'
-import { ProjectController } from './modules/project/controllers/project.controller'
 import { ProjectDomainController } from './modules/domain/controllers/project-domain.controller'
 import { ServiceDomainController } from './modules/domain/controllers/service-domain.controller'
+import { GroupController } from './modules/group/controllers/group.controller'
 import { ManifestController } from './modules/manifest/controllers/manifest.controller'
+import { ProjectController } from './modules/project/controllers/project.controller'
 import { ServiceController } from './modules/service/controllers/service.controller'
 import { TemplateController } from './modules/template/controllers/template.controller'
 
@@ -28,6 +29,7 @@ import { TemplateController } from './modules/template/controllers/template.cont
  */
 
 const configRepo = auditController(new ConfigRepoController(), 'configRepo')
+const group = auditController(new GroupController(), 'group')
 const project = auditController(new ProjectController(), 'project')
 const service = auditController(new ServiceController(), 'service')
 const manifest = auditController(new ManifestController(), 'manifest')
@@ -51,6 +53,7 @@ const domain: AccessAudit = (() => {
 const audited = new Map<string, AccessAudit>([
     ['configRepo', configRepo],
     ['domain', domain],
+    ['group', group],
     ['manifest', manifest],
     ['project', project],
     ['service', service],
@@ -75,8 +78,9 @@ describe('project authz declarations', () => {
         ).toEqual([
             ['configRepo', 11],
             ['domain', 13],
+            ['group', 14],
             ['manifest', 4],
-            ['project', 53],
+            ['project', 58],
             ['service', 22],
         ])
     })

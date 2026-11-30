@@ -1,0 +1,157 @@
+import { Context, Effect } from 'effect'
+
+import type {
+    ServiceSchedule,
+    ServiceScheduleCreateInput,
+    ServiceScheduleListRow,
+    ServiceScheduleRun,
+    ServiceScheduleUpdateInput,
+} from '@deployer/bff-contracts'
+import { scheduleContract as runtimeScheduleContract } from '@deployer/runtime-contracts'
+
+import { SchedulesClientsPort } from '../schedules.ports'
+
+/** The typed runtime client, resolved per call so a restarted client is picked up. */
+function runtimeSchedules() {
+    return Effect.gen(function* () {
+        const clients = yield* SchedulesClientsPort
+        return clients.effectFor('runtime', runtimeScheduleContract)
+    })
+}
+
+export type SchedulesServiceShape = {
+    readonly list: (
+        serviceId: string
+    ) => Effect.Effect<
+        { items: ServiceScheduleListRow[] },
+        unknown,
+        SchedulesClientsPort
+    >
+    readonly create: (
+        serviceId: string,
+        input: ServiceScheduleCreateInput
+    ) => Effect.Effect<ServiceSchedule, unknown, SchedulesClientsPort>
+    readonly update: (
+        serviceId: string,
+        scheduleId: string,
+        input: ServiceScheduleUpdateInput
+    ) => Effect.Effect<ServiceSchedule, unknown, SchedulesClientsPort>
+    readonly remove: (
+        serviceId: string,
+        scheduleId: string
+    ) => Effect.Effect<{ deleted: true }, unknown, SchedulesClientsPort>
+    readonly runs: (
+        serviceId: string,
+        scheduleId: string,
+        limit: number
+    ) => Effect.Effect<
+        { data: ServiceScheduleRun[] },
+        unknown,
+        SchedulesClientsPort
+    >
+    readonly runNow: (
+        serviceId: string,
+        scheduleId: string
+    ) => Effect.Effect<ServiceScheduleRun, unknown, SchedulesClientsPort>
+}
+
+/**
+ * The console's schedules tab, forwarded to the runtime.
+ *
+ * The runtime owns every rule: cron/interval validation, the overlap policy, the swarm refusal and
+ * the run history. The BFF adds only the screen shape — the service is in the path and the list row
+ * carries its last run — and never re-implements a decision.
+ *
+ * `trigger` is not forwarded: that is the signed system-actor door, not a browser action.
+ */
+export class SchedulesService extends Context.Service<
+    SchedulesService,
+    SchedulesServiceShape
+>()('bff/SchedulesService') {
+    static readonly live = class SchedulesServiceImpl {
+        list(
+            serviceId: string
+        ): ReturnType<SchedulesServiceShape['list']> {
+            return Effect.gen(function* () {
+                const schedules = yield* runtimeSchedules()
+                const rows = yield* schedules.list({
+                    query: { serviceId },
+                })
+                const items = yield* Effect.forEach(
+                    rows.data,
+                    (row) =>
+                        Effect.gen(function* () {
+                            const runs = yield* schedules.listRuns({
+                                params: { id: row.id },
+                                query: { limit: 1 },
+                            })
+                            return {
+                                ...row,
+                                lastRun: runs.data[0] ?? null,
+                            }
+                        }),
+                    { concurrency: 4 }
+                )
+                return { items }
+            })
+        }
+
+        create(
+            serviceId: string,
+            input: ServiceScheduleCreateInput
+        ): ReturnType<SchedulesServiceShape['create']> {
+            return Effect.gen(function* () {
+                const schedules = yield* runtimeSchedules()
+                return yield* schedules.create({ ...input, serviceId })
+            })
+        }
+
+        update(
+            _serviceId: string,
+            scheduleId: string,
+            input: ServiceScheduleUpdateInput
+        ): ReturnType<SchedulesServiceShape['update']> {
+            return Effect.gen(function* () {
+                const schedules = yield* runtimeSchedules()
+                return yield* schedules.update({
+                    params: { id: scheduleId },
+                    body: input,
+                })
+            })
+        }
+
+        remove(
+            _serviceId: string,
+            scheduleId: string
+        ): ReturnType<SchedulesServiceShape['remove']> {
+            return Effect.gen(function* () {
+                const schedules = yield* runtimeSchedules()
+                return yield* schedules.delete({ params: { id: scheduleId } })
+            })
+        }
+
+        runs(
+            _serviceId: string,
+            scheduleId: string,
+            limit: number
+        ): ReturnType<SchedulesServiceShape['runs']> {
+            return Effect.gen(function* () {
+                const schedules = yield* runtimeSchedules()
+                return yield* schedules.listRuns({
+                    params: { id: scheduleId },
+                    query: { limit },
+                })
+            })
+        }
+
+        runNow(
+            _serviceId: string,
+            scheduleId: string
+        ): ReturnType<SchedulesServiceShape['runNow']> {
+            return Effect.gen(function* () {
+                const schedules = yield* runtimeSchedules()
+                return yield* schedules.runNow({ params: { id: scheduleId } })
+            })
+        }
+    }
+}

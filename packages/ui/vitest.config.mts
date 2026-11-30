@@ -17,6 +17,17 @@ export default defineProject(
             exclude: ['node_modules', 'dist'],
             setupFiles: ['./vitest.setup.ts'],
             globals: true,
+            server: {
+                deps: {
+                    // Transform dependencies through the SAME pipeline as the tests' own modules.
+                    // Externalized, `zod` is loaded by Node's ESM loader through its `@zod/source`
+                    // export condition, which points at a TypeScript file, so `z` is undefined
+                    // and `z.object(...)` throws at module scope (the wizard-validation suite
+                    // could not even load). `apps/setup` and `apps/setup` set this for the
+                    // same reason.
+                    inline: true,
+                },
+            },
         },
         resolve: {
             alias: {

@@ -140,10 +140,24 @@ export function resolvePlacement(input: RuntimeExecutionInput): {
     const policy = parsePlacementPolicyLabel(
         input.executorOptions?.labels?.['deployer.placement']
     )
-    return toSwarmPlacement({
+    const fromLabel = toSwarmPlacement({
         policy,
         tenantId: input.deployment.projectId ?? undefined,
     })
+    const declared = input.deployment.placement
+    if (declared === undefined) return fromLabel
+    return {
+        // A settings constraint is explicit: keep the tenant guard from the label policy, then
+        // the operator's constraints, without duplicates.
+        constraints: [
+            ...new Set([
+                ...fromLabel.constraints,
+                ...declared.constraints,
+            ]),
+        ],
+        preferences:
+            declared.strategy === 'none' ? [] : fromLabel.preferences,
+    }
 }
 
 export function sanitizeExecutorLabels(

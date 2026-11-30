@@ -1,0 +1,45 @@
+import { Controller } from '@nestjs/common'
+import { ORPCError } from '@orpc/client'
+import { Implement } from '@orpc/nest'
+
+import { accessDelegated, procedure } from '@deployer/nest-effect'
+import { observabilityScrapeContract } from '@deployer/runtime-contracts'
+import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares'
+
+import { ObservabilityScrapeService } from '../services/observability-scrape.service'
+
+/**
+ * Project membership is decided beside the data (`SEC-010`): the runtime cannot see the
+ * project tier's collaborator rows, so the handler delegates the check to the service,
+ * which resolves the service's project and asserts the caller's role.
+ */
+const READ_SCOPE_REASON =
+    'the observability service resolves the service\u2019s project and asserts the caller\u2019s project role before reading settings'
+
+@Controller()
+export class ObservabilityController {
+    @Implement(observabilityScrapeContract)
+    scrape() {
+        return procedure(observabilityScrapeContract)
+            .use(requireAuth())
+            .use(accessDelegated(READ_SCOPE_REASON))
+            .effect(function* ({ input, context }) {
+                const scrape = yield* ObservabilityScrapeService
+                return yield* scrape.resolve({
+                    serviceId: input.query.serviceId,
+                    requesterId: callerId(context),
+                })
+            })
+    }
+}
+
+function callerId(context: {
+    readonly auth: { readonly user: { readonly id: string } | null }
+}): string {
+    if (context.auth.user === null) {
+        throw new ORPCError('UNAUTHORIZED', {
+            message: 'Authentication required',
+        })
+    }
+    return context.auth.user.id
+}

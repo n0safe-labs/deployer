@@ -266,6 +266,49 @@ function installedCheck(alreadyInstalled: boolean | null): SetupPreflightCheck {
         : check('already-installed', 'ok', 'no completed install found')
 }
 
+const COMPOSE_PROJECT_LABEL = 'com.docker.compose.project'
+
+/**
+ * The ownership marker every platform-created container carries: the bootstrap
+ * ingress, the supervised database and Redis, the node agent, and each swarm
+ * service the wiring creates.
+ *
+ * It matters here because the bootstrap ingress is created through the Docker
+ * API, NOT by compose, so it has no compose-project label — and it publishes the
+ * very port the check looks for. Measured on a first prod install: the wizard
+ * reported `Required ports — already published: :80 (deployer-traefik)` and
+ * refused to install, naming the ingress the orchestrator had started seconds
+ * earlier to serve the wizard. The install could never start: the check demanded
+ * the port its own ingress was holding.
+ *
+ * Known blind spot, accepted: a SECOND deployer install on the same host would
+ * also be excluded and would instead fail at `bind: address already in use`.
+ */
+const MANAGED_LABEL = 'deployer.managed'
+
+/**
+ * The compose project of the container this process runs in, or `undefined` when
+ * it cannot be told (not in a container, an id that matches nothing or more than
+ * one container, a container started outside compose). Unknown means "exclude
+ * nothing": a port is only ever forgiven on positive evidence.
+ */
+function ownComposeProject(
+    containers: ReadonlyArray<{
+        readonly Id?: string | undefined
+        readonly Labels?: Readonly<Record<string, string>> | undefined
+    }> | null,
+    selfContainerId: string | undefined
+): string | undefined {
+    if (containers === null || selfContainerId === undefined) return undefined
+    if (selfContainerId.length < 12) return undefined
+    const matches = containers.filter(
+        (container) =>
+            container.Id !== undefined && container.Id.startsWith(selfContainerId)
+    )
+    if (matches.length !== 1) return undefined
+    return matches[0]?.Labels?.[COMPOSE_PROJECT_LABEL]
+}
+
 /**
  * Assemble a probe from what a caller collected, normalising the Docker shapes.
  *
@@ -278,6 +321,8 @@ export function setupPreflightProbeFrom(input: {
     readonly dockerObservable: boolean
     readonly containers:
         | readonly {
+              readonly Id?: string | undefined
+              readonly Labels?: Readonly<Record<string, string>> | undefined
               readonly Names?: readonly string[] | undefined
               readonly Ports?:
                   | readonly {
@@ -290,11 +335,33 @@ export function setupPreflightProbeFrom(input: {
     readonly alreadyInstalled: boolean | null
     readonly dataPath: string
     readonly now: Date
+    /**
+     * The id (or its 12-char prefix: a container's hostname) of the process
+     * running this probe, when it runs inside a container. It lets the probe
+     * recognise the containers of ITS OWN compose project and not report them
+     * as strangers holding a port.
+     */
+    readonly selfContainerId?: string | undefined
 }): SetupPreflightProbe {
+    const ownProject = ownComposeProject(input.containers, input.selfContainerId)
     const publishedPorts =
         input.containers === null
             ? null
             : input.containers.flatMap((container) => {
+                  // The platform's own stack (its ingress, its database) is not
+                  // a conflict: setup is reached THROUGH it, and the installer
+                  // takes it over rather than competing with it.
+                  if (
+                      ownProject !== undefined &&
+                      container.Labels?.[COMPOSE_PROJECT_LABEL] === ownProject
+                  ) {
+                      return []
+                  }
+                  // Same forgiveness for what the platform creates OUTSIDE
+                  // compose — the bootstrap ingress above all. See MANAGED_LABEL.
+                  if (container.Labels?.[MANAGED_LABEL] === 'true') {
+                      return []
+                  }
                   const name = (container.Names?.[0] ?? 'unknown').replace(
                       /^\//,
                       ''

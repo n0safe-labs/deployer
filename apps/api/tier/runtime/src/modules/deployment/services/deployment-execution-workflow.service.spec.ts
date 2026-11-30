@@ -82,8 +82,10 @@ describe('DeploymentExecutionWorkflow', () => {
     }
     let egress: { external: ReturnType<typeof vi.fn> }
     let deploymentCommand: { run: ReturnType<typeof vi.fn> }
+    let operatorNotifier: { notify: ReturnType<typeof vi.fn> }
 
     beforeEach(() => {
+        operatorNotifier = { notify: vi.fn().mockResolvedValue(undefined) }
         egress = { external: vi.fn() }
         deploymentCommand = {
             run: vi.fn().mockResolvedValue({
@@ -97,6 +99,8 @@ describe('DeploymentExecutionWorkflow', () => {
             findById: vi.fn().mockResolvedValue({
                 id: 'deployment-1',
                 serviceId: 'service-1',
+                environment: 'production',
+                domainUrl: null,
                 metadata: {},
                 buildStartedAt: null,
                 deployStartedAt: null,
@@ -214,6 +218,7 @@ describe('DeploymentExecutionWorkflow', () => {
                         catch: (cause) => cause,
                     }),
             },
+            operatorNotifier: operatorNotifier as never,
         })
         service = {
             markBuildExecutionStarted: (...args) =>
@@ -795,6 +800,11 @@ describe('DeploymentExecutionWorkflow', () => {
     })
 
     it('persists a deploy/retry execution failure on the deployment row (W-Queue Q4)', async () => {
+        deploymentRepository.updateStatus.mockResolvedValueOnce({
+            id: 'deployment-1',
+            status: 'failed',
+        })
+
         await service.persistDeploymentExecutionFailure(
             'deployment-1',
             'build exhausted retries'
@@ -828,6 +838,17 @@ describe('DeploymentExecutionWorkflow', () => {
                     errorMessage: 'build exhausted retries',
                 }),
             })
+        )
+        await vi.waitFor(() =>
+            expect(operatorNotifier.notify).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    event: 'deployment.failed',
+                    deploymentId: 'deployment-1',
+                    serviceId: 'service-1',
+                    environment: 'production',
+                    status: 'failed',
+                })
+            )
         )
     })
 
@@ -876,6 +897,8 @@ describe('DeploymentExecutionWorkflow', () => {
                 level: 'warn',
             })
         )
+        // The row did not move, so the operator chat must not hear about this attempt.
+        expect(operatorNotifier.notify).not.toHaveBeenCalled()
     })
 
     it('records a retryable failure as retrying instead of failed (DEPLOY-019)', async () => {

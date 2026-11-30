@@ -138,6 +138,10 @@ export type {
 } from './database-service/schemas'
 export { SupervisedResourceNotRunning } from './errors'
 export { AcmeEmailRequired } from './errors'
+export {
+    EDGE_CONNECTOR_HANDOFF_FILE,
+    encodeConnectorHandoff,
+} from './edge-connector/handoff'
 export { makeEdgeConnectorSupervisor } from './edge-connector/edge-connector-supervisor'
 export type {
     DesiredEdgeConnector,

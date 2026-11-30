@@ -36,6 +36,15 @@ describe('gateFor', () => {
         expect(gateFor('running', 'web').allowed).toBe(true)
     })
 
+    it('releases bff with the services, without scheduling it', () => {
+        // Beside `bff` during the migration: known to the gate, released with the
+        // services so a node that boots at `ready` can serve it.
+        expect(gateFor('launching', 'bff').allowed).toBe(false)
+        expect(gateFor('ready', 'bff').allowed).toBe(true)
+        expect(gateFor('running', 'bff').allowed).toBe(true)
+        expect(gateFor('inactive', 'bff').code).toBe('unconfigured')
+    })
+
     it('refuses everything while inactive, failed or recovering', () => {
         for (const phase of ['inactive', 'failed', 'recovering'] as const) {
             expect(gateFor(phase, 'bff').allowed).toBe(false)

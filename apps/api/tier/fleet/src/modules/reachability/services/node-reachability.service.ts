@@ -2,6 +2,7 @@ import { Context, Effect, Stream } from 'effect'
 
 import type { RequirementsOf } from '@n0safe-labs/effect-core'
 import { EgressService } from '@deployer/shared/core/modules/egress/egress.service'
+import { platformTraefikContainerName } from '@deployer/shared/core/modules/platform-ingress/services/platform-names'
 import type { NodeNetworkConfigData } from '@deployer/shared/core/modules/reachability/services/node-network-config.mapper'
 import {
     PublicAccessPointService,
@@ -131,6 +132,34 @@ const toNodeNetworkView = (config: NodeNetworkConfigData): NodeNetworkView => ({
 /** 2xx, the one definition of "the probe answered". */
 const isOk = (status: number) => status >= 200 && status < 300
 
+/** Below 400: the name was routed to something that answered, even if it redirected. */
+const isRouted = (status: number) => status >= 200 && status < 400
+
+/**
+ * The request that reaches a `localhost` console through this node's ingress, or null when the URL does
+ * not name a loopback host (or is not a URL). The ingress alias and the console's port are the platform's
+ * own; only the `Host` carries the console's name.
+ */
+export function loopbackConsole(
+    url: string
+): { url: string; host: string } | null {
+    let parsed: URL
+    try {
+        parsed = new URL(url)
+    } catch {
+        return null
+    }
+    const host = parsed.hostname
+    if (host !== 'localhost' && !host.endsWith('.localhost')) return null
+    const ingress = platformTraefikContainerName(process.env.DEPLOYER_PREFIX)
+    const port = parsed.port === '' ? '80' : parsed.port
+    return {
+        // The ingress listens in plain HTTP inside the platform network; TLS ends at the edge, never here.
+        url: `http://${ingress}:${port}/`,
+        host: parsed.host,
+    }
+}
+
 /** Tag and implementation together: the tag is the contract, `live` the one implementation. */
 export class NodeReachabilityService extends Context.Service<
     NodeReachabilityService,
@@ -141,18 +170,60 @@ export class NodeReachabilityService extends Context.Service<
         check(url: string): ReturnType<NodeReachabilityServiceShape['check']> {
             return Effect.gen(function* () {
                 const egress = yield* EgressService
-                const probeUrl = `${url.replace(/\/$/, '')}/mesh/ping`
                 const start = Date.now()
+                const viaIngress = loopbackConsole(url)
+                if (viaIngress !== null) {
+                    // A `*.localhost` console is a name for THIS node's ingress. Inside the container that makes the
+                    // request the name resolves to the container's own loopback, where nothing listens, so the
+                    // request goes to the platform ingress by its in-network alias with the console's `Host`.
+                    // The destination host is fixed (never caller-chosen), which is why this does not use the
+                    // egress client: that client pins the connection to the resolved address and sends it as `Host`,
+                    // so a routed name could never be asked for. A redirect (the console's sign-in) is not followed:
+                    // any status below 400 proves the ingress routed the name.
+                    return yield* Effect.tryPromise({
+                        try: () =>
+                            fetch(viaIngress.url, {
+                                headers: { host: viaIngress.host },
+                                redirect: 'manual',
+                                signal: AbortSignal.timeout(5000),
+                            }),
+                        catch: () => 'Connection failed',
+                    }).pipe(
+                        Effect.map((resp) => ({
+                            url,
+                            reachable: isRouted(resp.status),
+                            latencyMs: Date.now() - start,
+                            statusCode: resp.status,
+                            error: isRouted(resp.status)
+                                ? undefined
+                                : `HTTP ${String(resp.status)}`,
+                        })),
+                        Effect.catch((error: string) =>
+                            Effect.succeed({
+                                url,
+                                reachable: false,
+                                latencyMs: Date.now() - start,
+                                error,
+                            })
+                        )
+                    )
+                }
                 // Any authenticated user can name this URL: it goes through the operator egress policy
                 // (no loopback / link-local / metadata, no redirects) and failures are reported as a
                 // category, never as a resolved address or a transport error.
-                return yield* egress.operator({ url: probeUrl }).pipe(
+                //
+                // The URL is the surface itself, not a `/mesh/ping` path: a lane's console is a web app
+                // (or the API's HTML console), and appending the agent's probe path made every public
+                // lane check answer 404 from a perfectly healthy edge.
+                return yield* egress
+                    .operator({ url: url.replace(/\/$/, '') })
+                    .pipe(
                     Effect.map((resp) => ({
                         url,
-                        reachable: isOk(resp.status),
+                        reachable: isRouted(resp.status),
                         latencyMs: Date.now() - start,
                         statusCode: resp.status,
-                        error: isOk(resp.status)
+                        error: isRouted(resp.status)
                             ? undefined
                             : `HTTP ${String(resp.status)}`,
                     })),

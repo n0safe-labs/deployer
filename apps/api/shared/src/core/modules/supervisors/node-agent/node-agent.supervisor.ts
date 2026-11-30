@@ -1,9 +1,10 @@
 /**
- * The mesh agent as a swarm GLOBAL service — registered ONLY when `NODE_AGENT_SWARM_MODE=true`.
+ * The mesh agent as a swarm GLOBAL service — registered when `NODE_AGENT_SWARM_MODE` is on, which is the DEFAULT.
  *
- * Off (the default) the node's agent is the host container setup or `NodeAgentBootstrapService` creates below
- * Swarm. On, this supervisor converges one task per node, and both launchers must skip their container: one node,
- * one owner of the run volume's socket and of the `deployer-mesh` interface.
+ * A compose (managed) stack opts out with `NODE_AGENT_SWARM_MODE=false`: the node's agent is then the host container
+ * setup or `NodeAgentBootstrapService` creates below Swarm. On, this supervisor converges one task per node, and both
+ * launchers must skip their container: one node, one owner of the run volume's socket and of the `deployer-mesh`
+ * interface.
  */
 import { Logger } from '@nestjs/common'
 import { Effect } from 'effect'

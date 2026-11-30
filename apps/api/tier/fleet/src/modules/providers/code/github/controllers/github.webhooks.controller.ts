@@ -34,7 +34,10 @@ import { guardGithubWebhook } from '@/modules/providers/middleware/github-webhoo
 import { GithubAppsStore } from '../repositories/github-apps.repository'
 import { DeploymentTriggerGateway } from '../services/deployment-trigger.gateway'
 import { shortRef, skipMarker } from '../services/deployment-gate'
-import { GithubDeploymentRuleService } from '../services/github-deployment-rule.service'
+import {
+    GithubDeploymentRuleService,
+    globMatch,
+} from '../services/github-deployment-rule.service'
 import {
     GithubPreviewReporter,
     type PreviewReportState,
@@ -178,6 +181,92 @@ const handleInstallation = Effect.fn(
         deliveryId,
         action,
         reason: 'installation:app_not_found',
+    } satisfies WebhookAck
+})
+
+/**
+ * `preview*` means "any branch whose name starts with `preview`", which includes `preview/smoke`.
+ * The shared glob treats `*` as within one path segment, so a prefix pattern (no `/`, ending in
+ * `*`) is matched as a prefix here; anything else keeps the segment glob.
+ */
+function previewPatternMatches(pattern: string, branch: string): boolean {
+    return !pattern.includes('/') && pattern.endsWith('*')
+        ? branch.startsWith(pattern.slice(0, -1))
+        : globMatch(pattern, branch)
+}
+
+/**
+ * A push to a branch the service lists as a preview branch (`providerConfig.previewBranches`,
+ * glob patterns). One repository can be linked to several services; each is checked against its
+ * own patterns, and only a match provisions a preview. Returns null when no service matched, so
+ * the caller relaying the push normally is unchanged.
+ */
+const handleBranchPreview = Effect.fn(
+    'GithubWebhooksController.handleBranchPreview'
+)(function* (payload: PushEvent, deliveryId: string) {
+    const branch =
+        typeof payload.ref === 'string'
+            ? payload.ref.replace(/^refs\/heads\//, '')
+            : ''
+    const commitSha = payload.head_commit?.id ?? payload.after ?? ''
+    const repositoryUrl = payload.repository?.html_url ?? ''
+    if (branch === '' || commitSha === '' || repositoryUrl === '') {
+        yield* Effect.logWarning(
+            `branch preview skipped: branch='${branch}' sha='${commitSha}' repo='${repositoryUrl}'`
+        )
+        return null
+    }
+
+    const apps = yield* GithubAppsStore
+    const linked = yield* apps.findServicesBySourceUrl(repositoryUrl)
+    yield* Effect.logInfo(
+        `branch preview check: branch=${branch} repo=${repositoryUrl} linked=${String(linked.length)}`
+    )
+    if (linked.length === 0) return null
+
+    const dispatch = yield* GithubWebhookDispatchService
+    const outcomes: PreviewDispatchResult[] = []
+    for (const service of linked) {
+        const config = service.providerConfig as {
+            previewBranches?: unknown
+        } | null
+        const patterns = Array.isArray(config?.previewBranches)
+            ? config.previewBranches.filter(
+                  (entry): entry is string =>
+                      typeof entry === 'string' && entry.trim() !== ''
+              )
+            : []
+        yield* Effect.logInfo(
+            `branch preview candidate: service=${service.id} patterns=${JSON.stringify(patterns)} match=${String(patterns.some((pattern) => previewPatternMatches(pattern, branch)))}`
+        )
+        if (
+            patterns.length === 0 ||
+            !patterns.some((pattern) => previewPatternMatches(pattern, branch))
+        ) {
+            continue
+        }
+        outcomes.push(
+            yield* dispatch.dispatchBranchEvent({
+                branchName: branch,
+                commitSha,
+                serviceId: service.id,
+                repositoryUrl,
+                deliveryId,
+                payload,
+            })
+        )
+    }
+    if (outcomes.length === 0) return null
+
+    const reason = outcomes
+        .map((entry) => `${entry.previewName ?? 'preview'}:${entry.reason}`)
+        .join(',')
+    const allSkipped = outcomes.every((entry) => entry.action === 'skipped')
+    return {
+        received: true,
+        deliveryId,
+        action: allSkipped ? 'skipped' : 'previewed',
+        reason,
     } satisfies WebhookAck
 })
 
@@ -407,7 +496,22 @@ export class GithubWebhooksController {
                         eventType === 'push' &&
                         isPushWebhook(eventType, payload)
                     ) {
+                        yield* Effect.logInfo(
+                            `push block entered: ref=${payload.ref ?? '-'}`
+                        )
+                        // A branch the service lists as a preview branch gets a preview instead of
+                        // a deploy of the tracked branch: same route/DNS machinery as a PR preview,
+                        // named after the branch. Checked BEFORE the deploy rules — those govern a
+                        // deploy, and their no-match fallback must not swallow a preview.
+                        const previewed = yield* handleBranchPreview(
+                            payload,
+                            deliveryId
+                        )
+                        if (previewed !== null) return previewed
                         const skip = yield* pushSkipReason(payload)
+                        yield* Effect.logInfo(
+                            `push gate: skip=${String(skip ?? 'none')}`
+                        )
                         if (skip) {
                             return {
                                 received: true,

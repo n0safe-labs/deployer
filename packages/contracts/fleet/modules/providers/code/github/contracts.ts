@@ -445,6 +445,8 @@ const detectRunnerQuerySchema = z.object({
     providerAppId: z.string().optional(),
     /** Re-detect sub-services for a SPECIFIC compose file (instead of the top-ranked one). */
     composeFile: z.string().optional(),
+    /** Read the repository at this branch, tag or commit instead of its default branch. */
+    ref: z.string().optional(),
 })
 
 export const githubDetectRunnerContract = standard

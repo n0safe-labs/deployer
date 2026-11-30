@@ -317,6 +317,31 @@ export class ClusterController {
             })
     }
 
+    @Implement(clusterContract.removeVolume)
+    removeVolume() {
+        return procedure(clusterContract.removeVolume)
+            .use(requireAuth())
+            .use(accessRequired(Cluster.can('operate')))
+            .use(requirePlatformRole(CLUSTER_OPERATOR_ROLES))
+            .effect(function* ({ input }) {
+                const cluster = yield* ClusterService
+                yield* cluster.removeVolume(input.name)
+                return { name: input.name, removed: true as const }
+            })
+    }
+
+    @Implement(clusterContract.pullImage)
+    pullImage() {
+        return procedure(clusterContract.pullImage)
+            .use(requireAuth())
+            .use(accessRequired(Cluster.can('operate')))
+            .use(requirePlatformRole(CLUSTER_OPERATOR_ROLES))
+            .effect(function* ({ input }) {
+                const cluster = yield* ClusterService
+                return yield* cluster.pullImage(input.reference)
+            })
+    }
+
     @Implement(clusterContract.listServices)
     listServices() {
         return procedure(clusterContract.listServices)

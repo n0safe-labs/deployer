@@ -2,7 +2,10 @@
  * CORS utility functions for handling origin validation and normalization
  */
 
-import { buildTrustedOrigins } from '@deployer/auth/server/origins'
+import {
+    buildTrustedOrigins,
+    siblingOriginsForHost,
+} from '@deployer/auth/server/origins'
 
 /**
  * Normalize URL by removing trailing slash
@@ -76,6 +79,29 @@ export type CorsDecision = {
 }
 
 /**
+ * The console hostnames of the domain this request arrived on, in the origin's scheme.
+ *
+ * `Host: api.deployer.sebille.dev` + `Origin: https://web.deployer.sebille.dev` must
+ * be credentialed CORS: the two are the same deployment. A host too shallow to have
+ * a parent (`api.localhost`, an IP) contributes nothing.
+ */
+const platformSiblingsOfRequest = (
+    apiHost: string | undefined,
+    origin: string
+): string[] => {
+    if (apiHost === undefined || apiHost === '') return []
+    const hostname = apiHost.split(':')[0] ?? ''
+    if (hostname === '') return []
+    let protocol: string
+    try {
+        protocol = new URL(origin).protocol
+    } catch {
+        return []
+    }
+    return siblingOriginsForHost(hostname, protocol).map(normalizeUrl)
+}
+
+/**
  * Decide the CORS response for a request origin under the api-centric model.
  *
  * Priority order:
@@ -95,6 +121,14 @@ export const resolveCorsDecision = (input: {
     hasCookieHeader: boolean
     allowedOrigins: string[]
     isDevelopment: boolean
+    /**
+     * The request's own `Host` (`api.<parent>`). Its console siblings (`web.<parent>`,
+     * `setup.<parent>`) are first-party for this request, which is what lets one
+     * instance serve several domains. Safe to read from the header: a browser sends
+     * the host it resolved, and our cookies live on that same host, so a forged
+     * `Host` gains no ambient credential.
+     */
+    apiHost?: string
 }): CorsDecision => {
     const { origin, hasCookieHeader, allowedOrigins, isDevelopment } = input
 
@@ -104,8 +138,10 @@ export const resolveCorsDecision = (input: {
     }
 
     const normalized = normalizeUrl(origin)
+    const siblings = platformSiblingsOfRequest(input.apiHost, normalized)
     const isAllowlisted =
         allowedOrigins.includes(normalized) ||
+        siblings.includes(normalized) ||
         (isDevelopment && isLocalhostOrigin(normalized))
 
     // 2./3. Trusted surfaces keep their credentialed cookie flows.

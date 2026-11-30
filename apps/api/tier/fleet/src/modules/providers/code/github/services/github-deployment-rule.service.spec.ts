@@ -68,7 +68,7 @@ describe('GithubDeploymentRuleService', () => {
         findActiveByProjectId.mockReturnValue(Effect.succeed([]))
     })
 
-    it('defaults to deploy when no rule matches', async () => {
+    it('deploys when the project has no rules at all', async () => {
         const result = await Effect.runPromise(
             service.resolveAction({
                 projectId: 'p1',
@@ -76,7 +76,7 @@ describe('GithubDeploymentRuleService', () => {
                 branch: 'main',
             })
         )
-        expect(result).toEqual({ action: 'deploy', reason: 'no_rule_matched' })
+        expect(result).toEqual({ action: 'deploy', reason: 'no_rules' })
         expect(findActiveByProjectId).toHaveBeenCalledWith('p1')
     })
 
@@ -116,7 +116,7 @@ describe('GithubDeploymentRuleService', () => {
             })
         )
 
-        expect(result.action).toBe('deploy')
+        expect(result.action).toBe('skip')
     })
 
     it('matches a branch by glob and by regex:, and not by another branch', async () => {
@@ -146,7 +146,7 @@ describe('GithubDeploymentRuleService', () => {
                     })
                 )
             ).action
-        ).toBe('deploy')
+        ).toBe('skip')
 
         findActiveByProjectId.mockReturnValue(
             Effect.succeed([
@@ -178,7 +178,7 @@ describe('GithubDeploymentRuleService', () => {
                     })
                 )
             ).action
-        ).toBe('deploy')
+        ).toBe('skip')
     })
 
     it('evaluates path conditions against the changed files', async () => {

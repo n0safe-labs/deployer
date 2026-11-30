@@ -77,6 +77,15 @@ export type EdgeConnectorConfig = {
     /** Where the connector forwards (Traefik's `public` entrypoint). */
     readonly routeTarget: () => string
     readonly runtimeOverride: () => string | undefined
+    /**
+     * Set when the deployment (compose) owns the connector process. The supervisor then NEVER touches the swarm:
+     * on every pass it publishes what should run (or null for nothing) and the deployment's launcher does it.
+     */
+    readonly handoff?: {
+        readonly publish: (
+            desired: DesiredEdgeConnector | null
+        ) => Effect.Effect<void, unknown>
+    }
 }
 
 export type EdgeConnectorDeps = {
@@ -116,9 +125,13 @@ export function makeEdgeConnectorSupervisor({
             : `${EDGE_CONNECTOR_BASE_NAME}-${prefix}`
     }
 
+    /** Nothing of ours to schedule: no tunnel edge, or a deployment that runs the process itself. */
+    const unscheduled = (): boolean =>
+        desired() === null || config.handoff !== undefined
+
     const runtime = (): EdgeConnectorRuntime =>
         resolveSupervisorRuntime({
-            managed: desired() === null,
+            managed: unscheduled(),
             rawRuntime: config.runtimeOverride(),
             swarmActive: true,
             scope: 'mesh-wide',
@@ -170,6 +183,12 @@ export function makeEdgeConnectorSupervisor({
     const converge: Effect.Effect<void, unknown> = Effect.gen(function* () {
         // Re-resolved every sweep: this is how the supervisor learns what the Ingress page wrote.
         yield* reload
+
+        if (config.handoff !== undefined) {
+            // The deployment owns the process: say what should run, and leave the swarm alone.
+            yield* config.handoff.publish(desired())
+            return
+        }
 
         if (desired() === null) {
             const leftover = yield* engine.swarmServices
@@ -226,7 +245,10 @@ export function makeEdgeConnectorSupervisor({
                 // NOT a failure: an inbound edge, no public lane, or a tunnel not provisioned yet.
                 return {
                     healthy: true,
-                    detail: 'No tunnel edge needs a connector.',
+                    detail:
+                        config.handoff === undefined
+                            ? 'No tunnel edge needs a connector.'
+                            : 'The deployment runs the connector; the supervisor only hands it the desired spec.',
                     payload: {
                         ...base,
                         latencyMs: Date.now() - startedAt,
@@ -328,7 +350,7 @@ export function makeEdgeConnectorSupervisor({
         }),
         // Nothing of ours to run is never deferred; a connector waits for the swarm like any other.
         blocker: Effect.suspend(() =>
-            ops.blockerUntilSwarm({ managed: desired() === null })
+            ops.blockerUntilSwarm({ managed: unscheduled() })
         ),
     }
 

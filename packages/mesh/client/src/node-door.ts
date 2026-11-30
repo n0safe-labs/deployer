@@ -316,14 +316,28 @@ export function nodeDoor(options: NodeDoorOptions = {}): NodeDoorClient {
                 ?.settings ?? null,
         view: () => callDoor(options, (client) => client.roster.view({})),
         writeSetting: async (key, value, expectedRevision) => {
-            const result = await callDoor(options, (client) =>
-                client.roster.setting({
-                    key,
-                    value: JSON.stringify(value),
-                    expectedRevision,
-                })
+            // A write signs, stores and audits, so it gets the longer window the operator calls get.
+            const outcome = await callDoorOutcome(
+                { ...options, timeoutMs: options.timeoutMs ?? 15_000 },
+                (client) =>
+                    client.roster.setting({
+                        key,
+                        value: JSON.stringify(value),
+                        expectedRevision,
+                    })
             )
-            if (result === null) return null
+            // The agent answered and said no: say why, instead of letting the caller believe there is no agent.
+            if (outcome.kind === 'refused') {
+                throw new Error(`the mesh agent refused: ${outcome.message}`)
+            }
+            if (outcome.kind === 'absent') {
+                // No socket at all stays "no agent"; a socket that failed says how.
+                if (outcome.reason !== undefined) {
+                    throw new Error(`the mesh agent did not take the write: ${outcome.reason}`)
+                }
+                return null
+            }
+            const result = outcome.value
             // An agent that predates compare-and-set answers the stored row itself; its write did apply.
             if (!('applied' in result)) {
                 return { applied: true, setting: result }
@@ -405,7 +419,7 @@ export function nodeDoorFromEnv(env: {
 /** What one door call came to: an answer, no agent to ask, or the agent's own refusal with the sentence it gave. */
 export type DoorOutcome<A> =
     | { readonly kind: 'ok'; readonly value: A }
-    | { readonly kind: 'absent' }
+    | { readonly kind: 'absent'; readonly reason?: string }
     | { readonly kind: 'refused'; readonly message: string }
 
 async function callDoorOutcome<A>(
@@ -449,7 +463,10 @@ async function callDoorOutcome<A>(
         ) {
             return { kind: 'refused', message: error.message }
         }
-        return { kind: 'absent' }
+        return {
+            kind: 'absent',
+            reason: error instanceof Error ? error.message : String(error),
+        }
     } finally {
         if (owned)
             await (link as PooledLink<ClientContext>)

@@ -264,8 +264,12 @@ RUN --mount=type=cache,id=deployer-turbo-cache,target=/turbo-cache,sharing=share
 # explicit re-link, or node fails to load any dist barrel that re-imports its
 # own package by name.
 COPY scripts ./scripts
-RUN bun prune --production && \
-    bun --bun run scripts/link-workspace-self-references.ts
+# ── WHY THERE IS NO `bun prune --production` HERE ───────────────────────
+# It validates the lock against the manifests ON DISK, and `turbo prune` produces a PARTIAL tree
+# against the repository's FULL lock: prune always answers "bun.lock does not match package.json,
+# nothing to prune" (masked before by a cached layer). The runtime image therefore keeps the build
+# toolchain, which is the price of a tree bun can validate.
+RUN bun --bun run scripts/link-workspace-self-references.ts
 
 # ===================================
 # Stage 6: Runner - Production runtime

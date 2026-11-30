@@ -1,0 +1,298 @@
+'use client'
+
+import { Fingerprint } from 'lucide-react'
+import { useRouter, useSearchParams } from 'next/navigation'
+import { Suspense, useState, type FormEvent } from 'react'
+
+import { PasswordInput } from '@/components/password-input'
+import { authClient } from '@/lib/auth'
+
+import {
+    Button,
+    Checkbox,
+    Field,
+    InlineAlert,
+    Logo,
+    TextInput,
+} from '@deployer/ui/dashboard'
+
+/** Where to go once signed in: a path inside this app, never another site. */
+function useDestination(): string {
+    const next = useSearchParams().get('next') ?? '/'
+    return next.startsWith('/') && !next.startsWith('//') ? next : '/'
+}
+
+/**
+ * The second step, for an account with two-factor on: the password was right, the session starts
+ * once a code from the authenticator app (or one saved backup code) is accepted.
+ */
+function CodeForm({
+    destination,
+    onBack,
+}: {
+    destination: string
+    onBack: () => void
+}) {
+    const router = useRouter()
+    const [backup, setBackup] = useState(false)
+    const [code, setCode] = useState('')
+    const [trust, setTrust] = useState(false)
+    const [error, setError] = useState<string | null>(null)
+    const [busy, setBusy] = useState(false)
+
+    async function onSubmit(event: FormEvent<HTMLFormElement>) {
+        event.preventDefault()
+        const value = backup ? code.trim() : code.replace(/[\s-]/g, '')
+        if (value === '') {
+            setError(
+                backup
+                    ? 'Enter one of your backup codes.'
+                    : 'Enter the 6 digits from your authenticator app.'
+            )
+            return
+        }
+        setBusy(true)
+        setError(null)
+        try {
+            const result = backup
+                ? await authClient.twoFactor.verifyBackupCode({ code: value })
+                : await authClient.twoFactor.verifyTotp({
+                      code: value,
+                      trustDevice: trust,
+                  })
+            if (result.error) {
+                setError(
+                    backup
+                        ? 'That backup code was not accepted. Each code works once: try another.'
+                        : 'That code was not accepted. Enter the code the app shows now, or use a backup code.'
+                )
+                return
+            }
+            router.replace(destination)
+        } catch {
+            setError('Could not reach the server. Check your connection and try again.')
+        } finally {
+            setBusy(false)
+        }
+    }
+
+    return (
+        <form
+            noValidate
+            // Before hydration a submit is a native one. POST keeps a password out of the URL that a
+            // GET fallback would put there; after hydration the handler does the work.
+            method="post"
+            onSubmit={(event) => void onSubmit(event)}
+            className="space-y-5"
+        >
+            <Field
+                label={backup ? 'Backup code' : 'Authenticator code'}
+                hint={
+                    backup
+                        ? 'One of the codes you saved when you turned on two-factor.'
+                        : 'The 6 digits your authenticator app shows now.'
+                }
+                required
+            >
+                <TextInput
+                    name="code"
+                    mono
+                    value={code}
+                    onChange={(event) => {
+                        setCode(event.target.value)
+                    }}
+                    inputMode={backup ? 'text' : 'numeric'}
+                    autoComplete="one-time-code"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                />
+            </Field>
+            {backup ? null : (
+                <Checkbox
+                    checked={trust}
+                    onCheckedChange={setTrust}
+                    label="Trust this device for 30 days"
+                    description="It will not ask for a code again on this browser."
+                />
+            )}
+            {error ? (
+                <InlineAlert tone="danger" title="Couldn’t sign in">
+                    {error}
+                </InlineAlert>
+            ) : null}
+            <Button
+                type="submit"
+                variant="primary"
+                size="lg"
+                className="w-full"
+                loading={busy}
+            >
+                {busy ? 'Checking…' : 'Verify and sign in'}
+            </Button>
+            <div className="flex flex-wrap justify-between gap-3">
+                <Button
+                    variant="quiet"
+                    size="sm"
+                    onClick={() => {
+                        setBackup((current) => !current)
+                        setCode('')
+                        setError(null)
+                    }}
+                >
+                    {backup ? 'Use the authenticator app' : 'Use a backup code'}
+                </Button>
+                <Button variant="quiet" size="sm" onClick={onBack}>
+                    Use a different account
+                </Button>
+            </div>
+        </form>
+    )
+}
+
+function SignInForm() {
+    const router = useRouter()
+    const destination = useDestination()
+    const [error, setError] = useState<string | null>(null)
+    const [busy, setBusy] = useState(false)
+    const [passkeyBusy, setPasskeyBusy] = useState(false)
+    const [needsCode, setNeedsCode] = useState(false)
+
+    // Uncontrolled on purpose: the form reads its own fields on submit, so it
+    // works the instant it paints, even before hydration has finished.
+    async function onSubmit(event: FormEvent<HTMLFormElement>) {
+        event.preventDefault()
+        const form = new FormData(event.currentTarget)
+        const email = String(form.get('email') ?? '').trim()
+        const password = String(form.get('password') ?? '')
+        if (!email || !password) {
+            setError('Enter your email and password.')
+            return
+        }
+        setBusy(true)
+        setError(null)
+        const result = await authClient.signIn.email({ email, password })
+        setBusy(false)
+        if (result.error) {
+            setError('That email and password don’t match an account here.')
+            return
+        }
+        if (
+            'twoFactorRedirect' in result.data &&
+            result.data.twoFactorRedirect === true
+        ) {
+            setNeedsCode(true)
+            return
+        }
+        router.replace(destination)
+    }
+
+    async function withPasskey() {
+        setPasskeyBusy(true)
+        setError(null)
+        try {
+            const result = await authClient.signIn.passkey()
+            if (result.error) {
+                setError(
+                    'The passkey was not accepted. Try again, or sign in with your password.'
+                )
+                return
+            }
+            router.replace(destination)
+        } catch {
+            setError(
+                'The passkey check did not finish. Try again, or sign in with your password.'
+            )
+        } finally {
+            setPasskeyBusy(false)
+        }
+    }
+
+    if (needsCode) {
+        return (
+            <CodeForm
+                destination={destination}
+                onBack={() => {
+                    setNeedsCode(false)
+                }}
+            />
+        )
+    }
+
+    return (
+        <div className="space-y-5">
+            <form
+                method="post"
+                onSubmit={(event) => void onSubmit(event)}
+                className="space-y-5"
+            >
+                <Field label="Email">
+                    <TextInput
+                        name="email"
+                        type="email"
+                        autoComplete="username webauthn"
+                        required
+                    />
+                </Field>
+                <Field label="Password">
+                    <PasswordInput
+                        name="password"
+                        autoComplete="current-password webauthn"
+                        required
+                    />
+                </Field>
+                {error ? (
+                    <InlineAlert tone="danger" title="Couldn’t sign in">
+                        {error}
+                    </InlineAlert>
+                ) : null}
+                <Button
+                    type="submit"
+                    variant="primary"
+                    size="lg"
+                    className="w-full"
+                    loading={busy}
+                    disabled={passkeyBusy}
+                >
+                    {busy ? 'Signing in…' : 'Sign in'}
+                </Button>
+            </form>
+            <Button
+                size="lg"
+                className="w-full"
+                iconStart={<Fingerprint aria-hidden className="size-4" />}
+                loading={passkeyBusy}
+                disabled={busy}
+                onClick={() => void withPasskey()}
+            >
+                Sign in with a passkey
+            </Button>
+        </div>
+    )
+}
+
+export default function SignInPage() {
+    return (
+        <div className="grid min-h-dvh md:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
+            <div className="bg-sidebar text-sidebar-foreground hidden flex-col justify-between p-10 md:flex">
+                <Logo tone="on-ink" className="h-8" />
+                <p className="font-display text-sidebar-primary max-w-[14ch] text-5xl leading-[1.05] font-semibold">
+                    Ship it. Watch it land.
+                </p>
+            </div>
+            <div className="grid place-items-center px-6 py-12">
+                <div className="w-full max-w-sm space-y-8">
+                    <div className="space-y-1">
+                        <h1 className="font-display text-[28px] leading-8 font-bold">Sign in</h1>
+                        <p className="text-muted-foreground">
+                            Use the account an administrator created for you, or the invitation
+                            you accepted.
+                        </p>
+                    </div>
+                    <Suspense>
+                        <SignInForm />
+                    </Suspense>
+                </div>
+            </div>
+        </div>
+    )
+}

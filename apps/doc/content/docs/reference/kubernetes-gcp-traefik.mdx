@@ -1,0 +1,38 @@
+---
+title: "Kubernetes, GCP and Traefik"
+description: "How Deployer's terms map to Kubernetes, Google Cloud and Traefik."
+order: 3
+---
+
+If you already think in Kubernetes, Google Cloud or Traefik, use this table to find the Deployer term for each thing you know. Read across: find your term in its column and the first column names what you set in Deployer. A dash means that platform has no direct counterpart.
+
+The mapping is a guide to meaning, not a promise that Deployer runs on those systems. Some rows describe things that are only designed so far; see [Status](/docs/reference/status).
+
+| Deployer | Kubernetes | Google Cloud | Traefik |
+|---|---|---|---|
+| Group (any depth) | Namespace, or a folder of namespaces | Folder or project in the resource hierarchy | none |
+| Settings that flow down, enforced settings | Namespace defaults, limit ranges, admission policy | Organization policy constraints inherited down folders | none |
+| Environment (a dimension; one instance per service) | Namespace or cluster per environment | Project or VPC per environment | none |
+| Service with components | An app of several Deployments, StatefulSets and Jobs | A set of Cloud Run services, Cloud SQL, Scheduler jobs | none |
+| Placement: replicated, per node, stateful | Deployment, DaemonSet, StatefulSet | Managed instance group, regional spread | none |
+| Rollout: rolling, recreate, blue-green, canary | Deployment strategy, Argo Rollouts | Cloud Deploy, traffic splitting | Weighted services |
+| Runner: function | Knative service | Cloud Run, Cloud Functions | none |
+| Runner: scheduled run, job | CronJob, Job | Cloud Scheduler, Cloud Run jobs | none |
+| Exposure: service, group, ancestor | ClusterIP, NetworkPolicy | Internal load balancer, VPC firewall | none |
+| Exposure: public | Ingress or Gateway route | External HTTPS load balancer | Router on an entrypoint |
+| Router, middleware, balancer | Ingress rules, annotations | URL map, backend service | Router, Middleware, Service |
+| Boundary network, default stance | NetworkPolicy default deny | VPC, firewall rules | none |
+| Service exposed up to an ancestor | Service in a shared namespace, cross-namespace access | Shared VPC service project | none |
+| Provider (registry account) | imagePullSecret | Artifact Registry access rules | none |
+
+## Using the table
+
+Start from the thing you would create elsewhere. If you would write a CronJob, choose the scheduled task kind. If you would set a network rule to keep a database private, set the port's exposure to this service or this group and let the nearest boundary judge the rest: deny wins, then exposure, then an explicit allow, then a binding, then the boundary's default stance.
+
+The request path follows the Google Cloud split. It runs from domain, address, listener and edge policy through route map, route actions, traffic split, backend and endpoint group down to the replica. Each layer is generated from what you declared and can be taken over. The Routing screen exports and compares the equivalent Traefik configuration.
+
+## Next
+
+- [Request path](/docs/traffic/request-path)
+- [Ports and exposure](/docs/concepts/ports-and-exposure)
+- [Coming from other platforms](/docs/guides/coming-from-other-platforms)

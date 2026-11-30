@@ -11,7 +11,6 @@
  * impossible anyway — see `swarmFoundingSelectionSchema`.
  */
 
-import { ArrowLeft, ArrowRight, Sparkles } from 'lucide-react'
 import { useState } from 'react'
 
 import type { SwarmPolicyDocument } from '@deployer/contracts-entities'
@@ -19,7 +18,8 @@ import {
     SwarmParticipationForm,
     type SwarmParticipationDraft,
 } from '@deployer/ui/components/setup/swarm-participation-form'
-import { Button } from '@n0safe-labs/ui/components/shadcn/button'
+import { StepHeader } from '@deployer/ui/components/setup/step-layout'
+import { StepFooter } from '@deployer/ui/components/setup/wizard-footer'
 
 /**
  * Founding policies (copy mirrors the API's policy documents — only the two
@@ -60,30 +60,12 @@ export function ClusterStep({ initial, onBack, onContinue }: Props) {
 
     return (
         <div className="flex flex-col gap-6">
-            <div className="flex flex-col gap-2">
-                <h2 className="text-2xl font-semibold tracking-tight text-balance">
-                    Run the cluster on Swarm?
-                </h2>
-                <p className="text-muted-foreground text-sm leading-relaxed text-pretty">
-                    This node is the founding node, so it will start the
-                    cluster. Swarm lets that cluster span several servers later
-                    — and every supervised service (Traefik, the database,
-                    Redis…) is then scheduled through it instead of running as a
-                    plain container.
-                </p>
-            </div>
-
-            <div className="bg-muted/30 text-muted-foreground flex items-start gap-2 rounded-lg border px-4 py-3 text-xs">
-                <Sparkles
-                    className="mt-0.5 h-3.5 w-3.5 shrink-0"
-                    aria-hidden="true"
-                />
-                <span>
-                    Nothing starts now. Swarm is initialized once setup
-                    completes, and you can change this later from the Cluster
-                    page.
-                </span>
-            </div>
+            <StepHeader
+                eyebrow="Cluster"
+                title="Run the cluster on Swarm?"
+                description="This node starts the cluster. Choose whether it also runs your workloads, or only manages them."
+                info="Swarm lets the cluster span several servers later, and every supervised service (Traefik, the database, Redis) is scheduled through it. Nothing starts now: Swarm is initialised once setup completes, and you can change this later from the Cluster page."
+            />
 
             <SwarmParticipationForm
                 initial={draft}
@@ -92,32 +74,15 @@ export function ClusterStep({ initial, onBack, onContinue }: Props) {
                 onChange={setDraft}
             />
 
-            <div className="flex items-center justify-between">
-                {onBack ? (
-                    <Button
-                        type="button"
-                        variant="ghost"
-                        onClick={onBack}
-                        className="gap-2"
-                    >
-                        <ArrowLeft className="h-4 w-4" />
-                        Back
-                    </Button>
-                ) : (
-                    <span />
-                )}
-                <Button
-                    size="lg"
-                    type="button"
-                    onClick={() => {
+            <StepFooter
+                back={onBack ? { onClick: onBack } : undefined}
+                next={{
+                    label: 'Continue',
+                    onClick: () => {
                         onContinue(draft)
-                    }}
-                    className="gap-2"
-                >
-                    Continue
-                    <ArrowRight className="h-4 w-4" />
-                </Button>
-            </div>
+                    },
+                }}
+            />
         </div>
     )
 }

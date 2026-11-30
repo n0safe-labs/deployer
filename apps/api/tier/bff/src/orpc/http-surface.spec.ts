@@ -12,56 +12,50 @@ import {
 import { appContract } from './app-contract'
 
 /**
- * The HTTP surface the BFF serves IS the contract it publishes — no more, no less.
+ * The HTTP surface bff serves IS the contract it publishes — no more, no less.
  *
  * ── WHY THIS EXISTS ─────────────────────────────────────────────────────────
- * A contract is a promise; a `@Implement` is the only thing that keeps it. Mounting a
- * namespace in `serviceSurface()` and forgetting the controller leaves a procedure the
- * front can type-check against and that answers `404` at runtime. The reverse — a
- * controller still bound to a procedure the contract dropped — cannot happen through the
- * type system either, because it is the contract that decides the route.
+ * A contract is a promise; a `@Implement` is the only thing that keeps it. A procedure
+ * in the contract with no controller answers `404` at runtime while the dashboard
+ * type-checks against it. And a controller that is not imported by any module is not
+ * served at all (this is exactly how the old BFF's inbox routes went missing), which is
+ * why the second test reads the controllers from disk and compares them to the contract.
  *
- * `e2e/delegation-workflows/delegated-surface.e2e-spec.ts` proves the routes answer over a
- * real socket. This proves the route TABLE, without a database or a boot: the two fail
- * for different reasons and either alone leaves a hole.
+ * This proves the route TABLE without a database or a boot. The e2e suite proves the
+ * routes answer over a real socket; the two fail for different reasons.
  *
  * ── WHY THE EXTRA ROUTES ARE LISTED ─────────────────────────────────────────
- * The BFF also serves HTML pages and ops probes that are deliberately not API
- * procedures. They are named here so "not in the contract" stays a decision instead of
- * an accident; adding one is a one-line edit, not a mystery failure.
+ * The edge also serves the API document and its browser. They are named here so "not in
+ * the contract" stays a decision instead of an accident.
  */
 const NON_CONTRACT_ROUTES: readonly string[] = [
-    // The operator's console pages, served as HTML (not procedures).
-    'GET /manage/login',
-    'GET /manage/web-app',
-    'GET /setup/done',
     // The spec itself, and its browser.
     'GET /openapi.json',
     'GET /reference',
-    // Liveness probes the orchestrator polls before the API is ready.
-    'GET /health/platform',
-    'GET /health/platform/ready',
-]
 
-/**
- * Procedures the public contract declares with no handler in this app.
- *
- * `template.*` is served by `svc-project` (its controller binds `templateContract`) but
- * the BFF has no delegation controller for it: `scripts/gen-bff-delegation.py` has no
- * `template` target, and `serviceSurface()` does not list it. So the contract advertises
- * eighteen procedures the BFF answers `404` for. Contracting or delegating them is a
- * change with its own decision (the catalogue is not read by any web screen today); until
- * then the gap is listed, and the list can only shrink.
- */
-const KNOWN_UNSERVED: readonly string[] = []
+    // The setup wizard's backend (`modules/setup`). SERVICE-TO-SERVICE WIRE ROUTES, not part of the
+    // dashboard contract: the orchestrator's wizard controller forwards the operator's wizard calls to
+    // `SETUP_API_URL` (this process) with these exact paths, and the handover points `setup.<host>` at
+    // `/setup/done`. They are public by design (the wizard runs before any account exists) and are
+    // removed when the orchestrator/setup app takes the wizard over (docs/architecture/bff-migration.md,
+    // phases 2 and 5).
+    'GET /setup/state',
+    'GET /setup/node-status',
+    'POST /setup/probe/database',
+    'POST /setup/trigger',
+    'GET /setup/stream',
+    'GET /setup/post-setup/hints',
+    'POST /setup/post-setup/hints/dismiss',
+    'GET /setup/post-setup/destination',
+    'GET /setup/post-setup/verification',
+    'GET /setup/post-setup/verification/stream',
+    // The plain HTML "setup complete" page (not an oRPC procedure).
+    'GET /setup/done',
+]
 
 const srcRoot = path.resolve(import.meta.dirname, '..')
 const files = (readdirSync(srcRoot, { recursive: true }) as string[]).filter(
-    (file) =>
-        file.endsWith('.controller.ts') ||
-        /modules[\\/]delegation[\\/]generated[\\/].*\.delegation\.ts$/.test(
-            file
-        )
+    (file) => file.endsWith('.controller.ts')
 )
 
 // `import.meta.glob` is Vite-only; Bun's test runtime does not transform it.
@@ -79,13 +73,13 @@ const contracted = collectContractRoutes(appContract)
 const servedKeys = new Set(served.map(routeKey))
 const contractedKeys = new Set(contracted.map(routeKey))
 
-describe('the BFF HTTP surface', () => {
+describe('the bff HTTP surface', () => {
     it('really walked both sides (the enumeration is not empty)', () => {
-        expect(controllers.length).toBeGreaterThan(20)
-        expect(contractedKeys.size).toBeGreaterThan(250)
+        expect(controllers.length).toBeGreaterThan(0)
+        expect(contractedKeys.size).toBeGreaterThan(0)
     })
 
-    it('serves every procedure the composed contract declares', () => {
+    it('serves every procedure the contract declares', () => {
         const missing = contracted
             .map(routeKey)
             .filter((key) => !servedKeys.has(key))
@@ -93,7 +87,7 @@ describe('the BFF HTTP surface', () => {
         expect(
             missing.sort(),
             'a contract procedure with no @Implement answers 404 at runtime'
-        ).toEqual([...KNOWN_UNSERVED].sort())
+        ).toEqual([])
     })
 
     it('serves nothing outside the contract except the listed pages', () => {

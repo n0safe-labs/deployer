@@ -1,0 +1,181 @@
+import { describe, expect, it } from 'vitest'
+
+import type { Deployment } from '@deployer/contracts-entities'
+
+import {
+    buildPhases,
+    canCancel,
+    canRetry,
+    failedSources,
+    readVerification,
+    spanMs,
+    summarizeBuckets,
+    toReleaseRow,
+    topFailureReasons,
+} from './release-mappers'
+
+const run = (overrides: Partial<Deployment>): Deployment => ({
+    id: '3f1c0000-0000-4000-8000-000000000001',
+    serviceId: '3f1c0000-0000-4000-8000-000000000002',
+    triggeredBy: null,
+    status: 'success',
+    environment: 'production',
+    sourceType: 'github',
+    sourceConfig: { branch: 'main', commitSha: 'abcdef1234567890' },
+    containerName: null,
+    containerImage: null,
+    imageDigest: null,
+    domainUrl: null,
+    healthCheckUrl: null,
+    errorMessage: null,
+    observability: null,
+    progress: null,
+    connectivityStatus: null,
+    buildStartedAt: '2026-11-17T10:00:10.000Z',
+    buildCompletedAt: '2026-11-17T10:01:10.000Z',
+    deployStartedAt: '2026-11-17T10:01:10.000Z',
+    deployCompletedAt: '2026-11-17T10:02:00.000Z',
+    metadata: null,
+    createdAt: '2026-11-17T10:00:00.000Z',
+    updatedAt: '2026-11-17T10:02:00.000Z',
+    ...overrides,
+})
+
+const names = { serviceName: 'api', projectId: 'p1', projectName: 'Shop' }
+
+describe('toReleaseRow', () => {
+    it('names an unnamed run by its id prefix and times a settled one', () => {
+        const row = toReleaseRow(run({}), names)
+        expect(row.name).toBe('run 3f1c0000')
+        expect(row.durationMs).toBe(120_000)
+        expect(row.inFlight).toBe(false)
+        expect(row.commit).toBe('abcdef1234567890')
+    })
+
+    it('gives an in-flight run no duration and no finish time', () => {
+        const row = toReleaseRow(
+            run({ status: 'building', deployCompletedAt: null }),
+            names
+        )
+        expect(row.durationMs).toBeNull()
+        expect(row.finishedAt).toBeNull()
+        expect(row.canCancel).toBe(true)
+    })
+
+    it('keeps names null when a source could not be read', () => {
+        const row = toReleaseRow(run({}), {
+            serviceName: null,
+            projectId: null,
+            projectName: null,
+        })
+        expect(row.serviceName).toBeNull()
+    })
+})
+
+describe('actions by state', () => {
+    it('cancels what is moving and retries what ended badly', () => {
+        expect(canCancel('queued')).toBe(true)
+        expect(canCancel('success')).toBe(false)
+        expect(canRetry('failed')).toBe(true)
+        expect(canRetry('cancelled')).toBe(true)
+        expect(canRetry('building')).toBe(false)
+    })
+})
+
+describe('spanMs', () => {
+    it('is null for a missing or reversed pair', () => {
+        expect(spanMs(null, '2026-11-17T10:00:00.000Z')).toBeNull()
+        expect(
+            spanMs('2026-11-17T10:00:10.000Z', '2026-11-17T10:00:00.000Z')
+        ).toBeNull()
+    })
+})
+
+describe('buildPhases', () => {
+    it('only lists phases the run recorded and ends with the outcome', () => {
+        const phases = buildPhases(
+            run({ status: 'failed', buildStartedAt: null, buildCompletedAt: null,
+                deployStartedAt: null, deployCompletedAt: null, errorMessage: 'boom' })
+        )
+        expect(phases.map((p) => p.id)).toEqual(['queued', 'outcome'])
+        expect(phases[1]?.state).toBe('failed')
+        expect(phases[1]?.detail).toBe('boom')
+    })
+
+    it('marks a started phase that never ended as failed once the run ended', () => {
+        const phases = buildPhases(
+            run({ status: 'failed', buildCompletedAt: null, deployStartedAt: null, deployCompletedAt: null })
+        )
+        expect(phases.find((p) => p.id === 'build')?.state).toBe('failed')
+    })
+
+    it('says a parked release is waiting for approval', () => {
+        const phases = buildPhases(
+            run({ status: 'awaiting_approval', buildStartedAt: null, buildCompletedAt: null,
+                deployStartedAt: null, deployCompletedAt: null })
+        )
+        expect(phases[0]?.label).toBe('Waiting for approval')
+        expect(phases[0]?.state).toBe('waiting')
+    })
+})
+
+describe('readVerification', () => {
+    it('reads a stored probe and refuses anything it cannot state as fact', () => {
+        expect(readVerification(null)).toBeNull()
+        expect(readVerification({ healthProbe: { ok: 'yes' } })).toBeNull()
+        expect(
+            readVerification({
+                healthProbe: { ok: true, checkedAt: '2026-11-17T10:03:00.000Z', statusCode: 200, url: 'https://x' },
+            })
+        ).toEqual({
+            url: 'https://x',
+            ok: true,
+            statusCode: 200,
+            checkedAt: '2026-11-17T10:03:00.000Z',
+            error: null,
+        })
+    })
+})
+
+describe('insights', () => {
+    const bucket = (count: number, rate: number, avg: number, rollbacks = 0) => ({
+        timestamp: '2026-11-17T10:00:00.000Z',
+        deploymentsCount: count,
+        successRate: rate,
+        averageDeployTime: avg,
+        failureReasons: [],
+        rollbackCount: rollbacks,
+    })
+
+    it('weights the rate by releases and leaves it null when nothing ran', () => {
+        const totals = summarizeBuckets([bucket(3, 100, 1000), bucket(1, 0, 0, 1)])
+        expect(totals.releases).toBe(4)
+        expect(totals.rollbacks).toBe(1)
+        expect(totals.successRate).toBe(75)
+        expect(totals.averageDurationMs).toBe(1000)
+        expect(summarizeBuckets([bucket(0, 0, 0)]).successRate).toBeNull()
+        expect(summarizeBuckets([]).averageDurationMs).toBeNull()
+    })
+
+    it('sums failure reasons across buckets, commonest first', () => {
+        const reasons = topFailureReasons([
+            { ...bucket(1, 0, 0), failureReasons: [{ reason: 'build', count: 1 }] },
+            { ...bucket(1, 0, 0), failureReasons: [{ reason: 'build', count: 2 }, { reason: 'health', count: 1 }] },
+        ])
+        expect(reasons).toEqual([
+            { reason: 'build', count: 3 },
+            { reason: 'health', count: 1 },
+        ])
+    })
+})
+
+describe('failedSources', () => {
+    it('names only the sources that failed', () => {
+        expect(
+            failedSources(
+                [{ name: 'services', ok: false }, { name: 'projects', ok: true }],
+                ['services', 'projects'] as const
+            )
+        ).toEqual(['services'])
+    })
+})

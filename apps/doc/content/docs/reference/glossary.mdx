@@ -1,71 +1,66 @@
 ---
 title: Glossary
-description: Common terms used in this monorepo.
-order: 90
+description: "The terms Deployer uses, in alphabetical order."
+order: 5
 ---
 
-<DocMeta source=".docs/reference/GLOSSARY.md" scope="canonical" />
+Product terms only. Each links the idea to where it sits in the model.
 
-## Core terms
+| Term | Meaning |
+|---|---|
+| Binding | A named connection from one service to another's port, allowed when the consumer is inside the distance the provider's port reaches. It gives a stable internal name and a variable such as DATABASE_URL, and can be limited to one environment on each end. |
+| Blast radius | Everything that stops working, directly or through others, if one node does. |
+| Blueprint | What a new service created in a group starts with: stack, builder, runner, tier and owner. Planned. |
+| Boundary | A group marked as a network edge: inside it services reach each other by exposure; across it nothing passes unless allowed. A group that is not a boundary inherits the nearest one above it. Planned. |
+| Builder | What turns code into an image: detect, Dockerfile, Nixpacks, Railpack, buildpacks or a static site build. Asked only when the provider gives code. |
+| Canary | A rollout that sends a share of traffic to the new release first. |
+| Component | One primitive inside a service, with its own provider, builder, runner, placement, rollout and ports. |
+| Component link | A private connection between two components of one service. It needs nothing else to allow it. |
+| Crossing | A connection that crosses an environment, a boundary or the platform. The graph finds them. |
+| Dependencies | What a node needs to work, however far down. |
+| Edge | Either a line between two things in the graph, or the layer in front of listeners with firewall, protection and caching. |
+| Endpoint group | The copies a route can reach, and where they run. |
+| Enforced setting | A setting a group fixes so that nothing below may loosen it; lower levels may only tighten. Planned. |
+| Engine | Where a runner executes: chosen by the platform, one Docker host, or Swarm. |
+| Environment | A stage declared on a group with a name, a kind and a place in the promotion order, inherited by the groups below. A dimension, not a place in the tree: every service that opts in gets one instance per environment. |
+| Exposure | How far a port reaches, narrowest first: process, service, group, ancestor (every service below a named ancestor, up to the root) or public. |
+| External | A node outside the platform, such as a payment API or DNS provider, still drawn in the graph. |
+| Finding | A problem Deployer computes from the graph, with a severity of danger, warning or info. |
+| Group | A directory of the tree. It holds groups and services and carries settings that flow down. The root group is the company. Today's screens show one level of groups, called projects. |
+| Health probe | A check on a running component: none, HTTP, port open or command. |
+| Image | What a runner executes: built by the platform or pulled as it is. |
+| Instance | A service as deployed in one environment, such as shop@production. A service with no environments has one instance shared by all. |
+| _internal | The reserved root group that holds the platform's own services. |
+| Internal name | The address a service has inside the company: its path reversed, such as shop.storefront.northwind.internal. |
+| Kind | The type of an environment: production, staging, development or other. Policies and findings key on it. |
+| Load balancer | What spreads requests across copies. The kind depends on the port's exposure and protocol. |
+| Manifest | The whole service shown as one page: every component's provider, trigger, builder, runner, copies, ports, volumes and wires. |
+| Network policy | A rule that allows or denies traffic between services. Deny wins, then exposure, then an explicit allow, then a binding, then the nearest boundary's default stance. |
+| Owner | The person or team to ask about a service. Alerts follow it. |
+| Placement | How copies are laid out: replicated, one per node or stateful. |
+| Preview | A temporary instance of one service for one change. A mode of the service, never an environment or a group. |
+| Primitive | What a component is, such as web app, database or worker. One of fifteen. |
+| Provider | Where the code or image comes from, and what can start a release. |
+| Public | Exposure that reaches the internet through a router. |
+| Release | One change going out. For several components, in a fixed order shown beforehand. |
+| Release plan | The order in which a release touches the parts of a service, shown before you start. |
+| Rollback | Returning a whole service to an earlier release. |
+| Rollout | How a new version replaces the old: rolling, recreate, blue-green or canary. |
+| Root group | The top group, the company. Several root groups can share one install and stay fully separate. Called the organization in today's screens. |
+| Route map | The layer that decides which host and path go to which service. |
+| Runner | How the image is executed: kind, command, health, volumes, limits, stop and security. |
+| Service | A named unit that holds one or more components. |
+| Settings section | One topic a group or service can configure: environments, domains, providers, source defaults, runner defaults, network, routing and edge, variables and secrets, placement, releases, access, operations, ownership, blueprint. Planned as a cascade. |
+| Tier | How much a service matters: critical, standard or best effort. |
+| Tool | A helper such as a console, exporter or mail catcher, attached to a service, or to a group so it applies to every matching service below. |
+| Trigger | What starts a release: a push, a tag, a new image, an upstream release or you. |
 
-- **ORPC**: Contract-first, type-safe API system used across API and web.
-- **Contract**: A procedure definition in the owning service's package under `packages/contracts/<service>` (e.g. `@deployer/project-contracts` in `packages/contracts/project`). A service imports only its own.
-- **Declarative Routing**: Generated, typed route helpers based on `route.info.ts` routing descriptors (name/params/search); per-page metadata is exported from `page.tsx`.
-- **Domain hooks**: Web-layer hooks grouping fetch/cache logic by feature domain.
-- **Docker-first development**: Preferred local execution model through compose stacks.
-- **Catalog dependencies**: Workspace-level version catalog used for dependency consistency.
+## Today's terms
 
-## Platform terms
+Some words in today's screens name what the tree generalises. A project is a group one level below the company. The organization is the root group. A shared service is a service exposed up to an ancestor, or with no environments, and today it is granted to projects one by one. These words will fade as groups nest and exposure replaces grants.
 
-- **Cluster**: A group of 1+ nodes running the deployer platform, sharing a PostgreSQL database.
-- **Node**: A single VPS/server participating in the Docker Swarm cluster.
-- **Manager node**: A Swarm control-plane node that owns orchestration state and scheduling decisions.
-- **Worker node**: A Swarm execution node that runs scheduled service replicas/tasks.
-- **Organization**: A tenant boundary within a cluster; owns projects and has configurable instance allocation.
-- **Project**: A logical grouping of related services (e.g. frontend + backend + worker). Owns its own Docker network.
-- **Service**: A single deployable unit within a project (four types: web, worker, cron, one-shot).
-- **Mesh**: ORPC EventIterator over HTTP/SSE gossip-ring network connecting all API nodes for event distribution.
-- **Load Balancer (LB)**: Optional advanced redirect/token routing component; not required for the default Traefik + Swarm ingress path.
-- **Preview environment**: Auto-created per PR/branch with deterministic subdomains, scale-to-zero, and LRU eviction.
-- **Config-as-code**: `deployer.yaml` (or a git-backed repository of org/project/service/environment documents) that is
-  planned and applied into live state. The file is the source for the fields it declares, so the dashboard is read-only
-  for them; nothing writes back to git.
-- **Cascade deploy**: When a dependency service redeploys, dependent services auto-redeploy (configurable per edge).
-- **One-shot task**: A container that runs once to completion (e.g. database migrations before deploy).
-- **Scale-to-zero**: Service containers stop after inactivity; wake-on-first-request with a loading screen.
+## Next
 
-## Architecture terms
-
-<DocCallout title="Migrated" tone="info">
-    "Service-Adapter" used to be the canonical name for this layering. The
-    layers are unchanged; the form is not. Controllers no longer hold services
-    and adapters in a constructor, and services are Effect tags, not classes
-    handed to Nest DI. See [API Layering](/docs/dev/api-service-adapter).
-</DocCallout>
-
-- **Procedure**: The contract-bound handler of a controller: `@Implement(contract.x)` plus `procedure(contract.x).use(...).effect(...)`. It has no constructor and yields its collaborators.
-- **Effect service**: A `Context.Service` tag whose `static readonly live` is the implementation class; the shape is derived from that class rather than restated.
-- **Repository**: The only layer that touches Drizzle/DB. No business policy, never calls a service.
-- **Port**: A narrow interface a service depends on instead of a concrete transport or client, so the implementation can be swapped at the module boundary.
-- **Adapter**: Pure entity → contract transformation. No DB calls, no side effects.
-- **API layering**: One direction only — controller → service → repository (or port) — with adapters at the contract boundary. Cross-domain code calls a service, never another domain's repository.
-- **Service / BFF**: A service owns entities and business rules; the BFF (`apps/api/bff`) owns the public surface and screen view models. Services live under `apps/api/services/*`, shared foundation under `apps/api/shared`.
-- **Internal package**: Shared workspace package imported as `@deployer/*`, source under `packages/*` (or `apps/api/shared`, published as `@deployer/shared`).
-- **Workspace graph**: Turbo task dependency graph across apps/packages.
-- **Boundary rule**: Keep contracts in `packages/contracts/<service>`, implementation in `apps/api`, and data orchestration in web hooks.
-- **Auth guard chain**: Request protection flow combining authentication and role/permission checks.
-
-## Operational terms
-
-- **Prod-like**: Environment approximating production constraints locally.
-- **Quality gate**: Repository-wide `bun run check` validation pipeline.
-- **Canonical docs**: Maintained documentation under the docs app content hierarchy.
-- **Project isolation**: Compose namespace strategy (`COMPOSE_PROJECT_NAME`) to avoid container/network collisions.
-- **Migration lifecycle**: Schema update, migration generation, migration application, and optional seeding.
-
-## Related docs
-
-- [Platform Product Specification](/docs/architecture/platform-product-spec)
-- [Architecture Overview](/docs/architecture/architecture)
-- [Internal Packages & Monorepo Model](/docs/architecture/internal-packages-monorepo)
-- [Styleguide](/docs/reference/styleguide)
+- [One graph](/docs/concepts/one-graph)
+- [Services and components](/docs/concepts/services-and-components)
+- [Primitives](/docs/reference/primitives)

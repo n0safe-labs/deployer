@@ -14,12 +14,14 @@ import { dirname, join, relative, sep } from 'node:path'
 
 import { Injectable } from '@nestjs/common'
 
-import { BuildFailedError } from '../errors'
+import { BuildFailedError, TurboGraphError } from '../errors'
 import { scopedLogger } from '../logger'
 
 import { stripApplications } from './graph-scope'
 
-import type { UnionMember } from '../schemas'
+import { turboPlanSchema } from '../schemas'
+
+import type { TurboBuildPlan, UnionMember } from '../schemas'
 
 /**
  * Where built artifacts are published for the application containers.
@@ -350,6 +352,55 @@ export class TurboRunner {
 
         const code = await this.run(root, args)
         if (code !== 0) throw new BuildFailedError(args, code)
+    }
+
+    /**
+     * The `build` task graph Turbo computes for everything under `apps/`, without running it.
+     *
+     * This is Turbo's OWN resolution: `^build` expands every application's dependencies,
+     * `dependencies`/`dependents` are the edges and `directory` is the workspace path. Nothing
+     * here re-implements package resolution, so a dependency added, a workspace moved, or an
+     * application renamed is reflected the next time this runs.
+     */
+    async buildPlan(root: string): Promise<TurboBuildPlan> {
+        const args = ['run', 'build', '--dry=json', '--filter', './apps/**']
+        const raw = await this.capture(root, args)
+        const parsed = turboPlanSchema.safeParse(JSON.parse(raw))
+        if (!parsed.success) {
+            throw new TurboGraphError(args, 0, parsed.error.message)
+        }
+        return parsed.data
+    }
+
+    /** Run Turbo and return its stdout, for a query rather than a build. */
+    private capture(cwd: string, args: readonly string[]): Promise<string> {
+        const wrapper = this.turboWrapper(cwd)
+
+        return new Promise((resolve, reject) => {
+            const child = spawn(process.execPath, ['--bun', wrapper, ...args], {
+                cwd,
+                stdio: ['ignore', 'pipe', 'pipe'],
+                env: process.env,
+            })
+            let stdout = ''
+            let stderr = ''
+            child.stdout?.on('data', (chunk: Buffer) => {
+                stdout += chunk.toString()
+            })
+            child.stderr?.on('data', (chunk: Buffer) => {
+                stderr += chunk.toString()
+            })
+            child.on('error', reject)
+            child.on('exit', (code, signal) => {
+                // A signal is a shutdown, not an answer: no graph, no fallback.
+                if (signal !== null) {
+                    reject(new TurboGraphError(args, 1, `killed by ${signal}`))
+                    return
+                }
+                if (code === 0) resolve(stdout)
+                else reject(new TurboGraphError(args, code ?? 1, stderr))
+            })
+        })
     }
 
     /**

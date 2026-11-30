@@ -105,7 +105,7 @@ services:
       file: ./common/database/global/docker-compose.config.yml
       service: global-db
     container_name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-global-db
-    profiles: ["all", "services", "api", "web", "setup"]
+    profiles: ["all", "dashboard", "services", "api", "setup"]
     networks:
       # `aliases` is the contract: apps address the database as `global-db`
       # (`MANAGED_GLOBAL_DB_HOST`), which is the alias the SWARM service carries
@@ -124,15 +124,15 @@ services:
   # it is what releases them, and waiting on them would be a cycle.
   svc-orchestrator:
     container_name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-svc-orchestrator-dev
-    profiles: ["all", "services", "api", "web"]
+    profiles: ["all", "dashboard", "services", "api"]
     depends_on:
       dependency-builder:
         condition: service_healthy
-      # The mesh agent's IMAGE. The orchestrator starts the agent container
-      # before it touches the cluster (the swarm binds the mesh address), so the
-      # tag it runs must exist first.
-      build-svc-node-agent:
-        condition: service_completed_successfully
+      # The mesh agent, started by compose here. The swarm (and the cluster this orchestrator founds) bind the mesh
+      # address, so the interface must exist before the orchestrator touches the cluster — and the wizard's own calls
+      # read the agent's door. Wait for the service, not for a container it created itself.
+      node-agent:
+        condition: service_healthy
     environment:
       # No onboarding gate: the gate IS this app. Pointing it at the BFF would make
       # the boot authority wait for something it has not released yet.
@@ -141,8 +141,10 @@ services:
       # forwards the provisioning calls it does not answer itself to the API.
       SETUP_MODE: ${SETUP_MODE:-dev}
       VITE_CONFIG_NATIVE_IGNORE_WARNING: "true"
-      SETUP_API_URL: http://bff:${API_PORT:-3005}
-      SETUP_API_PORT: ${API_PORT:-3005}
+      # The wizard's server half is the one BFF, on its one port. No host/port pair to
+      # reinterpret: `SETUP_API_URL` names it, and the default is the service itself.
+      SETUP_API_URL: ${SETUP_API_URL:-http://bff:3007}
+      SETUP_API_PORT: ${SETUP_API_PORT:-3007}
       # ── TELL IT THE DATABASE ALREADY EXISTS ────────────────────────────
       # Compose owns the global Postgres here, and nothing would otherwise
       # persist its URL: the wizard would provision a SECOND database and the
@@ -158,6 +160,26 @@ services:
       # shared config volume — and must not start a second one.
       MANAGED_TRAEFIK_ENABLED: "true"
       NODE_AGENT_IMAGE: ${NODE_AGENT_IMAGE:-deployer-svc-node-agent:dev}
+      # MANAGED mode: compose owns the agent here (swarm is the default everywhere else).
+      NODE_AGENT_SWARM_MODE: ${NODE_AGENT_SWARM_MODE:-false}
+      NODE_AGENT_ADVERTISE_URL: ${NODE_AGENT_ADVERTISE_URL:-auto}
+      # ── THE INSTALL AS A ONE-SHOT JOB (docs/architecture/setup-proposal.md, phase B) ──
+      # ON, written here and not in a script or an env file, so no way of starting the stack can lose it. The
+      # orchestrator starts a container from the identity image, runs `bun run provision` in it (migrations + the
+      # first admin) and removes it; the install no longer lives in the API. The API (bff) has no Docker socket
+      # by design, so the old in-API install fails at "Finalize setup" reading the Swarm. The three settings below
+      # tell the job how to start in THIS compose project: the image the tier already built, the network where the
+      # database is reachable by name, and the shared package output.
+      # `ORCHESTRATOR_RUNS_INSTALL=0` in the shell is still the way back to the in-API install.
+      ORCHESTRATOR_RUNS_INSTALL: ${ORCHESTRATOR_RUNS_INSTALL:-1}
+      # The console container and the port it serves on INSIDE the platform network: the
+      # orchestrator writes the `web.<host>` route to `DEPLOYER_WEB_TARGET:<this port>`. The console
+      # is the dashboard, so both defaults name it — one architecture, no per-profile rewrite.
+      DEPLOYER_WEB_TARGET: ${DEPLOYER_WEB_TARGET:-dashboard-dev}
+      NEXT_PUBLIC_APP_PORT: ${DEPLOYER_WEB_PORT:-${NEXT_PUBLIC_APP_PORT:-3100}}
+      DEPLOYER_INSTALL_IMAGE: ${DEPLOYER_INSTALL_IMAGE:-${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-svc-identity:latest}
+      INSTALL_JOB_NETWORK: ${INSTALL_JOB_NETWORK:-deployer-platform}
+      INSTALL_JOB_DEP_OUTPUT_VOLUME: ${INSTALL_JOB_DEP_OUTPUT_VOLUME:-${COMPOSE_PROJECT_NAME:-nextjs-nestjs}_dep_output_dev}
       # The SAME `node_config` the tier reads. `setup_done` / `databaseUrl` are
       # what the restart bootstrap uses to apply pending migrations; without this
       # the orchestrator writes its own container-local copy and the tier never
@@ -175,121 +197,9 @@ services:
     networks:
       - deployer_platform
       - app_network_dev
-
-
-  # ── The BFF: the only public HTTP surface ──────────────────────────────
-  bff:
-    container_name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-bff-dev
-    # `all` is the default. `services` selects the whole replacement architecture
-    # (BFF + the five services) without the monolith.
-    #
-    # There is deliberately NO `bff`-only profile: the services gate on `setup-dev`
-    # and `web-dev` gates on this service, so a profile naming the BFF alone would
-    # depend on containers with an inactive profile — which compose rejects
-    # outright (`service "bff" depends on undefined service "svc-identity"`), not
-    # a softer failure. A profile is only offered where the set it names is
-    # self-sufficient.
-    #
-    # `web` IS listed because `web-dev` depends on this service: a profile list
-    # must be TRANSITIVE (`COMPOSE_PROFILES=web` has to activate everything the
-    # selected service needs). Leaving it out made that selection invalid:
-    #   service "web-dev" depends on undefined service "bff": invalid compose project
-    profiles: ["all", "services", "api", "web"]
-    # ── THE BFF WAITS FOR NOTHING BUT ITS OWN INFRASTRUCTURE ────────────
-    # Not the database, not `setup`, not the five services. Deliberate: it is the
-    # whole start order.
-    #
-    # WHY NOT THE DATABASE: the BFF's own preflight proves Postgres reachable AND
-    # migrated (`DEPENDENCIES.platform`), and on a fresh platform that database
-    # does not exist yet — the wizard creates it. A compose gate would wait for
-    # something that cannot exist until this container has served the wizard.
-    #
-    # WHY NOT `setup-dev`: the wizard FORWARDS every provisioning call here
-    # (`WizardUpstreamService` → `SETUP_API_URL=http://bff:3005`), because
-    # ── THE BFF STARTS BEHIND SETUP — MONOLITH PARITY ────────────────────
-    # Same edge the monolith has (`api-dev: depends_on: setup-dev:
-    # service_healthy`), for the same reason, and `apps/api/shared/AGENTS.md` states the
-    # rule plainly:
-    #
-    #   "The API starts BEHIND setup, not before it. `GET /setup/health` means
-    #    'the API may start' — it is an input to the API's existence, never a
-    #    report about it. There is no cycle to work around, because neither
-    #    process waits on the other."
-    #
-    # ── WHY THERE IS NO CYCLE (this was wrong before) ────────────────────
-    # Setup DOES forward provisioning to the API, so `setup calls bff` looks like
-    # the other side of a cycle. It is not, because that forward is BEST-EFFORT
-    # and retried out of band: `SetupGateService.open()` persists the operator's
-    # choices, and `HandoverOrchestrator` keeps retrying `deliverTrigger()` until
-    # an API accepts it. The wizard's own log says so:
-    #
-    #   [SetupGateService] 🚀 Setup trigger accepted — converging the swarm
-    #   [WizardUpstreamService] Upstream …/setup/trigger unreachable: ENOTFOUND  ← fast path failed, fine
-    #   [HandoverOrchestrator]  Setup trigger delivered — the API is provisioning ← real delivery
-    #
-    # The direct forward is a FAST PATH for the profile where the API is already
-    # up, not a dependency. So setup never needs the BFF, and gating the BFF on
-    # setup is one-directional.
-    #
-    # The earlier "deadlock" was diagnosed from a single symptom (`bff` stuck in
-    # `Created`) and the wrong edge removed. The actual cycle was `bff → svc-*`
-    # plus `svc-* → database` plus `database → setup → bff`; removing the
-    # svc-* edge fixed it, and this edge is then free to express the real order:
-    #
-    #   global-db → setup → { bff → svc-* } → web
-    #
-    # What this buys: the BFF no longer boots against a platform that does not
-    # exist. Before, it came up pre-onboarding and its readiness sat 503 — real,
-    # but it also meant swarm-aware modules ran before there was a cluster, and
-    # the process burned its preflight budget for nothing.
-    depends_on:
-      redis:
-        condition: service_healthy
-      dependency-builder:
-        condition: service_healthy
-      # NOT `setup-dev`. Setup is a view + a proxy now; on a configured node it
-      # asks the gate, is told `already-configured`, and exits 0 — so waiting for
-      # it to be HEALTHY waits for a container that has deliberately stopped. The
-      # boot authority below is the only start-order input.
-      # The orchestrator releases the tier; a BFF serving before it can answer a
-      # gate is a BFF whose services would exit 5 waiting for one.
-      svc-orchestrator:
-        condition: service_healthy
-    ports:
-      - "127.0.0.1:${API_PORT:-3005}:${API_PORT:-3005}"
-    networks:
-      - deployer_platform
-      - app_network_dev
-      - shared
-
-  # ── The five services ──────────────────────────────────────────────────
-  # Identical wiring by design: each waits on the builder (its packages), Redis,
-  # and ONBOARDING. A per-service difference here would be a difference the BFF
-  # cannot see, which is how one service ends up unreachable.
-  #
-  # ── WHY THEY DO *NOT* JOIN THE OVERLAY ────────────────────────────────
-  # They used to be attached to `deployer-platform-overlay` so they would resolve
-  # `global-db` to the migrated swarm service instead of the empty compose one.
-  # That fixed the database and BROKE SERVICE-TO-SERVICE CALLS, because the
-  # overlay carries the SWARM service names too:
-  #
-  #   svc-identity resolved from the BFF → 10.0.1.20 (the overlay)
-  #   the dev container's real address    → 172.27.0.5
-  #   wget http://svc-identity:3102        → ECONNREFUSED
-  #
-  # → every analytics call became
-  #   500 {"code":"MALFORMED_ORPC_RESPONSE"..} then "INTERNAL_SERVER_ERROR"
-  #
-  # The overlay is a different DNS zone; joining it made the BFF resolve service
-  # names to addresses nothing listens on. Compose services talk over the BRIDGE,
-  # and this profile is compose-owned — so the bridge is correct, and the database
-  # question is settled by the connection URL instead (see the `svc-orchestrator`
-  # `MANAGED_GLOBAL_DB_URL`, which is what pins the app pool to one database).
-  #
-  # ── WHY THEY DO NOT WAIT ON THE DATABASE ─────────────────────────────
   svc-health:
     container_name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-svc-health-dev
-    profiles: ["all", "services", "api", "web"]
+    profiles: ["all", "dashboard", "services", "api"]
     depends_on:
       redis:
         condition: service_healthy
@@ -306,7 +216,7 @@ services:
 
   svc-identity:
     container_name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-svc-identity-dev
-    profiles: ["all", "services", "api", "web"]
+    profiles: ["all", "dashboard", "services", "api"]
     depends_on:
       redis:
         condition: service_healthy
@@ -317,13 +227,21 @@ services:
         condition: service_healthy
     environment:
       <<: *onboarding-gate
+      # Approvals and step-up are answered through the mesh: without the agent's door this tier
+      # runs "without the mesh" and every production release fails with
+      # `403 No replica of identity is available`.
+      NODE_AGENT_SOCKET: ${NODE_AGENT_SOCKET:-/run/deployer-node/agent.sock}
+      NODE_AGENT_ADMIN_SOCKET: ${NODE_AGENT_ADMIN_SOCKET:-/run/deployer-node-admin/admin.sock}
+    volumes:
+      - deployer-node-agent-run:/run/deployer-node
+      - deployer-node-agent-admin:/run/deployer-node-admin
     networks:
       - deployer_platform
       - app_network_dev
 
   svc-project:
     container_name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-svc-project-dev
-    profiles: ["all", "services", "api", "web"]
+    profiles: ["all", "dashboard", "services", "api"]
     depends_on:
       redis:
         condition: service_healthy
@@ -340,7 +258,7 @@ services:
 
   svc-runtime:
     container_name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-svc-runtime-dev
-    profiles: ["all", "services", "api", "web"]
+    profiles: ["all", "dashboard", "services", "api"]
     depends_on:
       redis:
         condition: service_healthy
@@ -351,13 +269,33 @@ services:
         condition: service_healthy
     environment:
       <<: *onboarding-gate
+      # The same agent wiring as svc-fleet (see there): this tier supervises the agent too, so it needs the door's
+      # path, the run volume below and the same advertise setting, or it computes a different agent spec and the two
+      # services replace each other's container.
+      NODE_AGENT_SOCKET: ${NODE_AGENT_SOCKET:-/run/deployer-node/agent.sock}
+      NODE_AGENT_ADVERTISE_URL: ${NODE_AGENT_ADVERTISE_URL:-auto}
+      # ONE owner of the agent container: svc-fleet. This tier pulls in the launcher through a shared module, which
+      # made it a second owner, and two owners replace each other's container whenever their specs differ by a byte.
+      # It still reads the agent's door (the socket and variable above); it just never creates or restarts the container.
+      NODE_AGENT_SUPERVISE: "false"
+      # DEV ONLY, `shadow`: decide and log, never refuse. Many runtime handlers are declared
+      # `accessDeferred` and do not yet call `Resource.require`, so under `enforce` every one
+      # answers 500 "access never decided". The log still names each one, which is the
+      # migration list. Set SVC_RUNTIME_AUTHZ_MODE=enforce to see production behaviour.
+      AUTHZ_MODE: ${SVC_RUNTIME_AUTHZ_MODE:-shadow}
+      # Compose owns this stack's ingress and joins `deployer-platform`; a deployed
+      # container must join the same network or its route can only 502. A swarm stack
+      # leaves this unset and uses the platform overlay.
+      DEPLOYER_RUNTIME_NETWORK: ${DEPLOYER_RUNTIME_NETWORK:-deployer-platform}
+    volumes:
+      - deployer-node-agent-run:/run/deployer-node
     networks:
       - deployer_platform
       - app_network_dev
 
   svc-fleet:
     container_name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-svc-fleet-dev
-    profiles: ["all", "services", "api", "web"]
+    profiles: ["all", "dashboard", "services", "api"]
     depends_on:
       redis:
         condition: service_healthy
@@ -368,6 +306,41 @@ services:
         condition: service_healthy
     environment:
       <<: *onboarding-gate
+      # Where the agent's door is, on the run volume mounted below. Unset, this tier looks for the agent at a
+      # default path inside its own data directory, finds nothing, and its bootstrap replaces the (healthy) agent
+      # container every 30 seconds because it "cannot see its door".
+      NODE_AGENT_SOCKET: ${NODE_AGENT_SOCKET:-/run/deployer-node/agent.sock}
+      # Fleet and runtime BOTH supervise the agent, and each replaces the container when its env differs from what it
+      # would create. The advertise address is computed from the creator's own interfaces, which in a bridge container
+      # is a different IP per container, so the two replaced each other's agent every 30 seconds. `auto` leaves it out
+      # and the (host-network) agent resolves its own. Keep this identical in every service that supervises the agent.
+      NODE_AGENT_ADVERTISE_URL: ${NODE_AGENT_ADVERTISE_URL:-auto}
+      # The console this stack serves: the dashboard container, on the port it listens on.
+      # The shared API anchor still defaults to the retired `web-dev`; this stack has no
+      # web-dev, so both are pinned here rather than left to a stale shell variable.
+      DEPLOYER_WEB_TARGET: dashboard-dev
+      NEXT_PUBLIC_APP_PORT: ${DASHBOARD_PORT:-3100}
+      # The public API this tier's ingress configuration must point at. The fleet serves
+      # `/internal/ingress/traefik-config` (it owns the lanes), but the API is another process
+      # (`bff`), so `apiBackend()` cannot derive it from "my own container".
+      DEPLOYER_API_URL: ${DEPLOYER_API_URL:-http://bff:3007}
+      # Compose owns the public edge's connector (`edge-connector` below), so the connector supervisor
+      # hands it the desired spec through this directory instead of creating a swarm service it cannot start.
+      MANAGED_EDGE_CONNECTOR_HANDOFF_DIR: /app/edge-connector
+    volumes:
+      - deployer-edge-connector-spec:/app/edge-connector
+      # Where the platform's dynamic routes are written. Compose owns Traefik here, so it
+      # has no HTTP provider to poll: `ManagedIngressConfigPublisher` writes the same config
+      # into this shared volume. Fleet is the process that mounts it; every other app skips
+      # the write because the directory is absent.
+      - deployer-traefik-config:/app/traefik-configs
+      # The mesh agent's control socket (`/run/deployer-node/agent.sock`). Cluster settings (the edge provider's
+      # state, the lanes) are written THROUGH the node's agent, and this tier is the one that dials it. When the
+      # orchestrator schedules the tier as a Swarm service it mounts this itself; a tier started by plain compose
+      # did not, and every write failed with "no mesh agent on this node" while the agent was up and healthy.
+      # Only the run volume: the ADMIN door stays off the tier on purpose, so a compromised service container
+      # cannot rotate the swarm secret.
+      - deployer-node-agent-run:/run/deployer-node
     networks:
       - deployer_platform
       - app_network_dev
@@ -400,66 +373,16 @@ services:
     container_name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-traefik
     # Transitive, exactly like the monolith's: `web` and `setup` cannot be
     # reached without the entry point, so any profile naming them gets this too.
-    profiles: ["all", "services", "api", "web", "setup"]
+    profiles: ["all", "dashboard", "services", "api", "setup"]
     networks:
-      - deployer_platform
-
-  # ── Setup: THE WIZARD'S PRESENTATION ───────────────────────────────────
-  #
-  # ── WHY THE SERVICES PROFILE CANNOT OMIT IT ─────────────────────────────
-  # Setup renders the wizard the operator uses to onboard this node, and the
-  # `svc-*` wait on onboarding. It does none of the work: every `/setup/*` call
-  # is forwarded to `svc-orchestrator`, which persists the row the services read.
-  # Omitting setup would leave a platform nobody can onboard.
-  #
-  # It holds no privileged mount: no engine socket, no `node_config` volume, no
-  # ingress volume. Those belong to the process that acts.
-  setup-dev:
-    extends:
-      file: ./common/setup/docker-compose.config.dev.yml
-      service: setup
-    container_name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-setup-dev
-    profiles: ["all", "setup", "services", "api", "web"]
-    depends_on:
-      dependency-builder:
-        condition: service_healthy
-      # The wizard's server half, and the authority setup asks at boot: a
-      # configured node is withdrawn by this process's gate, so setup must reach
-      # it before it can decide whether to serve at all.
-      svc-orchestrator:
-        condition: service_healthy
-    environment:
-      # Where `/setup/*` is forwarded. Explicit rather than inherited so this
-      # profile does not silently follow a change to another profile's name.
-      ORCHESTRATOR_URL: http://svc-orchestrator:3100
-      # The full API the wizard's `/api/auth/*` sign-in reaches through THIS
-      # host. Compose owns the API here, so the address is the BFF's.
-      SETUP_API_URL: http://bff:${API_PORT:-3005}
-      DEPLOYER_PREFIX: ${DEPLOYER_PREFIX:-}
-    networks:
-      app_network_dev:
-        aliases:
-          - setup-dev
-          - setup
       deployer_platform:
+        # The platform's OWN name for the ingress (`platformTraefikContainerName`): a tunnel's route target is
+        # `http://deployer-traefik:<public lane port>`, and in a compose stack that name must resolve to THIS
+        # container. Without it the connector connects, the tunnel is healthy, and every request fails to resolve.
         aliases:
-          - setup-dev
-          - setup
-      shared: {}
-
-  # ── The per-node mesh agent's IMAGE ────────────────────────────────────
-  # An IMAGE PRODUCER only: `NodeAgentBootstrapService` (every `svc-*`) and the
-  # orchestrator create the `deployer-node-agent` container at runtime from
-  # `${NODE_AGENT_IMAGE:-deployer-svc-node-agent:dev}`. Nothing in this profile
-  # built that tag, so each service tried to PULL it, got a registry 404 after
-  # three attempts, ran "without the mesh", and the dashboard showed
-  # "Agent Unreachable". `dev-supervised` already has this producer; the plain
-  # `dev` profile did not.
-  #
-  # `pull_policy: never` because the tag exists only locally. No `secrets:` — the
-  # Dockerfile's turbo secret mounts are `required=false`.
+          - deployer-traefik
   build-svc-node-agent:
-    profiles: ["all", "services", "api", "web", "setup"]
+    profiles: ["all", "dashboard", "services", "api", "setup"]
     build:
       context: ../../..
       dockerfile: ./infra/docker/builder/node-agent/Dockerfile.svc-node-agent
@@ -470,54 +393,120 @@ services:
     entrypoint: ["echo", "mesh agent image built: ${NODE_AGENT_IMAGE:-deployer-svc-node-agent:dev}"]
     restart: "no"
 
-  # ── The web app ────────────────────────────────────────────────────────
-  # The user-facing surface. Gated on the BFF rather than the monolith's
-  # `api-dev`, because `bff` is what serves the API in this architecture.
-  web-dev:
-    extends:
-      file: ./common/web/docker-compose.config.dev.yml
-      service: web
-    container_name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-web-dev
-    profiles: ["all", "web", "services"]
+  # ── The per-node mesh agent ────────────────────────────────────────────
+  # COMPOSE OWNS IT HERE. Every other profile lets the launcher create this
+  # container at runtime (`nodeAgentContainerSpec`); this one declares it as a
+  # service, so it starts with the stack, `docker compose logs` and `restart`
+  # apply to it, and the tier services gate on its health instead of retrying
+  # until a socket appears.
+  #
+  # The app still runs its supervision pass on it — it reads the door, labels the
+  # node in the roster and restarts a hung agent — but `ensureNodeAgentContainer`
+  # ADOPTS a container carrying `com.docker.compose.project` and never replaces
+  # it: the compose file is the source of its image and env here.
+  #
+  # `user: "0"` for the reason in `NODE_AGENT_USER`: `cap_add` only fills the
+  # bounding set, so any other uid runs with an empty effective set and the
+  # WireGuard interface is never created. The rest is the spec's posture: every
+  # capability dropped first, then only the five it uses, no privilege
+  # escalation, an immutable rootfs and the same ceilings.
+  node-agent:
+    profiles: ["all", "dashboard", "services", "api", "setup"]
+    image: ${NODE_AGENT_IMAGE:-deployer-svc-node-agent:dev}
+    pull_policy: never
+    container_name: deployer-node-agent
+    # The name is a contract (`NODE_AGENT_CONTAINER_NAME`): the launcher, the
+    # rollout and every tier's door client resolve the agent by it, so it is
+    # never project-prefixed.
+    network_mode: host
+    user: "0"
+    cap_drop: [ALL]
+    cap_add:
+      - NET_ADMIN
+      - NET_BIND_SERVICE
+      - DAC_OVERRIDE
+      - CHOWN
+      - FOWNER
+    security_opt: ["no-new-privileges=true"]
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777
+    restart: unless-stopped
+    labels:
+      # The marker the platform reads to know the container is its agent.
+      deployer.platform.role: node-agent
     depends_on:
-      bff:
-        condition: service_healthy
-      dependency-builder:
-        condition: service_healthy
+      # The image is the producer's job; the agent is its only consumer.
+      build-svc-node-agent:
+        condition: service_completed_successfully
+    volumes:
+      - deployer-node-agent-data:/var/lib/deployer/node-agent
+      - deployer-node-agent-run:/run/deployer-node
+      - deployer-node-agent-admin:/run/deployer-node-admin
+      - /var/run/docker.sock:/var/run/docker.sock
     environment:
-      # ── THE CUTOVER, IN ONE LINE ─────────────────────────────────────
-      # Server-side (Next SSR) reaches the BFF by its compose service name. The
-      # browser origin (`NEXT_PUBLIC_API_URL`) is deliberately NOT overridden: the
-      # BFF inherits the monolith's public role, so the public name still routes to
-      # whatever sits behind Traefik, and `NEXT_PUBLIC_*` is inlined at build time
-      # — overriding it here would change nothing an already-built bundle reads.
-      #
-      # This is the only web-side difference from the monolith profile, because the
-      # front is already typed against `@deployer/bff-contracts`.
-      API_URL: http://bff:${API_PORT:-3005}
-      # ── WEB DOES NOT BOOT BEFORE ONBOARDING ─────────────────────────────
-      # The entrypoint polls this until it answers 200, then starts the dev
-      # server. Before onboarding there is no database and no instance row, so a
-      # web server that started first only produced errors while the operator was
-      # still in the wizard.
-      #
-      # NOT a `depends_on`: that blocks `docker compose up -d` for the entire
-      # stack until a human finishes the form — measured, `up` timed out at 180s
-      # with every dependent service Waiting. The wait therefore lives in the
-      # entrypoint, where it delays only this app's dev server.
-      #
-      # The URL is the BFF's `/health/ready`, NOT `setup:3016/setup/health` — see
-      # the `x-onboarding-gate` definition at the top of this file. Setup is a
-      # ONE-SHOT app that stops itself after handover, so polling it meant a
-      # restarted `web-dev` waited on a process that no longer existed.
-      <<: *onboarding-gate
-    networks:
-      app_network_dev: {}
-      deployer_platform: {}
-      shared: {}
+      # Mirrors `nodeAgentContainerEnv`; the identity, keys and roster live in the
+      # data volume, so a recreate keeps the node id.
+      NODE_ENV: ${NODE_ENV:-development}
+      HOME: /tmp
+      NODE_AGENT_DATA_DIR: /var/lib/deployer/node-agent
+      NODE_AGENT_SOCKET: /run/deployer-node/agent.sock
+      NODE_AGENT_ADMIN_SOCKET: /run/deployer-node-admin/admin.sock
+      NODE_AGENT_SOCKET_UID: "1001"
+      NODE_AGENT_SOCKET_GID: "1001"
+      NODE_AGENT_PEER_DOOR_ALLOW_PLAINTEXT: "true"
+      MESH_AGENT_DATAPLANE: wireguard
+      MESH_WIREGUARD_PORT: "51820"
+      NODE_AGENT_DOOR_IMAGE: ${DEPLOYER_DOOR_IMAGE:-nginx:1.27-alpine}
+      NODE_AGENT_VERSION: ${NODE_AGENT_IMAGE:-deployer-svc-node-agent:dev}
+      # No `NODE_AGENT_SANDBOX`: it is the marker the PLATFORM compares to decide whether to replace its own container,
+      # and compose owns this one (a recreate is `docker compose up`).
+    healthcheck:
+      # Same probe as `nodeAgentHealthcheck`: the peer door binds the node's LAN address, so loopback never answers.
+      # `$$` is compose's escape for a literal `$`: the shell inside the container expands them, not compose.
+      test: ["CMD-SHELL", "for h in $$(ip -4 -o addr show scope global | awk '{print $$4}' | cut -d/ -f1); do wget -qO- \"http://$$h:3106/health\" >/dev/null 2>&1 && exit 0; done; exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
 
-  # ── The docs app ───────────────────────────────────────────────────────
-  # Independent of every other application: only the builder is a prerequisite.
+  # ── The public edge's connector: a compose service that waits to be asked ──
+  # Compose owns the connector here, like Traefik and the node agent: it is a service of this project, so
+  # `compose ps`, `logs`, `restart` and `down` all see it, and nothing starts a container behind compose's back.
+  # (The supervisor host, svc-fleet, has no Docker socket by design, and a swarm task cannot join the bridge
+  # network the managed Traefik answers on, so the platform does not schedule it in this stack.)
+  #
+  # What it runs is the APP's decision, not an operator's `.env` edit. When the public lane is served, the
+  # supervisor publishes the connector it needs (arguments and the tunnel's credential) as one file in the
+  # `deployer-edge-connector-spec` volume (`MANAGED_EDGE_CONNECTOR_HANDOFF_DIR` on svc-fleet). This container
+  # watches that file: present -> cloudflared runs with it, changed -> cloudflared is restarted, gone (lane paused
+  # or torn down) -> cloudflared stops. Until a lane is served there is no file and the container just idles.
+  # One connector per stack: the stack has one edge provider and one tunnel.
+  #
+  # The image is cloudflared's binary on a small Alpine base, because cloudflared's own image has no shell to wait
+  # in. Only `cloudflared` is ever executed, whatever the file says, and the file's image is not used: the image
+  # is pinned here (`DEPLOYER_CLOUDFLARED_IMAGE`). No Docker socket is mounted.
+  edge-connector:
+    profiles: ["all", "dashboard", "services", "api"]
+    build:
+      args:
+        CLOUDFLARED_IMAGE: ${DEPLOYER_CLOUDFLARED_IMAGE:-cloudflare/cloudflared:2025.10.0}
+      # `$$` is compose's escape for a literal `$`: BuildKit expands it, not compose.
+      dockerfile_inline: |
+        ARG CLOUDFLARED_IMAGE
+        FROM $${CLOUDFLARED_IMAGE} AS cloudflared
+        FROM alpine:3.20
+        COPY --from=cloudflared /usr/local/bin/cloudflared /usr/local/bin/cloudflared
+        COPY --from=cloudflared /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+    image: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-edge-connector:dev
+    container_name: deployer-edge-connector
+    restart: unless-stopped
+    entrypoint: ["/bin/sh", "/connector.sh"]
+    volumes:
+      - deployer-edge-connector-spec:/spec:ro
+      - ./common/edge-connector/connector.sh:/connector.sh:ro
+    networks:
+      - deployer_platform
   doc-dev:
     extends:
       file: ./common/doc/docker-compose.config.dev.yml
@@ -585,6 +574,13 @@ networks:
 volumes:
   dep_output_dev:
     name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}_dep_output_dev
+  # The dependency-builder's Turbo cache, persisted so the entries its `turbo
+  # watch` writes survive an image rebuild. Docker seeds a new empty volume from
+  # the image's `/opt/turbo-cache` (the Dockerfile's bake), which is what keeps
+  # the first start warm. Declared here because THIS file composes the builder;
+  # see the note on the mount in `common/dependency-builder/`.
+  dep_builder_turbo_cache_dev:
+    name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}_dep_builder_turbo_cache_dev
   api_local_db_data_dev:
     name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}_api_local_db_data_dev
   api_uploads_dev:
@@ -611,6 +607,10 @@ volumes:
   # regardless of which profile started it.
   deployer-traefik-config:
     name: ${TRAEFIK_CONFIG_VOLUME:-deployer-traefik-config}
+  # Where the connector supervisor publishes the connector it wants, and the `edge-connector` service reads it. Holds the tunnel's
+  # credential while a public lane is served: never mount it anywhere else.
+  deployer-edge-connector-spec:
+    name: deployer-edge-connector-spec
   # Turbopack's filesystem cache, one per app: web and doc have different graph
   # roots (`web/` vs `doc/`), so sharing one directory would be wrong.
   web_next_cache_dev:
@@ -633,6 +633,13 @@ volumes:
     name: deployer-node-agent-run
   deployer-node-agent-admin:
     name: deployer-node-agent-admin
+  # The agent's own state (identity, keys, roster). Same rule: the name is what
+  # the container spec binds, so compose must adopt it rather than prefix it.
+  # `docker compose` prints a "not created by Docker Compose" warning when the
+  # platform (or an earlier stack) created it first. It still uses the volume:
+  # the name is the contract.
+  deployer-node-agent-data:
+    name: deployer-node-agent-data
   # The operator's database gateway state.
   drizzle-gateway:
     name: drizzle-gateway

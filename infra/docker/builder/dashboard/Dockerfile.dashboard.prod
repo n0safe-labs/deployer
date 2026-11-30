@@ -1,0 +1,318 @@
+# syntax=docker/dockerfile:1-labs
+# The build context is the PRODUCT root (`products/internal/deployer`, set by compose), so the product's own
+# `package.json` / `turbo.json` / `bun.lock` / `patches` / catalogs are the install inputs. The org
+# `@n0safe-labs/*` tooling is vendored under `vendor/**`; splitting the product into its own repo would
+# change nothing here.
+# Production Dockerfile for the DASHBOARD app (`apps/dashboard`).
+#
+# WHY A SEPARATE IMAGE AND NOT A BUILD ARG ON THE API'S
+# The dashboard is a Next.js CONSOLE: it renders the UI and talks to the API over
+# HTTP. It needs none of the API's feature modules, ORPC router, or drizzle
+# migrations, and production runs it as a SWARM SERVICE (`deployer-managed-web`)
+# from `MANAGED_WEB_APP_IMAGE` — so the image is the unit the supervisor
+# schedules. A build arg on the API image would ship the whole surface to a
+# process that cannot use it.
+#
+# `turbo prune @deployer/dashboard` is what makes the separation real: it
+# resolves the dashboard's graph, so the pruned workspace genuinely differs from
+# the API's.
+
+# THE BUILD IS THE CONFIGURATION. Next.js INLINES `NEXT_PUBLIC_*` at build time,
+# and the managed-web supervisor gives the service NO environment at all (its
+# spec has `env: []`), so the API address has to be baked here or the console
+# would call `undefined` from the browser.
+# Declared HERE (a global ARG is legal before the first FROM) and re-declared in
+# the builder stage, which is where `next build` inlines it.
+ARG NEXT_PUBLIC_API_URL=http://api.deployer.localhost
+#
+# Structure mirrors docker/builder/api/Dockerfile.api.prod deliberately —
+# same stages, same cache strategy, same node_modules handling — so the two
+# images are reviewed and debugged the same way.
+
+# ===================================
+# Stage 1: Base
+# ===================================
+# >>> shared-prod-base (generated from ../Dockerfile.base by sync-base.ts; do not edit here)
+ARG BUN_VERSION=1.4.4
+FROM oven/bun:${BUN_VERSION}-alpine AS shared-prod-base
+
+# BuildKit cache mounts break `install.globalStore`: `bunfig.toml` sets it, which points `node_modules/.bun/<pkg>` at an
+# absolute path under the cache mount used below; a cache mount is not committed to the layer, so those links would ship
+# without their targets (ENOENT on every runtime import). The env var overrides bunfig.toml. See AGENTS.md → "One bun download cache".
+ENV BUN_INSTALL_GLOBAL_STORE=0
+
+# The union of what the production images need: `nodejs` for Turbo's wrapper script, `jq` to read package exports, `wget`
+# for healthchecks, `dumb-init` for the Next runners.
+RUN apk add --no-cache libc6-compat tar jq nodejs wget dumb-init
+
+# ONE cache `id` for the whole directory (it otherwise defaults to the mount target, i.e. a second download cache per
+# Dockerfile), mounted on the cache SUBDIR (mounting `/root/.bun` masks the global bin dir the install just wrote), and
+# `sharing=shared` so concurrent builds stay parallel — bun publishes cache entries atomically.
+RUN --mount=type=cache,id=deployer-bun-downloads,target=/root/.bun/install/cache,sharing=shared \
+    bun install -g turbo@^2 node-gyp
+WORKDIR /app
+# <<< shared-prod-base
+FROM shared-prod-base AS base
+ENV NODE_ENV=production
+
+# ===================================
+# Stage 2a: pruner-json — manifests only (very stable cache)
+# ===================================
+FROM base AS pruner-json
+WORKDIR /app
+
+COPY turbo.json package.json ./
+COPY bun.lock* ./
+COPY --parents **/package.json ./
+# `turbo prune` reads `patchedDependencies` from the root manifest and dies with
+# `input patches/… : No such file` when the patch is outside the context.
+COPY patches ./patches
+
+# `@deployer/dashboard`, NOT `setup`: the scope is a WORKSPACE PACKAGE NAME, and
+# every application here is scoped. `turbo prune setup` fails with
+# "Invalid scope. Package with name setup in `package.json` not found."
+RUN --mount=type=cache,target=/root/.cache/turbo \
+  turbo prune @deployer/dashboard --docker
+
+# ===================================
+# Stage 2b: pruner-full — sources via bind mount
+# ===================================
+FROM base AS pruner-full
+WORKDIR /app
+
+COPY --from=pruner-json /app/out/json/ ./
+
+RUN --mount=type=bind,target=/src \
+  --mount=type=cache,target=/root/.cache/turbo \
+  cp /src/turbo.json . && \
+  cp /src/bun.lock* . 2>/dev/null || true ; \
+  tar -C /src -cf - apps packages infra tooling vendor 2>/dev/null | tar -xf - 2>/dev/null || true ; \
+  turbo prune @deployer/dashboard --docker && \
+  # THE PRUNING TURBO IS NOT THE BUILDING TURBO — see AGENTS.md, "The pruning
+  # turbo writes the turbo.json the build parses". `turbo prune` re-serialises
+  # turbo.json from ITS OWN version, and this stage runs the `turbo@^2` global
+  # install while the build runs the LOCKFILE-PINNED turbo from node_modules.
+  # A newer prune writes futureFlags an older build rejects outright, and drops
+  # `remoteCache` that the `--remote-only` build below requires.
+  cp /app/turbo.json /app/out/full/turbo.json
+
+# ===================================
+# Stage 3: Installer
+# ===================================
+FROM base AS installer
+WORKDIR /app
+
+# Build tools for optional native dependencies (see the API's Dockerfile: bun
+# does not run native postinstall scripts on Alpine without them, leaving empty
+# stub directories behind).
+RUN --mount=type=cache,target=/var/cache/apk,sharing=locked \
+    apk add --no-cache python3 make g++ gcc musl-dev
+
+COPY --from=pruner-json /app/out/json/ .
+
+# ── ORIGINAL LOCKFILE, NOT THE PRUNED ONE ─────────────────────────────────
+# `turbo prune` rewrites bun.lock and HOISTS packages that were nested, losing
+# their resolutions. Measured on `api`: it hoists `log-symbols@4.1.0` to a bare
+# entry but drops the `is-unicode-supported@^0.1.0` it needs, so that resolves
+# to the ESM-only 2.1.0 while `log-symbols` is CJS. The build then dies with:
+#
+#   TypeError: isUnicodeSupported is not a function.
+#   (In 'isUnicodeSupported()', 'isUnicodeSupported' is an instance of Module)
+#
+# The ORIGINAL lockfile keeps the correct tree and `bun ci` accepts it against
+# the pruned manifests (verified). turborepo#10783 / #11074 class of corruption.
+# NOT a `|| bun install` fallback: `bun ci` SUCCEEDS on the corrupt file, so the
+# fallback never fires and the wrong tree installs silently.
+COPY --from=pruner-full /app/bun.lock ./bun.lock
+
+# ── WHY THE ROOT `scripts/` DIRECTORY ───────────────────────────────────────
+# `bun ci` runs the root `postinstall`,
+# `scripts/link-workspace-self-references.ts`, which creates the
+# `node_modules/<own-name> -> ../..` self-link that `bun install` never makes.
+# `turbo prune` keeps only what the pruned TARGET needs and a root script is not
+# one of its dependencies, so without this COPY the install dies with
+# `Module not found "scripts/link-workspace-self-references.ts"`.
+COPY scripts ./scripts
+
+# ── `pkg-build`'s LAUNCHER, BECAUSE BUN ONLY LINKS BINS THAT EXIST ──────────
+# `out/json/` is manifests only, so `vendor/tooling/bin-pkg-build/bin/pkg-build.mjs` is
+# absent here and bun never creates `node_modules/.bin/pkg-build`. Every
+# `@deployer/config-*` package builds with `bun --bun pkg-build`, so the bake
+# would die with `Script not found "pkg-build"`.
+COPY vendor/tooling/bin-pkg-build/bin ./vendor/tooling/bin-pkg-build/bin
+
+# `patchedDependencies` in the root package.json: bun refuses to install when
+# the patch file it names is not in the build context.
+COPY patches ./patches
+RUN --mount=type=cache,id=deployer-bun-downloads,target=/root/.bun/install/cache,sharing=shared \
+  bun install --frozen-lockfile || bun install
+
+# ===================================
+# Stage 4: Builder
+# ===================================
+FROM base AS builder
+# Re-declare in this stage: an ARG is per-stage, and the build below is what
+# inlines `NEXT_PUBLIC_*` into the client bundle.
+ARG NEXT_PUBLIC_API_URL=http://api.deployer.localhost
+ENV NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL}
+# `next.config.ts` REFUSES to be loaded without it ("API_URL is not defined"), by
+# design: a dashboard pointed at the wrong API is worse than one that will not
+# start. The managed-web supervisor passes no env to the service, so the private
+# endpoint is baked here as well as at runtime.
+ENV API_URL=http://svc-bff:3005
+WORKDIR /app
+
+RUN apk add --no-cache python3 make g++ gcc musl-dev
+
+COPY --from=pruner-full /app/out/full/ .
+
+# ── THE ORG MIRROR, WHICH PRUNE CANNOT SEE ─────────────────────────────
+# `vendor/` is git-ignored (it is a synced mirror of the org packages), and `turbo prune`
+# only copies files git knows. The pruned manifests still declare those packages as
+# workspaces, so `bun install` links `vendor/packages/<name>` and the link dangles: the
+# application then dies at boot with `Cannot find module '@n0safe-labs/<name>'`.
+# Copying the mirror here gives the build (and the final image) the sources those links
+# point at; their `dist/` is produced by the turbo build below, like every other package.
+COPY vendor ./vendor
+COPY --from=pruner-full /app/bun.lock ./bun.lock
+
+# node_modules from the installer. `cd /mnt/installer` MUST happen before the
+# globs expand — from /app they would only match directories already present in
+# the pruned source, silently skipping `apps/dashboard/node_modules`.
+RUN --mount=type=bind,from=installer,source=/app,target=/mnt/installer \
+    cd /mnt/installer && \
+    # Depth-agnostic discovery — see AGENTS.md, "Discover node_modules with
+    # find, never a glob list".
+    PATHS="node_modules $(find apps packages tooling vendor -type d -name node_modules -prune -print | tr '\n' ' ')"; \
+    tar -cf - --exclude='*.map' --exclude='.cache' --exclude='.turbo' $PATHS | \
+    tar -xf - -C /app --owner=root --group=root
+
+COPY --parents --chmod=a+w **/.turbo/ ./
+
+# Build setup AND its workspace dependencies. `--filter=@deployer/dashboard...` is required:
+# the app imports workspace packages whose `dist/` must exist before Nest
+# resolves them, and a bare `--filter=@deployer/dashboard` would skip the packages it depends
+# on. The build itself runs `scripts/build.ts`, which bundles the two entry
+# points AND executes `dist/compile.js` — so a Nest graph that cannot assemble
+# fails the IMAGE BUILD rather than the container start.
+RUN --mount=type=cache,id=deployer-turbo-cache,target=/turbo-cache,sharing=shared \
+    --mount=type=secret,id=turbo_token,env=TURBO_TOKEN,required=false \
+    --mount=type=secret,id=turbo_team,env=TURBO_TEAM,required=false \
+    --mount=type=secret,id=turbo_api,env=TURBO_API,required=false \
+    --mount=type=cache,id=deployer-bun-downloads,target=/root/.bun/install/cache,sharing=shared \
+    --mount=type=cache,target=/root/.cache \
+    bunx turbo run build --cache-dir=/turbo-cache --filter=@deployer/dashboard...
+
+# ── PRUNE devDependencies HERE, WHERE THE TREE IS COMPLETE ──────────────────
+# MUST run in the builder: the runtime receives each workspace's `node_modules`
+# by having it COPIED out of this stage, so pruning here is what makes the
+# runtime image smaller. The same work in the runner is impossible — it never
+# receives `bun.lock`, the `tooling/*` manifests, or `scripts/`, and the
+# install that used to sit there died with
+# `error: Workspace not found "tooling/eslint"` (x7, measured).
+#
+# `bun prune` and NOT `rm -rf node_modules && bun install --production`: same
+# final tree (1462 MB, verified), but 0.9s against 18s, and purely local
+# (verified with `--network=none`). `bun pm prune` is a different, non-existent
+# command — `bun prune` is top-level.
+#
+# ── WHY `scripts/` IS STILL NEEDED, AND WHY THE RE-LINK IS NOT OPTIONAL ────
+# The root `postinstall` is `scripts/link-workspace-self-references.ts`, and
+# `turbo prune` does not bring it: a root script is not a dependency of any
+# workspace, so the pruner drops it.
+#
+# The installer already needs it for the install-time postinstall. Here the
+# reason is narrower: **`bun prune` DELETES the self-links it created**, because
+# `node_modules/<own-name> -> ../..` is not an entry in `bun.lock`. Measured:
+# present before the prune, ABSENT after. So the prune must be followed by an
+# explicit re-link, or node fails to load any dist barrel that re-imports its
+# own package by name.
+COPY scripts ./scripts
+# ── WHY THERE IS NO `bun prune --production` HERE ───────────────────────
+# It validates the lock against the manifests ON DISK, and `turbo prune` produces a PARTIAL tree
+# against the repository's FULL lock: prune always answers "bun.lock does not match package.json,
+# nothing to prune" (masked before by a cached layer). The runtime image therefore keeps the build
+# toolchain, which is the price of a tree bun can validate.
+RUN bun --bun run scripts/link-workspace-self-references.ts
+
+# ===================================
+# Stage 5: Runner
+# ===================================
+FROM base AS runner
+# The supervisor neither publishes nor names a port: the ingress routes
+# `web.<host>` to `deployer-managed-web:3000` (`APP_URL` in the tier env), so the
+# image must listen on 3000. The app's own `start` script reads
+# `DASHBOARD_PORT`, whose default (3100) is the dev port.
+ENV DASHBOARD_PORT=3000
+# The SERVER-side API address. The managed-web supervisor hands the service NO
+# environment (`env: []` in its spec), so this has to be baked too: without it
+# `getBaseApiUrl()` returns '' server-side, and every server-rendered fetch goes
+# to the dashboard's own origin instead of the API.
+ENV API_URL=http://svc-bff:3005
+WORKDIR /app
+
+RUN apk add --no-cache curl wget bash coreutils
+
+# Root is required, not a concession: setup drives the docker socket to found
+# the swarm and schedule the API service, which needs daemon access. Granting
+# that to a non-root user would mean adding it to the docker group — the same
+# privilege by a different name. The container publishes NO host port, so this
+# is not reachable from outside the platform network.
+RUN --mount=type=bind,from=builder,source=/app,target=/mnt/builder \
+    cp /mnt/builder/package.json /mnt/builder/turbo.json /app/ && \
+    # The setup app is Next.js now: `next build` (run by the builder's turbo
+    # task) writes `.next`, and `next start` reads that plus `next.config.ts`,
+    # `src` and `public`. The v1 layout this used to copy (`dist/main.js`, the
+    # Vite SSR bundles) no longer exists, so the old line left
+    # `/app/apps/dashboard` EMPTY and the container died on a missing script.
+    mkdir -p /app/apps/dashboard && \
+    cp -a /mnt/builder/apps/dashboard/. /app/apps/dashboard/ && \
+    # The org mirror: `node_modules/@n0safe-labs/*` links point at it, and `turbo prune` cannot copy
+    # git-ignored files, so the builder is the only stage that has real contents.
+    cp -a /mnt/builder/vendor /app/vendor && \
+    cp /mnt/builder/apps/dashboard/package.json /app/apps/dashboard/ && \
+    # Packages: copy only the directories each package.json actually exports.
+    for pkgJson in /mnt/builder/packages/*/package.json /mnt/builder/packages/*/*/package.json /mnt/builder/packages/*/package.json /mnt/builder/packages/*/*/package.json /mnt/builder/packages/*/*/*/package.json /mnt/builder/packages/*/*/*/*/package.json; do \
+        if [ -f "$pkgJson" ]; then \
+            pkgDir=$(dirname "$pkgJson"); \
+            relPkgDir=$(echo "$pkgDir" | sed 's|/mnt/builder/||'); \
+            mkdir -p "/app/$relPkgDir"; \
+            cp "$pkgJson" "/app/$relPkgDir/"; \
+            exportDirs=$(jq -r '.exports // {} | if type == "string" then . elif type == "object" then [.. | strings] | .[] else empty end' "$pkgJson" 2>/dev/null | grep -oE '^\./[^/]+' | sed 's|^\./||' | sort -u); \
+            mainDirs=$(jq -r '[.main, .module, .types] | .[] // empty' "$pkgJson" 2>/dev/null | grep -oE '^\./[^/]+' | sed 's|^\./||' | sort -u); \
+            allDirs=$(printf '%s\n%s' "$exportDirs" "$mainDirs" | grep -v '^$' | sort -u); \
+            for dir in $allDirs; do \
+                if [ -d "$pkgDir/$dir" ]; then \
+                    cp -r "$pkgDir/$dir" "/app/$relPkgDir/"; \
+                elif [ -f "$pkgDir/$dir" ]; then \
+                    cp "$pkgDir/$dir" "/app/$relPkgDir/"; \
+                fi; \
+            done; \
+            [ -f "$pkgDir/tsconfig.json" ] && cp "$pkgDir/tsconfig.json" "/app/$relPkgDir/" || true; \
+        fi; \
+    done && \
+    # node_modules: per-dir merge, not one tar. Nested workspaces can appear in
+    # several PATHS entries and a plain tar extract aborts on such overlaps.
+    cd /mnt/builder && \
+    PATHS="node_modules $(find apps packages tooling vendor -type d -name node_modules -prune -print | tr '\n' ' ')"; \
+    for d in $PATHS; do \
+        mkdir -p "/app/$d"; \
+        cp -a "/mnt/builder/$d/." "/app/$d/" 2>/dev/null || { \
+            rm -rf "/app/$d"; \
+            mkdir -p "/app/$d"; \
+            cp -a "/mnt/builder/$d/." "/app/$d/"; \
+        }; \
+    done
+
+# devDependencies were already dropped in the BUILDER stage (see the prune
+# there). Nothing to re-install here: the runner does not even have `bun.lock`
+# or the `tooling/*` manifests this install would need, which is why the
+# install that used to sit here failed with `Workspace not found`.
+
+# NO `EXPOSE` AND NO PUBLISHED PORT. The dashboard is reached through the ingress
+# (`web.<host>`) and never binds a host interface: a swarm `publish` would open
+# the console on every node.
+#
+# `start` is `next start -p ${DASHBOARD_PORT:-3100}`, and `DASHBOARD_PORT` is set
+# to 3000 in this image because that is where the ingress points.
+CMD ["bun", "--bun", "--cwd=apps/dashboard", "run", "start"]

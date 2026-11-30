@@ -192,6 +192,32 @@ describe('cors.utils', () => {
             ).toEqual({ allowOrigin: true, allowCredentials: false })
         })
 
+        // Several domains: the console of the host this request was addressed to is
+        // first-party even when it is not in the deployment-wide list.
+        it('reflects the console siblings of the request host with credentials', () => {
+            expect(
+                resolveCorsDecision({
+                    origin: 'https://web.deployer.sebille.dev',
+                    hasCookieHeader: true,
+                    allowedOrigins,
+                    isDevelopment: false,
+                    apiHost: 'api.deployer.sebille.dev',
+                })
+            ).toEqual({ allowOrigin: true, allowCredentials: true })
+        })
+
+        it('does not extend trust to another domain', () => {
+            expect(
+                resolveCorsDecision({
+                    origin: 'https://web.sebille.dev',
+                    hasCookieHeader: true,
+                    allowedOrigins,
+                    isDevelopment: false,
+                    apiHost: 'api.deployer.sebille.dev',
+                })
+            ).toEqual({ allowOrigin: false, allowCredentials: false })
+        })
+
         it('BLOCKS untrusted cross-origin requests that carry cookies', () => {
             // The security boundary: ambient/stolen cookies can never read responses
             // from an unknown origin.

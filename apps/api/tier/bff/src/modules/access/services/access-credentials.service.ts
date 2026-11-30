@@ -1,0 +1,197 @@
+import { Context, Effect } from 'effect'
+
+import type {
+    AccessApiKeys,
+    AccessInvitationAccepted,
+    AccessInvitationPreview,
+    AccessInvitations,
+} from '@deployer/bff-contracts'
+import {
+    API_KEY_MAX_EXPIRY_DAYS,
+    INVITATION_TTL_HOURS,
+} from '@deployer/identity-contracts'
+
+import { IdentityReadsPort } from '@/clients/service-clients.ports'
+
+import {
+    optional,
+    type Section,
+} from '../../shared/services/screen-read.service'
+import {
+    isGrantable,
+    platformRoles,
+    roleLabelOf,
+    toIso,
+    toApiKeyRow,
+    toInvitationRow,
+    toRoleOption,
+    viewerOf,
+} from '../access.mapper'
+import { readRoleCatalogue, unreadSources } from '../access.reads'
+
+/** Where a person who just created their account goes next: they sign in with it. */
+export const INVITATION_ACCEPTED_REDIRECT = '/signin'
+
+/**
+ * Invitations and API keys: the credentials a person can be handed.
+ *
+ * ── WHY THE SECRET IS ONLY IN THE CREATE ANSWER ─────────────────────────────
+ * The identity service stores a digest and can never answer with the token or the key again, and
+ * these lists never carry one. The create procedures return it once; the screen shows it once.
+ *
+ * ── WHY THE ROLE PICKERS ARE COMPUTED HERE ──────────────────────────────────
+ * Both an invitation and a key are capped by the caller's own rank. The list answers which roles
+ * the caller may offer, so the form never shows a choice the server will refuse.
+ */
+class AccessCredentialsServiceImpl {
+    invitations(viewerId: string, roleName: string | null) {
+        return Effect.gen(function* () {
+            const identity = yield* IdentityReadsPort
+            const sections: Section[] = []
+
+            const [ledger, roles] = yield* Effect.all(
+                [
+                    identity.effect.invitation.list({ query: {} }),
+                    optional(sections, 'roles', readRoleCatalogue()),
+                ] as const,
+                { concurrency: 'unbounded' }
+            )
+
+            const catalogue = roles ?? []
+            const viewer = viewerOf(viewerId, roleName, roles)
+            const answer: AccessInvitations = {
+                items: ledger.data.map((invitation) =>
+                    toInvitationRow(invitation, catalogue)
+                ),
+                ttlHours: INVITATION_TTL_HOURS,
+                grantableRoles: platformRoles(catalogue)
+                    .filter((role) => isGrantable(role, viewer.rank))
+                    .map(toRoleOption),
+                notChecked: unreadSources(sections),
+            }
+            return answer
+        })
+    }
+
+    invite(email: string, role: string) {
+        return Effect.gen(function* () {
+            const identity = yield* IdentityReadsPort
+            const issued = yield* identity.effect.invitation.create({
+                email,
+                role,
+            })
+            return {
+                invitation: toInvitationRow(issued.invitation, []),
+                token: issued.token,
+            }
+        })
+    }
+
+    revokeInvitation(id: string) {
+        return Effect.gen(function* () {
+            const identity = yield* IdentityReadsPort
+            yield* identity.effect.invitation.revoke({ params: { id } })
+            return { revoked: true as const }
+        })
+    }
+
+    /** Public: what the accept page shows for a token. No session, no catalogue read needs one. */
+    previewInvitation(token: string) {
+        return Effect.gen(function* () {
+            const identity = yield* IdentityReadsPort
+            const found = yield* identity.effect.invitation.preview({
+                query: { token },
+            })
+            // The catalogue needs a session; without one the label falls back to the slug.
+            const answer: AccessInvitationPreview = {
+                email: found.email,
+                role: found.role,
+                roleLabel: roleLabelOf([], found.role) ?? found.role,
+                invitedBy: found.invitedBy,
+                expiresAt: toIso(found.expiresAt),
+                state: found.state,
+            }
+            return answer
+        })
+    }
+
+    /** Public: spend the token. Identity creates the account and refuses a spent or lapsed token. */
+    acceptInvitation(token: string, name: string, password: string) {
+        return Effect.gen(function* () {
+            const identity = yield* IdentityReadsPort
+            yield* identity.effect.invitation.accept({
+                token,
+                name,
+                password,
+            })
+            const answer: AccessInvitationAccepted = {
+                ok: true,
+                redirectTo: INVITATION_ACCEPTED_REDIRECT,
+            }
+            return answer
+        })
+    }
+
+    keys(viewerId: string, roleName: string | null) {
+        return Effect.gen(function* () {
+            const identity = yield* IdentityReadsPort
+            const sections: Section[] = []
+
+            const [ledger, roles] = yield* Effect.all(
+                [
+                    identity.effect.apiKey.list({}),
+                    optional(sections, 'roles', readRoleCatalogue()),
+                ] as const,
+                { concurrency: 'unbounded' }
+            )
+
+            const catalogue = roles ?? []
+            const viewer = viewerOf(viewerId, roleName, roles)
+            const now = Date.now()
+            const answer: AccessApiKeys = {
+                items: ledger.data.map((key) =>
+                    toApiKeyRow(key, catalogue, now)
+                ),
+                grantableRoles: platformRoles(catalogue)
+                    .filter((role) => isGrantable(role, viewer.rank))
+                    .map(toRoleOption),
+                maxExpiryDays: API_KEY_MAX_EXPIRY_DAYS,
+                notChecked: unreadSources(sections),
+            }
+            return answer
+        })
+    }
+
+    mintKey(name: string, role: string, expiresInDays: number) {
+        return Effect.gen(function* () {
+            const identity = yield* IdentityReadsPort
+            const minted = yield* identity.effect.apiKey.create({
+                name,
+                role,
+                expiresInDays,
+            })
+            return {
+                apiKey: toApiKeyRow(minted.apiKey, [], Date.now()),
+                key: minted.key,
+            }
+        })
+    }
+
+    revokeKey(id: string) {
+        return Effect.gen(function* () {
+            const identity = yield* IdentityReadsPort
+            yield* identity.effect.apiKey.revoke({ params: { id } })
+            return { revoked: true as const }
+        })
+    }
+}
+
+export type AccessCredentialsServiceShape = AccessCredentialsServiceImpl
+
+/** A `Context.Service`, so a procedure `yield*`s it instead of taking it in a constructor. */
+export class AccessCredentialsService extends Context.Service<
+    AccessCredentialsService,
+    AccessCredentialsServiceShape
+>()('bff/AccessCredentialsService') {
+    static readonly live = AccessCredentialsServiceImpl
+}

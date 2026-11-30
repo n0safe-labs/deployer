@@ -62,14 +62,12 @@ export class UnionPlanner {
             // detector found no application to name. Reporting the two
             // possibilities points at the actual investigation.
             //
-            // Measured case: `COMPOSE_PROFILES=all` resolved to nothing because
-            // `apps/**` had been stripped from the root manifest's workspace
-            // globs, so the applications were never DISCOVERED. The old message
-            // sent the reader looking for a bad workspace name.
+            // Measured case: `apps/**` had been stripped from the root
+            // manifest's workspace globs, so the applications were never
+            // DISCOVERED and the name-based detector had nothing to return.
             throw new NoEnabledApplicationsError(
-                'no application was resolved for this run — either ' +
-                    'COMPOSE_PROFILES named none (it is read from the container ' +
-                    'environment), or the applications were not discovered. ' +
+                'no application was resolved for this run — Turbo reported none under apps/, ' +
+                    'or their workspaces are missing from the root manifest globs. ' +
                     `Discovered workspaces: ${String(workspaces.size)} ` +
                     `(${[...workspaces.keys()].slice(0, 5).join(', ')}…)`
             )

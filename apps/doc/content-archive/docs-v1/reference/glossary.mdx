@@ -1,0 +1,71 @@
+---
+title: Glossary
+description: Common terms used in this monorepo.
+order: 90
+---
+
+<DocMeta source=".docs/reference/GLOSSARY.md" scope="canonical" />
+
+## Core terms
+
+- **ORPC**: Contract-first, type-safe API system used across API and web.
+- **Contract**: A procedure definition in the owning service's package under `packages/contracts/<service>` (e.g. `@deployer/project-contracts` in `packages/contracts/project`). A service imports only its own.
+- **Declarative Routing**: Generated, typed route helpers based on `route.info.ts` routing descriptors (name/params/search); per-page metadata is exported from `page.tsx`.
+- **Domain hooks**: Web-layer hooks grouping fetch/cache logic by feature domain.
+- **Docker-first development**: Preferred local execution model through compose stacks.
+- **Catalog dependencies**: Workspace-level version catalog used for dependency consistency.
+
+## Platform terms
+
+- **Cluster**: A group of 1+ nodes running the deployer platform, sharing a PostgreSQL database.
+- **Node**: A single VPS/server participating in the Docker Swarm cluster.
+- **Manager node**: A Swarm control-plane node that owns orchestration state and scheduling decisions.
+- **Worker node**: A Swarm execution node that runs scheduled service replicas/tasks.
+- **Organization**: A tenant boundary within a cluster; owns projects and has configurable instance allocation.
+- **Project**: A logical grouping of related services (e.g. frontend + backend + worker). Owns its own Docker network.
+- **Service**: A single deployable unit within a project (four types: web, worker, cron, one-shot).
+- **Mesh**: ORPC EventIterator over HTTP/SSE gossip-ring network connecting all API nodes for event distribution.
+- **Load Balancer (LB)**: Optional advanced redirect/token routing component; not required for the default Traefik + Swarm ingress path.
+- **Preview environment**: Auto-created per PR/branch with deterministic subdomains, scale-to-zero, and LRU eviction.
+- **Config-as-code**: `deployer.yaml` (or a git-backed repository of org/project/service/environment documents) that is
+  planned and applied into live state. The file is the source for the fields it declares, so the dashboard is read-only
+  for them; nothing writes back to git.
+- **Cascade deploy**: When a dependency service redeploys, dependent services auto-redeploy (configurable per edge).
+- **One-shot task**: A container that runs once to completion (e.g. database migrations before deploy).
+- **Scale-to-zero**: Service containers stop after inactivity; wake-on-first-request with a loading screen.
+
+## Architecture terms
+
+<DocCallout title="Migrated" tone="info">
+    "Service-Adapter" used to be the canonical name for this layering. The
+    layers are unchanged; the form is not. Controllers no longer hold services
+    and adapters in a constructor, and services are Effect tags, not classes
+    handed to Nest DI. See [API Layering](/docs/dev/api-service-adapter).
+</DocCallout>
+
+- **Procedure**: The contract-bound handler of a controller: `@Implement(contract.x)` plus `procedure(contract.x).use(...).effect(...)`. It has no constructor and yields its collaborators.
+- **Effect service**: A `Context.Service` tag whose `static readonly live` is the implementation class; the shape is derived from that class rather than restated.
+- **Repository**: The only layer that touches Drizzle/DB. No business policy, never calls a service.
+- **Port**: A narrow interface a service depends on instead of a concrete transport or client, so the implementation can be swapped at the module boundary.
+- **Adapter**: Pure entity → contract transformation. No DB calls, no side effects.
+- **API layering**: One direction only — controller → service → repository (or port) — with adapters at the contract boundary. Cross-domain code calls a service, never another domain's repository.
+- **Service / BFF**: A service owns entities and business rules; the BFF (`apps/api/bff`) owns the public surface and screen view models. Services live under `apps/api/services/*`, shared foundation under `apps/api/shared`.
+- **Internal package**: Shared workspace package imported as `@deployer/*`, source under `packages/*` (or `apps/api/shared`, published as `@deployer/shared`).
+- **Workspace graph**: Turbo task dependency graph across apps/packages.
+- **Boundary rule**: Keep contracts in `packages/contracts/<service>`, implementation in `apps/api`, and data orchestration in web hooks.
+- **Auth guard chain**: Request protection flow combining authentication and role/permission checks.
+
+## Operational terms
+
+- **Prod-like**: Environment approximating production constraints locally.
+- **Quality gate**: Repository-wide `bun run check` validation pipeline.
+- **Canonical docs**: Maintained documentation under the docs app content hierarchy.
+- **Project isolation**: Compose namespace strategy (`COMPOSE_PROJECT_NAME`) to avoid container/network collisions.
+- **Migration lifecycle**: Schema update, migration generation, migration application, and optional seeding.
+
+## Related docs
+
+- [Platform Product Specification](/docs/architecture/platform-product-spec)
+- [Architecture Overview](/docs/architecture/architecture)
+- [Internal Packages & Monorepo Model](/docs/architecture/internal-packages-monorepo)
+- [Styleguide](/docs/reference/styleguide)

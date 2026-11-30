@@ -54,6 +54,7 @@ describe('EffectHost', () => {
     it('forks a long-lived program, counts it, and stops it on demand', async () => {
         const { runtime, runFork } = fakeRuntime()
         const host = new EffectHost.live(runtime)
+        host.onApplicationBootstrap()
 
         const stop = host.fork('loop', Effect.never)
         expect(runFork).toHaveBeenCalledTimes(1)
@@ -63,9 +64,36 @@ describe('EffectHost', () => {
         expect(host.size()).toBe(0)
     })
 
+    it('holds forks requested during construction until bootstrap', async () => {
+        const { runtime, runFork } = fakeRuntime()
+        const host = new EffectHost.live(runtime)
+
+        const stop = host.fork('loop', Effect.never)
+        expect(runFork).not.toHaveBeenCalled()
+        expect(host.size()).toBe(0)
+
+        host.onApplicationBootstrap()
+        expect(runFork).toHaveBeenCalledTimes(1)
+        expect(host.size()).toBe(1)
+
+        await stop()
+        expect(host.size()).toBe(0)
+    })
+
+    it('drops a fork stopped before bootstrap', async () => {
+        const { runtime, runFork } = fakeRuntime()
+        const host = new EffectHost.live(runtime)
+
+        const stop = host.fork('loop', Effect.never)
+        await stop()
+        host.onApplicationBootstrap()
+        expect(runFork).not.toHaveBeenCalled()
+    })
+
     it('is safe to stop twice', async () => {
         const { runtime } = fakeRuntime()
         const host = new EffectHost.live(runtime)
+        host.onApplicationBootstrap()
 
         const stop = host.fork('loop', Effect.never)
         await stop()

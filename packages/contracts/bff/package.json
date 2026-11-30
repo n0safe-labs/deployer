@@ -30,21 +30,12 @@
         "build:types": "bun --bun pkg-build --types"
     },
     "dependencies": {
-        "@octokit/webhooks-types": "catalog:utils",
+        "@deployer/contracts-entities": "*",
+        "@deployer/orpc-utils": "*",
+        "@deployer/project-contracts": "*",
         "@orpc/contract": "catalog:orpc",
         "@orpc/openapi": "catalog:orpc",
         "@orpc/shared": "catalog:orpc",
-        "@deployer/auth": "*",
-        "@deployer/contracts-common": "*",
-        "@deployer/contracts-entities": "*",
-        "@deployer/fleet-contracts": "*",
-        "@deployer/health-contracts": "*",
-        "@deployer/identity-contracts": "*",
-        "@deployer/orpc-utils": "*",
-        "@deployer/project-contracts": "*",
-        "@deployer/runtime-contracts": "*",
-        "@deployer/provider-schema": "*",
-        "@n0safe-labs/type-guards": "^1.0.0",
         "zod": "catalog:utils"
     },
     "peerDependencies": {
@@ -63,5 +54,5 @@
         "eslint": "catalog:linting",
         "typescript": "catalog:build"
     },
-    "description": "The PUBLIC API surface the BFF serves: setup, test and template."
+    "description": "The API the new dashboard calls: screen-shaped procedures served by bff."
 }

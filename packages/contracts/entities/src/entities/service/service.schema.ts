@@ -20,6 +20,11 @@ import {
     serviceProcessSchema,
     serviceTopologyIssues,
 } from './process.schema'
+import {
+    serviceConfigFileSchema,
+    servicePodIssues,
+    serviceSidecarSchema,
+} from './pod.schema'
 import { previewSourceTemplateSchema } from '../configuration/preview-template.schema'
 import { serviceNetworkConfigSchema } from '../project/network.schema'
 
@@ -57,6 +62,17 @@ export const serviceObjectShape = z.object({
     processes: z.array(serviceProcessSchema).nullable().optional(),
     /** PROJ-048: extra published container ports / host-port mappings. */
     portMappings: z.array(servicePortMappingSchema).nullable().optional(),
+    /**
+     * POD: extra containers started alongside the primary one (the compose
+     * runner realizes them on the pod network; a single-container runner
+     * refuses the service instead of dropping them). `null`/absent = no sidecar.
+     */
+    sidecars: z.array(serviceSidecarSchema).nullable().optional(),
+    /**
+     * POD: files materialized per deployment and mounted read-only at `target`
+     * (the compose runner's ConfigMap equivalent).
+     */
+    configFiles: z.array(serviceConfigFileSchema).nullable().optional(),
     /**
      * PROJ-043: the desired replica count. Optional in the schema only so the
      * fixtures written before the column keep type-checking; the column is
@@ -178,6 +194,20 @@ const serviceSchemaBase = serviceObjectShape.superRefine((service, ctx) => {
     for (const issue of serviceTopologyIssues({
         processes: service.processes ?? null,
         portMappings: service.portMappings ?? null,
+    })) {
+        ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: [issue.field],
+            message: issue.message,
+        })
+    }
+
+    // POD: unique sidecar names (never the primary), unique config file names
+    // and mount targets. The same helper runs at deploy resolution, so a legacy
+    // row cannot widen the plan past what the write side accepted.
+    for (const issue of servicePodIssues({
+        sidecars: service.sidecars ?? null,
+        configFiles: service.configFiles ?? null,
     })) {
         ctx.addIssue({
             code: z.ZodIssueCode.custom,

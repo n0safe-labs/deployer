@@ -7,6 +7,7 @@ import { orchestratorContract } from '@deployer/orchestrator-contracts'
 import { ProvisioningService } from '../provisioning/provisioning.service'
 
 import { OrchestratorService } from './orchestrator.service'
+import { PlatformServicesService } from './platform-services.service'
 import { SetupCompletionService } from './setup-completion.service'
 
 /** The boot surface, served exactly like every other tier service. */
@@ -17,6 +18,16 @@ export class OrchestratorController {
         return procedure(orchestratorContract.status).effect(function* () {
             const orchestrator = yield* OrchestratorService
             return yield* orchestrator.status()
+        })
+    }
+
+    @Implement(orchestratorContract.services)
+    services() {
+        return procedure(orchestratorContract.services).effect(function* () {
+            const orchestrator = yield* OrchestratorService
+            const platform = yield* PlatformServicesService
+            const { mode } = yield* orchestrator.status()
+            return yield* platform.read(mode)
         })
     }
 

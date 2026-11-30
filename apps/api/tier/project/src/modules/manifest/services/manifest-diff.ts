@@ -92,6 +92,8 @@ export type ManifestStateDependency = {
 export type ManifestStateService = {
     id: string
     name: string
+    /** The group row it sits in; null = the project's own group / unassigned. */
+    groupId: string | null
     type: string
     description: string | null
     providerId: string
@@ -122,6 +124,17 @@ export type ManifestStateEnvironment = {
     description: string | null
 }
 
+/**
+ * A group in the project's subtree. `parent: null` is the project's own group,
+ * which the manifest never declares: the file describes what is BELOW it.
+ */
+export type ManifestStateGroup = {
+    id: string
+    name: string
+    parent: string | null
+    description: string | null
+}
+
 /** What plan/apply read from the project, in one shape (no Effect, no DB). */
 export type ManifestState = {
     project: {
@@ -133,6 +146,10 @@ export type ManifestState = {
         lock: ManifestLock | null
     }
     environments: ManifestStateEnvironment[]
+    /** Groups below the project's own group, keyed by name in the manifest. */
+    groups: ManifestStateGroup[]
+    /** The live root of the project's subtree; null until the tree is initialised. */
+    projectGroupId: string | null
     services: ManifestStateService[]
     projectDomains: string[]
 }
@@ -407,6 +424,12 @@ export type ServiceWrite = {
         metadata: Record<string, unknown>
     }
     metadata: Record<string, unknown>
+    /**
+     * Desired group by NAME (`null` = the project root). Present when the
+     * service is created or its group moves; apply resolves the name to an id
+     * after the groups exist.
+     */
+    group?: string | null
 }
 
 export type ManifestDiff = {
@@ -423,6 +446,22 @@ export type ManifestDiff = {
             kind?: string
             description?: string | null
         }[]
+    }
+    groupWrites: {
+        create: {
+            name: string
+            parent: string | null
+            description: string | null
+            depth: number
+        }[]
+        update: {
+            id: string
+            name: string
+            parent: string | null
+            description: string | null
+        }[]
+        /** Declared groups that already exist: the name → id map apply seeds. */
+        existing: { name: string; id: string }[]
     }
     serviceWrites: ServiceWrite[]
     dependencyWrites: {
@@ -670,10 +709,124 @@ export function diffManifest(
         }
     }
 
+    // ── groups ──────────────────────────────────────────────────────────────
+    const currentGroupByName = new Map(
+        state.groups.map((group) => [group.name, group])
+    )
+    const declaredGroupNames = new Set(
+        manifest.groups.map((group) => group.name)
+    )
+    const groupParentByName = new Map(
+        manifest.groups.map((group) => [group.name, group.parent ?? null])
+    )
+    const groupDepthByName = new Map<string, number>()
+    const depthOfGroup = (name: string, seen = new Set<string>()): number => {
+        const known = groupDepthByName.get(name)
+        if (known !== undefined) return known
+        if (seen.has(name)) return 0
+        seen.add(name)
+        const parent = groupParentByName.get(name) ?? null
+        const depth = parent === null ? 1 : depthOfGroup(parent, seen) + 1
+        groupDepthByName.set(name, depth)
+        return depth
+    }
+    const groupWrites: ManifestDiff['groupWrites'] = {
+        create: [],
+        update: [],
+        existing: [],
+    }
+    for (const group of manifest.groups) {
+        const current = currentGroupByName.get(group.name)
+        const parent = group.parent ?? null
+        if (!current) {
+            groupWrites.create.push({
+                name: group.name,
+                parent,
+                description: group.description ?? null,
+                depth: depthOfGroup(group.name),
+            })
+            changes.push({
+                entity: 'group',
+                name: group.name,
+                action: 'create',
+                fields: [
+                    field('parent', null, parent),
+                    field('description', null, group.description ?? null),
+                ],
+            })
+            continue
+        }
+        groupWrites.existing.push({ name: group.name, id: current.id })
+        const fields: ManifestChangeField[] = []
+        if (current.parent !== parent) {
+            fields.push(field('parent', current.parent, parent))
+        }
+        if (
+            group.description !== undefined &&
+            current.description !== (group.description ?? null)
+        ) {
+            fields.push(
+                field(
+                    'description',
+                    current.description,
+                    group.description ?? null
+                )
+            )
+        }
+        if (fields.length > 0) {
+            groupWrites.update.push({
+                id: current.id,
+                name: group.name,
+                parent,
+                description:
+                    group.description === undefined
+                        ? current.description
+                        : group.description,
+            })
+            changes.push({
+                entity: 'group',
+                name: group.name,
+                action: 'update',
+                fields,
+            })
+        } else {
+            changes.push(unchanged('group', group.name))
+        }
+    }
+    for (const group of state.groups) {
+        if (declaredGroupNames.has(group.name)) continue
+        const occupants = state.services.filter(
+            (service) => service.groupId === group.id
+        ).length
+        changes.push({
+            entity: 'group',
+            name: group.name,
+            action: 'remove',
+            fields: [],
+        })
+        issues.push({
+            path: `groups.${group.name}`,
+            message:
+                occupants > 0
+                    ? `Removal never deletes: ${String(occupants)} service(s) still sit in this group. Move them before removing it from the file.`
+                    : 'Removal never deletes: the group exists in live state but not in the manifest.',
+            severity: occupants > 0 ? 'error' : 'info',
+        })
+    }
+
     // ── services ────────────────────────────────────────────────────────────
     const serviceByName = new Map(
         state.services.map((service) => [service.name, service])
     )
+    const groupNameByLiveId = new Map(
+        state.groups.map((group) => [group.id, group.name])
+    )
+    const currentGroupOf = (
+        service: ManifestStateService | undefined
+    ): string | null =>
+        service?.groupId
+            ? (groupNameByLiveId.get(service.groupId) ?? null)
+            : null
     const serviceWrites: ServiceWrite[] = []
     const dependencyWrites: ManifestDiff['dependencyWrites'] = {
         add: [],
@@ -793,6 +946,7 @@ export function diffManifest(
                     metadata: serviceManifestMetadata(null, manifestHash),
                 },
                 metadata: serviceManifestMetadata(null, manifestHash),
+                group: service.group ?? null,
             })
             changes.push({
                 entity: 'service',
@@ -943,6 +1097,15 @@ export function diffManifest(
         }
 
         // The lock marker is a write even when every config field matches.
+        // A group move is a field diff on the service, so the service row is
+        // written with the resolved group id by apply.
+        const desiredGroup = service.group ?? null
+        const previousGroup = currentGroupOf(current)
+        const groupMoved = desiredGroup !== previousGroup
+        if (groupMoved) {
+            fields.push(field('group', previousGroup, desiredGroup))
+        }
+
         const serviceManaged = isFileManagedService(current.metadata)
         const metadata = serviceManifestMetadata(current.metadata, manifestHash)
         if (!serviceManaged) {
@@ -963,6 +1126,7 @@ export function diffManifest(
                 action: 'update',
                 update,
                 metadata,
+                ...(groupMoved ? { group: desiredGroup } : {}),
             })
             changes.push(
                 fields.length > 0
@@ -1233,6 +1397,7 @@ export function diffManifest(
         },
         projectWrite,
         environmentWrites,
+        groupWrites,
         serviceWrites,
         dependencyWrites,
         resolvedConfig,
@@ -1262,8 +1427,41 @@ export function generateManifest(
         })
     }
 
+    const groupNameById = new Map(
+        state.groups.map((group) => [group.id, group.name])
+    )
+    // Names are the manifest's identity, so a duplicate live name cannot be
+    // expressed: keep the first and say so instead of emitting an invalid file.
+    const emittedGroupNames = new Set<string>()
+    const groups: DeployerManifest['groups'] = []
+    for (const group of state.groups) {
+        if (emittedGroupNames.has(group.name)) {
+            issues.push({
+                path: `groups.${group.name}`,
+                message:
+                    'Two live groups share this name; the generated file keeps the first. Rename one in the tree.',
+                severity: 'warning',
+            })
+            continue
+        }
+        emittedGroupNames.add(group.name)
+        groups.push({
+            name: group.name,
+            ...(group.parent !== null ? { parent: group.parent } : {}),
+            ...(group.description !== null
+                ? { description: group.description }
+                : {}),
+        })
+    }
+    const groupOf = (service: ManifestStateService): string | null => {
+        if (!service.groupId) return null
+        const name = groupNameById.get(service.groupId) ?? null
+        return name !== null && emittedGroupNames.has(name) ? name : null
+    }
+
     const services: DeployerManifest['services'] = state.services.map(
         (service) => {
+            const group = groupOf(service)
             const builderConfig = {
                 ...((service.builderConfig ?? {}) as Record<string, unknown>),
             }
@@ -1288,6 +1486,7 @@ export function generateManifest(
 
             return {
                 name: service.name,
+                ...(group !== null ? { group } : {}),
                 type: service.type as DeployerManifest['services'][number]['type'],
                 ...(service.description !== null
                     ? { description: service.description }
@@ -1384,6 +1583,7 @@ export function generateManifest(
         ...(applied ? { config: applied.config } : {}),
         ...(applied?.preview ? { preview: applied.preview } : {}),
         domains: state.projectDomains,
+        groups,
         services,
     })
 

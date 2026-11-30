@@ -9,18 +9,22 @@ import {
     type ManifestPlanInput,
 } from '@deployer/project-contracts'
 
+import { ConfigRepoStore } from '@/modules/config-repo/repositories/config-revision.repository'
+import {
+    GroupStore,
+    projectGroupTree,
+} from '@/modules/group/repositories/group.repository'
 import {
     ProjectConflict,
     ProjectInvalid,
 } from '@/modules/project/domain/project.errors'
-import type { Actor } from '@project/core/utils/actor.utils'
-
-import { ConfigRepoStore } from '@/modules/config-repo/repositories/config-revision.repository'
 import {
     ProjectService,
     type ProjectManifestLock,
 } from '@/modules/project/services/project.service'
 import { ServiceService } from '@/modules/service/services/service.service'
+
+import type { Actor } from '@project/core/utils/actor.utils'
 
 import {
     diffManifest,
@@ -54,6 +58,16 @@ function loadState(projectId: string, actor: Actor, environment: string) {
 
         const projectEnv = settingsEnv(project.settings, environment)
 
+        // The tree is owner-scoped; the project's own group is its root and the
+        // manifest describes what sits below it.
+        const groups = yield* GroupStore
+        const tree = yield* groups.tree(project.ownerId)
+        const projectGroups = projectGroupTree(tree.groups, projectId)
+        const stateGroups = projectGroups.groups
+        const groupIdByServiceId = new Map(
+            tree.services.map((row) => [row.id, row.groupId] as const)
+        )
+
         const stateServices = yield* Effect.forEach(page.data, (service) =>
             Effect.gen(function* () {
                 const edges = yield* services.getDependencies(
@@ -63,6 +77,7 @@ function loadState(projectId: string, actor: Actor, environment: string) {
                 return {
                     id: service.id,
                     name: service.name,
+                    groupId: groupIdByServiceId.get(service.id) ?? null,
                     type: service.type,
                     description: service.description,
                     providerId: service.providerId,
@@ -120,6 +135,8 @@ function loadState(projectId: string, actor: Actor, environment: string) {
                 kind: entry.kind,
                 description: entry.description ?? null,
             })),
+            groups: stateGroups,
+            projectGroupId: projectGroups.projectGroupId,
             services: stateServices,
             // Verified project domains are owned by the DNS flow; the manifest
             // describes them but this slice does not reconcile them.

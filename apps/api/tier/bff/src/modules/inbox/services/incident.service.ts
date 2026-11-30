@@ -1,0 +1,725 @@
+import { Context, Effect } from 'effect'
+
+import type {
+    InboxIncident,
+    InboxIncidentDetail,
+    InboxIncidentDetailSource,
+    InboxIncidentList,
+    InboxIncidentVerification,
+} from '@deployer/bff-contracts'
+import type { Deployment } from '@deployer/contracts-entities'
+import {
+    deploymentContract,
+    dockerContract,
+} from '@deployer/runtime-contracts'
+import type { DatabasePort } from '@deployer/shared/core/modules/database/storage'
+
+import { AttentionClientsPort } from '../../attention/attention.ports'
+import {
+    optional,
+    type Section,
+} from '../../shared/services/screen-read.service'
+import { failedSources } from '../inbox-items'
+import { IncidentNotFoundError } from '../inbox.errors'
+import {
+    buildTimeline,
+    findGeneration,
+    groupIncidents,
+    incidentIdOf,
+    incidentSeverityOf,
+    judgeVerification,
+    parseIncidentId,
+    parseResourceKey,
+    toIncident,
+    type IncidentGeneration,
+    type TimelineDeployment,
+    type TimelineRollback,
+} from '../incident-read-model'
+import {
+    INCIDENT_ACK_ACTION,
+    INCIDENT_CLOSE_ACTION,
+    INCIDENT_NOTE_ACTION,
+    IncidentRepository,
+    type IncidentAuditEntryView,
+} from '../repositories/incident.repository'
+
+/** How far back `list` looks when the caller names no window. */
+const DEFAULT_WINDOW_MS = 30 * 24 * 60 * 60 * 1000
+
+/** One window of runs; 100 is more history than an incident needs. */
+const WINDOW_DEPLOYMENT_LIMIT = 100
+
+/** Rollback history is one call per run, so the read stops at the newest ones. */
+const ROLLBACK_READ_LIMIT = 10
+
+const LIST_SOURCES = ['deployments', 'audit'] as const
+const DETAIL_SOURCES = [
+    'resource',
+    'deployments',
+    'audit',
+    'rollbacks',
+    'deliveries',
+    'replicas',
+] as const satisfies readonly InboxIncidentDetailSource[]
+
+export type IncidentFilter = {
+    readonly state?: 'open' | 'resolved'
+    readonly severity?: 'blocking' | 'action'
+    readonly serviceId?: string
+    readonly since?: string
+    readonly limit: number
+    readonly offset: number
+}
+
+type Reads = IncidentRepository | AttentionClientsPort | DatabasePort
+type Writes = IncidentRepository | DatabasePort
+
+export type IncidentServiceShape = {
+    readonly list: (
+        filter: IncidentFilter
+    ) => Effect.Effect<InboxIncidentList, unknown, Reads>
+    readonly get: (
+        incidentId: string
+    ) => Effect.Effect<InboxIncidentDetail, unknown, Reads>
+    readonly ack: (
+        userId: string,
+        incidentId: string
+    ) => Effect.Effect<
+        { acknowledgedAt: string; acknowledgedBy: string },
+        unknown,
+        Writes
+    >
+    readonly note: (
+        userId: string,
+        incidentId: string,
+        body: string
+    ) => Effect.Effect<
+        { id: number; at: string; actorId: string },
+        unknown,
+        Writes
+    >
+    readonly close: (
+        userId: string,
+        incidentId: string,
+        reason: string | undefined
+    ) => Effect.Effect<
+        { state: 'resolved'; closedAt: string },
+        unknown,
+        Writes
+    >
+    readonly verify: (
+        incidentId: string
+    ) => Effect.Effect<InboxIncidentVerification, unknown, Reads>
+}
+
+/** `service:<uuid>` and `deployment:<uuid>` both identify one service's outage. */
+type ResolvedResource = {
+    readonly serviceId: string | null
+    readonly label: string
+}
+
+/** The note's body, or an empty string for a row that predates the schema. */
+const asNoteBody = (entry: IncidentAuditEntryView): string => {
+    const body = entry.detail.body
+    return typeof body === 'string' ? body : ''
+}
+
+/** The `metadata.healthProbe` the probe endpoint stored, or null when it never ran. */
+const storedProbeOf = (
+    metadata: Record<string, unknown>
+): TimelineDeployment['healthProbe'] => {
+    const raw: unknown = metadata.healthProbe
+    if (raw === null || typeof raw !== 'object') return null
+    const ok = 'ok' in raw ? raw.ok : undefined
+    const checkedAt = 'checkedAt' in raw ? raw.checkedAt : undefined
+    const statusCode = 'statusCode' in raw ? raw.statusCode : undefined
+    if (typeof ok !== 'boolean' || typeof checkedAt !== 'string') return null
+    return {
+        ok,
+        checkedAt,
+        statusCode: typeof statusCode === 'number' ? statusCode : null,
+    }
+}
+
+/** The runtime's deployment, as the timeline reads it, with the stored probe surfaced. */
+const toTimelineDeployment = (deployment: Deployment): TimelineDeployment => ({
+    id: deployment.id,
+    status: deployment.status,
+    environment: deployment.environment,
+    createdAt: new Date(deployment.createdAt).toISOString(),
+    errorMessage: deployment.errorMessage,
+    healthProbe: storedProbeOf(deployment.metadata ?? {}),
+})
+
+/** The newest successful run in the window: the only recovery candidate. */
+const closingDeployment = (
+    deployments: readonly TimelineDeployment[]
+): TimelineDeployment | null =>
+    [...deployments]
+        .filter((deployment) => deployment.status === 'success')
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0] ?? null
+
+/**
+ * The incident ledger and detail, composed on read.
+ *
+ * ── WHY THE JOIN IS HERE ────────────────────────────────────────────────────
+ * The alert (notification campaign), the runs and rollbacks (runtime), the notes (audit) and
+ * the recovery verdict (replicas plus a probe) live in four places and share one id only
+ * conceptually. One ordered history assembled on the server is what keeps the screen and a
+ * postmortem the same document.
+ *
+ * ── WHY READS DEGRADE PER SOURCE, AND NEVER DEFAULT ─────────────────────────
+ * A dead runtime must not blank an incident that is about something already broken. Each leg
+ * is folded under `optional`, and the payload NAMES the source that did not answer. A failed
+ * leg is never turned into an empty list or a zero count: the old read did that for rollbacks
+ * and replicas, which painted "0 of 0 replicas" for a runtime that simply was not asked.
+ */
+class IncidentServiceImpl implements IncidentServiceShape {
+    /**
+     * The incident's generation, or the 404 the caller deserves.
+     *
+     * Reads the WHOLE history of the key, not just the window: the fold needs the earlier rows
+     * to know where this generation started.
+     */
+    private load(
+        incidentId: string
+    ): Effect.Effect<IncidentGeneration, unknown, Writes> {
+        return Effect.gen({ self: this }, function* () {
+            const parsed = parseIncidentId(incidentId)
+            if (parsed === null) {
+                return yield* new IncidentNotFoundError({ incidentId })
+            }
+            const repository = yield* IncidentRepository
+            const rows = yield* repository.findRowsByResourceKey(
+                parsed.resourceKey
+            )
+            const generation = findGeneration(rows, incidentId)
+            if (generation === null) {
+                return yield* new IncidentNotFoundError({ incidentId })
+            }
+            return generation
+        })
+    }
+
+    /** The service behind the incident's key, when the key names one. */
+    private resolveResource(
+        generation: IncidentGeneration
+    ): Effect.Effect<ResolvedResource, unknown, AttentionClientsPort> {
+        return Effect.gen(function* () {
+            const resource = parseResourceKey(generation.resourceKey)
+            const short = resource.id?.slice(0, 8) ?? generation.resourceKey
+            if (resource.type === 'service' && resource.id !== null) {
+                return { serviceId: resource.id, label: short }
+            }
+            if (resource.type === 'deployment' && resource.id !== null) {
+                const clients = yield* AttentionClientsPort
+                const deployment = yield* clients
+                    .effectFor('runtime', deploymentContract)
+                    .findById({ params: { id: resource.id } })
+                return {
+                    serviceId: deployment?.serviceId ?? null,
+                    label: short,
+                }
+            }
+            return { serviceId: null, label: short }
+        })
+    }
+
+    /** The runs of the incident window, newest first. */
+    private listWindowDeployments(
+        serviceId: string,
+        since: string
+    ): Effect.Effect<TimelineDeployment[], unknown, AttentionClientsPort> {
+        return Effect.gen(function* () {
+            const clients = yield* AttentionClientsPort
+            const page = yield* clients
+                .effectFor('runtime', deploymentContract)
+                .list({
+                    query: {
+                        limit: WINDOW_DEPLOYMENT_LIMIT,
+                        offset: 0,
+                        filter: {
+                            serviceId: { operator: 'eq', value: serviceId },
+                        },
+                    },
+                })
+            return page.data
+                .map((deployment) => toTimelineDeployment(deployment))
+                .filter((deployment) => deployment.createdAt >= since)
+        })
+    }
+
+    /** Rollbacks touching the window's runs, deduped by id. One failed read fails the leg. */
+    private listWindowRollbacks(
+        deploymentIds: readonly string[]
+    ): Effect.Effect<TimelineRollback[], unknown, AttentionClientsPort> {
+        return Effect.gen(function* () {
+            if (deploymentIds.length === 0) return []
+            const clients = yield* AttentionClientsPort
+            const deployments = clients.effectFor('runtime', deploymentContract)
+            const pages = yield* Effect.all(
+                deploymentIds
+                    .slice(0, ROLLBACK_READ_LIMIT)
+                    .map((id) =>
+                        deployments.getRollbackHistory({ params: { id } })
+                    ),
+                { concurrency: 4 }
+            )
+            const seen = new Set<string>()
+            const rollbacks: TimelineRollback[] = []
+            for (const page of pages) {
+                for (const rollback of page.rollbacks) {
+                    if (seen.has(rollback.id)) continue
+                    seen.add(rollback.id)
+                    rollbacks.push({
+                        id: rollback.id,
+                        fromDeploymentId: rollback.fromDeploymentId,
+                        toDeploymentId: rollback.toDeploymentId,
+                        status: rollback.status,
+                        createdAt: rollback.createdAt,
+                        startedAt: rollback.startedAt,
+                        completedAt: rollback.completedAt,
+                    })
+                }
+            }
+            return rollbacks
+        })
+    }
+
+    /** Running vs reported replicas of the service, from the container inventory. */
+    private countReplicas(
+        serviceId: string
+    ): Effect.Effect<
+        { running: number; total: number },
+        unknown,
+        AttentionClientsPort
+    > {
+        return Effect.gen(function* () {
+            const clients = yield* AttentionClientsPort
+            const page = yield* clients
+                // From the `/docker` root, not `dockerContainersContract` alone: a nested router carries only its own
+                // `/containers` prefix, so the call would go to `GET /containers` instead of `/docker/containers`.
+                .effectFor('runtime', dockerContract)
+                .containers.list({
+                    query: {
+                        limit: 500,
+                        offset: 0,
+                        filter: {
+                            managedServiceId: {
+                                operator: 'eq' as const,
+                                value: serviceId,
+                            },
+                        },
+                    },
+                })
+            return {
+                running: page.data.filter(
+                    (container) => container.status === 'running'
+                ).length,
+                total: page.meta.total,
+            }
+        })
+    }
+
+    /** What the audit trail says about one incident id. */
+    private auditFacts(
+        audit: readonly IncidentAuditEntryView[] | null,
+        incidentId: string
+    ): {
+        acknowledgedAt: string | null
+        acknowledgedBy: string | null
+        noteCount: number | null
+    } {
+        if (audit === null) {
+            return { acknowledgedAt: null, acknowledgedBy: null, noteCount: null }
+        }
+        const entries = audit.filter((entry) => entry.targetId === incidentId)
+        const ack = entries.filter(
+            (entry) => entry.action === INCIDENT_ACK_ACTION
+        )
+        return {
+            acknowledgedAt: ack.at(-1)?.createdAt ?? null,
+            acknowledgedBy: ack.at(-1)?.actorId ?? null,
+            noteCount: entries.filter(
+                (entry) => entry.action === INCIDENT_NOTE_ACTION
+            ).length,
+        }
+    }
+
+    list(filter: IncidentFilter): ReturnType<IncidentServiceShape['list']> {
+        return Effect.gen({ self: this }, function* () {
+            const repository = yield* IncidentRepository
+            const sections: Section[] = []
+            const since =
+                filter.since ??
+                new Date(Date.now() - DEFAULT_WINDOW_MS).toISOString()
+
+            // The ledger itself: if this read fails the whole call fails (a read error, not a
+            // partial one), because there is nothing honest to show without the rows.
+            const rows = yield* repository.listRows({ since })
+            let generations = groupIncidents(rows)
+
+            if (filter.serviceId !== undefined) {
+                // A `deployment:` key is this service's outage too: resolve the service's run
+                // ids once and match both spellings, so the filter is honest.
+                const serviceId = filter.serviceId
+                const clients = yield* AttentionClientsPort
+                const page = yield* optional(
+                    sections,
+                    'deployments',
+                    clients.effectFor('runtime', deploymentContract).list({
+                        query: {
+                            limit: WINDOW_DEPLOYMENT_LIMIT,
+                            offset: 0,
+                            filter: {
+                                serviceId: {
+                                    operator: 'eq' as const,
+                                    value: serviceId,
+                                },
+                            },
+                        },
+                    })
+                )
+                const keys = new Set<string>([`service:${serviceId}`])
+                for (const deployment of page?.data ?? []) {
+                    keys.add(`deployment:${deployment.id}`)
+                }
+                generations = generations.filter((generation) =>
+                    keys.has(generation.resourceKey)
+                )
+            }
+
+            const filtered = generations.filter((generation) => {
+                if (
+                    filter.state !== undefined &&
+                    generation.state !== filter.state
+                ) {
+                    return false
+                }
+                if (filter.severity !== undefined) {
+                    return (
+                        incidentSeverityOf(generation.eventType) ===
+                        filter.severity
+                    )
+                }
+                return true
+            })
+
+            const page = filtered.slice(
+                filter.offset,
+                filter.offset + filter.limit
+            )
+            const ids = page.map((generation) =>
+                incidentIdOf(generation.resourceKey, generation.openedAt)
+            )
+            const audit = yield* optional(
+                sections,
+                'audit',
+                repository.listAuditEntries(ids)
+            )
+
+            const items: InboxIncident[] = page.map((generation, index) => {
+                const resource = parseResourceKey(generation.resourceKey)
+                return toIncident(generation, {
+                    label: resource.id?.slice(0, 8) ?? generation.resourceKey,
+                    serviceId: resource.type === 'service' ? resource.id : null,
+                    ...this.auditFacts(audit, ids[index] ?? ''),
+                })
+            })
+
+            return {
+                items,
+                meta: {
+                    total: filtered.length,
+                    limit: filter.limit,
+                    offset: filter.offset,
+                    hasMore: filter.offset + filter.limit < filtered.length,
+                },
+                notChecked: failedSources(sections, LIST_SOURCES),
+                generatedAt: new Date().toISOString(),
+            }
+        })
+    }
+
+    get(incidentId: string): ReturnType<IncidentServiceShape['get']> {
+        return Effect.gen({ self: this }, function* () {
+            const generation = yield* this.load(incidentId)
+            const repository = yield* IncidentRepository
+            const sections: Section[] = []
+
+            const resource = yield* optional(
+                sections,
+                'resource',
+                this.resolveResource(generation)
+            )
+            const serviceId = resource?.serviceId ?? null
+
+            const [deployments, audit, deliveries] = yield* Effect.all([
+                serviceId === null
+                    ? Effect.succeed(null)
+                    : optional(
+                          sections,
+                          'deployments',
+                          this.listWindowDeployments(
+                              serviceId,
+                              generation.openedAt
+                          )
+                      ),
+                optional(
+                    sections,
+                    'audit',
+                    repository.listAuditEntries([incidentId])
+                ),
+                optional(
+                    sections,
+                    'deliveries',
+                    repository.listDeliveries(
+                        generation.rows.map((row) => row.id)
+                    )
+                ),
+            ] as const)
+
+            const windowDeployments = deployments ?? []
+            const [rollbacks, replicas] = yield* Effect.all([
+                windowDeployments.length === 0
+                    ? Effect.succeed(null)
+                    : optional(
+                          sections,
+                          'rollbacks',
+                          this.listWindowRollbacks(
+                              windowDeployments.map((deployment) => deployment.id)
+                          )
+                      ),
+                serviceId === null
+                    ? Effect.succeed(null)
+                    : optional(
+                          sections,
+                          'replicas',
+                          this.countReplicas(serviceId)
+                      ),
+            ] as const)
+
+            const notes = (audit ?? [])
+                .filter(
+                    (entry) =>
+                        entry.targetId === incidentId &&
+                        entry.action === INCIDENT_NOTE_ACTION
+                )
+                .map((entry) => ({
+                    id: entry.id,
+                    actorId: entry.actorId,
+                    body: asNoteBody(entry),
+                    createdAt: entry.createdAt,
+                }))
+
+            const incident = toIncident(generation, {
+                // The resource id is what the stores agree on; a service NAME would need a
+                // project read, so the screen shows the id it can prove.
+                label: resource?.label ?? generation.resourceKey,
+                serviceId,
+                ...this.auditFacts(audit, incidentId),
+            })
+
+            // The close block shows the LAST recorded probe, not a new one: a read must not
+            // send traffic. A run with no recorded probe is `null` (unknown), never a verdict.
+            const closing = closingDeployment(windowDeployments)
+            const verification =
+                closing?.healthProbe == null
+                    ? null
+                    : judgeVerification({
+                          checkedAt: closing.healthProbe.checkedAt,
+                          replicas,
+                          url: {
+                              url: null,
+                              ok: closing.healthProbe.ok,
+                              statusCode: closing.healthProbe.statusCode,
+                              error: closing.healthProbe.ok
+                                  ? null
+                                  : 'The recorded probe did not answer 2xx.',
+                              refused: false,
+                          },
+                      })
+
+            return {
+                incident,
+                timeline: buildTimeline({
+                    generation,
+                    deployments: windowDeployments,
+                    rollbacks: rollbacks ?? [],
+                    notes,
+                }),
+                deliveries: deliveries ?? [],
+                verification,
+                notChecked: failedSources(sections, DETAIL_SOURCES),
+                generatedAt: new Date().toISOString(),
+            }
+        })
+    }
+
+    ack(
+        userId: string,
+        incidentId: string
+    ): ReturnType<IncidentServiceShape['ack']> {
+        return Effect.gen({ self: this }, function* () {
+            const generation = yield* this.load(incidentId)
+            const repository = yield* IncidentRepository
+            const acknowledgedAt = new Date().toISOString()
+            yield* repository.recordAuditEntry({
+                action: INCIDENT_ACK_ACTION,
+                actorId: userId,
+                targetId: incidentId,
+                detail: { resourceKey: generation.resourceKey },
+            })
+            return { acknowledgedAt, acknowledgedBy: userId }
+        })
+    }
+
+    note(
+        userId: string,
+        incidentId: string,
+        body: string
+    ): ReturnType<IncidentServiceShape['note']> {
+        return Effect.gen({ self: this }, function* () {
+            const generation = yield* this.load(incidentId)
+            const repository = yield* IncidentRepository
+            const at = new Date().toISOString()
+            const id = yield* repository.recordAuditEntry({
+                action: INCIDENT_NOTE_ACTION,
+                actorId: userId,
+                targetId: incidentId,
+                detail: { body, resourceKey: generation.resourceKey },
+            })
+            return { id, at, actorId: userId }
+        })
+    }
+
+    close(
+        userId: string,
+        incidentId: string,
+        reason: string | undefined
+    ): ReturnType<IncidentServiceShape['close']> {
+        return Effect.gen({ self: this }, function* () {
+            const generation = yield* this.load(incidentId)
+            const repository = yield* IncidentRepository
+
+            // Already closed: report the stored close time and write nothing. A second
+            // "resolved" audit row would claim an action nobody took.
+            if (generation.state === 'resolved') {
+                return {
+                    state: 'resolved' as const,
+                    closedAt: generation.closedAt ?? new Date().toISOString(),
+                }
+            }
+
+            yield* repository.resolveRows(generation.rows.map((row) => row.id))
+            const closedAt = new Date().toISOString()
+            yield* repository.recordAuditEntry({
+                action: INCIDENT_CLOSE_ACTION,
+                actorId: userId,
+                targetId: incidentId,
+                detail: {
+                    resourceKey: generation.resourceKey,
+                    ...(reason === undefined ? {} : { reason }),
+                },
+            })
+            return { state: 'resolved' as const, closedAt }
+        })
+    }
+
+    verify(incidentId: string): ReturnType<IncidentServiceShape['verify']> {
+        return Effect.gen({ self: this }, function* () {
+            const generation = yield* this.load(incidentId)
+            const sections: Section[] = []
+            const nothing = (reason: string): InboxIncidentVerification => ({
+                checkedAt: new Date().toISOString(),
+                verified: false,
+                replicas: null,
+                url: null,
+                reason,
+            })
+
+            const resource = yield* optional(
+                sections,
+                'resource',
+                this.resolveResource(generation)
+            )
+            if (resource === null) {
+                return nothing(
+                    "The incident's service could not be read, so recovery is not verified."
+                )
+            }
+            const serviceId = resource.serviceId
+            if (serviceId === null) {
+                return nothing(
+                    'This incident is not tied to a service, so there is nothing to verify.'
+                )
+            }
+
+            const deployments = yield* optional(
+                sections,
+                'deployments',
+                this.listWindowDeployments(serviceId, generation.openedAt)
+            )
+            if (deployments === null) {
+                return nothing(
+                    'The service’s runs could not be read, so recovery is not verified.'
+                )
+            }
+            const closing = closingDeployment(deployments)
+            const clients = yield* AttentionClientsPort
+
+            const [replicas, probe] = yield* Effect.all([
+                optional(sections, 'replicas', this.countReplicas(serviceId)),
+                closing === null
+                    ? Effect.succeed(null)
+                    : optional(
+                          sections,
+                          'probe',
+                          clients
+                              .effectFor('runtime', deploymentContract)
+                              .probeHealth({ params: { id: closing.id } })
+                      ),
+            ] as const)
+
+            if (closing === null) {
+                return {
+                    checkedAt: new Date().toISOString(),
+                    verified: false,
+                    replicas,
+                    url: null,
+                    reason: 'No successful run is recorded in this window, so there is nothing serving to verify.',
+                }
+            }
+            // `probeHealth` answers a missing URL as a result, so `null` here means the probe
+            // CALL failed, never "there was nothing to probe".
+            if (probe === null) {
+                return {
+                    checkedAt: new Date().toISOString(),
+                    verified: false,
+                    replicas,
+                    url: null,
+                    reason: 'The health probe could not be run, so recovery is not verified.',
+                }
+            }
+
+            return judgeVerification({
+                checkedAt: probe.checkedAt,
+                replicas,
+                url: {
+                    url: probe.url,
+                    ok: probe.ok,
+                    statusCode: probe.statusCode,
+                    error: probe.error,
+                    refused: probe.refused,
+                },
+            })
+        })
+    }
+}
+
+export class IncidentService extends Context.Service<
+    IncidentService,
+    IncidentServiceShape
+>()('bff/IncidentService') {
+    static readonly live = IncidentServiceImpl
+}

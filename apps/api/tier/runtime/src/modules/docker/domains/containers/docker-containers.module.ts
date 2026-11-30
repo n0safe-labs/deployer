@@ -97,7 +97,10 @@ export class DockerContainersModule extends createModuleContext({
                     containerStreamsOver()
                 ),
         },
-        { provide: DockerContainers, useValue: DockerContainers.live },
+        // `useClass`, not `useValue`: the container must hand the procedures an INSTANCE. With the
+        // class as the value, `containers.runAction` was undefined and every container action died
+        // with `is not a function` (the fleet's Stop/Start/Remove answered 500).
+        { provide: DockerContainers, useClass: DockerContainers.live },
     ],
     exports: [
         LOCAL_NODE_OPERATIONS,

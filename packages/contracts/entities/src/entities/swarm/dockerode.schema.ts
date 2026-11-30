@@ -153,7 +153,12 @@ export const dockerodeServiceSummarySchema = z
                                 z
                                     .object({
                                         Target: z.string().optional(),
-                                        Aliases: z.array(z.string()).optional(),
+                                        // Docker 29 sends NULL for an endpoint with no aliases; a strict array dropped the whole
+    // container (the fleet list was empty with 44 containers on the engine).
+    Aliases: z.preprocess(
+        (value) => (value === null ? undefined : value),
+        z.array(z.string()).optional()
+    ),
                                     })
                                     .passthrough()
                             )

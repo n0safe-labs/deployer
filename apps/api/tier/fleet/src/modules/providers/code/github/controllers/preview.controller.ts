@@ -7,13 +7,13 @@
  *
  * Project membership is decided in the BFF delegation (the public surface),
  * which narrows every call to a project the caller can read; fleet is reached
- * by a peer, so the decision is declared as deferred here (SEC-010).
+ * by a peer, so the route is declared delegated here (SEC-010).
  */
 import { Controller } from '@nestjs/common'
 import { Implement } from '@orpc/nest'
 
 import { previewsContract } from '@deployer/fleet-contracts'
-import { accessDeferred, procedure } from '@deployer/nest-effect'
+import { accessDelegated, procedure } from '@deployer/nest-effect'
 import { requireAuth } from '@deployer/shared/core/modules/auth/orpc/middlewares'
 
 import type { ProjectPreviewRow } from '../repositories/preview-environment.repository'
@@ -55,7 +55,7 @@ export class PreviewController {
     listProjectPreviews() {
         return procedure(previewsContract.listProjectPreviews)
             .use(requireAuth())
-            .use(accessDeferred(PROJECT_SCOPE_REASON))
+            .use(accessDelegated(PROJECT_SCOPE_REASON))
             .effect(function* ({ input }) {
                 const previews = yield* PreviewProvisioningService
                 const rows = yield* previews.listProjectPreviews(
@@ -69,7 +69,7 @@ export class PreviewController {
     extendPreview() {
         return procedure(previewsContract.extendPreview)
             .use(requireAuth())
-            .use(accessDeferred(PROJECT_SCOPE_REASON))
+            .use(accessDelegated(PROJECT_SCOPE_REASON))
             .effect(function* ({ input }) {
                 const previews = yield* PreviewProvisioningService
                 return yield* previews.extendPreview(
@@ -83,7 +83,7 @@ export class PreviewController {
     destroyPreview() {
         return procedure(previewsContract.destroyPreview)
             .use(requireAuth())
-            .use(accessDeferred(PROJECT_SCOPE_REASON))
+            .use(accessDelegated(PROJECT_SCOPE_REASON))
             .effect(function* ({ input }) {
                 const previews = yield* PreviewProvisioningService
                 return yield* previews.destroyPreview(

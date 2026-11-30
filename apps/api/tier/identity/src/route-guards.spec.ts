@@ -24,6 +24,8 @@ const PUBLIC_ALLOWLIST = new Set<string>([
     'userContract.checkEmail',
     // Invitation acceptance: the hashed, single-use, expiring token IS the credential (`AUTH-065`).
     'invitationAcceptContract',
+    // Invitation preview: same credential as accept, and it only answers what the accept page needs to greet the person.
+    'invitationPreviewContract',
 ])
 
 function controllerFiles(directory: string): string[] {

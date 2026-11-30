@@ -1,0 +1,237 @@
+import { Controller } from '@nestjs/common'
+import { Implement } from '@orpc/nest'
+
+import { bffContract } from '@deployer/bff-contracts'
+import { accessDelegated, procedure } from '@deployer/nest-effect'
+
+import { requireAuth } from '@/core/modules/auth/orpc/middlewares'
+
+import { ReleaseInsightsService } from '../services/release-insights.service'
+import { ReleasePreviewsService } from '../services/release-previews.service'
+import { ReleasesService } from '../services/releases.service'
+
+const RUNTIME_REASON =
+    'svc-runtime decides what the caller may see and do with a release (project role, state machine, no self-approval); the BFF forwards the caller’s credentials and never re-implements the rule'
+
+const FLEET_REASON =
+    'svc-fleet owns previews and decides what the caller may extend or destroy; the BFF forwards the caller’s credentials'
+
+const INSIGHTS_REASON =
+    'svc-identity owns the analytics and decides what the caller may read; the BFF forwards the caller’s credentials'
+
+/**
+ * The Releases screens: the ledger, one release, its logs, its actions, previews and insights.
+ *
+ * Access is delegated everywhere: the services behind each read or write enforce what this
+ * caller may do. The only identity the BFF adds is the caller's own id, taken from the session
+ * (never the request), to say "you asked for this" on an approval the runtime would refuse.
+ */
+@Controller()
+export class ReleasesController {
+    @Implement(bffContract.releases.list)
+    list() {
+        return procedure(bffContract.releases.list)
+            .use(requireAuth())
+            .use(accessDelegated(RUNTIME_REASON))
+            .effect(function* ({ input }) {
+                const releases = yield* ReleasesService
+                return yield* releases.list(input.query)
+            })
+    }
+
+    @Implement(bffContract.releases.get)
+    get() {
+        return procedure(bffContract.releases.get)
+            .use(requireAuth())
+            .use(accessDelegated(RUNTIME_REASON))
+            .effect(function* ({ context, input }) {
+                const releases = yield* ReleasesService
+                return yield* releases.get(
+                    input.params.id,
+                    context.auth.requireAuth().user.id
+                )
+            })
+    }
+
+    @Implement(bffContract.releases.logs)
+    logs() {
+        return procedure(bffContract.releases.logs)
+            .use(requireAuth())
+            .use(accessDelegated(RUNTIME_REASON))
+            .effect(function* ({ input }) {
+                const releases = yield* ReleasesService
+                return yield* releases.logs(input.params.id, input.query)
+            })
+    }
+
+    @Implement(bffContract.releases.logsDownload)
+    logsDownload() {
+        return procedure(bffContract.releases.logsDownload)
+            .use(requireAuth())
+            .use(accessDelegated(RUNTIME_REASON))
+            .effect(function* ({ input }) {
+                const releases = yield* ReleasesService
+                return yield* releases.downloadLogs(input.params.id)
+            })
+    }
+
+    @Implement(bffContract.releases.trigger)
+    trigger() {
+        return procedure(bffContract.releases.trigger)
+            .use(requireAuth())
+            .use(accessDelegated(RUNTIME_REASON))
+            .effect(function* ({ input }) {
+                const releases = yield* ReleasesService
+                return yield* releases.trigger(input)
+            })
+    }
+
+    @Implement(bffContract.releases.cancel)
+    cancel() {
+        return procedure(bffContract.releases.cancel)
+            .use(requireAuth())
+            .use(accessDelegated(RUNTIME_REASON))
+            .effect(function* ({ input }) {
+                const releases = yield* ReleasesService
+                const body = input.body ?? {}
+                return yield* releases.cancel(input.params.id, body.reason)
+            })
+    }
+
+    @Implement(bffContract.releases.retry)
+    retry() {
+        return procedure(bffContract.releases.retry)
+            .use(requireAuth())
+            .use(accessDelegated(RUNTIME_REASON))
+            .effect(function* ({ input }) {
+                const releases = yield* ReleasesService
+                return yield* releases.retry(input.params.id)
+            })
+    }
+
+    @Implement(bffContract.releases.rollback)
+    rollback() {
+        return procedure(bffContract.releases.rollback)
+            .use(requireAuth())
+            .use(accessDelegated(RUNTIME_REASON))
+            .effect(function* ({ input }) {
+                const releases = yield* ReleasesService
+                return yield* releases.rollback(
+                    input.params.id,
+                    input.body.targetId,
+                    input.body.reason
+                )
+            })
+    }
+
+    @Implement(bffContract.releases.promote)
+    promote() {
+        return procedure(bffContract.releases.promote)
+            .use(requireAuth())
+            .use(accessDelegated(RUNTIME_REASON))
+            .effect(function* ({ input }) {
+                const releases = yield* ReleasesService
+                return yield* releases.promote(
+                    input.params.id,
+                    input.body.environmentId,
+                    input.body.note
+                )
+            })
+    }
+
+    @Implement(bffContract.releases.approve)
+    approve() {
+        return procedure(bffContract.releases.approve)
+            .use(requireAuth())
+            .use(accessDelegated(RUNTIME_REASON))
+            .effect(function* ({ input }) {
+                const releases = yield* ReleasesService
+                const body = input.body ?? {}
+                return yield* releases.approve(input.params.id, body.comment)
+            })
+    }
+
+    @Implement(bffContract.releases.reject)
+    reject() {
+        return procedure(bffContract.releases.reject)
+            .use(requireAuth())
+            .use(accessDelegated(RUNTIME_REASON))
+            .effect(function* ({ input }) {
+                const releases = yield* ReleasesService
+                return yield* releases.reject(input.params.id, input.body.reason)
+            })
+    }
+
+    @Implement(bffContract.releases.probe)
+    probe() {
+        return procedure(bffContract.releases.probe)
+            .use(requireAuth())
+            .use(accessDelegated(RUNTIME_REASON))
+            .effect(function* ({ input }) {
+                const releases = yield* ReleasesService
+                return yield* releases.probe(input.params.id)
+            })
+    }
+
+    @Implement(bffContract.releases.approvals)
+    approvals() {
+        return procedure(bffContract.releases.approvals)
+            .use(requireAuth())
+            .use(accessDelegated(RUNTIME_REASON))
+            .effect(function* ({ context }) {
+                const releases = yield* ReleasesService
+                return yield* releases.approvals(
+                    context.auth.requireAuth().user.id
+                )
+            })
+    }
+
+    @Implement(bffContract.releases.previews)
+    previews() {
+        return procedure(bffContract.releases.previews)
+            .use(requireAuth())
+            .use(accessDelegated(FLEET_REASON))
+            .effect(function* ({ input }) {
+                const previews = yield* ReleasePreviewsService
+                const query = input.query ?? {}
+                return yield* previews.list(query.projectId)
+            })
+    }
+
+    @Implement(bffContract.releases.previewExtend)
+    previewExtend() {
+        return procedure(bffContract.releases.previewExtend)
+            .use(requireAuth())
+            .use(accessDelegated(FLEET_REASON))
+            .effect(function* ({ input }) {
+                const previews = yield* ReleasePreviewsService
+                return yield* previews.extend(
+                    input.params.id,
+                    input.body?.hours ?? 24
+                )
+            })
+    }
+
+    @Implement(bffContract.releases.previewDestroy)
+    previewDestroy() {
+        return procedure(bffContract.releases.previewDestroy)
+            .use(requireAuth())
+            .use(accessDelegated(FLEET_REASON))
+            .effect(function* ({ input }) {
+                const previews = yield* ReleasePreviewsService
+                const body = input.body ?? {}
+                return yield* previews.destroy(input.params.id, body.reason)
+            })
+    }
+
+    @Implement(bffContract.releases.insights)
+    insights() {
+        return procedure(bffContract.releases.insights)
+            .use(requireAuth())
+            .use(accessDelegated(INSIGHTS_REASON))
+            .effect(function* ({ input }) {
+                const insights = yield* ReleaseInsightsService
+                return yield* insights.get(input.query.range)
+            })
+    }
+}

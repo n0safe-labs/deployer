@@ -1,0 +1,64 @@
+---
+title: Monitoring and alerts
+description: "Health probes, logs, metrics, alert rules, notification channels and the status page, and the observability that is planned."
+order: 6
+---
+
+Deployer watches what it runs on three levels: whether a component is healthy, what it says in its logs and metrics, and who gets told when something is wrong.
+
+## Health probes
+
+A runner can declare a health probe. It is one of four kinds: an HTTP request to a path, a port that must be open, a command that must succeed, or none. The probe has an interval, a timeout, a number of failures allowed and a start period that gives a slow service time to boot.
+
+The probe does more than report. When a component has several copies, its balancer takes the same probe, so a copy that fails stops getting traffic. A component that crashes is restarted according to its restart setting. Scheduled tasks and one-off jobs have no probe, because they run to completion.
+
+## Logs and metrics
+
+Every container on the fleet has its logs. Open a service to read the logs of its containers. Metrics and some of the health detail are still growing, so do not rely on them for every component yet.
+
+## Alert rules and notification channels
+
+An alert rule says what is worth telling someone about. A notification channel says where the message goes.
+
+| Channel | Used for |
+| --- | --- |
+| Slack | A channel per team, such as the Storefront team's alerts channel |
+| E-mail | People who should know, with or without Slack |
+| Web push | A notification in the browser for people signed in to the console |
+
+Create channels once and reuse them across rules. A critical service raises alerts to its owner, so the right team is told first. See [Ownership and tiers](/docs/organization/ownership-and-tiers).
+
+## The status page
+
+The status page gives people who depend on you a place to see the state of your services without asking you.
+
+## What the graph adds
+
+The infrastructure graph answers "what is affected" when something fails. It shows the blast radius of a node and the findings the model computes, such as a failing service that has dependents. See [The infrastructure graph](/docs/operate/the-infrastructure-graph).
+
+## Planned
+
+<DocCallout tone="warning" title="Planned">
+    The following are not available yet.
+</DocCallout>
+
+| Capability | What it will do |
+| --- | --- |
+| Objectives and error budgets | A component declares objectives for availability and latency. An error budget tracks how much failure remains, and alerts and release gates read it |
+| Burn-rate alerts | Alert when the budget is being used up too fast |
+| Telemetry export | Logs, metrics and traces leave over OpenTelemetry; log drains are providers connected on a group, and a group or service streams to them |
+| Live traffic on the graph | Request rates and errors drawn on the edges between services, not only the declared links |
+| Alerts routed by owner and tier | Alerts for crash loops, out of memory, exit codes and metric thresholds follow the component's owner and tier |
+| Tracing without code changes | A tool that attaches to components by language |
+
+### Alerts, objectives and backups as group sections
+
+<DocCallout tone="warning" title="Planned">
+    Operations will be a section that every group carries: alerts, objectives, backups and budgets. Services inherit them. Set the crash-loop alert and the availability objective once on the company group, and every service below has them; a team group adds its own channel, and a service tightens a threshold. Alerts route by the owner and tier the service inherits from its group. Stopping environments on a schedule, such as previews and staging at night, will be a policy on a group matched by environment kind.
+</DocCallout>
+
+## Next
+
+- [The infrastructure graph](/docs/operate/the-infrastructure-graph)
+- [Ownership and tiers](/docs/organization/ownership-and-tiers)
+- [Groups and settings](/docs/concepts/groups-and-settings)

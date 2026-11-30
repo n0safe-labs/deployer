@@ -5,6 +5,28 @@
  * path that caused it rather than just saying something went wrong.
  */
 
+/**
+ * Turbo could not answer with a build graph.
+ *
+ * The CLI is the graph: the detector no longer walks manifests to decide what an
+ * application is, so a Turbo that cannot run (missing binary, a `turbo.json` it
+ * refuses, a non-zero exit) is a hard failure rather than something to work around.
+ */
+export class TurboGraphError extends Error {
+    constructor(
+        readonly command: readonly string[],
+        readonly exitCode: number,
+        /** The CLI's own diagnostics, so the cause is not lost behind "it exited". */
+        readonly stderr: string
+    ) {
+        super(
+            `Turbo could not resolve the build graph (exit ${String(exitCode)}): turbo ${command.join(' ')}` +
+                (stderr.trim() === '' ? '' : `\n${stderr.trim()}`)
+        )
+        this.name = 'TurboGraphError'
+    }
+}
+
 export class WorkspaceScanError extends Error {
     constructor(
         message: string,
@@ -16,19 +38,18 @@ export class WorkspaceScanError extends Error {
 }
 
 /**
- * No application could be resolved from the environment.
+ * No application could be resolved from the repository graph.
  *
- * The enablement comes from compose's `COMPOSE_PROFILES`, so this failure almost
- * always means the container was started outside a compose profile (or with an
- * empty value) — which is worth naming, because the union would otherwise be
- * empty and every application would fail later with a missing-package error far
- * from the cause.
+ * The detector reads Turbo's build graph, so this means the repository itself
+ * declares no application (a workspace under `apps/` that nothing imports) — the
+ * union would be empty and every application would fail later with a
+ * missing-package error far from the cause.
  */
 export class NoEnabledApplicationsError extends Error {
     constructor(readonly detail: string) {
         super(
             `No enabled applications: ${detail}. ` +
-                "The dependency-builder reads compose's COMPOSE_PROFILES; start it through a compose profile (see infra/docker/compose/)."
+                'An application is a workspace under apps/ that no other workspace depends on; Turbo reports the graph.'
         )
         this.name = 'NoEnabledApplicationsError'
     }

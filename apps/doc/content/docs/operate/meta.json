@@ -1,0 +1,14 @@
+{
+  "title": "Operate",
+  "pages": [
+    "releases",
+    "rollouts-and-rollback",
+    "variables-and-secrets",
+    "data-and-backups",
+    "scaling",
+    "monitoring-and-alerts",
+    "cost-and-usage",
+    "importing-compose",
+    "the-infrastructure-graph"
+  ]
+}

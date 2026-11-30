@@ -64,7 +64,12 @@ export function nodeAgentVersion(): string {
  * hardening changes, and every node replaces exactly once.
  */
 export const NODE_AGENT_SANDBOX_ENV = 'NODE_AGENT_SANDBOX'
-export const NODE_AGENT_SANDBOX = 'nonroot-v1'
+/**
+ * `nonroot-v1` shipped a container that could not build its overlay: a non-root process gets an EMPTY effective
+ * capability set, so the `NET_ADMIN` the spec granted never applied and every WireGuard pass died with `EPERM`.
+ * `root-netadmin-v1` is the correction (see `NODE_AGENT_USER`).
+ */
+export const NODE_AGENT_SANDBOX = 'root-netadmin-v1'
 
 /** The agent's named volume: identity, roster and its own settings. */
 export const NODE_AGENT_DATA_VOLUME = 'deployer-node-agent-data'
@@ -84,20 +89,36 @@ export const NODE_AGENT_WIREGUARD_PORT = 51_820
  */
 export const DEFAULT_DOOR_IMAGE = 'nginx:1.27-alpine'
 
-/** `NODE_AGENT_SWARM_MODE` (default false): the swarm runs the agent as a GLOBAL service instead of the host container. */
+/**
+ * `NODE_AGENT_SWARM_MODE` (default TRUE in the services' env schema): the swarm runs the agent as a GLOBAL service. A
+ * compose (managed) stack opts out with `false`, and its launcher creates the agent as a host container instead.
+ */
 export const NODE_AGENT_SWARM_MODE_ENV = 'NODE_AGENT_SWARM_MODE'
 
 /**
- * The agent's own user. Nothing it does needs root: the doors go through the Docker socket (group access), the overlay
- * through `NET_ADMIN`, and its state through volumes it owns.
+ * The uid the agent's state and doors belong to: the prod tier's `USER nestjs`.
  *
- * Pinned rather than inherited from the image, because the node door's owner (`NODE_AGENT_SOCKET_UID`, also 1001) is
- * only reachable when the agent runs as that user or root — and root is what this replaced.
+ * The socket's permissions ARE the node door's trust boundary, and its consumers are the tier apps, which run as
+ * `nestjs` (uid 1001). The agent still runs as root (see `NODE_AGENT_USER`) but hands the socket to this uid, so a
+ * non-root consumer opens it and a deployment's own user is the only account that can.
  */
 export const NODE_AGENT_UID = 1001
 export const NODE_AGENT_GID = 1001
-/** `User` for the container/service spec: `1001:1001`. */
-export const NODE_AGENT_USER = `${String(NODE_AGENT_UID)}:${String(NODE_AGENT_GID)}`
+/**
+ * `User` for the container/service spec: root.
+ *
+ * Not a preference — a kernel rule. Docker's `CapAdd` only writes the BOUNDING set; a process started with a non-zero
+ * uid gets empty permitted/effective sets, so `NET_ADMIN` is decoration and the WireGuard interface is never created
+ * (`EPERM`, the reason the mesh stayed down). The two ways to make a capability effective for a non-root process are
+ * file capabilities and ambient capabilities: `iproute2`'s `ip` drops its own caps at startup (measured: the same file
+ * caps on `busybox ip` work), and ambient caps need a root entrypoint that raises them and drops uid, i.e. a wrapper
+ * script and a uid the container reports as 0 anyway. Root with `CapDrop: ALL` and five named capabilities back is the
+ * honest version of the same thing.
+ *
+ * The uid is not the boundary here: `NET_ADMIN` governs the whole host network namespace, and the mounted Docker
+ * socket is host-root-equivalent regardless of who opens it. The capabilities below are.
+ */
+export const NODE_AGENT_USER = '0'
 
 /**
  * Resource ceilings. The agent relays bytes and holds one websocket per peer; 512 MiB and one CPU are well above what it
@@ -117,7 +138,11 @@ export const NODE_AGENT_TMPFS_MODE = 0o1777
 export function nodeAgentHealthcheck(): string[] {
     return [
         'CMD-SHELL',
-        `wget -qO- http://127.0.0.1:${String(NODE_AGENT_PORT)}/health >/dev/null || exit 1`,
+        // The peer door binds the node's LAN address, never loopback (the agent resolves its own advertise address),
+        // so `127.0.0.1` can only answer `Connection refused` and every task would be reported unhealthy forever.
+        // Host networking means the host's addresses are this container's: try each global IPv4 and accept the one the
+        // agent chose. A refused port fails immediately, so the loop costs nothing when the first guess is right.
+        `for h in $(ip -4 -o addr show scope global | awk '{print $4}' | cut -d/ -f1); do wget -qO- "http://$h:${String(NODE_AGENT_PORT)}/health" >/dev/null 2>&1 && exit 0; done; exit 1`,
     ]
 }
 
@@ -132,9 +157,15 @@ export const NODE_AGENT_HEALTHCHECK_RETRIES = 3
  *
  *   - `NET_ADMIN` — WireGuard is `wg` + `ip link` against the HOST namespace; without it the overlay never comes up.
  *     Only when the overlay is enabled: a deployment that runs the mesh without WireGuard gets nothing back.
- *   - `NET_BIND_SERVICE` — the mesh DNS stub defaults to `:53`, which a non-root process may not bind without it.
+ *   - `NET_BIND_SERVICE` — the mesh DNS stub defaults to `:53`; binding it needs this whether the process is root or not.
  *     Binding the stub is opt-in (addresses empty = off), but the capability is cheap and the alternative is a node
- *     whose DNS silently never binds after this hardening.
+ *     whose DNS silently never binds.
+ *   - `DAC_OVERRIDE` — the volumes were written by a uid-1001 agent (`nonroot-v1`, and every node that ran before it).
+ *     Root with `CapDrop: ALL` has no `CAP_DAC_OVERRIDE`, so a 0600 SQLite file owned by 1001 is unreadable to it:
+ *     without this an upgrade boots a blind agent. It is also what lets the agent ignore the ownership of files a
+ *     previous build left behind without a chown pass on every start.
+ *   - `CHOWN` + `FOWNER` — the node door socket is created by this process and then handed to the deployment's user
+ *     (`NODE_AGENT_SOCKET_UID`, 1001) with mode 0660/0600: the `chown` and the `chmod` after it need exactly these two.
  */
 export function nodeAgentCapabilitiesAdd(options: {
     readonly wireguard?: boolean | undefined
@@ -142,6 +173,9 @@ export function nodeAgentCapabilitiesAdd(options: {
     return [
         ...(options.wireguard === false ? [] : ['NET_ADMIN']),
         'NET_BIND_SERVICE',
+        'DAC_OVERRIDE',
+        'CHOWN',
+        'FOWNER',
     ]
 }
 
@@ -307,6 +341,11 @@ export function nodeAgentContainerEnv(options: {
     // one process that sees the host's interfaces: a value computed by the creating container would be its bridge IP,
     // and the host-network agent would fail to bind an address that does not exist on the host.
     const bind = options.bindAddress?.trim() ?? ''
+    // `undefined` asks for the default, which may itself be "leave it out" (`NODE_AGENT_ADVERTISE_URL=auto`).
+    const advertise =
+        options.advertiseUrl === undefined
+            ? defaultAdvertiseUrl()
+            : options.advertiseUrl
     return [
         `NODE_ENV=${options.nodeEnv ?? process.env.NODE_ENV ?? 'development'}`,
         `NODE_AGENT_DATA_DIR=${options.dataDir ?? NODE_AGENT_DATA_DIR}`,
@@ -319,11 +358,7 @@ export function nodeAgentContainerEnv(options: {
         // The rootfs is read-only, so anything resolving `~` (Bun's scratch paths included) must land in the writable
         // tmpfs instead of `/root`.
         `HOME=${NODE_AGENT_TMPFS_DIR}`,
-        ...(options.advertiseUrl === null
-            ? []
-            : [
-                  `MESH_ADVERTISE_URL=${options.advertiseUrl ?? defaultAdvertiseUrl()}`,
-              ]),
+        ...(advertise === null ? [] : [`MESH_ADVERTISE_URL=${advertise}`]),
         ...(bind === '' ? [] : [`NODE_AGENT_BIND_ADDRESS=${bind}`]),
         // F-04: the address above is plaintext on the node's LAN unless it is the overlay one, so the deployment states
         // that it accepts it. Without this the agent refuses a non-loopback bind at boot instead of leaking silently.
@@ -372,9 +407,10 @@ export function nodeAgentContainerSpec(
             // Docker evaluates `CapDrop` before `CapAdd`: ALL first, then the explicit returns.
             CapDrop: ['ALL'],
             CapAdd: nodeAgentCapabilitiesAdd(options),
-            // No privilege escalation from a setuid binary, and the daemon's default seccomp profile rather than the
-            // host's (`unconfined` would be the other option, and this is the one that keeps the syscall filter on).
-            SecurityOpt: ['no-new-privileges=true', 'seccomp=default'],
+            // No privilege escalation from a setuid binary. No `seccomp=` entry on purpose: Docker reads
+            // `seccomp=<value>` as a profile JSON (or `unconfined`), so `seccomp=default` fails the container start with
+            // "Decoding seccomp profile failed". Omitting it keeps the daemon's default profile, i.e. the syscall filter on.
+            SecurityOpt: ['no-new-privileges=true'],
             // The image and its code are immutable at runtime; only /tmp and the three volumes are writable.
             ReadonlyRootfs: true,
             Tmpfs: {
@@ -432,6 +468,11 @@ export type NodeAgentEngine = {
         running: boolean
         image: string
         managed: boolean
+        /**
+         * Started by `docker compose` (the managed dev stack declares `node-agent` as a service). Its config is the
+         * compose file's, so this code adopts it and never replaces it — `docker compose up` applies a config change.
+         */
+        composeOwned: boolean
         env: readonly string[]
     } | null>
     create(name: string, spec: Record<string, unknown>): Promise<string>
@@ -461,6 +502,7 @@ export class NodeAgentEngineAdapter implements NodeAgentEngine {
         running: boolean
         image: string
         managed: boolean
+        composeOwned: boolean
         env: readonly string[]
     } | null> {
         return runPromiseUnwrapped(
@@ -472,6 +514,11 @@ export class NodeAgentEngineAdapter implements NodeAgentEngine {
                     managed:
                         info.Config.Labels[NODE_AGENT_ROLE_LABEL] ===
                         NODE_AGENT_ROLE,
+                    // Compose stamps every container it creates; the label is compose's own contract, so nothing has to
+                    // be taught to this package or to every service's env.
+                    composeOwned:
+                        info.Config.Labels['com.docker.compose.project'] !==
+                        undefined,
                     env: info.Config.Env,
                 })),
                 Effect.catchTag('DockerNotFound', () => Effect.succeed(null))
@@ -516,25 +563,29 @@ export async function ensureNodeAgentContainer(
     options: NodeAgentContainerOptions
 ): Promise<EnsureAgentOutcome> {
     prepareAgentVolumes()
-    const env = nodeAgentContainerEnv(options)
+    // The comparison env is the env the spec CREATES the container with, not a second computation of it. They used to
+    // differ (the spec stamps `NODE_AGENT_VERSION` with the image reference, the bare builder with an empty string), so
+    // a container created from this very spec never matched it and was replaced on every pass.
+    const spec = nodeAgentContainerSpec(options)
     return await converge(
         engine,
         options.image,
-        env,
-        nodeAgentContainerSpec(options)
+        spec.Env as readonly string[],
+        spec
     )
 }
 
 /**
- * Hands the agent's volume paths to the agent's user, when the CALLER can.
+ * Hands the agent's volume paths to the socket's user, when the CALLER can.
  *
- * The agent no longer runs as root, so a volume whose top-level directory is `root:root` is a node with nowhere to bind
- * its sockets. Two ways that happens, both closed here:
+ * The agent itself runs as root (`NODE_AGENT_USER`) and keeps `DAC_OVERRIDE`, so ownership no longer gates its own
+ * writes. What still does is the DOOR: the tier apps open the socket as `NODE_AGENT_UID`, and a volume whose top-level
+ * directory is `root:root` is a door they can reach only by luck. Two ways that happens, both closed here:
  *
  *   - a FRESH install: compose mounts the run/admin volumes into setup and the API before any agent exists, so Docker
  *     creates them empty and root-owned (a new named volume is only seeded from the image path if the agent mounts it
  *     first — which the boot order forbids);
- *   - an UPGRADE: the volumes, and the SQLite file inside them, were written by the previous root agent.
+ *   - an UPGRADE: the volumes, and the SQLite file inside them, were written by an agent that ran as 1001.
  *
  * Setup runs as root and mounts those volumes, so the chown succeeds exactly where it is needed; the API runs as 1001, so
  * the same call there is a no-op on its own files. Every step is best-effort — a caller without the mount gets `ENOENT`
@@ -569,13 +620,16 @@ function chownTree(path: string, uid: number, gid: number): void {
  * The image the platform's agent container currently runs, or null when this node has none.
  *
  * A rollout reads this before replacing so it can put the old build back when the new one never becomes ready (NET-047).
- * A container squatting the name that the platform does not manage reads as null: it is not the agent.
+ * A container squatting the name that the platform does not manage reads as null: it is not the agent. Neither is one
+ * compose created — compose owns its image too, and `docker compose up` is what upgrades it.
  */
 export async function currentNodeAgentImage(
     engine: NodeAgentEngine
 ): Promise<string | null> {
     const existing = await engine.inspect(NODE_AGENT_CONTAINER_NAME)
-    return existing !== null && existing.managed ? existing.image : null
+    return existing !== null && existing.managed && !existing.composeOwned
+        ? existing.image
+        : null
 }
 
 async function converge(
@@ -590,6 +644,14 @@ async function converge(
             `a container named ${NODE_AGENT_CONTAINER_NAME} exists and is not the platform's mesh agent`
         )
     }
+    // Compose declares the agent as a service in the managed stacks: its file is the source of its image and env, and
+    // `docker compose up` applies a change. Replacing it here would delete a container compose still tracks (and the
+    // next `up` would fail on the name), so the pass adopts what compose started and only makes sure it is running.
+    if (existing?.composeOwned === true) {
+        if (existing.running) return 'running'
+        await engine.start(existing.id)
+        return 'started'
+    }
     if (existing !== null && matches(existing, image, env)) {
         if (existing.running) return 'running'
         await engine.start(existing.id)
@@ -603,11 +665,26 @@ async function converge(
 }
 
 /**
+ * The variables `nodeAgentContainerEnv` may leave OUT. When one of them is wanted it is compared like any other; when it is
+ * not wanted, a container that still carries it is stale (an advertise address that is no longer stamped, a declared
+ * address that was cleared) and must be replaced.
+ */
+const OPTIONAL_ENV_KEYS = [
+    'MESH_ADVERTISE_URL',
+    'NODE_AGENT_BIND_ADDRESS',
+    'MESH_DECLARED_ADDRESSES',
+] as const
+
+/**
  * Whether a running container already matches what we would create.
  *
  * ENV COUNTS, not just the image: `MESH_AGENT_DATAPLANE` decides whether the agent creates the kernel interface at
  * all, so an operator who flips it must get a container that actually reflects it. Comparing the image alone would leave
  * the old process running with the old setting — a change that silently does nothing, which is worse than one that fails.
+ *
+ * What is compared is what WE set, not the container's whole env. An inspected container also carries every variable its
+ * IMAGE declares (`PATH`, the runtime's install and cache paths), so comparing lengths or the full list made a container
+ * that was created from exactly this spec never match itself, and every supervision pass replaced a healthy agent.
  */
 function matches(
     existing: { image: string; env: readonly string[] },
@@ -615,8 +692,15 @@ function matches(
     env: readonly string[]
 ): boolean {
     if (existing.image !== image) return false
-    if (existing.env.length !== env.length) return false
-    return env.every((entry) => existing.env.includes(entry))
+    // Everything we want is there, with the value we want.
+    if (!env.every((entry) => existing.env.includes(entry))) return false
+    // Nothing we would NOT stamp any more is still there.
+    const wanted = new Set(env.map((entry) => entry.split('=', 1)[0]))
+    return OPTIONAL_ENV_KEYS.every(
+        (key) =>
+            wanted.has(key) ||
+            !existing.env.some((entry) => entry.startsWith(`${key}=`))
+    )
 }
 
 /** Interfaces that never carry a peer's traffic: loopback, Docker bridges and veths, and the overlay itself. */
@@ -645,8 +729,22 @@ export function primaryLanAddress(
     return found.sort((left, right) => left.localeCompare(right))[0] ?? null
 }
 
-/** The address peers reach this agent at: its host's LAN IP, or its host name. Never the container id. */
-function defaultAdvertiseUrl(): string {
+/**
+ * The address peers reach this agent at: its host's LAN IP, or its host name. Never the container id.
+ *
+ * `NODE_AGENT_ADVERTISE_URL` decides what the CREATING process does, because the address is computed from ITS network
+ * interfaces and only means "the host" when that process is on the host network:
+ *   - `auto`  leaves `MESH_ADVERTISE_URL` out, so the agent (host network, sees the real interfaces) resolves its own.
+ *             This is the right answer when the creator is a bridge-network container: it would otherwise stamp ITS
+ *             bridge IP, a different one per creating container, and two creators (fleet, runtime) would then see each
+ *             other's container as drifted (`matches` compares the whole env) and replace it every pass, forever.
+ *   - a URL   is used as given, the same for every creator.
+ *   - unset   keeps the original behaviour (the creator's own LAN address), correct for a host-network creator.
+ */
+function defaultAdvertiseUrl(): string | null {
+    const configured = (process.env.NODE_AGENT_ADVERTISE_URL ?? '').trim()
+    if (configured === 'auto') return null
+    if (configured !== '') return configured
     return `ws://${primaryLanAddress() ?? hostname()}:${String(NODE_AGENT_PORT)}${NODE_AGENT_WEBSOCKET_PATH}`
 }
 

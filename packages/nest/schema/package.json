@@ -220,6 +220,11 @@
             "import": "./dist/esm/global/runtime/runtime.mjs",
             "require": "./dist/cjs/global/runtime/runtime.js"
         },
+        "./global/runtime/schedule": {
+            "types": "./dist/types/global/runtime/schedule.d.ts",
+            "import": "./dist/esm/global/runtime/schedule.mjs",
+            "require": "./dist/cjs/global/runtime/schedule.js"
+        },
         "./global/traefik/index": {
             "types": "./dist/types/global/traefik/index.d.ts",
             "import": "./dist/esm/global/traefik/index.mjs",

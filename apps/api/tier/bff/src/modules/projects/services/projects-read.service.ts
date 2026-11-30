@@ -1,0 +1,526 @@
+import { Context, Effect } from 'effect'
+
+import type {
+    ProjectDetailView,
+    ProjectDomainRow,
+    ProjectListQuery,
+    ProjectListView,
+    ProjectMembersView,
+    ProjectServiceView,
+    ProjectVariablesView,
+} from '@deployer/bff-contracts'
+
+import { ProjectReadsPort } from '@/clients/service-clients.ports'
+
+import {
+    optional,
+    ScreenReadService,
+    type Section,
+} from '../../shared/services/screen-read.service'
+import {
+    ProjectNotFoundError,
+    ProjectServiceNotFoundError,
+} from '../projects.errors'
+import {
+    buildMembers,
+    configString,
+    iso,
+    isoOrNull,
+    latestPerService,
+    toProjectListQuery,
+    toSummary,
+} from '../projects.mappers'
+
+/** One page of releases wide enough to find each service's latest. */
+const RELEASE_WINDOW = 100
+
+/** Users are read for the first page of ids only: the service caps a page at 100. */
+const USER_WINDOW = 100
+
+function notChecked<T extends string>(
+    sections: readonly Section[],
+    allowed: readonly T[]
+): T[] {
+    return allowed.filter((name) =>
+        sections.some((section) => section.name === name && !section.ok)
+    )
+}
+
+function toDomainRow(domain: {
+    id: string
+    domain: string
+    verificationStatus: ProjectDomainRow['verification']
+    verificationMethod: ProjectDomainRow['verificationMethod']
+    verificationToken: string
+    isPrimary: boolean
+    allowedSubdomains: string[]
+    verifiedAt: string | Date | null
+    lastVerificationAttempt: string | Date | null
+}): ProjectDomainRow {
+    return {
+        id: domain.id,
+        domain: domain.domain,
+        verification: domain.verificationStatus,
+        verificationMethod: domain.verificationMethod,
+        verificationToken: domain.verificationToken,
+        primary: domain.isPrimary,
+        allowedSubdomains: domain.allowedSubdomains,
+        verifiedAt: isoOrNull(domain.verifiedAt),
+        lastCheckedAt: isoOrNull(domain.lastVerificationAttempt),
+    }
+}
+
+/**
+ * Every Projects read, composed from the project, runtime and identity services.
+ *
+ * The project row is the PRIMARY source of each screen: when it cannot be read
+ * the procedure fails (404 or the service's own error) and the page says it could
+ * not read the project. Everything around it is optional and named in `notChecked`.
+ */
+class ProjectsReadServiceImpl {
+    /** The project's service quota and resource defaults, straight from the owner. */
+    resourceConfig(projectId: string) {
+        return Effect.gen(function* () {
+            const projects = yield* ProjectReadsPort
+            return yield* projects.effect.project.getResourceConfig({
+                params: { id: projectId },
+            })
+        })
+    }
+
+    list(query: ProjectListQuery) {
+        return Effect.gen(function* () {
+            const reads = yield* ScreenReadService
+            const page = yield* reads.listProjects(toProjectListQuery(query))
+            const view: ProjectListView = {
+                items: page.data.map(toSummary),
+                total: page.meta.total,
+            }
+            return view
+        })
+    }
+
+    detail(projectId: string, viewerId: string) {
+        return Effect.gen(function* () {
+            const reads = yield* ScreenReadService
+            const projects = yield* ProjectReadsPort
+            const sections: Section[] = []
+
+            const project = yield* reads.findProject(projectId)
+            if (project === null) {
+                return yield* new ProjectNotFoundError({ projectId })
+            }
+
+            const [services, environments, domains] = yield* Effect.all(
+                [
+                    optional(
+                        sections,
+                        'services',
+                        reads.listProjectServices(projectId)
+                    ),
+                    optional(
+                        sections,
+                        'environments',
+                        projects.effect.project.listEnvironments({
+                            params: { id: projectId },
+                            query: {},
+                        })
+                    ),
+                    optional(
+                        sections,
+                        'domains',
+                        reads.listProjectDomains(projectId)
+                    ),
+                ] as const,
+                { concurrency: 'unbounded' }
+            )
+
+            const serviceRows = services?.data ?? []
+            const releases =
+                serviceRows.length === 0
+                    ? null
+                    : yield* optional(
+                          sections,
+                          'releases',
+                          reads.listDeployments({
+                              limit: RELEASE_WINDOW,
+                              offset: 0,
+                              filter: {
+                                  serviceId: {
+                                      operator: 'in' as const,
+                                      value: serviceRows.map(
+                                          (service) => service.id
+                                      ),
+                                  },
+                              },
+                          })
+                      )
+            const latest = latestPerService(releases?.data ?? [])
+
+            const view: ProjectDetailView = {
+                project: toSummary(project),
+                viewerId,
+                viewerIsOwner: project.ownerId === viewerId,
+                services: serviceRows.map((service) => ({
+                    id: service.id,
+                    name: service.name,
+                    description: service.description,
+                    type: service.type,
+                    providerId: service.providerId,
+                    port: service.port,
+                    active: service.isActive,
+                    updatedAt: iso(service.updatedAt),
+                    latestRelease: latest.get(service.id) ?? null,
+                })),
+                environments: (environments?.environments ?? []).map(
+                    (environment) => ({
+                        id: environment.id,
+                        name: environment.name,
+                        slug: environment.slug,
+                        kind: environment.kind,
+                        description: environment.description,
+                        active: environment.isActive,
+                        requireApproval: environment.requireApproval,
+                        status: environment.status,
+                    })
+                ),
+                domains: (domains ?? []).map(toDomainRow),
+                notChecked: notChecked(sections, [
+                    'services',
+                    'releases',
+                    'environments',
+                    'domains',
+                ] as const),
+                generatedAt: new Date().toISOString(),
+            }
+            return view
+        })
+    }
+
+    members(projectId: string, viewerId: string) {
+        return Effect.gen(function* () {
+            const reads = yield* ScreenReadService
+            const projects = yield* ProjectReadsPort
+            const sections: Section[] = []
+
+            const project = yield* reads.findProject(projectId)
+            if (project === null) {
+                return yield* new ProjectNotFoundError({ projectId })
+            }
+            const { collaborators } =
+                yield* projects.effect.project.getCollaborators({
+                    params: { id: projectId },
+                })
+
+            const ids = [
+                ...new Set([
+                    project.ownerId,
+                    ...collaborators.map((c) => c.userId),
+                ]),
+            ].slice(0, USER_WINDOW)
+            const users = yield* optional(
+                sections,
+                'names',
+                reads.listUsers({
+                    limit: USER_WINDOW,
+                    offset: 0,
+                    filter: { id: { operator: 'in' as const, value: ids } },
+                })
+            )
+
+            const view: ProjectMembersView = {
+                members: buildMembers(
+                    {
+                        ownerId: project.ownerId,
+                        createdAt: project.createdAt,
+                    },
+                    collaborators,
+                    users === null ? null : users.data
+                ),
+                viewerId,
+                viewerIsOwner: project.ownerId === viewerId,
+                notChecked: notChecked(sections, ['names'] as const),
+                generatedAt: new Date().toISOString(),
+            }
+            return view
+        })
+    }
+
+    service(projectId: string, serviceId: string) {
+        return Effect.gen(function* () {
+            const reads = yield* ScreenReadService
+            const projects = yield* ProjectReadsPort
+            const sections: Section[] = []
+
+            const [project, service] = yield* Effect.all(
+                [
+                    reads.findProject(projectId),
+                    reads.findService(serviceId),
+                ] as const,
+                { concurrency: 'unbounded' }
+            )
+            if (project === null) {
+                return yield* new ProjectNotFoundError({ projectId })
+            }
+            if (service === null || service.projectId !== projectId) {
+                return yield* new ProjectServiceNotFoundError({
+                    projectId,
+                    serviceId,
+                })
+            }
+
+            const [mappings, projectDomains, releases, impact] =
+                yield* Effect.all(
+                    [
+                        optional(
+                            sections,
+                            'domains',
+                            reads.listServiceDomains(serviceId)
+                        ),
+                        optional(
+                            sections,
+                            'projectDomains',
+                            reads.listProjectDomains(projectId)
+                        ),
+                        optional(
+                            sections,
+                            'releases',
+                            reads.listDeployments({
+                                limit: 10,
+                                offset: 0,
+                                filter: {
+                                    serviceId: {
+                                        operator: 'eq' as const,
+                                        value: serviceId,
+                                    },
+                                },
+                            })
+                        ),
+                        optional(
+                            sections,
+                            'impact',
+                            projects.effect.service.lifecycle.deletionImpact({
+                                params: { id: serviceId },
+                            })
+                        ),
+                    ] as const,
+                    { concurrency: 'unbounded' }
+                )
+
+            const view: ProjectServiceView = {
+                project: { id: project.id, name: project.name },
+                service: {
+                    id: service.id,
+                    name: service.name,
+                    description: service.description,
+                    type: service.type,
+                    providerId: service.providerId,
+                    builderId: service.builderId,
+                    port: service.port,
+                    active: service.isActive,
+                    healthCheckPath: service.healthCheckPath,
+                    sourceUrl: configString(
+                        service.providerConfig,
+                        'sourceUrl'
+                    ),
+                    branch: configString(service.providerConfig, 'branch'),
+                    image: configString(service.providerConfig, 'image'),
+                    providerConfig: service.providerConfig ?? null,
+                    builderConfig: service.builderConfig ?? null,
+                    sidecars: service.sidecars ?? null,
+                    configFiles: service.configFiles ?? null,
+                    replicas: service.replicas ?? 1,
+                    resourceLimits: service.resourceLimits ?? null,
+                    restartPolicy: service.restartPolicy ?? null,
+                    healthCheckInterval: service.healthCheckInterval ?? null,
+                    healthCheckTimeout: service.healthCheckTimeout ?? null,
+                    healthCheckRetries: service.healthCheckRetries ?? null,
+                    healthCheckMethod: service.healthCheckMethod ?? null,
+                    healthCheckScheme: service.healthCheckScheme ?? null,
+                    healthCheckPort: service.healthCheckPort ?? null,
+                    healthCheckStartPeriod:
+                        service.healthCheckStartPeriod ?? null,
+                    healthCheckExpectedStatus:
+                        service.healthCheckExpectedStatus ?? null,
+                    healthCheckCommand: service.healthCheckCommand ?? null,
+                    parentId: service.parentId,
+                    createdAt: iso(service.createdAt),
+                    updatedAt: iso(service.updatedAt),
+                },
+                domains: (mappings ?? []).map((mapping) => ({
+                    id: mapping.id,
+                    projectDomainId: mapping.projectDomainId,
+                    domain: mapping.domain,
+                    subdomain: mapping.subdomain,
+                    basePath: mapping.basePath,
+                    url: mapping.fullUrl,
+                    primary: mapping.isPrimary,
+                    sslEnabled: mapping.sslEnabled,
+                })),
+                attachableDomains: (projectDomains ?? [])
+                    .filter(
+                        (domain) => domain.verificationStatus === 'verified'
+                    )
+                    .map((domain) => ({
+                        id: domain.id,
+                        domain: domain.domain,
+                    })),
+                releases: (releases?.data ?? []).map((run) => ({
+                    id: run.id,
+                    name: run.containerName ?? `run ${run.id.slice(0, 8)}`,
+                    environment: run.environment,
+                    status: run.status,
+                    branch: run.sourceConfig?.branch ?? null,
+                    commit: run.sourceConfig?.commitSha?.slice(0, 7) ?? null,
+                    url: run.domainUrl,
+                    createdAt: iso(run.createdAt),
+                })),
+                releasesTotal: releases?.meta.total ?? 0,
+                impact:
+                    impact === null
+                        ? null
+                        : {
+                              children: impact.children.map((child) => ({
+                                  id: child.id,
+                                  name: child.name,
+                              })),
+                              dependents: impact.dependents.map((d) => ({
+                                  id: d.serviceId,
+                                  name: d.name,
+                                  required: d.isRequired,
+                              })),
+                              volumes: impact.volumes.map((volume) => ({
+                                  name: volume.name,
+                                  mountPath: volume.mountPath,
+                                  deletable: volume.deletable,
+                              })),
+                          },
+                notChecked: notChecked(sections, [
+                    'domains',
+                    'projectDomains',
+                    'releases',
+                    'impact',
+                ] as const),
+                generatedAt: new Date().toISOString(),
+            }
+            return view
+        })
+    }
+
+    serviceById(serviceId: string) {
+        const self = this
+        return Effect.gen(function* () {
+            const reads = yield* ScreenReadService
+            const service = yield* reads.findService(serviceId)
+            if (service === null) {
+                return yield* new ProjectServiceNotFoundError({
+                    projectId: '',
+                    serviceId,
+                })
+            }
+            return yield* self.service(service.projectId, serviceId)
+        })
+    }
+
+    serviceEnvironments(serviceId: string) {
+        return Effect.gen(function* () {
+            const reads = yield* ScreenReadService
+            const projects = yield* ProjectReadsPort
+            const service = yield* reads.findService(serviceId)
+            if (service === null) {
+                return yield* new ProjectServiceNotFoundError({
+                    projectId: '',
+                    serviceId,
+                })
+            }
+            const list = yield* projects.effect.project.listEnvironments({
+                params: { id: service.projectId },
+            })
+            return {
+                environments: list.environments.map((environment) => ({
+                    id: environment.id,
+                    name: environment.name,
+                    slug: environment.slug,
+                    kind: environment.kind,
+                    description: environment.description,
+                    active: environment.isActive,
+                    requireApproval: environment.requireApproval,
+                    status: environment.status,
+                })),
+            }
+        })
+    }
+
+    serviceVariables(serviceId: string, environmentId: string) {
+        const self = this
+        return Effect.gen(function* () {
+            const reads = yield* ScreenReadService
+            const service = yield* reads.findService(serviceId)
+            if (service === null) {
+                return yield* new ProjectServiceNotFoundError({
+                    projectId: '',
+                    serviceId,
+                })
+            }
+            return yield* self.variables(service.projectId, environmentId)
+        })
+    }
+
+    variables(projectId: string, environmentId: string) {
+        return Effect.gen(function* () {
+            const reads = yield* ScreenReadService
+            const projects = yield* ProjectReadsPort
+
+            const project = yield* reads.findProject(projectId)
+            if (project === null) {
+                return yield* new ProjectNotFoundError({ projectId })
+            }
+            const [environment, list] = yield* Effect.all(
+                [
+                    projects.effect.project.getEnvironment({
+                        params: { id: projectId, environmentId },
+                    }),
+                    projects.effect.project.listEnvironmentVariables({
+                        params: { id: projectId, environmentId },
+                    }),
+                ] as const,
+                { concurrency: 'unbounded' }
+            )
+
+            const view: ProjectVariablesView = {
+                project: { id: project.id, name: project.name },
+                environment: {
+                    id: environment.id,
+                    name: environment.name,
+                    slug: environment.slug,
+                    kind: environment.kind,
+                    description: environment.description,
+                    active: environment.isActive,
+                    requireApproval: environment.requireApproval,
+                    status: environment.status,
+                },
+                variables: list.variables.map((variable) => ({
+                    id: variable.id,
+                    key: variable.key,
+                    isSecret: variable.isSecret,
+                    value: variable.isSecret ? null : variable.value,
+                    masked: variable.masked,
+                    hasValue: variable.hasValue,
+                    description: variable.description,
+                    previewOnly: variable.isPreview,
+                })),
+                generatedAt: new Date().toISOString(),
+            }
+            return view
+        })
+    }
+}
+
+export type ProjectsReadServiceShape = ProjectsReadServiceImpl
+
+export class ProjectsReadService extends Context.Service<
+    ProjectsReadService,
+    ProjectsReadServiceShape
+>()('bff/ProjectsReadService') {
+    static readonly live = ProjectsReadServiceImpl
+}

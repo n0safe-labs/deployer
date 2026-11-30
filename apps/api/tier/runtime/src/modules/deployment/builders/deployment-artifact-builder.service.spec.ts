@@ -392,10 +392,12 @@ describe('DeploymentArtifactBuilder', () => {
             filePath: archivePath,
             deploymentId: 'dep-zip-1',
         })
+        // The daemon's own layer cache is the single-node cache; the local tag is not
+        // passed as `cachefrom` (its restore can fail the build on a containerd store).
         expect(dockerService.buildImage).toHaveBeenCalledWith(
             extractedDir,
             'deployer/svc-zip-1:dep-zip-1-dockerfile',
-            { cacheFrom: ['deployer/svc-zip-1:cache'] }
+            {}
         )
         expect(image).toContain('deployer/')
     })

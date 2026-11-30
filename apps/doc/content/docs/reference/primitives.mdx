@@ -1,0 +1,50 @@
+---
+title: Primitives
+description: "The fifteen kinds of component, with their starting defaults."
+order: 1
+---
+
+A primitive says what a component is. It brings defaults (copies, how far its port reaches, whether it keeps data) and decides which questions the form asks. Choosing database already means one copy, a volume, a group-wide port and never scaling to zero. For the idea behind it, see [Primitives](/docs/concepts/primitives).
+
+## The fifteen primitives
+
+The last column is the runner kind a primitive normally runs as. The primitive and the runner are separate choices, so a worker can run as one copy on every node and a web app can run as a function.
+
+| Group | Primitive | What it is | Starts with | Port reaches | Keeps data | Usual runner kind |
+|---|---|---|---|---|---|---|
+| Serve requests | Web app | A site or app people open | 2 copies | The internet | No | Long-running service |
+| | API | A service other programs call | 2 copies | This group | No | Long-running service |
+| | Static site | Files served as they are | 1 copy | The internet | No | Static file server |
+| | Function | Code started by a request | Scales to zero | This group | No | Function |
+| Run work | Worker | A process that handles background work | 1 copy | This service | No | Long-running service |
+| | Scheduled task | Work that runs on a schedule | Runs on its schedule | No ports | No | Scheduled run |
+| | One-off job | Work that runs when started | Runs when started | No ports | No | One-off job |
+| Keep data | Database | A database engine | 1 copy | This group | Volume | Long-running service |
+| | Cache | A cache such as Redis | 1 copy | This group | Optional | Long-running service |
+| | Message queue | A queue between services | 1 copy | This group | Volume | Long-running service |
+| | Object storage | Files and objects | 1 copy | This group | Volume | Long-running service |
+| | Search index | A search engine | 1 copy | This group | Volume | Long-running service |
+| Support | Tool | A console, exporter, mail catcher or pooler | 1 copy | This group | No | Long-running service |
+| Edge | Proxy | A reverse proxy at the edge | 2 copies | The internet | No | Long-running service |
+| | API gateway | One front door for several APIs | 2 copies | The internet | No | Long-running service |
+
+Inside a stack, a data component's ports default to this service, meaning only its siblings, not this group. The point of grouping is that the stack decides what it shows outside.
+
+Groups will also be able to set defaults for new components, such as a runner or a health probe, so every service below starts with them (planned). Port reach is described in [Ports and exposure](/docs/concepts/ports-and-exposure).
+
+## Starting stacks
+
+The launcher offers four stacks that put several primitives together.
+
+| Stack | Parts | Notes |
+|---|---|---|
+| Web app with a database | web and db | Linked by DATABASE_URL |
+| Web app, worker, cache, database | Four parts | Scaled and updated separately |
+| API with a job before release, a nightly task and a database | api, job, cron, db | A database update job plus a scheduled task |
+| Database with its console | db and a tool such as Adminer | Released and removed together |
+
+## Next
+
+- [Primitives](/docs/concepts/primitives)
+- [Providers, builders and runners](/docs/reference/providers-builders-runners)
+- [Add your first service](/docs/getting-started/add-your-first-service)

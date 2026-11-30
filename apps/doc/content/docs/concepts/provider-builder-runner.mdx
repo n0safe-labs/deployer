@@ -1,0 +1,90 @@
+---
+title: "Provider, builder and runner"
+description: "How a component goes from a source to a running process: a provider, a builder and a runner, with the image between them."
+order: 6
+---
+
+Where something comes from, how it is built and how it runs are three separate choices. This page explains the chain and why it is split.
+
+## The chain
+
+<DocStepFlow steps={[
+  { title: "Provider", description: "Where the code or image comes from, and what starts a release." },
+  { title: "Builder", description: "What turns code into an image, and where it builds. Only for code." },
+  { title: "Image", description: "The result: built by Deployer, or pulled as it is." },
+  { title: "Runner", description: "How the image is executed: engine, health, volumes, limits and security." }
+]} />
+
+A source that is already an image skips the builder.
+
+## Why they are separate
+
+Changing one never touches another. Moving a repository from GitHub to GitLab keeps how it is built. Switching a build from a Dockerfile to Railpack keeps how it runs. This replaces the older choice between "a Git repository" and "a container image".
+
+Each of the three can also be set as a default on a group, so every service below starts with it: the source and its trigger, the builder and where it builds, and the runner's engine, health probe and security.
+
+<DocCallout tone="warning" title="Planned">
+Defaults set on a group will arrive with settings that flow down the tree. Until then, each service sets its own. See [Groups and settings](/docs/concepts/groups-and-settings).
+</DocCallout>
+
+## Provider
+
+A provider is used through a connected account: a GitHub app or token, a GitLab account or a registry credential.
+
+| Family | Examples |
+| --- | --- |
+| Code from a Git host | GitHub, GitLab, Bitbucket, Gitea or Forgejo, any Git URL |
+| A ready-made image | Docker Hub, GHCR, GitLab registry, Quay, Amazon ECR, Google Artifact Registry, Azure, a private registry |
+| Files you provide | An uploaded archive, an archive from a URL |
+| A template | A platform template |
+| From this platform | The image another service builds |
+
+A source also carries a reference (branch, tag or commit; or tag, newest match or digest), a monorepo folder, watch paths, submodules and the architecture.
+
+### Triggers
+
+A trigger says what starts a release: every push, every new tag, a new image on the tag, the upstream service's release, or only when you start it.
+
+## Builder
+
+The builder only applies to code.
+
+- **Detect** looks for a Dockerfile, then a known framework, and prints its choice in the build log.
+- **Dockerfile** takes a path, build context, target stage and build arguments.
+- **Nixpacks and Railpack** read your language and package files, with install and build commands.
+- **Cloud Native Buildpacks** use a builder image you choose.
+- **Static site** takes a build command, an output folder and a single-page fallback.
+
+You also choose where it builds: the shared builder or a dedicated one, with the layer cache on or off.
+
+## Runner
+
+| Kind | Behaviour |
+| --- | --- |
+| Long-running service | Starts and stays up, with a set number of copies, restarted if it exits. |
+| Function | Started by a request, stopped when idle. Scales to zero. |
+| Scheduled run | Started on a schedule, runs to completion. No health probe. |
+| One-off job | Started by a release or by you, runs to completion. |
+| One per node | Exactly one copy on every matching node, such as an agent. |
+| Static file server | Serves a folder of files. No command. |
+
+Every runner also declares:
+
+- **An engine.** Let the platform choose, use one Docker host, or use Swarm.
+- **A health probe.** None, HTTP, port open or a command, with an interval, timeout, failures allowed and a start period.
+- **Volumes.** A path, a size, and whether it is kept or scratch.
+- **Limits.** CPU and memory.
+- **Stopping.** A stop signal and the time allowed to finish.
+- **Security.** Refuse to run as root, and a read-only root filesystem.
+
+Fields that do not apply to a kind are absent rather than hidden. A scheduled run has no health probe, and a static file server has no command.
+
+<DocCallout tone="info" title="The probe feeds the route">
+The runner's health probe is also what the load balancer uses to check copies, and the time allowed to finish is the draining time during a rollout. See [Ports and exposure](/docs/concepts/ports-and-exposure).
+</DocCallout>
+
+## Next
+
+- [Providers, builders and runners reference](/docs/reference/providers-builders-runners)
+- [Primitives](/docs/concepts/primitives)
+- [Releases](/docs/operate/releases)

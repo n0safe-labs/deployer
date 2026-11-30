@@ -211,6 +211,18 @@ const deploymentTriggerOps = standard.zod(
     'deploymentTrigger'
 )
 
+/**
+ * The same trigger, called by a peer SERVICE (the fleet dispatching a branch preview) with a
+ * signed system-actor claim instead of a user session. Registered before any `/:param` route.
+ */
+export const deploymentTriggerAsSystemContract = deploymentTriggerOps
+    .create()
+    .path('/trigger-as-system')
+    .input((b) => b.body(deploymentTriggerInputSchema))
+    .output(deploymentTriggerOutputSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 export const deploymentTriggerContract = deploymentTriggerOps
     .create()
     .path('/trigger')
@@ -353,6 +365,40 @@ export const deploymentRollbackContract = deploymentRollbackOps
     .output(deploymentRollbackOutputSchema)
     .errors((e) => [
         // 404 for unknown ids; 409 when rollback isn't allowed from this state.
+        ...standardDomainErrorContracts(e),
+    ])
+    .build()
+
+// ─── promote ─────────────────────────────────────────────────────────────────
+
+export const deploymentPromoteOutputSchema = z.object({
+    deploymentId: z.uuid(),
+    /** `awaiting_approval` when the target environment needs an approval first. */
+    status: deploymentStatusSchema,
+    message: z.string(),
+})
+
+const deploymentPromoteOps = standard.zod(
+    deploymentPromoteOutputSchema,
+    'deploymentPromote'
+)
+
+/** Replay a successful deployment's artifact into another environment of the same service. */
+export const deploymentPromoteContract = deploymentPromoteOps
+    .create()
+    .input((b) =>
+        b
+            .params((p) => p`/${p('id', z.uuid())}/promote`)
+            .body(
+                z.object({
+                    environmentId: z.uuid(),
+                    reason: z.string().max(500).optional(),
+                })
+            )
+    )
+    .output(deploymentPromoteOutputSchema)
+    .errors((e) => [
+        // 404 for an unknown deployment or environment; 409 when the source is not promotable.
         ...standardDomainErrorContracts(e),
     ])
     .build()

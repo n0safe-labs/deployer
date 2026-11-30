@@ -1,5 +1,5 @@
 import { Effect } from 'effect'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { provideTo } from '@n0safe-labs/effect-core'
 import { NodeConfigRepository } from '@deployer/node-state'
@@ -16,7 +16,10 @@ import { PublicEdgeService } from '@deployer/shared/core/modules/reachability/se
 import { ReachabilityService } from '@deployer/shared/core/modules/reachability/services/reachability.service'
 import { TraefikConfigRefresher } from '@deployer/shared/core/modules/traefik/services/traefik-config-refresher.service'
 
-import { NodeReachabilityService } from './node-reachability.service'
+import {
+    loopbackConsole,
+    NodeReachabilityService,
+} from './node-reachability.service'
 
 describe('NodeReachabilityService outbound probes', () => {
     let egress: { operator: ReturnType<typeof vi.fn> }
@@ -77,6 +80,65 @@ describe('NodeReachabilityService outbound probes', () => {
                 url: 'http://10.0.0.5:3005/mesh/ping',
             })
             expect(result).toMatchObject({ reachable: true, statusCode: 200 })
+        })
+
+        describe('a localhost console', () => {
+            afterEach(() => {
+                vi.unstubAllGlobals()
+                delete process.env.DEPLOYER_PREFIX
+            })
+
+            it('maps the name to the platform ingress alias and keeps the console as Host', () => {
+                expect(loopbackConsole('http://web.deployer.localhost')).toEqual({
+                    url: 'http://deployer-traefik:80/',
+                    host: 'web.deployer.localhost',
+                })
+                process.env.DEPLOYER_PREFIX = 'acme'
+                expect(loopbackConsole('http://web.acme.deployer.localhost:8080')).toEqual({
+                    url: 'http://deployer-traefik-acme:8080/',
+                    host: 'web.acme.deployer.localhost:8080',
+                })
+            })
+
+            it('leaves every other host to the egress policy', () => {
+                expect(loopbackConsole('http://10.0.0.5:3005')).toBeNull()
+                expect(loopbackConsole('https://web.example.com')).toBeNull()
+                expect(loopbackConsole('http://evil-localhost.com')).toBeNull()
+                expect(loopbackConsole('not a url')).toBeNull()
+            })
+
+            it('is reachable when the ingress routes the name, even to a redirect', async () => {
+                const fetchMock = vi.fn(() => Promise.resolve(new Response(null, { status: 307 })))
+                vi.stubGlobal('fetch', fetchMock)
+                const result = await Effect.runPromise(
+                    service.check('http://web.deployer.localhost')
+                )
+                expect(fetchMock).toHaveBeenCalledWith(
+                    'http://deployer-traefik:80/',
+                    expect.objectContaining({
+                        headers: { host: 'web.deployer.localhost' },
+                        redirect: 'manual',
+                    })
+                )
+                expect(egress.operator).not.toHaveBeenCalled()
+                expect(result).toMatchObject({ reachable: true, statusCode: 307 })
+            })
+
+            it('is unreachable on the ingress 404 for an unrouted name', async () => {
+                vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response(null, { status: 404 }))))
+                const result = await Effect.runPromise(
+                    service.check('http://web.deployer.localhost')
+                )
+                expect(result).toMatchObject({ reachable: false, error: 'HTTP 404' })
+            })
+
+            it('reports a refused connection as a category', async () => {
+                vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new Error('ECONNREFUSED 172.25.0.2:80'))))
+                const result = await Effect.runPromise(
+                    service.check('http://web.deployer.localhost')
+                )
+                expect(result).toMatchObject({ reachable: false, error: 'Connection failed' })
+            })
         })
 
         it('reports a non-2xx as unreachable', async () => {

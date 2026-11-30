@@ -159,6 +159,25 @@ export type GithubWebhookDispatchServiceShape = {
         | ProvisioningRequirements
         | PreviewRunRequirements
     >
+    /** A push to a branch the service lists as a preview branch. */
+    readonly dispatchBranchEvent: (
+        input: {
+            branchName: string
+            commitSha: string
+            serviceId: string
+            repositoryUrl: string
+            deliveryId: string
+            payload?: unknown
+        }
+    ) => Effect.Effect<
+        PreviewDispatchResult,
+        unknown,
+        | NamingRequirements
+        | ProvisioningRequirements
+        | DomainRouting
+        | RequirementsOfShape<DomainRoutingShape>
+        | RequirementsOfShape<DeploymentTriggerGatewayShape>
+    >
 }
 
 // T032: Webhook-driven preview create/update orchestration.
@@ -177,9 +196,10 @@ export class GithubWebhookDispatchService extends Context.Service<
         private previewNamingFor(input: {
             serviceId: string
             branchName: string
-            prNumber: number
+            prNumber?: number | null
             commitSha?: string | null
             previewUrlPattern?: string | null
+            namingStrategy?: 'pr' | 'branch'
         }): Effect.Effect<
             PreviewNamingPair,
             unknown,
@@ -193,20 +213,35 @@ export class GithubWebhookDispatchService extends Context.Service<
                 const routing = yield* DomainRouting
                 const urls = yield* routing.resolveServiceUrls(input.serviceId)
                 const primary = urls.find((u) => u.isPrimary) ?? urls[0]
+                const strategy =
+                    input.namingStrategy ?? (input.prNumber == null ? 'branch' : 'pr')
+                // A preview answers one label under the SHARED zone: its wildcard certificate
+                // (`*.sebille.dev`) cannot cover `preview-x.agent.sebille.dev`. When the service's
+                // domain is itself a subdomain, previews move to the zone above it.
+                const base = (domain: string): string => {
+                    const labels = domain.split('.').filter(Boolean)
+                    return labels.length > 2 ? labels.slice(1).join('.') : domain
+                }
+                const previewDomain =
+                    primary?.domain === undefined ? null : base(primary.domain)
                 const urlPattern =
                     input.previewUrlPattern ??
-                    (primary?.domain
-                        ? `preview-pr-{{pr_number}}.${primary.domain}`
-                        : 'preview-pr-{{pr_number}}')
+                    (previewDomain !== null
+                        ? strategy === 'branch'
+                            ? `preview-{{branch}}.${previewDomain}`
+                            : `preview-pr-{{pr_number}}.${previewDomain}`
+                        : strategy === 'branch'
+                          ? 'preview-{{branch}}'
+                          : 'preview-pr-{{pr_number}}')
 
                 const naming = yield* PreviewNaming
                 return yield* naming.buildPreviewName({
                     serviceId: input.serviceId,
                     branchName: input.branchName,
-                    prNumber: input.prNumber,
+                    prNumber: input.prNumber ?? null,
                     commitSha: input.commitSha,
                     urlPattern,
-                    namingStrategy: 'pr',
+                    namingStrategy: strategy,
                 })
             })
         }
@@ -649,6 +684,97 @@ export class GithubWebhookDispatchService extends Context.Service<
                     action,
                     isFork: pullRequestIsFork,
                 })
+            })
+        }
+
+        /**
+         * A push to a branch the service lists as a preview branch: provision a preview named
+         * after the branch and deploy that ref into the preview environment. No pull request is
+         * involved, so nothing here writes a commit status or a PR comment.
+         */
+        dispatchBranchEvent(input: {
+            branchName: string
+            commitSha: string
+            serviceId: string
+            repositoryUrl: string
+            deliveryId: string
+            payload?: unknown
+        }): ReturnType<GithubWebhookDispatchServiceShape['dispatchBranchEvent']> {
+            return Effect.gen({ self: this }, function* () {
+                const previewNaming = yield* this.previewNamingFor({
+                    serviceId: input.serviceId,
+                    branchName: input.branchName,
+                    prNumber: null,
+                    commitSha: input.commitSha,
+                    namingStrategy: 'branch',
+                })
+                const provisioning = yield* PreviewProvisioningService
+                const admission = yield* provisioning.canProvisionPreview({
+                    serviceId: input.serviceId,
+                    previewName: previewNaming.previewName,
+                    prNumber: null,
+                    deliveryId: input.deliveryId,
+                })
+                if (!admission.allowed) {
+                    return {
+                        action: 'skipped',
+                        reason: admission.reason,
+                        previewName: previewNaming.previewName,
+                    } satisfies PreviewDispatchResult
+                }
+
+                const gateway = yield* DeploymentTriggerGateway
+                const deployed = yield* recover(
+                    gateway.triggerDeployment({
+                        serviceId: input.serviceId,
+                        repositoryUrl: input.repositoryUrl,
+                        branch: input.branchName,
+                        commitSha: input.commitSha,
+                        environment: 'preview',
+                        deliveryId: input.deliveryId,
+                    }),
+                    (error) =>
+                        Effect.logWarning(
+                            `Branch preview deployment failed for ${input.branchName}: ${describeFailure(error)}`
+                        ).pipe(Effect.as(null))
+                )
+                if (deployed === null) {
+                    return {
+                        action: 'skipped',
+                        reason: 'branch_preview_deploy_failed',
+                        previewName: previewNaming.previewName,
+                    } satisfies PreviewDispatchResult
+                }
+
+                const queued = yield* provisioning.enqueuePreview({
+                    serviceId: input.serviceId,
+                    previewName: previewNaming.previewName,
+                    branchName: input.branchName,
+                    prNumber: null,
+                    commitSha: input.commitSha,
+                    deliveryId: input.deliveryId,
+                    deploymentId: deployed.deploymentId,
+                })
+                if (!queued.accepted) {
+                    yield* recover(
+                        gateway.teardownPreview(deployed.deploymentId),
+                        (error) =>
+                            Effect.logWarning(
+                                `Refused branch preview not released: ${describeFailure(error)}`
+                            )
+                    )
+                    return {
+                        action: 'skipped',
+                        reason: queued.reason,
+                        previewName: previewNaming.previewName,
+                    } satisfies PreviewDispatchResult
+                }
+                return {
+                    action: 'created',
+                    reason: 'branch_preview',
+                    previewName: previewNaming.previewName,
+                    resolvedUrl: previewNaming.resolvedUrl,
+                } satisfies PreviewDispatchResult
             })
         }
     }

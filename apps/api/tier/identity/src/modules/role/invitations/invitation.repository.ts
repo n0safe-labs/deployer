@@ -44,6 +44,15 @@ export type PendingInvitation = {
     readonly createdBy: string | null
 }
 
+/** An invitation looked up by token in ANY state, with the inviter's display name. */
+export type InvitationPreviewRow = {
+    readonly email: string
+    readonly role: string
+    readonly invitedBy: string | null
+    readonly expiresAt: Date
+    readonly status: InvitationStatus
+}
+
 export type InvitationRepositoryShape = {
     readonly insert: (input: {
         readonly tokenHash: string
@@ -72,6 +81,15 @@ export type InvitationRepositoryShape = {
         now: Date
     ) => Effect.Effect<
         PendingInvitation | null,
+        InvitationRepositoryFailure,
+        DatabasePort
+    >
+    /** The row a token names in any state, or null when no invitation has this token. A read only. */
+    readonly previewByToken: (
+        tokenHash: string,
+        now: Date
+    ) => Effect.Effect<
+        InvitationPreviewRow | null,
         InvitationRepositoryFailure,
         DatabasePort
     >
@@ -254,6 +272,35 @@ export class InvitationRepository extends Context.Service<
                         )
                         .limit(1)
                     return rows[0] ?? null
+                })
+            })
+        }
+
+        previewByToken(
+            tokenHash: string,
+            now: Date
+        ): ReturnType<InvitationRepositoryShape['previewByToken']> {
+            return Effect.gen(function* () {
+                const { db } = yield* DatabasePort
+                return yield* attempt(async () => {
+                    const rows = await db
+                        .select({
+                            invitation: invitations,
+                            inviterName: user.name,
+                        })
+                        .from(invitations)
+                        .leftJoin(user, eq(user.id, invitations.createdBy))
+                        .where(eq(invitations.tokenHash, tokenHash))
+                        .limit(1)
+                    const found = rows[0]
+                    if (found === undefined) return null
+                    return {
+                        email: found.invitation.email,
+                        role: found.invitation.role,
+                        invitedBy: found.inviterName ?? null,
+                        expiresAt: found.invitation.expiresAt,
+                        status: statusOf(found.invitation, now),
+                    }
                 })
             })
         }

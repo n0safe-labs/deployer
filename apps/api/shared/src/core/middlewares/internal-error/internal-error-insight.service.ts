@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { isClientAbort } from '../../utils/client-abort'
 
 import { Logger } from '@nestjs/common'
 import { ORPCError } from '@orpc/server'
@@ -65,6 +66,18 @@ export class InternalErrorInsightService implements InternalErrorInsightServiceS
         options: InternalErrorCaptureOptions
     ): InternalErrorCaptureResult {
         const traceId = randomUUID()
+        if (isClientAbort(error)) {
+            // A closed stream is the browser leaving, not an outage.
+            this.logger.debug(
+                'Client disconnected before the response finished; not an internal error'
+            )
+            return {
+                traceId,
+                requestId: options.request
+                    ? getInternalErrorRequestContext(options.request)?.requestId
+                    : undefined,
+            }
+        }
         const requestContext = options.request
             ? getInternalErrorRequestContext(options.request)
             : undefined

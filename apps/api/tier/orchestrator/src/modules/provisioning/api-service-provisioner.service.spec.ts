@@ -28,15 +28,26 @@ function makeProvisioner(
     tierApps: TierApp[] | null = null
 ): {
     provisioner: ApiServiceProvisioner['Service']
-    docker: { ensureOverlayNetwork: Mock; createSwarmService: Mock }
+    docker: {
+        ensureOverlayNetwork: Mock
+        attachContainer: Mock
+        createSwarmService: Mock
+    }
     tier: { ensureTier: Mock }
 } {
     // The provisioner creates the platform OVERLAY before scheduling the tier, because a
     // service name only resolves on a swarm-scoped network.
     const ensureOverlayNetwork = vi.fn((_request: unknown) => Effect.void)
+    // The boot authority attaches ITSELF to the overlay so `svc-bff` resolves.
+    const attachContainer = vi.fn((_network: string, _container: string) =>
+        Effect.void
+    )
     const createSwarmService = vi.fn()
     const service = {
-        networks: { ensureOverlay: ensureOverlayNetwork },
+        networks: {
+            ensureOverlay: ensureOverlayNetwork,
+            attachContainer,
+        },
         swarmServices: { reconcile: createSwarmService },
         ...docker,
     }
@@ -63,7 +74,7 @@ function makeProvisioner(
     )
     return {
         provisioner,
-        docker: { ensureOverlayNetwork, createSwarmService },
+        docker: { ensureOverlayNetwork, attachContainer, createSwarmService },
         tier,
     }
 }
@@ -78,6 +89,13 @@ describe('ApiServiceProvisioner', () => {
             const backend = await provisioner.ensureTier()
 
             expect(docker.ensureOverlayNetwork).toHaveBeenCalledOnce()
+            // Without this the scheduled `svc-bff` is unroutable from here, and the
+            // alias is what lets the BFF dial this process as `svc-orchestrator`.
+            expect(docker.attachContainer).toHaveBeenCalledWith(
+                'deployer-platform-overlay',
+                expect.any(String),
+                ['svc-orchestrator']
+            )
             expect(tier.ensureTier).toHaveBeenCalledOnce()
             expect(backend).toMatchObject({
                 serviceName: 'svc-bff',

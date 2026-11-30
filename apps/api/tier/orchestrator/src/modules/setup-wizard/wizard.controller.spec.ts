@@ -38,6 +38,7 @@ interface Mocks {
     }
     gate: { open: ReturnType<typeof vi.fn> }
     state: { getNodeStatus: ReturnType<typeof vi.fn> }
+    phase: { current: ReturnType<typeof vi.fn> }
 }
 
 /** The minimum a local trigger must carry to build an install. */
@@ -75,6 +76,8 @@ describe('WizardController — post-setup refusal (SEC-012 / SETUP-036)', () => 
             },
             gate: { open: vi.fn(() => Promise.resolve()) },
             state: { getNodeStatus: vi.fn(() => ({ isConfigured: false })) },
+            // Nothing running: the wizard is collecting its answers.
+            phase: { current: vi.fn(() => ({ phase: 'collecting' })) },
         }
 
         controller = new WizardController(
@@ -83,7 +86,7 @@ describe('WizardController — post-setup refusal (SEC-012 / SETUP-036)', () => 
             mocks.gate as never,
             mocks.state as never,
             {} as never,
-            {} as never,
+            mocks.phase as never,
             {} as never,
             {} as never,
             // No `AUTH_SECRET` in the spec: claim enforcement is OFF, which is
@@ -121,6 +124,44 @@ describe('WizardController — post-setup refusal (SEC-012 / SETUP-036)', () => 
             status: 201,
             body: { accepted: true, delivered: true },
         })
+        expect(mocks.gate.open).toHaveBeenCalledOnce()
+    })
+
+    it.each(['clustering', 'launching', 'provisioning', 'handover'])(
+        'refuses a second trigger while a run is in the %s phase, without touching the gate',
+        async (phase) => {
+            mocks.phase.current.mockReturnValue({ phase })
+
+            controller.triggerInitialize()
+
+            await expect(
+                lastHandler()({
+                    context: { request: {} },
+                    input: completeLocalTrigger,
+                })
+            ).rejects.toMatchObject({
+                code: 'CONFLICT',
+                message: expect.stringMatching(/already running/i),
+            })
+            // The first run's choices must survive: nothing is written, nothing
+            // is forwarded, and the cluster pipeline is not started again.
+            expect(mocks.gate.open).not.toHaveBeenCalled()
+            expect(mocks.upstream.forward).not.toHaveBeenCalled()
+        }
+    )
+
+    it('lets the operator retry after a run failed', async () => {
+        mocks.phase.current.mockReturnValue({ phase: 'failed' })
+        mocks.upstream.forward.mockResolvedValue(upstreamResponse(201))
+
+        controller.triggerInitialize()
+
+        await expect(
+            lastHandler()({
+                context: { request: {} },
+                input: completeLocalTrigger,
+            })
+        ).resolves.toMatchObject({ status: 201 })
         expect(mocks.gate.open).toHaveBeenCalledOnce()
     })
 

@@ -13,6 +13,7 @@ import {
     services,
 } from '@deployer/nest-schema/global/project/deployment'
 import { environments } from '@deployer/nest-schema/global/project/environment'
+import { groups } from '@deployer/nest-schema/global/project/group'
 import {
     configRevisions,
     type ConfigRevisionRow,
@@ -27,6 +28,11 @@ import type { GlobalDatabase } from '@deployer/shared/core/modules/database/glob
 import { DatabasePort } from '@project/core/database/database.port'
 import { ProjectDb } from '@project/core/database/project-db'
 
+import {
+    projectGroupTree,
+    slugOf,
+    uniqueSlug,
+} from '@/modules/group/repositories/group.repository'
 import {
     defaultProviderConfig,
     defaultRunnerConfig,
@@ -78,6 +84,12 @@ export type ConfigRepoSnapshot = {
     projects: ConfigRepoLiveProject[]
     environments: ConfigRepoLiveEnvironment[]
     services: ConfigRepoLiveService[]
+    /** One entry per project whose group tree exists. */
+    groups: {
+        projectId: string
+        projectGroupId: string
+        groups: ManifestState['groups']
+    }[]
 }
 
 export type ConfigRepoProjectWrite = {
@@ -122,15 +134,21 @@ class ConfigRepoStoreImpl {
     snapshot() {
         return Effect.gen(function* () {
             const { db } = yield* DatabasePort
-            const [projectRows, environmentRows, serviceRows, dependencyRows] =
-                yield* Effect.promise(() =>
-                    Promise.all([
-                        db.select().from(projects),
-                        db.select().from(environments),
-                        db.select().from(services),
-                        db.select().from(serviceDependencies),
-                    ])
-                )
+            const [
+                projectRows,
+                environmentRows,
+                serviceRows,
+                dependencyRows,
+                groupRows,
+            ] = yield* Effect.promise(() =>
+                Promise.all([
+                    db.select().from(projects),
+                    db.select().from(environments),
+                    db.select().from(services),
+                    db.select().from(serviceDependencies),
+                    db.select().from(groups),
+                ])
+            )
 
             const serviceNameById = new Map(
                 serviceRows.map((row) => [row.id, row.name])
@@ -175,6 +193,7 @@ class ConfigRepoStoreImpl {
                     id: row.id,
                     projectId: row.projectId,
                     name: row.name,
+                    groupId: row.groupId,
                     type: row.type,
                     description: row.description,
                     providerId: row.providerId,
@@ -210,6 +229,18 @@ class ConfigRepoStoreImpl {
                     > | null,
                     dependsOn: dependenciesByService.get(row.id) ?? [],
                 })),
+                groups: projectRows.flatMap((project) => {
+                    const tree = projectGroupTree(groupRows, project.id)
+                    return tree.projectGroupId === null
+                        ? []
+                        : [
+                              {
+                                  projectId: project.id,
+                                  projectGroupId: tree.projectGroupId,
+                                  groups: tree.groups,
+                              },
+                          ]
+                }),
             }
         })
     }
@@ -432,6 +463,112 @@ async function applyProject(
         }
     }
 
+    // Groups: created/updated in parent order BEFORE services, because a
+    // service write names its group. The project's own group is implicit in the
+    // file, so it is ensured here and never renamed by a plan.
+    const ownedGroups = await db
+        .select()
+        .from(groups)
+        .where(eq(groups.ownerId, write.ownerId))
+    let projectGroup = ownedGroups.find((row) => row.projectId === projectId)
+    if (!projectGroup) {
+        let root = ownedGroups.find((row) => row.parentId === null)
+        if (!root) {
+            const inserted = await db
+                .insert(groups)
+                .values({
+                    ownerId: write.ownerId,
+                    name: 'Company',
+                    slug: 'company',
+                    parentId: null,
+                    description: 'The whole company.',
+                })
+                .returning()
+            root = inserted[0]
+            if (root) ownedGroups.push(root)
+        }
+        if (root) {
+            const siblingSlugs = ownedGroups
+                .filter((row) => row.parentId === root?.id)
+                .map((row) => row.slug)
+            const [created] = await db
+                .insert(groups)
+                .values({
+                    ownerId: write.ownerId,
+                    parentId: root.id,
+                    projectId,
+                    name: write.project,
+                    slug: uniqueSlug(
+                        slugOf(write.project) || 'project',
+                        siblingSlugs
+                    ),
+                })
+                .returning()
+            if (created) {
+                projectGroup = created
+                ownedGroups.push(created)
+            }
+        }
+    }
+    const projectGroupId = projectGroup?.id ?? null
+    const groupIdByName = new Map(
+        write.diff.groupWrites.existing.map(
+            (entry) => [entry.name, entry.id] as const
+        )
+    )
+    for (const group of [...write.diff.groupWrites.create].sort(
+        (a, b) => a.depth - b.depth
+    )) {
+        const parentId =
+            group.parent === null
+                ? projectGroupId
+                : (groupIdByName.get(group.parent) ?? null)
+        if (parentId === null) continue
+        const siblingSlugs = ownedGroups
+            .filter((row) => row.parentId === parentId)
+            .map((row) => row.slug)
+        const [created] = await db
+            .insert(groups)
+            .values({
+                ownerId: write.ownerId,
+                parentId,
+                name: group.name,
+                slug: uniqueSlug(slugOf(group.name), siblingSlugs),
+                description: group.description,
+            })
+            .returning()
+        if (!created) continue
+        groupIdByName.set(group.name, created.id)
+        ownedGroups.push(created)
+        appliedChanges.push({
+            entity: 'group',
+            name: group.name,
+            action: 'create',
+        })
+    }
+    for (const group of write.diff.groupWrites.update) {
+        const parentId =
+            group.parent === null
+                ? projectGroupId
+                : (groupIdByName.get(group.parent) ?? null)
+        await db
+            .update(groups)
+            .set({
+                ...(parentId !== null ? { parentId } : {}),
+                description: group.description,
+                updatedAt: new Date(),
+            })
+            .where(eq(groups.id, group.id))
+        groupIdByName.set(group.name, group.id)
+        appliedChanges.push({
+            entity: 'group',
+            name: group.name,
+            action: 'update',
+        })
+    }
+    const resolveGroupId = (name: string | null): string | null =>
+        name === null ? projectGroupId : (groupIdByName.get(name) ?? null)
+
     for (const environment of write.diff.environmentWrites.create) {
         await db
             .insert(environments)
@@ -538,6 +675,7 @@ async function applyProject(
                 customDomains: create.customDomains,
                 preview: create.preview as never,
                 metadata: service.metadata,
+                groupId: resolveGroupId(service.group ?? null),
                 isActive: true,
             })
             appliedChanges.push({
@@ -552,6 +690,9 @@ async function applyProject(
             .update(services)
             .set({
                 ...service.update,
+                ...(service.group !== undefined
+                    ? { groupId: resolveGroupId(service.group) }
+                    : {}),
                 metadata: service.metadata,
                 updatedAt: new Date(),
             } as never)

@@ -11,7 +11,7 @@ import type {
     RecordUpdateParams,
 } from 'cloudflare/resources/dns/records'
 
-export type SupportedRecordType = 'A' | 'AAAA' | 'CNAME' | 'TXT'
+export type SupportedRecordType = 'A' | 'AAAA' | 'CNAME' | 'TXT' | 'NS'
 export type RecordListType = NonNullable<
     import('cloudflare/resources/dns/records').RecordListParams['type']
 >
@@ -28,6 +28,9 @@ export const cloudflareSdkRecordSchema = z.object({
     content: z.union([z.string(), z.array(z.string())]).optional(),
     ttl: z.number().optional(),
     proxied: z.boolean().optional(),
+    /** Ours, when the platform wrote the record; Cloudflare surfaces it in the dashboard. */
+    comment: z.string().nullable().optional(),
+    tags: z.array(z.string()).optional(),
 })
 
 export type NormalizedDnsRecord = {
@@ -37,6 +40,8 @@ export type NormalizedDnsRecord = {
     content: string
     ttl: number
     proxied: boolean
+    comment: string | null
+    tags: string[]
 }
 
 /**
@@ -53,9 +58,12 @@ export function toDnsRecordShape(r: RecordResponse): NormalizedDnsRecord {
             content: '',
             ttl: 1,
             proxied: false,
+            comment: null,
+            tags: [],
         }
     }
-    const { id, type, name, content, ttl, proxied } = parsed.data
+    const { id, type, name, content, ttl, proxied, comment, tags } =
+        parsed.data
     return {
         id,
         type,
@@ -63,6 +71,8 @@ export function toDnsRecordShape(r: RecordResponse): NormalizedDnsRecord {
         content: Array.isArray(content) ? content.join(' ') : (content ?? ''),
         ttl: ttl ?? 1,
         proxied: proxied ?? false,
+        comment: comment ?? null,
+        tags: tags ?? [],
     }
 }
 
@@ -77,12 +87,16 @@ export function buildRecordCreateParams(input: {
     content: string
     ttl?: number
     proxied?: boolean
+    comment?: string
+    tags?: string[]
 }): RecordCreateParams | null {
     const common = {
         zone_id: input.zoneId,
         name: input.name,
         ttl: input.ttl ?? 1,
         ...(input.proxied != null ? { proxied: input.proxied } : {}),
+        ...(input.comment != null ? { comment: input.comment } : {}),
+        ...(input.tags != null ? { tags: input.tags } : {}),
     } as const
     switch (input.type) {
         case 'A':
@@ -93,6 +107,8 @@ export function buildRecordCreateParams(input: {
             return { ...common, type: 'CNAME', content: input.content }
         case 'TXT':
             return { ...common, type: 'TXT', content: input.content }
+        case 'NS':
+            return { ...common, type: 'NS', content: input.content }
         default:
             return null
     }
@@ -113,6 +129,8 @@ export function buildRecordUpdateParams(input: {
     content: string
     ttl?: number
     proxied?: boolean
+    comment?: string
+    tags?: string[]
 }): RecordUpdateParams | null {
     const common = {
         zone_id: input.zoneId,
@@ -121,6 +139,8 @@ export function buildRecordUpdateParams(input: {
         ...(input.type !== 'TXT' && input.proxied != null
             ? { proxied: input.proxied }
             : {}),
+        ...(input.comment != null ? { comment: input.comment } : {}),
+        ...(input.tags != null ? { tags: input.tags } : {}),
     } as const
     switch (input.type) {
         case 'A':

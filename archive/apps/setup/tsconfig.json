@@ -1,0 +1,17 @@
+{
+    "extends": "./node_modules/@n0safe-labs/config-typescript/config/nestjs.json",
+    "compilerOptions": {
+        "emitDecoratorMetadata": true,
+        "experimentalDecorators": true,
+        "rootDir": "./",
+        "outDir": "./dist",
+        "types": ["node", "bun", "vitest/globals", "vite/client"],
+        "paths": {
+            "@/*": ["./src/*"]
+        },
+        "jsx": "react-jsx",
+        "lib": ["ES2023", "DOM", "DOM.Iterable"]
+    },
+    "include": ["src/**/*.ts", "src/**/*.tsx"],
+    "exclude": ["node_modules", "dist"]
+}

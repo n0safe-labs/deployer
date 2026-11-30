@@ -1,0 +1,692 @@
+import { Context, Effect } from 'effect'
+
+import type {
+    projectChangeRoleInputSchema,
+    projectDomainAddInputSchema,
+    projectEnvironmentCreateInputSchema,
+    projectEnvironmentUpdateInputSchema,
+    projectInviteInputSchema,
+    projectCreateInputSchema,
+    projectResourceConfigUpdateInputSchema,
+    projectServiceCreateInputSchema,
+    projectServiceDomainAttachInputSchema,
+    projectServiceUpdateInputSchema,
+    projectUpdateInputSchema,
+    projectVariableCreateInputSchema,
+    projectVariableUpdateInputSchema,
+} from '@deployer/bff-contracts'
+
+import { ProjectReadsPort } from '@/clients/service-clients.ports'
+import { ServiceClients } from '@/clients/service-clients'
+import type { ProjectClient } from '@/clients/project/project.client'
+import { runtimeImpactContract } from '@deployer/runtime-contracts'
+
+import { ScreenReadService } from '../../shared/services/screen-read.service'
+import {
+    ProjectServiceNotFoundError,
+    ProjectServiceSourceError,
+} from '../projects.errors'
+import { buildServiceCreate, hasServiceSource } from '../projects.mappers'
+
+import type z from 'zod/v4'
+
+type In<T extends z.ZodType> = z.output<T>
+
+const ACK = { ok: true, message: null } as const
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+    typeof value === 'object' && value !== null && !Array.isArray(value)
+
+/**
+ * Every Projects mutation.
+ *
+ * The owning service validates and enforces (the caller's credentials travel with
+ * each call); this class forwards, reshapes the answer and holds no business rule.
+ * The one rule it states is about its OWN input: a service source must carry the
+ * field that source needs.
+ */
+class ProjectsWriteServiceImpl {
+    createProject(input: In<typeof projectCreateInputSchema>) {
+        return Effect.gen(function* () {
+            const projects = yield* ProjectReadsPort
+            const created = yield* projects.effect.project.create({
+                name: input.name,
+                description: input.description ?? null,
+                baseDomain: input.baseDomain ?? null,
+            })
+            return { id: created.body.id, name: created.body.name }
+        })
+    }
+
+    serviceSettings(serviceId: string, environmentKind?: string) {
+        return Effect.gen(function* () {
+            const projects = yield* ProjectReadsPort
+            return yield* projects.effect.service.settings.read({
+                params: { serviceId },
+                query: {
+                    ...(environmentKind === undefined
+                        ? {}
+                        : { environmentKind }),
+                },
+            })
+        })
+    }
+
+    patchServiceSettings(
+        serviceId: string,
+        input: {
+            set: Record<string, unknown>
+            unset: string[]
+            environmentKind?: string
+            expectedEtag?: string
+        }
+    ) {
+        return Effect.gen(function* () {
+            const projects = yield* ProjectReadsPort
+            return yield* projects.effect.service.settings.patch({
+                params: { serviceId },
+                body: {
+                    set: input.set,
+                    unset: input.unset,
+                    ...(input.environmentKind === undefined
+                        ? {}
+                        : { environmentKind: input.environmentKind }),
+                    ...(input.expectedEtag === undefined
+                        ? {}
+                        : { expectedEtag: input.expectedEtag }),
+                },
+            })
+        })
+    }
+
+    /**
+     * One report from TWO owners: the project tier decides what is blocked (registry
+     * validation, group enforcement, etag) and the runtime resolves the real deployment
+     * request for the workload diff. The runtime's items replace the project's when it can
+     * answer; if it cannot (no repository URL, engine down), the project items stay and the
+     * report says why.
+     */
+    previewServiceSettings(
+        serviceId: string,
+        input: {
+            set: Record<string, unknown>
+            unset: string[]
+            environmentKind?: string
+        }
+    ) {
+        return Effect.gen(function* () {
+            const projects = yield* ProjectReadsPort
+            const report = yield* projects.effect.service.settings.impact({
+                params: { id: serviceId },
+                body: {
+                    set: input.set,
+                    unset: input.unset,
+                    ...(input.environmentKind === undefined
+                        ? {}
+                        : { environmentKind: input.environmentKind }),
+                },
+            })
+
+            const clients = yield* ServiceClients
+            const runtime = clients.effectFor('runtime', runtimeImpactContract)
+            const workload = yield* runtime
+                .settingsImpact({
+                    serviceId,
+                    set: input.set,
+                    unset: input.unset,
+                })
+                .pipe(
+                    Effect.map((answer) => ({
+                        items: answer.items,
+                        notice: null as string | null,
+                    })),
+                    Effect.catch((error) =>
+                        Effect.succeed({
+                            items: report.items,
+                            notice: `The runtime could not resolve the workload: ${String(error)}`,
+                        })
+                    )
+                )
+
+            return {
+                ...report,
+                items:
+                    workload.items.length > 0 ? workload.items : report.items,
+                notices:
+                    workload.notice === null
+                        ? report.notices
+                        : [...report.notices, workload.notice],
+            }
+        })
+    }
+
+    explainServiceSetting(
+        serviceId: string,
+        key: string,
+        environmentKind?: string
+    ) {
+        return Effect.gen(function* () {
+            const projects = yield* ProjectReadsPort
+            return yield* projects.effect.service.settings.explain({
+                params: { serviceId },
+                query: {
+                    key,
+                    ...(environmentKind === undefined
+                        ? {}
+                        : { environmentKind }),
+                },
+            })
+        })
+    }
+
+    /** Save the project's service quota and resource defaults; the owner validates. */
+    updateResourceConfig(
+        projectId: string,
+        input: In<typeof projectResourceConfigUpdateInputSchema>
+    ) {
+        return Effect.gen(function* () {
+            const projects = yield* ProjectReadsPort
+            return yield* projects.effect.project.updateResourceConfig({
+                params: { id: projectId },
+                body: input,
+            })
+        })
+    }
+
+    updateProject(
+        projectId: string,
+        input: In<typeof projectUpdateInputSchema>
+    ) {
+        return Effect.gen(function* () {
+            const projects = yield* ProjectReadsPort
+            yield* projects.effect.project.update({
+                id: projectId,
+                ...(input.name === undefined ? {} : { name: input.name }),
+                ...(input.description === undefined
+                    ? {}
+                    : { description: input.description }),
+                ...(input.baseDomain === undefined
+                    ? {}
+                    : { baseDomain: input.baseDomain }),
+                // A timestamp archives and null restores; the service stamps the time itself.
+                ...(input.archived === undefined
+                    ? {}
+                    : {
+                          archivedAt: input.archived
+                              ? new Date().toISOString()
+                              : null,
+                      }),
+            })
+            return ACK
+        })
+    }
+
+    removeProject(projectId: string) {
+        return Effect.gen(function* () {
+            const projects = yield* ProjectReadsPort
+            yield* projects.effect.project.delete({ params: { id: projectId } })
+            return ACK
+        })
+    }
+
+    inviteMember(
+        projectId: string,
+        input: In<typeof projectInviteInputSchema>
+    ) {
+        return Effect.gen(function* () {
+            const projects = yield* ProjectReadsPort
+            yield* projects.effect.project.inviteCollaborator({
+                params: { id: projectId },
+                body: { email: input.email, role: input.role },
+            })
+            return ACK
+        })
+    }
+
+    changeMemberRole(
+        projectId: string,
+        userId: string,
+        input: In<typeof projectChangeRoleInputSchema>
+    ) {
+        return Effect.gen(function* () {
+            const projects = yield* ProjectReadsPort
+            yield* projects.effect.project.updateCollaborator({
+                params: { id: projectId, userId },
+                body: { role: input.role },
+            })
+            return ACK
+        })
+    }
+
+    removeMember(projectId: string, userId: string) {
+        return Effect.gen(function* () {
+            const projects = yield* ProjectReadsPort
+            yield* projects.effect.project.removeCollaborator({
+                params: { id: projectId, userId },
+            })
+            return ACK
+        })
+    }
+
+    transfer(projectId: string, userId: string) {
+        return Effect.gen(function* () {
+            const projects = yield* ProjectReadsPort
+            yield* projects.effect.project.transferOwnership({
+                params: { id: projectId },
+                body: { userId },
+            })
+            return ACK
+        })
+    }
+
+    createEnvironment(
+        projectId: string,
+        input: In<typeof projectEnvironmentCreateInputSchema>
+    ) {
+        return Effect.gen(function* () {
+            const projects = yield* ProjectReadsPort
+            yield* projects.effect.project.createEnvironment({
+                params: { id: projectId },
+                body: {
+                    name: input.name,
+                    kind: input.kind,
+                    ...(input.description === undefined
+                        ? {}
+                        : { description: input.description }),
+                    ...(input.requireApproval === undefined
+                        ? {}
+                        : { requireApproval: input.requireApproval }),
+                },
+            })
+            return ACK
+        })
+    }
+
+    updateEnvironment(
+        projectId: string,
+        environmentId: string,
+        input: In<typeof projectEnvironmentUpdateInputSchema>
+    ) {
+        return Effect.gen(function* () {
+            const projects = yield* ProjectReadsPort
+            yield* projects.effect.project.updateEnvironment({
+                params: { id: projectId, environmentId },
+                body: {
+                    ...(input.active === undefined
+                        ? {}
+                        : { isActive: input.active }),
+                    ...(input.requireApproval === undefined
+                        ? {}
+                        : { requireApproval: input.requireApproval }),
+                },
+            })
+            return ACK
+        })
+    }
+
+    removeEnvironment(projectId: string, environmentId: string) {
+        return Effect.gen(function* () {
+            const projects = yield* ProjectReadsPort
+            yield* projects.effect.project.deleteEnvironment({
+                params: { id: projectId, environmentId },
+            })
+            return ACK
+        })
+    }
+
+    createVariable(
+        projectId: string,
+        environmentId: string,
+        input: In<typeof projectVariableCreateInputSchema>
+    ) {
+        return Effect.gen(function* () {
+            const projects = yield* ProjectReadsPort
+            yield* projects.effect.project.createEnvironmentVariable({
+                params: { id: projectId, environmentId },
+                body: {
+                    key: input.key,
+                    value: input.value,
+                    isSecret: input.isSecret,
+                    ...(input.description === undefined ||
+                    input.description === ''
+                        ? {}
+                        : { description: input.description }),
+                },
+            })
+            return ACK
+        })
+    }
+
+    updateVariable(
+        projectId: string,
+        environmentId: string,
+        variableId: string,
+        input: In<typeof projectVariableUpdateInputSchema>
+    ) {
+        return Effect.gen(function* () {
+            const projects = yield* ProjectReadsPort
+            yield* projects.effect.project.updateEnvironmentVariable({
+                params: { id: projectId, environmentId, variableId },
+                body: {
+                    ...(input.key === undefined ? {} : { key: input.key }),
+                    ...(input.value === undefined
+                        ? {}
+                        : { value: input.value }),
+                    ...(input.isSecret === undefined
+                        ? {}
+                        : { isSecret: input.isSecret }),
+                    ...(input.description === undefined
+                        ? {}
+                        : { description: input.description }),
+                },
+            })
+            return ACK
+        })
+    }
+
+    removeVariable(
+        projectId: string,
+        environmentId: string,
+        variableId: string
+    ) {
+        return Effect.gen(function* () {
+            const projects = yield* ProjectReadsPort
+            yield* projects.effect.project.deleteEnvironmentVariable({
+                params: { id: projectId, environmentId, variableId },
+            })
+            return ACK
+        })
+    }
+
+    /** The project behind a service, or the typed not-found the screens already render. */
+    private serviceProject(serviceId: string) {
+        return Effect.gen(function* () {
+            const reads = yield* ScreenReadService
+            const service = yield* reads.findService(serviceId)
+            if (service === null) {
+                return yield* new ProjectServiceNotFoundError({
+                    projectId: '',
+                    serviceId,
+                })
+            }
+            return service.projectId
+        })
+    }
+
+    serviceVariableCreate(
+        serviceId: string,
+        environmentId: string,
+        input: In<typeof projectVariableCreateInputSchema>
+    ) {
+        const self = this
+        return Effect.gen(function* () {
+            const projectId = yield* self.serviceProject(serviceId)
+            return yield* self.createVariable(projectId, environmentId, input)
+        })
+    }
+
+    serviceVariableUpdate(
+        serviceId: string,
+        environmentId: string,
+        variableId: string,
+        input: In<typeof projectVariableUpdateInputSchema>
+    ) {
+        const self = this
+        return Effect.gen(function* () {
+            const projectId = yield* self.serviceProject(serviceId)
+            return yield* self.updateVariable(
+                projectId,
+                environmentId,
+                variableId,
+                input
+            )
+        })
+    }
+
+    serviceVariableRemove(
+        serviceId: string,
+        environmentId: string,
+        variableId: string
+    ) {
+        const self = this
+        return Effect.gen(function* () {
+            const projectId = yield* self.serviceProject(serviceId)
+            return yield* self.removeVariable(
+                projectId,
+                environmentId,
+                variableId
+            )
+        })
+    }
+
+    createService(
+        projectId: string,
+        input: In<typeof projectServiceCreateInputSchema>
+    ) {
+        return Effect.gen(function* () {
+            const projects = yield* ProjectReadsPort
+            if (!hasServiceSource(input)) {
+                return yield* new ProjectServiceSourceError({
+                    source: input.source,
+                })
+            }
+            const created = yield* projects.effect.service.crud.create(
+                buildServiceCreate(projectId, input)
+            )
+            return { id: created.body.id, name: created.body.name }
+        })
+    }
+
+    updateService(
+        serviceId: string,
+        input: In<typeof projectServiceUpdateInputSchema>
+    ) {
+        return Effect.gen(function* () {
+            const projects = yield* ProjectReadsPort
+            const reads = yield* ScreenReadService
+            // The two configs are JSON: a PATCH must be merged with what is stored, or a field the
+            // screen did not send would be wiped. The owner validates the merged object.
+            const current =
+                input.providerConfig === undefined &&
+                input.builderConfig === undefined
+                    ? null
+                    : yield* reads.findService(serviceId)
+            type UpdateBody = Parameters<
+                ProjectClient['effect']['service']['crud']['update']
+            >[0]
+            // The merged object is the stored config plus the patch; the owner validates it.
+            const merged = <K extends 'providerConfig' | 'builderConfig'>(
+                stored: unknown,
+                patch: Record<string, unknown> | undefined
+            ): UpdateBody[K] | undefined =>
+                patch === undefined
+                    ? undefined
+                    : ({
+                          ...(isRecord(stored) ? stored : {}),
+                          ...patch,
+                      } as UpdateBody[K])
+            const providerConfig = merged<'providerConfig'>(
+                current?.providerConfig,
+                input.providerConfig
+            )
+            const builderConfig = merged<'builderConfig'>(
+                current?.builderConfig,
+                input.builderConfig
+            )
+            yield* projects.effect.service.crud.update({
+                id: serviceId,
+                ...(input.name === undefined ? {} : { name: input.name }),
+                ...(input.description === undefined
+                    ? {}
+                    : { description: input.description }),
+                ...(input.port === undefined ? {} : { port: input.port }),
+                ...(input.healthCheckPath === undefined
+                    ? {}
+                    : { healthCheckPath: input.healthCheckPath }),
+                ...(input.active === undefined
+                    ? {}
+                    : { isActive: input.active }),
+                ...(providerConfig === undefined ? {} : { providerConfig }),
+                ...(builderConfig === undefined ? {} : { builderConfig }),
+                ...(input.replicas === undefined
+                    ? {}
+                    : { replicas: input.replicas }),
+                ...(input.resourceLimits === undefined
+                    ? {}
+                    : { resourceLimits: input.resourceLimits }),
+                ...(input.restartPolicy === undefined
+                    ? {}
+                    : { restartPolicy: input.restartPolicy }),
+                ...(input.healthCheckInterval === undefined
+                    ? {}
+                    : { healthCheckInterval: input.healthCheckInterval }),
+                ...(input.healthCheckTimeout === undefined
+                    ? {}
+                    : { healthCheckTimeout: input.healthCheckTimeout }),
+                ...(input.healthCheckRetries === undefined
+                    ? {}
+                    : { healthCheckRetries: input.healthCheckRetries }),
+                ...(input.healthCheckMethod === undefined
+                    ? {}
+                    : { healthCheckMethod: input.healthCheckMethod }),
+                ...(input.healthCheckScheme === undefined
+                    ? {}
+                    : { healthCheckScheme: input.healthCheckScheme }),
+                ...(input.healthCheckPort === undefined
+                    ? {}
+                    : { healthCheckPort: input.healthCheckPort }),
+                ...(input.healthCheckStartPeriod === undefined
+                    ? {}
+                    : { healthCheckStartPeriod: input.healthCheckStartPeriod }),
+                ...(input.healthCheckExpectedStatus === undefined
+                    ? {}
+                    : {
+                          healthCheckExpectedStatus:
+                              input.healthCheckExpectedStatus,
+                      }),
+                ...(input.healthCheckCommand === undefined
+                    ? {}
+                    : { healthCheckCommand: input.healthCheckCommand }),
+                ...(input.sidecars === undefined
+                    ? {}
+                    : { sidecars: input.sidecars }),
+                ...(input.configFiles === undefined
+                    ? {}
+                    : { configFiles: input.configFiles }),
+            })
+            return ACK
+        })
+    }
+
+    removeService(serviceId: string) {
+        return Effect.gen(function* () {
+            const projects = yield* ProjectReadsPort
+            yield* projects.effect.service.crud.delete({
+                params: { id: serviceId },
+            })
+            return ACK
+        })
+    }
+
+    addDomain(
+        projectId: string,
+        input: In<typeof projectDomainAddInputSchema>
+    ) {
+        return Effect.gen(function* () {
+            const projects = yield* ProjectReadsPort
+            const added = yield* projects.effect.domain.addProjectDomain({
+                params: { projectId },
+                body: {
+                    domain: input.domain.toLowerCase(),
+                    verificationMethod: input.verificationMethod,
+                    allowedSubdomains: [],
+                    isPrimary: input.isPrimary,
+                },
+            })
+            const { projectDomain } = added
+            return {
+                id: projectDomain.id,
+                domain: projectDomain.domain,
+                method: projectDomain.verificationInstructions.method,
+                recordName: projectDomain.verificationInstructions.recordName,
+                recordValue: projectDomain.verificationInstructions.recordValue,
+                instructions:
+                    projectDomain.verificationInstructions.instructions,
+            }
+        })
+    }
+
+    removeDomain(projectId: string, domainId: string) {
+        return Effect.gen(function* () {
+            const projects = yield* ProjectReadsPort
+            yield* projects.effect.domain.removeProjectDomain({
+                params: { projectId, domainId },
+            })
+            return ACK
+        })
+    }
+
+    verifyDomain(projectId: string, domainId: string) {
+        return Effect.gen(function* () {
+            const projects = yield* ProjectReadsPort
+            const result = yield* projects.effect.domain.verifyProjectDomain({
+                params: { projectId, domainId },
+                body: {},
+            })
+            return {
+                verified: result.status === 'verified',
+                message: result.message,
+            }
+        })
+    }
+
+    attachServiceDomain(
+        serviceId: string,
+        input: In<typeof projectServiceDomainAttachInputSchema>
+    ) {
+        return Effect.gen(function* () {
+            const projects = yield* ProjectReadsPort
+            const added = yield* projects.effect.domain.addServiceDomain({
+                params: { serviceId },
+                body: {
+                    projectDomainId: input.projectDomainId,
+                    subdomain:
+                        input.subdomain === null || input.subdomain === ''
+                            ? null
+                            : input.subdomain,
+                    basePath:
+                        input.basePath === null || input.basePath === ''
+                            ? null
+                            : input.basePath,
+                    isPrimary: input.isPrimary,
+                    sslEnabled: true,
+                    sslProvider: 'letsencrypt',
+                },
+            })
+            return {
+                id: added.mapping.id,
+                url: added.fullUrl,
+                warning: added.warning?.message ?? null,
+            }
+        })
+    }
+
+    detachServiceDomain(serviceId: string, mappingId: string) {
+        return Effect.gen(function* () {
+            const projects = yield* ProjectReadsPort
+            yield* projects.effect.domain.removeServiceDomain({
+                params: { serviceId, mappingId },
+            })
+            return ACK
+        })
+    }
+}
+
+export type ProjectsWriteServiceShape = ProjectsWriteServiceImpl
+
+export class ProjectsWriteService extends Context.Service<
+    ProjectsWriteService,
+    ProjectsWriteServiceShape
+>()('bff/ProjectsWriteService') {
+    static readonly live = ProjectsWriteServiceImpl
+}

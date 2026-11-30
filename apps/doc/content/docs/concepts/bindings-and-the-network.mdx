@@ -1,0 +1,65 @@
+---
+title: Bindings and the network
+description: "How services are connected under stable names, and how boundaries decide what may talk to what."
+order: 9
+---
+
+A port that can be reached is not yet a connection. Bindings and boundaries decide who may reach what, and under which name.
+
+## Bindings
+
+A binding connects a consumer service to a provider service's port under a stable internal name, the provider's path reversed, such as `orders.partners.northwind.internal`. It injects a variable into the consumer, such as DATABASE_URL. It can be limited to one environment on each end. A binding that points at another environment is a crossing, and the graph flags it.
+
+## The binding rule: distance
+
+A binding works when the consumer sits inside the distance the provider's port reaches. There is no separate permission to request. The Northwind partner API reads the storefront's catalog this way: the catalog's port is exposed up to `northwind`, the common ancestor, and the partner API binds to it, read only.
+
+## Component links
+
+Inside one service, components connect with **component links**. A link is private, because everything in a service is created, released and removed together. The shop web app reaching its database is a component link.
+
+| Connection | Between | Works when |
+| --- | --- | --- |
+| Component link | Two components of one service | Always. |
+| Binding inside a group | Two services of one group | The port reaches the group. |
+| Binding across groups | Services in different groups | The port is exposed up to a common ancestor of both. |
+
+## Boundaries
+
+<DocCallout tone="warning" title="Planned">
+Boundaries will arrive with nested groups. Today each project has one network, with a default stance of allow inside the project or deny all, optional mutual TLS and an egress rule.
+</DocCallout>
+
+A group can be marked a **boundary**. Inside it, services reach each other by exposure. Across it, nothing passes unless allowed. A boundary has a network, a range and DNS suffix, a default stance (allow inside, or deny all), optional mutual TLS and an egress rule for traffic leaving. A group that is not a boundary inherits the nearest one above it.
+
+Policies on top allow or deny traffic between particular services. A sensible setup for a company like Northwind is to make every top-level group a boundary, deny all with mutual TLS, set once at the root and enforced, so services talk only through bindings.
+
+### Mutual TLS
+
+With mutual TLS on, each side of a connection proves who it is before traffic flows. A service that is not what it claims cannot join the conversation, even if it sits inside the same network.
+
+## How a connection is judged
+
+When one service tries to reach another, Deployer checks in a fixed order and stops at the first answer.
+
+1. **Deny.** An explicit deny wins over everything.
+2. **Exposure.** The port must reach as far as the caller.
+3. **Allow.** An explicit allow policy lets it through.
+4. **Binding.** A binding between the two lets it through.
+5. **Default stance.** Otherwise the nearest boundary's default applies.
+
+Because deny is first, you can always block one pair of services without rewriting anything else. Because exposure is second, a binding cannot make a process-only port reachable from another service.
+
+## Crossings
+
+A connection that crosses an environment, a boundary group or the platform is a crossing. The graph lists every one, and some become findings. A service that calls across a boundary that does not allow it is a warning, and production depending on a non-production service is a danger. Reviewing crossings is the quickest way to find mistakes in the wiring.
+
+<DocCallout tone="warning" title="Planned">
+Static outbound addresses that partners can allow-list, tunnels with no open port and VPN access for operators will extend the boundary network. Today the egress rule is the one setting on the way out.
+</DocCallout>
+
+## Next
+
+- [Ports and exposure](/docs/concepts/ports-and-exposure)
+- [Internal traffic](/docs/traffic/internal-traffic)
+- [Policies and governance](/docs/organization/policies-and-governance)

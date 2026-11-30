@@ -1,0 +1,80 @@
+---
+title: Add your first service
+description: "Create a service from the launcher, name it, and finish setting it up on its page."
+order: 2
+---
+
+Adding a service has two short steps up front and one longer one afterwards. You open Add service in the group the service belongs to, choose what kind of thing it is, name it, and then decide where it comes from, how it is built and how it runs on the service page.
+
+## Step 0: start in a group
+
+Open Add service from the group the service belongs to. The form opens pre-filled from that group, and shows where each default comes from: the domain from the nearest group that sets one, the builder and runner defaults, the tier and owner, and the environments you can choose from.
+
+<DocCallout tone="warning" title="Planned">
+A group will carry a blueprint that says what a new service created there starts with: stack, builder, runner, tier and owner. The form will open pre-filled from the blueprint and from every setting the group inherits from the groups above it. Today the form opens from the project you are in, and settings are not inherited between groups.
+</DocCallout>
+
+## Step 1: choose what kind
+
+The launcher offers a few starting points. Pick the closest one; you can change almost everything later.
+
+| Choice | Use it when |
+|---|---|
+| Application | One web app, API, worker or similar, built from code or an image. |
+| Several things together | A stack that belongs together, such as a web app and its database, released and removed as one. |
+| Template | You want a ready-made code base and its settings. |
+| Compose file | You already have a compose file; Deployer splits it for you. See [Importing compose](/docs/operate/importing-compose). |
+| Database engine | A database in one click, with no source to choose. |
+| More types | Less common kinds, one disclosure away: worker, scheduled task, one-off job, function, static site, cache, queue, object storage, search, tool, proxy, gateway. |
+
+The fifteen kinds are described in [Primitives](/docs/reference/primitives).
+
+## Step 2: name it
+
+The name is the only required question. It also becomes the last part of the service's path, such as northwind/storefront/shop, and of its internal name, so choose something short and stable, such as shop.
+
+You will see a choice to set it up in detail now. Skip it for your first service and finish on the service page.
+
+## Step 3: finish on the service page
+
+A service that is not finished says so on its page. The message "finish setting this service up" means one or more of the three choices below has not been made yet; the service exists, but nothing can be released from it.
+
+Make the three choices as separate decisions, in this order:
+
+1. **Provider.** Where it comes from: a git host, a registry image, an uploaded archive, a template, or the image another service builds. Pick the connected account and the repository or image, plus the branch or tag.
+2. **Builder.** Only asked when the provider gives you code. Choose Detect to let Deployer look for a Dockerfile and then a known framework, or choose Dockerfile, Nixpacks, Railpack, buildpacks or a static site builder. An image has no builder, and the page says why.
+3. **Runner.** How it is executed: a long-running service, a function, a scheduled run, a one-off job, one copy per node, or a static file server. Defaults come from the kind you chose.
+
+Changing one never touches the others. Moving a repository from GitHub to GitLab keeps how it builds. The details of each choice are in [Providers, builders and runners](/docs/reference/providers-builders-runners).
+
+## The detailed route
+
+"Set it up in detail" opens the full flow instead. It goes through four things:
+
+<DocStepFlow steps={[
+  { title: "Components", description: "Each component has its kind, provider, builder, runner and ports." },
+  { title: "Wiring", description: "Links between components of the same service, what leaves the service and how far, and the connections to other services." },
+  { title: "Tier and owner", description: "Pick critical, standard or best effort, and name who to ask." },
+  { title: "Environments and manifest", description: "Choose where it runs. The flow ends with the whole service shown as one manifest: per component its provider, trigger, builder, runner, copies, ports, volumes and wires, then what the service exposes and what it depends on." }
+]} />
+
+Read the manifest before you confirm it. It is the one place where the whole service is on one page.
+
+## Environments
+
+A service chooses the environments it runs in from those declared on its group or the groups above it. It gets one instance per environment, such as shop@production and shop@staging, each with its own copies and links. A service that chooses none has a single instance shared by all of them, which suits identity, observability or a mail relay. An internal tool that only runs in production lists only production, and no staging copy is created.
+
+## Tier and owner
+
+A service declares a tier and an owner. They do not change how it runs. They route alerts and decide where approvals are required, and the owner is who people ask when something looks wrong. See [Ownership and tiers](/docs/organization/ownership-and-tiers).
+
+## An example
+
+A shop with a web app and a database is one service with two components. The web app comes from GitHub and is built by Railpack. The database comes from Docker Hub as postgres 16 and has no builder. The web app reaches the database as DATABASE_URL directly, because they belong to the same service, and the database port reaches only this service.
+
+## Next
+
+- [Ship your first release](/docs/getting-started/ship-your-first-release)
+- [Groups and settings](/docs/concepts/groups-and-settings)
+- [Services and components](/docs/concepts/services-and-components)
+- [Provider, builder, runner](/docs/concepts/provider-builder-runner)

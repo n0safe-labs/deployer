@@ -132,20 +132,22 @@ describe('betterAuthFactory', () => {
     })
 
     describe('Trusted Origins Configuration', () => {
+        /** The config's `trustedOrigins`, whether it is a list or the request-aware function. */
+        const trustedOriginsOf = (result: ReturnType<typeof betterAuthFactory>) => {
+            const value = result.auth.config.trustedOrigins
+            return typeof value === 'function' ? value() : (value ?? [])
+        }
+
         it('should include APP_URL in trusted origins', () => {
             const result = betterAuthFactory(mockDb, mockEnv)
 
-            expect(result.auth.config.trustedOrigins).toContain(
-                'http://localhost:3000'
-            )
+            expect(trustedOriginsOf(result)).toContain('http://localhost:3000')
         })
 
         it('should include NEXT_PUBLIC_APP_URL in trusted origins', () => {
             const result = betterAuthFactory(mockDb, mockEnv)
 
-            expect(result.auth.config.trustedOrigins).toContain(
-                'http://localhost:3000'
-            )
+            expect(trustedOriginsOf(result)).toContain('http://localhost:3000')
         })
 
         it('should add additional trusted origins when provided', () => {
@@ -153,20 +155,58 @@ describe('betterAuthFactory', () => {
                 'http://custom-origin.com,http://another.com'
             const result = betterAuthFactory(mockDb, mockEnv)
 
-            expect(result.auth.config.trustedOrigins).toContain(
+            expect(trustedOriginsOf(result)).toContain(
                 'http://custom-origin.com'
             )
-            expect(result.auth.config.trustedOrigins).toContain(
-                'http://another.com'
-            )
+            expect(trustedOriginsOf(result)).toContain('http://another.com')
         })
 
         it('should handle comma-separated trusted origins with whitespace', () => {
             mockEnv.TRUSTED_ORIGINS = '  http://a.com  ,  http://b.com  '
             const result = betterAuthFactory(mockDb, mockEnv)
 
-            expect(result.auth.config.trustedOrigins).toContain('http://a.com')
-            expect(result.auth.config.trustedOrigins).toContain('http://b.com')
+            expect(trustedOriginsOf(result)).toContain('http://a.com')
+            expect(trustedOriginsOf(result)).toContain('http://b.com')
+        })
+
+        // A stack answers on several domains; the console of whichever one the
+        // request arrived on is first-party without listing every domain.
+        it('should trust the console siblings of the request host', () => {
+            const result = betterAuthFactory(mockDb, mockEnv)
+            const value = result.auth.config.trustedOrigins
+            if (typeof value !== 'function') throw new Error('expected a function')
+
+            const origins = value(
+                new Request('https://api.deployer.sebille.dev/api/auth/get-session')
+            )
+            expect(origins).toContain('https://web.deployer.sebille.dev')
+            expect(origins).toContain('https://api.deployer.sebille.dev')
+            expect(origins).toContain('https://setup.deployer.sebille.dev')
+        })
+
+        // TLS terminates at the edge: Better Auth sees the request as HTTP while the
+        // browser's Origin is HTTPS.
+        it('should trust the Origin header of a sibling host regardless of scheme', () => {
+            const result = betterAuthFactory(mockDb, mockEnv)
+            const value = result.auth.config.trustedOrigins
+            if (typeof value !== 'function') throw new Error('expected a function')
+
+            const origins = value(
+                new Request(
+                    'http://api.deployer.sebille.dev/api/auth/sign-in/email',
+                    { headers: { origin: 'https://web.deployer.sebille.dev' } }
+                )
+            )
+            expect(origins).toContain('https://web.deployer.sebille.dev')
+        })
+
+        it('should not trust a console on a host too shallow to have a parent', () => {
+            const result = betterAuthFactory(mockDb, mockEnv)
+            const value = result.auth.config.trustedOrigins
+            if (typeof value !== 'function') throw new Error('expected a function')
+
+            const origins = value(new Request('http://api.localhost/api/auth/get-session'))
+            expect(origins).not.toContain('http://web.localhost')
         })
     })
 
@@ -185,30 +225,18 @@ describe('betterAuthFactory', () => {
             expect(result.auth.config.advanced.useSecureCookies).toBe(false)
         })
 
-        it('should enable cross-subdomain cookies with AUTH_BASE_DOMAIN (HTTP + HTTPS)', () => {
-            // HTTPS
+        it('should keep session cookies host-only so several domains can sign in', () => {
+            // A pinned `Domain=` is only valid on one domain; this stack answers on
+            // the loopback, mesh and public domains, and the console calls the API on
+            // the sibling host, so each domain holds its own host-only cookie.
             mockEnv.BASE_URL = 'https://api.example.com'
             mockEnv.AUTH_BASE_DOMAIN = '.example.com'
-            let result = betterAuthFactory(mockDb, mockEnv)
-            expect(
-                result.auth.config.advanced.crossSubDomainCookies.enabled
-            ).toBe(true)
-            expect(
-                result.auth.config.advanced.crossSubDomainCookies.domain
-            ).toBe('.example.com')
+            const result = betterAuthFactory(mockDb, mockEnv)
 
-            // HTTP (dev: api.* + web.* share the session cookie over http)
-            mockEnv.BASE_URL = 'http://api.deployer.localhost'
-            mockEnv.AUTH_BASE_DOMAIN = '.deployer.localhost'
-            result = betterAuthFactory(mockDb, mockEnv)
             expect(
                 result.auth.config.advanced.crossSubDomainCookies.enabled
-            ).toBe(true)
-            expect(
-                result.auth.config.advanced.crossSubDomainCookies.domain
-            ).toBe('.deployer.localhost')
-            // …but never Secure over HTTP
-            expect(result.auth.config.advanced.useSecureCookies).toBe(false)
+            ).toBe(false)
+            expect(result.auth.config.advanced.useSecureCookies).toBe(true)
         })
 
         it('should not enable cross-subdomain cookies without AUTH_BASE_DOMAIN', () => {

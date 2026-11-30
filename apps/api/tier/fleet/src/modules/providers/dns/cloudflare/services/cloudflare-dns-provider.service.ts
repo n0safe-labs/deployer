@@ -15,7 +15,7 @@ import { Context, Effect } from 'effect'
 import type { RequirementsOf } from '@n0safe-labs/effect-core'
 
 import { attempt } from '@/core/effects'
-import { FleetInvalid, FleetUpstreamFailed } from '@/core/fleet.errors'
+import { FleetConflict, FleetInvalid, FleetUpstreamFailed } from '@/core/fleet.errors'
 
 import {
     CloudflareAppService,
@@ -40,8 +40,9 @@ const PROVIDER_TYPE = 'cloudflare'
 
 /** The record types this adapter can create and edit; everything else has no write path here. */
 function isSupportedRecordType(type: string): type is SupportedRecordType {
-    return ['A', 'AAAA', 'CNAME', 'TXT'].includes(type)
+    return ['A', 'AAAA', 'CNAME', 'TXT', 'NS'].includes(type)
 }
+
 
 /**
  * Safety cap for a full-zone read: a reconcile that walks every record of a huge zone must stop
@@ -140,6 +141,15 @@ export type CloudflareDnsProviderServiceShape = {
         account: DnsProviderAccountRef
     ) => Effect.Effect<
         DnsProviderZone[],
+        unknown,
+        CloudflareDnsProviderRequirements
+    >
+    /** The zone with exactly this name in the account, or null. */
+    readonly findZoneByName: (
+        account: DnsProviderAccountRef,
+        name: string
+    ) => Effect.Effect<
+        DnsProviderZone | null,
         unknown,
         CloudflareDnsProviderRequirements
     >
@@ -268,6 +278,31 @@ export class CloudflareDnsProviderService extends Context.Service<
             })
         }
 
+        findZoneByName(
+            account: DnsProviderAccountRef,
+            name: string
+        ): ReturnType<CloudflareDnsProviderServiceShape['findZoneByName']> {
+            return Effect.gen(function* () {
+                const apps = yield* CloudflareAppService
+                const client = yield* apps.buildClient(account.providerId)
+                const wanted = name.trim().toLowerCase()
+                const page = yield* attempt(() =>
+                    client.zones.list({ name: wanted, per_page: 50 })
+                )
+                const zone = page.result.find(
+                    (entry) => entry.name.toLowerCase() === wanted
+                )
+                return zone === undefined
+                    ? null
+                    : {
+                          id: zone.id,
+                          name: zone.name,
+                          status: zone.status ?? 'unknown',
+                          nameServers: zone.name_servers ?? [],
+                      }
+            })
+        }
+
         // ─── Records ─────────────────────────────────────────────────────────
 
         listRecords(
@@ -364,6 +399,8 @@ export class CloudflareDnsProviderService extends Context.Service<
                     content: input.content,
                     ttl: input.ttl,
                     proxied: input.proxied,
+                    comment: input.comment,
+                    tags: input.tags,
                 })
                 if (!params) {
                     return yield* new FleetInvalid({
@@ -373,6 +410,30 @@ export class CloudflareDnsProviderService extends Context.Service<
                 const client = yield* apps.buildClient(account.providerId)
                 const record = yield* attempt(() =>
                     client.dns.records.create(params)
+                ).pipe(
+                    // A name that already carries another record type is a conflict the person can
+                    // act on, not an upstream failure: Cloudflare answers 400/409 with the reason.
+                    Effect.catch((error: unknown) => {
+                        const message =
+                            error instanceof Error
+                                ? error.message
+                                : typeof error === 'object' &&
+                                    error !== null &&
+                                    'message' in error &&
+                                    typeof (error as { message: unknown }).message === 'string'
+                                  ? (error as { message: string }).message
+                                  : String(error)
+                        const duplicate = /already exists|8105[37]|record with the same/i.test(message)
+                        return Effect.fail(
+                            duplicate
+                                ? new FleetConflict({
+                                      reason: `A record with this name already exists in the zone, so ${input.type} ${input.name} cannot be added. Edit the existing record instead. Cloudflare said: ${message}`,
+                                  })
+                                : new FleetUpstreamFailed({
+                                      reason: `Cloudflare refused the ${input.type} record for ${input.name}: ${message}`,
+                                  })
+                        )
+                    })
                 )
                 const shape = toDnsRecordShape(record)
                 // An unparsable/empty response means Cloudflare did not create what was asked for.

@@ -31,7 +31,8 @@
  * `teardownPublicEdge` calls a provider's `teardown()`.
  */
 
-import { Context, Effect } from 'effect'
+import { Cause, Context, Effect } from 'effect'
+import z from 'zod/v4'
 
 import {
     ingressExposure,
@@ -48,6 +49,7 @@ import type {
 import type { NodeDoorStatus, NodeDoorView } from '@deployer/mesh-client'
 import type { RequirementsOf } from '@n0safe-labs/effect-core'
 import { EdgeProviderRegistry } from '@deployer/shared/core/modules/edge/edge-provider.registry'
+import { ClusterSettings } from '@deployer/shared/core/modules/mesh-node/cluster-settings'
 import {
     IngressLanesService,
     type IngressLanesServiceShape,
@@ -61,7 +63,7 @@ import { TraefikConfigRefresher } from '@deployer/shared/core/modules/traefik/se
 import type { DnsProviderRegistryServices } from '@/modules/providers/dns/shared/dns-provider-registry.service'
 
 import { attempt } from '../../../core/effects'
-import { FleetInvalid } from '../../../core/fleet.errors'
+import { FleetInvalid, FleetUpstreamFailed } from '../../../core/fleet.errors'
 import { NodeAgentUnsupported } from '../reachability.errors'
 import { HostnamesPort, NodeAgentPort } from '../reachability.ports'
 
@@ -71,6 +73,25 @@ import { deriveMeshLink } from './mesh-link'
 
 /** Converge DNS on this cadence too: mesh addresses and public addresses change. */
 export const DNS_RECONCILE_INTERVAL_MS = 10 * 60_000
+
+/**
+ * The last public-edge operation that failed, kept in the cluster store.
+ *
+ * A toast disappears and a page reload loses it, so the reason a serve/teardown
+ * did not happen (Cloudflare refusing a tunnel delete, a provider outage) would
+ * only exist in the service logs. The lane reads this and shows it until the next
+ * successful operation clears it.
+ */
+export const INGRESS_EDGE_FAILURE = 'ingress.edge.failure'
+
+const edgeFailureSchema = z.object({
+    /** The operator action, e.g. `Serve the public lane`. */
+    operation: z.string(),
+    /** The provider's own message, written for the operator. */
+    message: z.string(),
+    at: z.string(),
+})
+type EdgeFailureRecord = z.output<typeof edgeFailureSchema>
 
 /**
  * How long a member may go without answering the agent before the roster calls it stale.
@@ -116,6 +137,7 @@ type IngressEdgePorts =
     | IngressLanesService
     | RequirementsOf<IngressLanesServiceShape>
     | EdgeProviderRegistry
+    | ClusterSettings
     | PublicEdgeService
     | RequirementsOf<PublicEdgeServiceShape>
     | NodeAgentPort
@@ -168,15 +190,23 @@ function consoleUrls(
 ): IngressState['consoleUrls'] {
     const port = lanes.entryPort === 80 ? '' : `:${String(lanes.entryPort)}`
     const publicConsole =
-        publicLaneServing(lanes) && lanes.consoleVisibility === 'public'
+        publicLaneServing(lanes) &&
+        lanes.consoleVisibility === 'public' &&
+        lanes.surfaces.console.enabled
+    // A custom console host is a public DNS name; the lane-generated one is
+    // `web.<domain>`. Paths are not supported for the console (it is served at the root).
+    const publicHost =
+        lanes.surfaces.console.host ??
+        (lanes.public === null ? null : `web.${lanes.public.domain}`)
+    const consolePath = lanes.surfaces.console.path ?? ''
     return {
         local: `${webOrigin}${port}`,
         private: lanes.private.enabled
             ? `http://web.${lanes.private.domain}${port}`
             : null,
         public:
-            publicConsole && lanes.public !== null
-                ? `${secure ? 'https' : 'http'}://web.${lanes.public.domain}`
+            publicConsole && publicHost !== null
+                ? `${secure ? 'https' : 'http'}://${publicHost}${consolePath}`
                 : null,
     }
 }
@@ -297,6 +327,93 @@ export class IngressEdgeService extends Context.Service<
             })
         }
 
+        /** The last failed edge operation, or null. A missing store is "nothing recorded". */
+        private readEdgeFailure(): Effect.Effect<
+            EdgeFailureRecord | null,
+            never,
+            IngressEdgePorts
+        > {
+            return Effect.gen({ self: this }, function* () {
+                const settings = yield* ClusterSettings
+                return yield* settings
+                    .read(INGRESS_EDGE_FAILURE, edgeFailureSchema.nullable(), null)
+                    .pipe(Effect.catch(() => Effect.succeed(null)))
+            })
+        }
+
+        /** Best-effort write: recording a failure must never turn into a second failure. */
+        private writeEdgeFailure(
+            value: EdgeFailureRecord | null
+        ): Effect.Effect<void, never, IngressEdgePorts> {
+            return Effect.gen({ self: this }, function* () {
+                const settings = yield* ClusterSettings
+                // Compare-and-set like every cluster write; a concurrent writer is retried once.
+                for (let attempt = 0; attempt < 2; attempt += 1) {
+                    const entry = yield* settings
+                        .readEntry(INGRESS_EDGE_FAILURE)
+                        .pipe(Effect.catch(() => Effect.succeed(null)))
+                    // Clearing when nothing was recorded is a no-op, not a write.
+                    if (value === null && entry === null) return
+                    const written = yield* settings
+                        .write(
+                            INGRESS_EDGE_FAILURE,
+                            value,
+                            entry?.revision ?? null
+                        )
+                        .pipe(
+                            Effect.as(true),
+                            Effect.catch(() => Effect.succeed(false))
+                        )
+                    if (written) return
+                }
+                yield* Effect.logWarning(
+                    'Could not record the public edge failure in the cluster store'
+                )
+            })
+        }
+
+        private recordEdgeFailure(
+            operation: string,
+            error: unknown
+        ): Effect.Effect<void, never, IngressEdgePorts> {
+            return this.writeEdgeFailure({
+                operation,
+                message: describe(error),
+                at: new Date().toISOString(),
+            })
+        }
+
+        private clearEdgeFailure(): Effect.Effect<
+            void,
+            never,
+            IngressEdgePorts
+        > {
+            return this.writeEdgeFailure(null)
+        }
+
+        /**
+         * Run a provider operation and remember its outcome. Success clears the record;
+         * a failure stores the provider's own message and re-fails unchanged.
+         */
+        private trackEdgeFailure<A, E, R>(
+            operation: string,
+            effect: Effect.Effect<A, E, R>
+        ): Effect.Effect<A, E, R | IngressEdgePorts> {
+            return Effect.gen({ self: this }, function* () {
+                return yield* effect.pipe(
+                    Effect.tap(() => this.clearEdgeFailure()),
+                    Effect.catchCause((cause) =>
+                        Cause.hasInterrupts(cause)
+                            ? Effect.failCause(cause)
+                            : this.recordEdgeFailure(
+                                  operation,
+                                  Cause.squash(cause)
+                              ).pipe(Effect.andThen(Effect.failCause(cause)))
+                    )
+                )
+            })
+        }
+
         /**
          * The requested public lane, validated against its provider. Options sent for the SAME
          * provider replace the current ones; omitted options keep them, so toggling the domain does
@@ -363,6 +480,9 @@ export class IngressEdgeService extends Context.Service<
                     ],
                     { concurrency: 'unbounded' }
                 )
+                // A failed serve/teardown outranks the provider's steady-state detail:
+                // it is the thing the operator just tried and needs to see.
+                const failure = yield* this.readEdgeFailure()
                 return {
                     lanes,
                     exposure: ingressExposure(lanes, edge?.provider ?? null),
@@ -383,8 +503,19 @@ export class IngressEdgeService extends Context.Service<
                         active:
                             edge === null
                                 ? null
-                                : { ...edge, serving: publicLaneServing(lanes) },
+                                : {
+                                      ...edge,
+                                      serving: publicLaneServing(lanes),
+                                      status:
+                                          failure === null
+                                              ? edge.status
+                                              : {
+                                                    ...edge.status,
+                                                    detail: `${failure.operation} failed: ${failure.message}`,
+                                                },
+                                  },
                     },
+                    failure,
                     dns: yield* dns.results(),
                     mesh: mesh_,
                     // Counts NODE members only: an operator laptop is a member but serves no entry.
@@ -451,6 +582,16 @@ export class IngressEdgeService extends Context.Service<
                     ),
                     consoleVisibility:
                         input.consoleVisibility ?? current.consoleVisibility,
+                    surfaces: {
+                        console: {
+                            ...current.surfaces.console,
+                            ...input.surfaces?.console,
+                        },
+                        api: {
+                            ...current.surfaces.api,
+                            ...input.surfaces?.api,
+                        },
+                    },
                 }
                 const parsed = ingressLanesSchema.safeParse(next)
                 if (!parsed.success)
@@ -474,7 +615,10 @@ export class IngressEdgeService extends Context.Service<
                             reason: `Unknown edge provider '${lanes.public.provider}'`,
                         })
                     }
-                    yield* resolved.provider.provision(resolved.ctx)
+                    yield* this.trackEdgeFailure(
+                        'Serve the public lane',
+                        resolved.provider.provision(resolved.ctx)
+                    )
                 }
                 // 2. The switch.
                 yield* lanesPort.setLanes(lanes)
@@ -502,9 +646,32 @@ export class IngressEdgeService extends Context.Service<
                 const lanes = yield* lanesPort.getLanes()
                 if (lanes.public === null) return yield* this.getState()
                 const retired = yield* this.retiredNames(lanes)
-                // Explicit request: a provider failure is reported, not swallowed.
-                yield* this.teardownProvider(lanes.public.provider, true)
+                // STOP SERVING FIRST. Cloudflare refuses to delete a tunnel that still has
+                // connectors (`1022 This tunnel has active connections`), and the connector only
+                // stops once the lane it serves is written off. Provider teardown then waits for
+                // the connections to drain and removes the tunnel.
                 yield* lanesPort.setLanes({ ...lanes, public: null })
+                // Converge the ingress + connector NOW instead of on the next 60s sweep: the
+                // launcher stops cloudflared within its 5s poll, which is what lets Cloudflare
+                // accept the tunnel delete before the request deadline.
+                refresher.refresh()
+                yield* this.trackEdgeFailure(
+                    'Tear down the public lane',
+                    this.teardownProvider(lanes.public.provider, true)
+                ).pipe(
+                    Effect.catch((error) =>
+                        Effect.gen(function* () {
+                            // The provider still holds the tunnel. Leaving the lane off would orphan
+                            // it and make a retry impossible (a null lane returns early), so put the
+                            // lane back exactly as it was and report why.
+                            yield* lanesPort.setLanes(lanes)
+                            refresher.refresh()
+                            return yield* new FleetUpstreamFailed({
+                                reason: `The public lane could not be torn down: ${describe(error)}. The lane was restored so you can retry.`,
+                            })
+                        })
+                    )
+                )
                 yield* this.reconcileDns(retired)
                 refresher.refresh()
                 return yield* this.getState()

@@ -1,0 +1,172 @@
+/*
+ * Dashboard tokens — a copy of apps/dashboard/src/app/globals.css (see apps/dashboard/DESIGN.md).
+ * Setup is the first screen of the same product, so it uses the same tokens; keep the two in sync.
+ *
+ * Imported in `layout.tsx` right after `@n0safe-labs/ui/styles/globals.css`, so
+ * every declaration here wins at equal specificity. Every variable is declared
+ * in BOTH themes: a `:root` value outranks the vendor's `.dark` block, so a
+ * light-only override would leak into dark.
+ *
+ * Colour roles (shipping-yard, not SaaS):
+ *   concrete  the page            paper  surfaces
+ *   ink       text + the rail     container  primary / live
+ *   safety    IN MOTION only      hazard  failed / blocked
+ */
+
+@import '../../../../vendor/packages/ui/src/styles/globals.css';
+/* The vendor stylesheet is the Tailwind entry (`@import 'tailwindcss'`). It is imported HERE, not from
+   `layout.tsx`, so this file is part of the same compile: its `@source` and `@theme inline` below
+   only take effect in the stylesheet Tailwind processes. As a separate plain CSS file they were
+   silently ignored (no status colours, no classes used only inside the design system). */
+
+@source '../**/*.{ts,tsx}';
+/* The design system ships as TypeScript sources (`@deployer/ui/dashboard`): scan it so the
+   classes used inside the package are generated. Path is relative to this file. */
+@source '../../../../packages/ui/src/dashboard/**/*.{ts,tsx}';
+
+:root {
+    --background: #e8ebe6;
+    --foreground: #16201d;
+    --card: #f7f8f5;
+    --card-foreground: #16201d;
+    --popover: #f7f8f5;
+    --popover-foreground: #16201d;
+    --muted: #dde1db;
+    --muted-foreground: #56615c;
+    --secondary: #dde1db;
+    --secondary-foreground: #16201d;
+    --accent: #dde1db;
+    --accent-foreground: #16201d;
+    --border: #c9cec7;
+    --input: #a9b0a8;
+    --ring: #1e6b61;
+    --primary: #1e6b61;
+    --primary-foreground: #f7f8f5;
+    --destructive: #c8312a;
+    --destructive-foreground: #f7f8f5;
+
+    /* The rail is ink in both themes: it is the one fixed anchor of the layout. */
+    --sidebar: #16201d;
+    --sidebar-foreground: #dfe5df;
+    --sidebar-primary: #f7f8f5;
+    --sidebar-primary-foreground: #16201d;
+    --sidebar-accent: #223029;
+    --sidebar-accent-foreground: #f7f8f5;
+    --sidebar-border: #2a3a33;
+    --sidebar-ring: #7fc4b8;
+
+    --live: #1e6b61;
+    --live-soft: #d6e8e4;
+    --motion: #e8590c;
+    --motion-soft: #fbe3d4;
+    --fault: #c8312a;
+    --fault-soft: #f6d9d6;
+    --idle: #56615c;
+
+    --radius: 0.5rem;
+}
+
+.dark {
+    --background: #101816;
+    --foreground: #e6ebe6;
+    --card: #1a2522;
+    --card-foreground: #e6ebe6;
+    --popover: #1f2c28;
+    --popover-foreground: #e6ebe6;
+    --muted: #243230;
+    --muted-foreground: #9aa6a0;
+    --secondary: #243230;
+    --secondary-foreground: #e6ebe6;
+    --accent: #243230;
+    --accent-foreground: #e6ebe6;
+    --border: #2f3e39;
+    --input: #4a5a54;
+    --ring: #5fb3a5;
+    --primary: #4fa596;
+    --primary-foreground: #0c1412;
+    --destructive: #e5584f;
+    --destructive-foreground: #0c1412;
+
+    --sidebar: #0b1210;
+    --sidebar-foreground: #dfe5df;
+    --sidebar-primary: #e6ebe6;
+    --sidebar-primary-foreground: #0b1210;
+    --sidebar-accent: #17221e;
+    --sidebar-accent-foreground: #f7f8f5;
+    --sidebar-border: #22302b;
+    --sidebar-ring: #7fc4b8;
+
+    --live: #4fa596;
+    --live-soft: #183530;
+    --motion: #f0762f;
+    --motion-soft: #3a2415;
+    --fault: #e5584f;
+    --fault-soft: #3a1b19;
+    --idle: #9aa6a0;
+
+    /* One radius in both themes (the vendor `.dark` block would otherwise win with 12px). */
+    --radius: 0.5rem;
+}
+
+@theme inline {
+    --font-sans: var(--font-public), ui-sans-serif, system-ui, sans-serif;
+    --font-display: var(--font-barlow), ui-sans-serif, system-ui, sans-serif;
+    --font-mono: var(--font-plex-mono), ui-monospace, monospace;
+
+    --color-live: var(--live);
+    --color-live-soft: var(--live-soft);
+    --color-motion: var(--motion);
+    --color-motion-soft: var(--motion-soft);
+    --color-fault: var(--fault);
+    --color-fault-soft: var(--fault-soft);
+    --color-idle: var(--idle);
+}
+
+@layer base {
+    /*
+     * The ROOT stays 16px so Tailwind's rem scales are true: `p-4` is 16px, `h-9` is 36px, the
+     * spacing steps sit on the 8px grid, and `text-sm` is the 14/20 body size, `text-xs` the 12/16
+     * meta size. The 14px body is set on `body`, not on `html`.
+     */
+    html {
+        font-family: var(--font-sans);
+        font-size: 16px;
+        -webkit-font-smoothing: antialiased;
+        text-rendering: optimizeLegibility;
+    }
+
+    /* Numbers line up in every column and counter. */
+    body {
+        font-size: 14px;
+        line-height: 20px;
+        font-variant-numeric: tabular-nums;
+    }
+
+    h1,
+    h2,
+    h3 {
+        font-family: var(--font-display);
+        letter-spacing: 0.005em;
+    }
+
+    ::selection {
+        background: var(--motion-soft);
+        color: var(--foreground);
+    }
+
+    :focus-visible {
+        outline: 2px solid var(--ring);
+        outline-offset: 2px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after {
+        animation-duration: 0.001ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.001ms !important;
+        scroll-behavior: auto !important;
+    }
+}

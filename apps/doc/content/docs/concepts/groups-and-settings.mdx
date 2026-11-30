@@ -1,0 +1,112 @@
+---
+title: "Groups and settings"
+description: "Everything you create is a group or a service, and settings flow down the tree from the nearest level that sets them."
+order: 2
+---
+
+Deployer has exactly two things you create: a group and a service. This page explains how they nest, what every level can carry, and how a setting set high in the tree reaches the services below.
+
+<DocCallout tone="info" title="What exists today">
+The tree is stored by the platform: groups nest, settings cascade with provenance, environments are declared on groups, and blueprints pre-fill a new service. Today's API still keeps the services of a project group on that project row, and the screens that are not yet addressed by path show it. Boundaries, enforced settings on every write and keeping the tree in Git are the next steps; everything marked Planned below says what is still to come.
+</DocCallout>
+
+## A tree of groups and services
+
+A group holds groups and services, to any depth, the way a directory holds directories and files. A service is always a leaf, and it holds components. There is no fixed organization, project or environment level. The company is the root group, and a group you treat as a product is simply a group.
+
+A path is an address: `northwind/storefront/shop`.
+
+<Mermaid chart={`flowchart TD
+  N[northwind]
+  N --> S[storefront]
+  N --> P[partners]
+  N --> PL[platform]
+  N --> D[data]
+  S --> Shop[shop]
+  P --> Gw[gateway]
+  P --> Ord[orders-api]
+  PL --> Id[identity]
+  PL --> O[observability]
+  O --> M[metrics]
+  D --> Eta[eta-model]`} />
+
+- A service lives in exactly one group. Views by team, tier or label are saved filters, not second parents.
+- Groups can nest up to 8 levels: company, division, team, product and subsystem, without becoming a maze.
+- Several root groups can share one install and stay fully separate.
+
+<DocCallout tone="info" title="Nesting">
+Groups nest up to eight levels. The tree is addressed by path, and a group created in the dashboard is stored by the platform.
+</DocCallout>
+
+## What every level can carry
+
+Every group and every service has the same set of settings sections. Any section can be set at any level, and a lower level inherits what the levels above it set.
+
+| Section | What a level decides |
+| --- | --- |
+| Environments | Which environments exist below it, their kind and their promotion order. |
+| Domains | The zone it owns and the host name pattern for services below. |
+| Providers | The Git hosts, registries, DNS, secret managers and notification channels it connects, visible to everything below. |
+| Source defaults | Provider, trigger, builder and where it builds. |
+| Runner defaults | Engine, health probe, restart and security such as refusing to run as root. |
+| Network | Whether it is a boundary, the default stance, mutual TLS and egress. |
+| Routing and edge | Load balancer defaults, middlewares and firewall rules. |
+| Variables and secrets | Variable groups and secret references. |
+| Placement | Regions, clusters, node pools and spreading. |
+| Releases | Rollout strategy, approvals, freeze windows and previews. |
+| Access | Roles, limited by environment kind. |
+| Operations | Alerts, objectives, backups and budgets. |
+| Ownership | Owner team, tier and labels. |
+| Blueprint | What a new service created here starts with. |
+
+<DocCallout tone="info" title="Settings on groups">
+A group carries these sections and the levels below inherit them. One limit remains: a setting an ancestor enforces is refused on write for override and default keys, and a merge key can only grow.
+</DocCallout>
+
+## How a setting resolves
+
+The nearest level that sets a value wins. Each section declares one of four modes.
+
+| Mode | Meaning | Example |
+| --- | --- | --- |
+| Override | One value. The nearest level wins. | The rollout strategy. |
+| Merge | Maps and lists add up across levels. | Variables, middlewares, firewall rules. |
+| Default | A starting value that lower levels may replace. | The builder, the health probe. |
+| Enforce | Set by a level, and nothing below may loosen it. Lower levels may only tighten. | "Runners must not run as root", "production needs approval". |
+
+Two more rules complete the picture.
+
+- **Environment-scoped values.** Within one level, a value scoped to an environment beats an unscoped one: "replicas 2; in production, 4".
+- **Provenance.** Every effective value shows where it came from, for example "domain: northwind.com, from northwind". You can reset a value to inherited, which removes your override. An enforced value can only be changed by the level that set it, or above it.
+
+<DocCallout tone="info" title="Resolution">
+The four modes, environment-scoped values, provenance and reset to inherited are stored and resolved today. Enforced values are checked on every write.
+</DocCallout>
+
+## Things the tree generates
+
+A domain, a route, a load balancer, a network boundary, a preview, a Git provider and an outside API are not things you create in the tree. They are settings of a group or a service, or are generated from settings. The graph still draws them as nodes, so they can be connected, asked about and shown in a finding, and each one says which setting produced it.
+
+## Addresses, defaults and blueprints
+
+- **Address.** The path is the name. The internal name is the path reversed: `shop.storefront.northwind.internal`.
+- **Domains.** If northwind owns `northwind.com` and storefront sets `shop.northwind.com`, a service below gets its own host name under it without anyone typing it.
+- **Defaults come from groups.** The domain comes from the nearest group that sets one. The DNS provider and the certificate issuer come from the nearest group that connects one. The same goes for the routing and edge baseline, runner and source defaults, tier, owner and approvals.
+- **Blueprints.** A group can say what a new service created in it starts with: stack, builder, runner, tier and owner. Add service opens pre-filled from the group it is opened in, and shows where each default came from.
+- **Moving.** Moving a service or a group re-resolves everything under it, and first shows what will change: domain, boundary, approvals, environments.
+- **Stored like directories.** Each group is a directory with one settings file, and each service is a directory with its components. The same tree can be edited in the interface and, as a planned step, kept in git so configuration changes are reviewed and rolled back like code.
+
+<DocCallout tone="info" title="Blueprints and moving">
+Add service opens pre-filled from the group's blueprint, and moving a group or service shows what re-resolves before it is applied. Keeping the same tree in Git is the remaining planned step.
+</DocCallout>
+
+## An example
+
+Northwind declares three environments once at the root. The storefront group sets `shop.northwind.com`. The partners group is a network boundary. The data group adds a sandbox environment only its services can use. None of the services below repeats any of it.
+
+## Next
+
+- [The tree](/docs/concepts/hierarchy)
+- [Environments and previews](/docs/concepts/environments-and-previews)
+- [Bindings and the network](/docs/concepts/bindings-and-the-network)
+- [A company on Deployer](/docs/guides/a-company-on-deployer)

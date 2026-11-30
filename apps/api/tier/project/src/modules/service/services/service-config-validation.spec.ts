@@ -80,3 +80,87 @@ describe('service executor gate (PROJ-041)', () => {
         expect(child.map((issue) => issue.field)).toEqual(['providerId'])
     })
 })
+
+describe('service pod config parity', () => {
+    const providerConfig = {
+        sourceUrl: 'redis:7-alpine',
+        branch: 'main',
+        rootPath: '/',
+        buildContext: '.',
+        image: 'redis:7-alpine',
+        autoSyncEnabled: false,
+        webhookEnabled: false,
+        authSecretRef: 'default',
+    }
+    const builderConfig = {
+        strategy: 'rolling',
+        networkMode: 'bridge',
+        gracefulShutdownSeconds: 30,
+        profiles: [],
+        environment: {},
+        declaredServices: [],
+    }
+    const sidecars = [
+        { name: 'redis-exporter', image: 'oliver006/redis_exporter:v1.62.0' },
+    ]
+    const configFiles = [
+        {
+            name: 'redis.conf',
+            target: '/etc/redis/redis.conf',
+            content: 'maxmemory 256mb\n',
+        },
+    ]
+
+    it('accepts a compose pod as a saved service', () => {
+        expect(
+            serviceConfigIssues({
+                providerId: 'container-registry',
+                providerConfig,
+                builderId: 'compose',
+                builderConfig,
+                sidecars,
+                configFiles,
+            })
+        ).toEqual([])
+    })
+
+    it('refuses a pod on a single-container runner', () => {
+        const issues = serviceConfigIssues({
+            providerId: 'container-registry',
+            providerConfig,
+            builderId: 'manual',
+            builderConfig: null,
+            sidecars,
+        })
+        expect(issues.map((issue) => issue.field)).toEqual(['builderId'])
+    })
+
+    it('refuses a pod above the sidecar bound or with duplicate names', () => {
+        const many = Array.from({ length: 9 }, (_, index) => ({
+            name: `sidecar-${String(index)}`,
+            image: 'x:1',
+        }))
+        expect(
+            serviceConfigIssues({
+                providerId: 'container-registry',
+                providerConfig,
+                builderId: 'compose',
+                builderConfig,
+                sidecars: many,
+            }).map((issue) => issue.field)
+        ).toEqual(['sidecars'])
+
+        expect(
+            serviceConfigIssues({
+                providerId: 'container-registry',
+                providerConfig,
+                builderId: 'compose',
+                builderConfig,
+                sidecars: [
+                    { name: 'a', image: 'x:1' },
+                    { name: 'a', image: 'x:1' },
+                ],
+            }).map((issue) => issue.field)
+        ).toEqual(['sidecars'])
+    })
+})

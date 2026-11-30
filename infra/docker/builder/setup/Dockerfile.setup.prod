@@ -148,6 +148,15 @@ WORKDIR /app
 RUN apk add --no-cache python3 make g++ gcc musl-dev
 
 COPY --from=pruner-full /app/out/full/ .
+
+# ── THE ORG MIRROR, WHICH PRUNE CANNOT SEE ─────────────────────────────
+# `vendor/` is git-ignored (it is a synced mirror of the org packages), and `turbo prune`
+# only copies files git knows. The pruned manifests still declare those packages as
+# workspaces, so `bun install` links `vendor/packages/<name>` and the link dangles: the
+# application then dies at boot with `Cannot find module '@n0safe-labs/<name>'`.
+# Copying the mirror here gives the build (and the final image) the sources those links
+# point at; their `dist/` is produced by the turbo build below, like every other package.
+COPY vendor ./vendor
 COPY --from=pruner-full /app/bun.lock ./bun.lock
 
 # node_modules from the installer. `cd /mnt/installer` MUST happen before the
@@ -202,8 +211,12 @@ RUN --mount=type=cache,id=deployer-turbo-cache,target=/turbo-cache,sharing=share
 # explicit re-link, or node fails to load any dist barrel that re-imports its
 # own package by name.
 COPY scripts ./scripts
-RUN bun prune --production && \
-    bun --bun run scripts/link-workspace-self-references.ts
+# ── WHY THERE IS NO `bun prune --production` HERE ───────────────────────
+# It validates the lock against the manifests ON DISK, and `turbo prune` produces a PARTIAL tree
+# against the repository's FULL lock: prune always answers "bun.lock does not match package.json,
+# nothing to prune" (masked before by a cached layer). The runtime image therefore keeps the build
+# toolchain, which is the price of a tree bun can validate.
+RUN bun --bun run scripts/link-workspace-self-references.ts
 
 # ===================================
 # Stage 5: Runner
@@ -220,10 +233,16 @@ RUN apk add --no-cache curl wget bash coreutils
 # is not reachable from outside the platform network.
 RUN --mount=type=bind,from=builder,source=/app,target=/mnt/builder \
     cp /mnt/builder/package.json /mnt/builder/turbo.json /app/ && \
-    # The setup app: entry points (dist/main.js, dist/compile.js) + the Vite SSR
-    # bundles. No drizzle migrations, no uploads — setup touches neither.
+    # The setup app is Next.js now: `next build` (run by the builder's turbo
+    # task) writes `.next`, and `next start` reads that plus `next.config.ts`,
+    # `src` and `public`. The v1 layout this used to copy (`dist/main.js`, the
+    # Vite SSR bundles) no longer exists, so the old line left
+    # `/app/apps/setup` EMPTY and the container died on a missing script.
     mkdir -p /app/apps/setup && \
-    cp -r /mnt/builder/apps/setup/dist /app/apps/setup/ && \
+    cp -a /mnt/builder/apps/setup/. /app/apps/setup/ && \
+    # The org mirror: `node_modules/@n0safe-labs/*` links point at it, and `turbo prune` cannot copy
+    # git-ignored files, so the builder is the only stage that has real contents.
+    cp -a /mnt/builder/vendor /app/vendor && \
     cp /mnt/builder/apps/setup/package.json /app/apps/setup/ && \
     # Packages: copy only the directories each package.json actually exports.
     for pkgJson in /mnt/builder/packages/*/package.json /mnt/builder/packages/*/*/package.json /mnt/builder/packages/*/package.json /mnt/builder/packages/*/*/package.json /mnt/builder/packages/*/*/*/package.json /mnt/builder/packages/*/*/*/*/package.json; do \
@@ -280,4 +299,7 @@ RUN mkdir -p /app/data /app/traefik-configs && chmod 777 /app/data /app/traefik-
 # here: `docker inspect` on a swarm task would report the API's health, and the
 # compose healthcheck is the one that carries the semantics.
 
-CMD ["bun", "--bun", "--cwd=apps/setup", "run", "start:prod"]
+# `start`, not `start:prod`: that v1 script name belonged to the old compiled
+# server. `start` is `next start -p ${SETUP_PORT:-3016}`, and 3016 is the same
+# port compose advertises as `APP_PORT` for the healthcheck.
+CMD ["bun", "--bun", "--cwd=apps/setup", "run", "start"]

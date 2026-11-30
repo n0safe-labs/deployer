@@ -17,7 +17,7 @@ export const removeServiceDomainContract = serviceDomainOps
     .input((b) =>
         b.params(
             (p) =>
-                p`/${p('serviceId', z.uuid())}/domains/${p('mappingId', z.uuid())}`
+                p`/services/${p('serviceId', z.uuid())}/domains/${p('mappingId', z.uuid())}`
         )
     )
     .output(removeServiceDomainOutput)

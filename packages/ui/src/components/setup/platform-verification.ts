@@ -201,7 +201,7 @@ export function buildVerificationTasks(
 ): ProgressTask[] {
     return TARGETS.map(({ id, label, title, description }) => {
         const target =
-            input.verification?.targets.find(
+            (input.verification?.targets ?? []).find(
                 (candidate) => candidate.id === id
             ) ?? null
         const verdict = input.active

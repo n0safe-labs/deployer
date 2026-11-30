@@ -22,6 +22,7 @@ import { attempt } from '@/core/effects'
 import { CloudflareTunnelEdge } from '../../../edge/cloudflare-tunnel/cloudflare-tunnel.edge-provider'
 import { CloudflareAppService } from '../services/cloudflare-app.service'
 import { CloudflareDnsProviderService } from '../services/cloudflare-dns-provider.service'
+import { CloudflareDomainService } from '../services/cloudflare-domain.service'
 import { CloudflareTunnelService } from '../services/cloudflare-tunnel.service'
 
 /**
@@ -42,6 +43,36 @@ const DNS_OPERATOR_ROLES = ['superAdmin', 'admin', 'operator']
 @Controller()
 export class CloudflareController {
     // ─── Cloudflare Zones & Records ─────────────────────────────────────────
+
+    @Implement(providersContract.dns.cloudflare.inspectDomain)
+    inspectDomain() {
+        return procedure(providersContract.dns.cloudflare.inspectDomain)
+            .use(requireAuth())
+            .use(accessRequired(DnsProvider.can('read')))
+            .use(requirePlatformRole(DNS_OPERATOR_ROLES))
+            .effect(function* ({ input }) {
+                const domains = yield* CloudflareDomainService
+                return yield* domains.inspect(
+                    input.params.providerId,
+                    input.query.domain
+                )
+            })
+    }
+
+    @Implement(providersContract.dns.cloudflare.prepareDomain)
+    prepareDomain() {
+        return procedure(providersContract.dns.cloudflare.prepareDomain)
+            .use(requireAuth())
+            .use(accessRequired(DnsProvider.can('write')))
+            .use(requirePlatformRole(DNS_OPERATOR_ROLES))
+            .effect(function* ({ input }) {
+                const domains = yield* CloudflareDomainService
+                return yield* domains.prepare(
+                    input.params.providerId,
+                    input.body.domain
+                )
+            })
+    }
 
     @Implement(providersContract.dns.cloudflare.listZones)
     listZones() {

@@ -1,0 +1,167 @@
+{
+  "rows": [
+    {
+      "app": "synthetic-web",
+      "env": "production",
+      "deployments": [
+        {
+          "name": "synthetic-web",
+          "namespace": "synthetic",
+          "replicas": 2,
+          "role": null,
+          "containers": [
+            {
+              "name": "synthetic-web",
+              "image": "example.invalid/synthetic/web:1.0.0",
+              "resources": {
+                "requests": { "cpu": "100m" },
+                "limits": { "memory": "256Mi" }
+              },
+              "env": [{ "name": "MODE", "value": "production" }],
+              "ports": [8080],
+              "mounts": []
+            }
+          ],
+          "volumes": []
+        }
+      ],
+      "scheduled": [
+        {
+          "kind": "CronJob",
+          "name": "synthetic-web-prune",
+          "schedules": ["0 3 * * *"],
+          "concurrencyPolicy": "Forbid",
+          "steps": [
+            {
+              "name": "prune",
+              "image": "example.invalid/synthetic/web:1.0.0",
+              "command": ["/bin/sh"],
+              "args": ["-c", "true"]
+            }
+          ]
+        }
+      ],
+      "externalSecrets": [],
+      "ingress": [
+        {
+          "name": "synthetic-web-a",
+          "hosts": ["synthetic-web.example.invalid"],
+          "paths": ["/"],
+          "tls": true,
+          "backends": [{ "service": "synthetic-web", "port": 8080 }],
+          "middlewares": ["synthetic-headers"]
+        },
+        {
+          "name": "synthetic-web-b",
+          "hosts": ["synthetic-web.example.invalid"],
+          "paths": ["/"],
+          "tls": true,
+          "backends": [{ "service": "synthetic-web", "port": 8080 }],
+          "middlewares": ["synthetic-headers"]
+        },
+        {
+          "name": "synthetic-sitemap",
+          "hosts": ["synthetic-web.example.invalid"],
+          "paths": ["/sitemap-{name:\\w+}.xml"],
+          "tls": true,
+          "backends": [{ "service": "synthetic-web", "port": 8080 }],
+          "middlewares": []
+        },
+        {
+          "name": "synthetic-long",
+          "hosts": [
+            "a-very-long-synthetic-hostname-used-to-force-route-name-truncation.example.invalid"
+          ],
+          "paths": ["/"],
+          "tls": false,
+          "backends": [{ "service": "synthetic-web", "port": 8080 }],
+          "middlewares": []
+        }
+      ],
+      "tunnels": [],
+      "middleware": [
+        { "name": "synthetic-headers", "traefikKey": "headers", "config": {} }
+      ],
+      "scrape": [],
+      "configMaps": [],
+      "udp": [],
+      "services": [{ "name": "synthetic-web", "externalName": null }]
+    },
+    {
+      "app": "synthetic-jobs",
+      "env": "production",
+      "deployments": [],
+      "scheduled": [
+        {
+          "kind": "CronWorkflow",
+          "name": "synthetic-nightly",
+          "schedules": ["0 2 * * *"],
+          "concurrencyPolicy": "Allow",
+          "steps": [
+            {
+              "name": "extract",
+              "image": "example.invalid/synthetic/job:1.0.0",
+              "command": null,
+              "args": []
+            },
+            {
+              "name": "load",
+              "image": "example.invalid/synthetic/job:1.0.0",
+              "command": ["/bin/load"],
+              "args": []
+            }
+          ]
+        }
+      ],
+      "externalSecrets": [],
+      "ingress": [],
+      "tunnels": [],
+      "middleware": [],
+      "scrape": [],
+      "configMaps": [],
+      "udp": [],
+      "services": []
+    },
+    {
+      "app": "synthetic-lb",
+      "env": "production-lineberty",
+      "deployments": [
+        {
+          "name": "synthetic-lb",
+          "namespace": "synthetic-lb",
+          "replicas": 1,
+          "role": null,
+          "containers": [
+            {
+              "name": "synthetic-lb",
+              "image": "example.invalid/synthetic/lb:1.0.0",
+              "resources": {},
+              "env": [],
+              "ports": [3000],
+              "mounts": []
+            }
+          ],
+          "volumes": []
+        }
+      ],
+      "scheduled": [],
+      "externalSecrets": [],
+      "ingress": [
+        {
+          "name": "synthetic-lb",
+          "hosts": ["synthetic-lb.example.invalid"],
+          "paths": ["/api"],
+          "tls": true,
+          "backends": [{ "service": "synthetic-lb", "port": 3000 }],
+          "middlewares": []
+        }
+      ],
+      "tunnels": [],
+      "middleware": [],
+      "scrape": [],
+      "configMaps": [],
+      "udp": [],
+      "services": [{ "name": "synthetic-lb", "externalName": null }]
+    }
+  ]
+}

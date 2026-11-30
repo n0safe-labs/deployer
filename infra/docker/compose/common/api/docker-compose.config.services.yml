@@ -83,6 +83,9 @@ x-api-service-common: &api-service-common
     # bypass: it makes NO decision, every check reports `allowed: false` with an explicit reason, each one logs a
     # warning, and it is refused when NODE_ENV=production.
     AUTHZ_MODE: ${AUTHZ_MODE:-enforce}
+    # MANAGED mode: this compose stack, not the swarm, owns the node's agent (the launcher creates it as a host
+    # container). Swarm is the default everywhere else, so a compose stack has to say so.
+    NODE_AGENT_SWARM_MODE: ${NODE_AGENT_SWARM_MODE:-false}
     # ── HOW LONG PREFLIGHT WAITS, AND WHY IT IS LONGER HERE ─────────────────
     # Every app in this profile declares `DEPENDENCIES.database` and exits 5 when
     # it is not usable (`PreflightModule` → `DependencyNotReadyError`). The 60s
@@ -255,7 +258,12 @@ x-api-service-common: &api-service-common
     # `web-dev` is the compose SERVICE name, which is the name the platform
     # network resolves — the same way `global-db` and `redis` are addressed.
     MANAGED_WEB_APP_EXTERNAL: ${MANAGED_WEB_APP_EXTERNAL:-true}
-    DEPLOYER_WEB_TARGET: ${DEPLOYER_WEB_TARGET:-web-dev}
+    # NO colon in `-web-dev`: an EMPTY value must stay empty. The v2-only stack
+    # (`bun run dev:dashboard`) runs without the old web app and sets it empty, so the
+    # handover neither routes `web.<host>` to a container that is not there nor waits
+    # for it (`wantsDashboard` is false); with `:-` that empty would silently become
+    # `web-dev` again.
+    DEPLOYER_WEB_TARGET: ${DEPLOYER_WEB_TARGET-web-dev}
     # ── THE BOOT AUTHORITY EVERY APP ASKS BEFORE IT SERVES ────────────────
     # Set on the SHARED anchor, not per service: each tier app's `main.ts` calls
     # `waitForGate({ service })` when this is set, so the whole tier agrees on one
@@ -281,19 +289,59 @@ x-api-service-common: &api-service-common
   # for host-side writes, so `bun --watch` would never see the edit. A synced file
   # is a real in-container write. (Same reasoning as the dependency-builder.)
   #
-  # Only `apps/api` is synced: the internal packages come from the shared
-  # `dep-output` volume, which the dependency-builder owns and rebuilds.
+  # `apps/api` is synced, and so are the CONTRACT packages: a contract's
+  # `exports` point at `./index.ts` (`main: "./index.ts"`), so an app imports the
+  # SOURCE, not the `dep-output` build. Without these rules the container keeps the
+  # contract it was built with, an edit never arrives, and a controller implementing
+  # a procedure the old copy lacks crashes the boot with
+  # `Object.entries requires that input parameter not be null or undefined`.
+  # `packages/contracts/bff` has its own rule in `docker-compose.dev.yml`.
   develop:
     watch:
       - action: sync
         initial_sync: true
         path: ../../../../../apps/api
         target: /app/apps/api
-        ignore:
+        ignore: &api-watch-ignore
           - "**/node_modules/"
           - "**/dist/"
           - "**/.turbo/"
           - "**/.env*"
+      - action: sync
+        initial_sync: true
+        path: ../../../../../packages/contracts/fleet
+        target: /app/packages/contracts/fleet
+        ignore: *api-watch-ignore
+      - action: sync
+        initial_sync: true
+        path: ../../../../../packages/contracts/health
+        target: /app/packages/contracts/health
+        ignore: *api-watch-ignore
+      - action: sync
+        initial_sync: true
+        path: ../../../../../packages/contracts/identity
+        target: /app/packages/contracts/identity
+        ignore: *api-watch-ignore
+      - action: sync
+        initial_sync: true
+        path: ../../../../../packages/contracts/node-agent
+        target: /app/packages/contracts/node-agent
+        ignore: *api-watch-ignore
+      - action: sync
+        initial_sync: true
+        path: ../../../../../packages/contracts/orchestrator
+        target: /app/packages/contracts/orchestrator
+        ignore: *api-watch-ignore
+      - action: sync
+        initial_sync: true
+        path: ../../../../../packages/contracts/project
+        target: /app/packages/contracts/project
+        ignore: *api-watch-ignore
+      - action: sync
+        initial_sync: true
+        path: ../../../../../packages/contracts/runtime
+        target: /app/packages/contracts/runtime
+        ignore: *api-watch-ignore
   # NOTE: no `volumes: &anchor` here on purpose. An anchored LIST cannot be extended
   # by a service: `- *anchor` nests the list inside itself, and compose rejects it
   # with "volumes.N must be a string". YAML merge keys do not help — they merge
@@ -395,77 +443,6 @@ services:
       # socket: it is a UI and a session client.
       - /var/run/docker.sock:/var/run/docker.sock
 
-  # ─── The BFF: the ONLY public HTTP surface ──────────────────────────────
-  bff:
-    <<: *api-service-common
-    build:
-      <<: *api-service-build
-      args:
-        - APP=@deployer/bff
-        - APP_SRC_DIR=api/tier/bff
-        - APP_DEPS_MODE=${APP_DEPS_MODE:-volume}
-        - BUILDKIT_INLINE_CACHE=1
-      tags:
-        - "${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-bff:latest"
-    environment:
-      <<: *api-service-env
-      # ── BOTH NAMES, AND THEY MUST STAY EQUAL ────────────────────────────────
-      # The healthcheck above probes `127.0.0.1:$APP_PORT`, while
-      # `apps/api/tier/bff/src/main.ts` binds `API_PORT` (it kept the
-      # monolith's variable because the BFF inherited the monolith's public role).
-      # Setting only `APP_PORT` made the process bind 3005 while the probe asked a
-      # different port — the BFF booted, served nothing on the probe's port, and
-      # the stack stopped at "container bff-dev is unhealthy".
-      #
-      # Two variables for one port is the defect; they are set from the same
-      # expression so they cannot disagree, and `API_PORT` is what a host-side run
-      # (`API_PORT=3015 bun run dev:services`) already controls.
-      APP_PORT: ${API_PORT:-3005}
-      API_PORT: ${API_PORT:-3005}
-      # ── WHERE THE SWARM INGRESS FINDS THIS CONTAINER ────────────────────────
-      # The Traefik supervisor points the swarm Traefik's HTTP provider at
-      # `http://<DEPLOYER_API_TARGET>:<API_PORT>/internal/ingress/traefik-config`, and
-      # `SwarmAppWiringSupervisor` gives this container that name as an alias on the
-      # overlay. Unset, the target is the monolith's `deployer-api`, which nothing
-      # answers to, and Traefik logged ~840 `lookup deployer-api ... no such host`
-      # per hour. `bff` is this service's own name on the compose network.
-      DEPLOYER_API_TARGET: ${DEPLOYER_API_TARGET:-bff}
-      # Session/auth. Only the BFF parses a cookie, so these live here and nowhere
-      # else.
-      AUTH_SECRET: ${AUTH_SECRET:-}
-      BETTER_AUTH_SECRET: ${AUTH_SECRET:-}
-      DEV_AUTH_KEY: ${DEV_AUTH_KEY:-}
-      # ── THE PLATFORM'S PARENT DOMAIN ──────────────────────────────────
-      # The trust list, WebAuthn relying party and CORS origins are all DERIVED
-      # from this one value. There is no second list to keep in sync.
-      AUTH_BASE_DOMAIN: ${AUTH_BASE_DOMAIN:-.deployer.localhost}
-      DEFAULT_ADMIN_EMAIL: ${DEFAULT_ADMIN_EMAIL:-}
-      DEFAULT_ADMIN_PASSWORD: ${DEFAULT_ADMIN_PASSWORD:-}
-      # The BFF is the app that runs `BootstrapOrchestratorService`, so the seed
-      # switch must be visible HERE, not only on the orchestrator: without it the
-      # process falls back to `auto` (= never) and a fresh install boots with no
-      # account at all.
-      ADMIN_BOOTSTRAP: ${ADMIN_BOOTSTRAP:-auto}
-    volumes:
-      # The shared internal-package output, written by `dependency-builder`.
-      # READ-ONLY: a stray build here must not corrupt the tree for other apps.
-      - dep_output_dev:/app/dep-output:ro
-      # The local SQLite database (node_config).
-      - api_local_db_data_dev:/app/data
-      # ── THE DOCKER SOCKET ───────────────────────────────────────────────────
-      # The BFF is the app that EXECUTES the setup wizard's provisioning steps
-      # (`@deployer/shared`'s `LocalInitializationService` is imported by
-      # `SetupDomainModule` here). "Create the Swarm cluster" calls
-      # `swarmBootstrap.converge()`, which drives the daemon directly, so without
-      # this mount the wizard failed at step 4 with:
-      #
-      #   ❌ Failed to read Swarm info: connect ENOENT /var/run/docker.sock
-      #
-      # The monolith's `api-dev` has always mounted it for exactly this reason
-      # (see `common/api/docker-compose.config.yml`); the BFF inherited the
-      # monolith's ROLE but not its mount, which is why only this profile broke.
-      - /var/run/docker.sock:/var/run/docker.sock
-
   # ─── svc-health: probes and the supervisor roll-up ──────────────────────
   svc-health:
     <<: *api-service-common
@@ -476,8 +453,13 @@ services:
         - APP_SRC_DIR=api/tier/health
         - APP_DEPS_MODE=${APP_DEPS_MODE:-volume}
         - BUILDKIT_INLINE_CACHE=1
-      tags:
-        - "${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-svc-health:latest"
+      # `image`, NOT `tags`: `bff` extends THIS service (smallest tier definition),
+      # and `extends` APPENDS sequences — `tags` here would be inherited, so the
+      # BFF build retagged itself as `compose-svc-health:latest` and won the race.
+      # Measured: `svc-health` ran the BFF app, bound 3007 and failed its
+      # `$APP_PORT/health/ready` probe forever. `image` is a scalar, so the child
+      # overrides it instead of accumulating it.
+    image: "${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-svc-health:latest"
     environment:
       <<: *api-service-env
       APP_PORT: "3101"

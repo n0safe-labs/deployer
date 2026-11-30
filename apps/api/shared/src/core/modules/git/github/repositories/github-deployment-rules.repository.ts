@@ -46,10 +46,14 @@ export type GithubDeploymentRulesRepositoryShape = {
         data: GithubDeploymentRuleInsert
     ) => Effect.Effect<GithubDeploymentRule, StorageFailure>
     readonly update: (
+        projectId: string,
         id: string,
         data: Partial<GithubDeploymentRuleInsert>
     ) => Effect.Effect<GithubDeploymentRule | null, StorageFailure>
-    readonly delete: (id: string) => Effect.Effect<boolean, StorageFailure>
+    readonly delete: (
+        projectId: string,
+        id: string
+    ) => Effect.Effect<boolean, StorageFailure>
 }
 
 export class GithubDeploymentRulesRepository extends Context.Service<
@@ -196,6 +200,7 @@ export class GithubDeploymentRulesRepository extends Context.Service<
 
         /** Update a GitHub deployment rule. */
         update(
+            projectId: string,
             id: string,
             data: Partial<GithubDeploymentRuleInsert>
         ): Effect.Effect<GithubDeploymentRule | null, StorageFailure> {
@@ -211,7 +216,15 @@ export class GithubDeploymentRulesRepository extends Context.Service<
                                 ...data,
                                 updatedAt: new Date(),
                             })
-                            .where(eq(githubDeploymentRules.id, id))
+                            .where(
+                                and(
+                                    eq(githubDeploymentRules.id, id),
+                                    eq(
+                                        githubDeploymentRules.projectId,
+                                        projectId
+                                    )
+                                )
+                            )
                             .returning()
 
                         return rule ?? null
@@ -220,8 +233,11 @@ export class GithubDeploymentRulesRepository extends Context.Service<
             )
         }
 
-        /** Delete a GitHub deployment rule. */
-        delete(id: string): Effect.Effect<boolean, StorageFailure> {
+        /** Delete a GitHub deployment rule inside its project. */
+        delete(
+            projectId: string,
+            id: string
+        ): Effect.Effect<boolean, StorageFailure> {
             const { database } = this
             return Effect.logInfo(
                 `Deleting GitHub deployment rule: ${id}`
@@ -230,7 +246,15 @@ export class GithubDeploymentRulesRepository extends Context.Service<
                     storage(database, async (db) => {
                         const result = await db
                             .delete(githubDeploymentRules)
-                            .where(eq(githubDeploymentRules.id, id))
+                            .where(
+                                and(
+                                    eq(githubDeploymentRules.id, id),
+                                    eq(
+                                        githubDeploymentRules.projectId,
+                                        projectId
+                                    )
+                                )
+                            )
 
                         return result.rowCount ? result.rowCount > 0 : false
                     })

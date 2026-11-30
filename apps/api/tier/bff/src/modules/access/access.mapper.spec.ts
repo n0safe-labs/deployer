@@ -1,0 +1,189 @@
+import { describe, expect, it } from 'vitest'
+
+import {
+    apiKeyState,
+    buildCatalog,
+    classifyActor,
+    isGrantable,
+    platformRoles,
+    redactDetail,
+    roleLabelOf,
+    toAuditEntry,
+    toIso,
+    userFilter,
+    viewerOf,
+    type CatalogueRole,
+} from './access.mapper'
+
+const role = (
+    name: string,
+    rank: number,
+    overrides: Partial<CatalogueRole> = {}
+): CatalogueRole => ({
+    id: `id-${name}`,
+    name,
+    label: name.toUpperCase(),
+    description: null,
+    scope: 'platform',
+    rank,
+    isSystem: true,
+    permissions: [],
+    ...overrides,
+})
+
+describe('roles', () => {
+    it('keeps platform roles only, strongest first', () => {
+        const roles = [
+            role('viewer', 1),
+            role('owner', 9, { scope: 'project' }),
+            role('admin', 8),
+        ]
+        expect(platformRoles(roles).map((entry) => entry.name)).toEqual([
+            'admin',
+            'viewer',
+        ])
+    })
+
+    it('offers only roles strictly below the caller', () => {
+        expect(isGrantable(role('admin', 8), 9)).toBe(true)
+        expect(isGrantable(role('admin', 8), 8)).toBe(false)
+        expect(isGrantable(role('admin', 8), null)).toBe(false)
+        expect(isGrantable(role('lead', 1, { scope: 'project' }), 9)).toBe(
+            false
+        )
+    })
+
+    it('words a role by label, falls back to the slug, and says nothing for none', () => {
+        const roles = [role('admin', 8)]
+        expect(roleLabelOf(roles, 'admin')).toBe('ADMIN')
+        expect(roleLabelOf(roles, 'custom')).toBe('custom')
+        expect(roleLabelOf(roles, null)).toBeNull()
+        expect(roleLabelOf(roles, '')).toBeNull()
+    })
+})
+
+describe('viewerOf', () => {
+    it('reads the grants from the catalogue row the role names', () => {
+        const roles = [role('ops', 5, { permissions: ['user:list', 'bogus:x'] })]
+        const viewer = viewerOf('u1', 'ops', roles)
+        expect(viewer.capabilities).toEqual(['user:list'])
+        expect(viewer.rank).toBe(5)
+    })
+
+    it('has no rank and no grants for an unknown custom role when the catalogue is unreadable', () => {
+        const viewer = viewerOf('u1', 'ops', null)
+        expect(viewer.rank).toBeNull()
+        expect(viewer.capabilities).toEqual([])
+    })
+
+    it('has nothing without a role', () => {
+        expect(viewerOf('u1', null, null).capabilities).toEqual([])
+    })
+})
+
+describe('buildCatalog', () => {
+    it('groups by resource and marks only held, delegable permissions as grantable', () => {
+        const groups = buildCatalog(new Set(['user:list']))
+        const user = groups.find((group) => group.resource === 'user')
+        expect(user).toBeDefined()
+        const list = user?.permissions.find((entry) => entry.key === 'user:list')
+        const get = user?.permissions.find((entry) => entry.key === 'user:get')
+        expect(list?.grantable).toBe(true)
+        expect(get?.grantable).toBe(false)
+        expect(list?.action).toBe('list')
+    })
+})
+
+describe('userFilter', () => {
+    it('is undefined when nothing is filtered', () => {
+        expect(userFilter({ status: 'all' })).toBeUndefined()
+        expect(userFilter({ q: '  ', role: '', status: 'all' })).toBeUndefined()
+    })
+
+    it('searches name or email, narrows by role and by suspension', () => {
+        const filter = userFilter({ q: 'ann', role: 'admin', status: 'suspended' })
+        expect(filter?.banned).toEqual({ operator: 'eq', value: true })
+        expect(filter?.role).toEqual({ operator: 'eq', value: 'admin' })
+        expect(filter?._or).toHaveLength(2)
+    })
+})
+
+describe('apiKeyState', () => {
+    const now = Date.parse('2026-11-20T00:00:00Z')
+    it('is disabled before anything else', () => {
+        expect(apiKeyState({ enabled: false, expiresAt: null }, now)).toBe(
+            'disabled'
+        )
+        expect(
+            apiKeyState({ enabled: false, expiresAt: '2020-01-01T00:00:00Z' }, now)
+        ).toBe('disabled')
+    })
+    it('is expired at and after the expiry instant', () => {
+        expect(
+            apiKeyState({ enabled: true, expiresAt: '2026-11-20T00:00:00Z' }, now)
+        ).toBe('expired')
+        expect(
+            apiKeyState({ enabled: true, expiresAt: '2026-11-21T00:00:00Z' }, now)
+        ).toBe('active')
+        expect(apiKeyState({ enabled: true, expiresAt: null }, now)).toBe('active')
+    })
+})
+
+describe('audit', () => {
+    it('classifies actors by the platform conventions', () => {
+        expect(classifyActor({ actorId: null, detail: {} }).kind).toBe('none')
+        expect(
+            classifyActor({
+                actorId: '8c2f1a90-1111-4222-8333-444455556666',
+                detail: {},
+            }).kind
+        ).toBe('user')
+        expect(classifyActor({ actorId: 'github-push', detail: {} }).kind).toBe(
+            'system'
+        )
+        expect(classifyActor({ actorId: 'node-ab12', detail: {} }).kind).toBe(
+            'mesh-member'
+        )
+        expect(
+            classifyActor({ actorId: 'x', detail: { actorKind: 'user' } }).kind
+        ).toBe('user')
+    })
+
+    it('redacts sensitive keys and summarises nested values', () => {
+        expect(
+            redactDetail({ role: 'admin', apiKey: 'dk_secret', nested: { a: 1 } })
+        ).toEqual([
+            { key: 'role', value: 'admin', redacted: false },
+            { key: 'apiKey', value: null, redacted: true },
+            { key: 'nested', value: '{…}', redacted: false },
+        ])
+    })
+
+    it('writes a sentence and falls back to the raw action for an unknown one', () => {
+        const base = {
+            id: 7,
+            actorId: 'github-push',
+            targetId: '8c2f1a90-1111-4222-8333-444455556666',
+            result: 'success' as const,
+            ip: null,
+            userAgent: null,
+            detail: {},
+            createdAt: '2026-11-20T10:00:00.000Z',
+        }
+        expect(toAuditEntry({ ...base, action: 'role-change' }).sentence).toBe(
+            'github-push changed the role of 8c2f1a90…'
+        )
+        expect(toAuditEntry({ ...base, action: 'new-thing' }).sentence).toBe(
+            'github-push did new-thing on 8c2f1a90…'
+        )
+    })
+})
+
+describe('toIso', () => {
+    it('writes a date and an ISO string the same way', () => {
+        expect(toIso(new Date('2026-11-20T10:00:00Z'))).toBe(
+            '2026-11-20T10:00:00.000Z'
+        )
+        expect(toIso('2026-11-20T10:00:00Z')).toBe('2026-11-20T10:00:00.000Z')
+    })
+})

@@ -44,12 +44,15 @@ export function optional<A, E, R>(
 ): Effect.Effect<A | null, never, R> {
     return Effect.matchEffect(effect, {
         onFailure: (error) => {
-            sections.push({
-                name,
-                ok: false,
-                reason: error instanceof Error ? error.message : String(error),
-            })
-            return Effect.succeed(null)
+            const reason =
+                error instanceof Error ? error.message : String(error)
+            sections.push({ name, ok: false, reason })
+            // Logged as well as recorded: the payload tells the SCREEN which source is missing, the
+            // log tells the OPERATOR why. Without this a "Not checked" had no trail at all.
+            return Effect.as(
+                Effect.logWarning(`Source "${name}" not read: ${reason}`),
+                null
+            )
         },
         onSuccess: (value) => {
             sections.push({ name, ok: true })

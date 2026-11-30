@@ -1,4 +1,4 @@
-import { createModuleContext, effectHostProvider } from '@deployer/nest-effect'
+import { createModuleContext, effectHostProvider, serviceLifecycle } from '@deployer/nest-effect'
 import {
     SupervisorOrchestrator,
     type SupervisorOrchestratorShape,
@@ -24,6 +24,8 @@ import { TraefikRepository } from './repositories/traefik.repository'
 import { TraefikConfigRefresher } from './services/traefik-config-refresher.service'
 import { TraefikFileSystemService } from './services/traefik-file-system.service'
 import { TraefikIngressConfigService } from './services/traefik-ingress-config.service'
+import type { TraefikIngressConfigServiceShape } from './services/traefik-ingress-config.service'
+import { ManagedIngressConfigPublisher } from './services/managed-ingress-config-publisher.service'
 import { TraefikMiddlewareLibraryService } from './services/traefik-middleware-library.service'
 import { TraefikSyncService } from './services/traefik-sync.service'
 import { TraefikTemplateService } from './services/traefik-template.service'
@@ -122,6 +124,18 @@ export class TraefikCoreModule extends createModuleContext({
                 new TraefikIngressConfigService.live(env, hostnames),
             inject: [EnvService, HostnameService],
         },
+        {
+            // Compose/operator-owned ingress: publish the same config the HTTP endpoint
+            // serves into the shared file volume, so DB routes exist without a poller.
+            // (Swarm Traefik ignores it: it has no such volume and polls the endpoint.)
+            provide: ManagedIngressConfigPublisher,
+            useFactory: (
+                env: EnvService,
+                config: TraefikIngressConfigServiceShape
+            ) => new ManagedIngressConfigPublisher.live(env, config),
+            inject: [EnvService, TraefikIngressConfigService],
+        },
+        serviceLifecycle(ManagedIngressConfigPublisher),
         {
             // `refresh()` returns void (callers fire and forget), so it cannot yield the
             // orchestrator: it arrives as a constructor argument instead.

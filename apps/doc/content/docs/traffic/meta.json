@@ -1,0 +1,12 @@
+{
+  "title": "Traffic",
+  "pages": [
+    "request-path",
+    "domains-and-certificates",
+    "load-balancers",
+    "routes-and-traffic-splits",
+    "edge-protection",
+    "internal-traffic",
+    "tracing-a-request"
+  ]
+}

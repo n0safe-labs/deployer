@@ -214,6 +214,19 @@ export const apiEnvSchema = zod.object({
         .max(65535)
         .default(DEFAULT_API_PORT),
     NEXT_PUBLIC_API_URL: guardedUrl('NEXT_PUBLIC_API_URL', LOCAL_API_FALLBACK),
+    /**
+     * The port the web app (the console) listens on INSIDE the platform network.
+     *
+     * The ingress writes `http://<web-target>:<this port>` into the console route. A compose
+     * stack names its own dashboard port here; a managed web falls back to the platform's
+     * fixed internal port when this is unset.
+     */
+    NEXT_PUBLIC_APP_PORT: zod.coerce
+        .number()
+        .int()
+        .min(1)
+        .max(65535)
+        .optional(),
     DOCKER_HOST: zod.string().optional(),
     DOCKER_PORT: zod.coerce.number().int().min(1).max(65535).optional(),
 
@@ -231,6 +244,17 @@ export const apiEnvSchema = zod.object({
     // the API answers on `api.<domain>`); pin both when the public hostnames do not follow AUTH_BASE_DOMAIN.
     // HTTP relay for outbound mail (`AUTH-015`). Absent means no transport: production sends nothing.
     MAIL_WEBHOOK_URL: zod.string().url().optional(),
+    // Platform-wide operator chat relay: deployment success/failure and schedule
+    // failures. Absent (or empty) means disabled; it is not a project channel.
+    // Set `DEPLOYER_NOTIFY_WEBHOOK_SECRET` to sign the body (HMAC-SHA256).
+    DEPLOYER_NOTIFY_WEBHOOK_URL: zod.preprocess(
+        (value) =>
+            value === undefined || value === ''
+                ? undefined
+                : String(value).trim(),
+        zod.string().url().optional()
+    ),
+    DEPLOYER_NOTIFY_WEBHOOK_SECRET: emptyableString().optional(),
     // GitHub sign-in. The factory only registers the provider when both are present.
     GITHUB_CLIENT_ID: zod.string().optional(),
     GITHUB_CLIENT_SECRET: zod.string().optional(),
@@ -266,6 +290,13 @@ export const apiEnvSchema = zod.object({
         )
         .or(zod.literal(''))
         .default(''),
+    /**
+     * The network a deployed container joins when it asks for `bridge` (the stored
+     * default) — the one this node's ingress is on. Empty means "the platform
+     * overlay", which is where a swarm-managed ingress lives; a compose stack
+     * names its own network here instead, because its ingress joins that one.
+     */
+    DEPLOYER_RUNTIME_NETWORK: zod.string().trim().min(1).optional(),
     // Dev side-by-side marker: a web app is already running outside the
     // API's supervision (dev:local, dev:web). The API must NOT spawn its
     // own managed web container and must NOT serve the /manage/web-app page.
@@ -306,6 +337,12 @@ export const apiEnvSchema = zod.object({
     // it from the container id (docker embedded DNS) or falls back to the
     // host gateway.
     DEPLOYER_API_TARGET: emptyableString().optional(),
+    // The public API's URL, when the process that BUILDS the ingress configuration is not the API itself.
+    //
+    // The split architecture serves the lanes' dynamic config from the fleet while the public API is the BFF, so
+    // `apiBackend()` cannot assume "this container". Set it to `http://bff:3007` (or the deployment's equivalent);
+    // it also lets a process with no engine socket serve the configuration, because nothing has to be inspected.
+    DEPLOYER_API_URL: emptyableString().optional(),
     // Image for the API-supervised platform Traefik ingress container.
     //
     // MUST BE >= v3.6. Traefik <= 3.5 does not negotiate the Docker Engine
@@ -362,7 +399,9 @@ export const apiEnvSchema = zod.object({
     // container setup/the API create. MUTUALLY EXCLUSIVE — both would own the run volume's socket and the host's
     // `deployer-mesh` interface. The default is the container: the agent must exist BEFORE Swarm, which advertises
     // the address it creates. See `docs/architecture/node-agent-service.md`.
-    NODE_AGENT_SWARM_MODE: booleanEnv().default(false),
+    // Swarm owns the agent by default; a compose (managed) stack opts OUT with `false` and its launcher creates the host
+    // container instead.
+    NODE_AGENT_SWARM_MODE: booleanEnv().default(true),
     // The agent's NODE DOOR, as mounted into the deployment. Its container binds `/run/deployer-node/agent.sock` by
     // default, which is also this default — so a deployment that mounts the run volume names nothing.
     //

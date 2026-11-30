@@ -76,7 +76,9 @@ const listDockerNetworks = (
     Effect.suspend(() => engine.networks.list()).pipe(
         Effect.map((networks) =>
             networks.map((network) => {
-                const ipam = (network.IPAM?.Config ?? [])[0] ?? {}
+                // The engine types the config entry loosely; say the two fields we read.
+                const ipam: { Subnet?: string; Gateway?: string } =
+                    (network.IPAM?.Config ?? [])[0] ?? {}
                 return dockerNetworkSchema.parse({
                     id: textOr(network.Id, ''),
                     name: textOr(network.Name, 'unknown-network'),

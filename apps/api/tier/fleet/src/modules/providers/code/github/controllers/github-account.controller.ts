@@ -112,6 +112,36 @@ const resolveInstallationId = (
         return installationId
     })
 
+/**
+ * The installation that can read `owner`'s repository. A GitHub App is installed once per account,
+ * so a personal account and every organisation is its own installation id — the app row remembers
+ * only one. This resolves by account and falls back to the stored id.
+ */
+const installationForOwner = (
+    app: { id: string; appId: string | null; installationId: string | null },
+    owner: string
+) =>
+    Effect.gen(function* () {
+        const gitHub = yield* GitHub
+        let installations: { id: number; accountLogin: string; accountType: string }[] =
+            []
+        yield* recover(
+            Effect.map(gitHub.listInstallations(app.id), (list) => {
+                installations = list
+            }),
+            () => Effect.void
+        )
+        const wanted = owner.trim().toLowerCase()
+        const match = installations.find(
+            (entry) => entry.accountLogin.trim().toLowerCase() === wanted
+        )
+        if (match) return match.id
+        return yield* resolveInstallationId(app, {
+            persist: false,
+            warn: false,
+        })
+    })
+
 const isInstalled = (installationId: number) =>
     Number.isFinite(installationId) && installationId > 0
 
@@ -585,11 +615,32 @@ export class GitHubAppsController {
                     yield* ensureAppRegistered(app)
 
                     const installationId = yield* resolveInstallationId(app, {
-                        persist: true,
+                        persist: false,
                         warn: true,
                     })
 
-                    if (!isInstalled(installationId)) {
+                    // An app is installed once per account: the personal account and each
+                    // organisation is its own installation. List every one, so an org's
+                    // repositories are offered next to the personal ones.
+                    let installations: {
+                        id: number
+                        accountLogin: string
+                        accountType: string
+                    }[] = []
+                    yield* recover(
+                        Effect.map(gitHub.listInstallations(app.id), (list) => {
+                            installations = list
+                        }),
+                        () => Effect.void
+                    )
+                    const installationIds =
+                        installations.length > 0
+                            ? installations.map((entry) => entry.id)
+                            : isInstalled(installationId)
+                              ? [installationId]
+                              : []
+
+                    if (installationIds.length === 0) {
                         return {
                             repos: [],
                             _meta: {
@@ -601,10 +652,36 @@ export class GitHubAppsController {
                             },
                         }
                     }
-                    const repos = yield* gitHub.listInstallationRepositories(
-                        app.id,
-                        installationId
-                    )
+
+                    const seen = new Set<string>()
+                    type RepoRow = {
+                        id: number
+                        name: string
+                        full_name: string
+                        description: string | null
+                        html_url: string
+                        default_branch: string
+                        language: string | null
+                        private: boolean
+                    }
+                    const repos: RepoRow[] = []
+                    for (const id of installationIds) {
+                        let page: typeof repos = []
+                        yield* recover(
+                            Effect.map(
+                                gitHub.listInstallationRepositories(app.id, id),
+                                (list) => {
+                                    page = list
+                                }
+                            ),
+                            () => Effect.void
+                        )
+                        for (const repo of page) {
+                            if (seen.has(repo.full_name)) continue
+                            seen.add(repo.full_name)
+                            repos.push(repo)
+                        }
+                    }
                     return {
                         repos: repos.map((r) => ({
                             id: r.id,
@@ -650,10 +727,10 @@ export class GitHubAppsController {
                     yield* ensureAppRegistered(app)
 
                     // Auto-discover the installation when the database has none (same as listRepos).
-                    const installationId = yield* resolveInstallationId(app, {
-                        persist: true,
-                        warn: false,
-                    })
+                    const installationId = yield* installationForOwner(
+                        app,
+                        input.params.owner
+                    )
 
                     if (!isInstalled(installationId)) {
                         return {
@@ -698,16 +775,13 @@ export class GitHubAppsController {
                     // Ensure the app is registered in the in-memory GitHubService cache.
                     yield* ensureAppRegistered(app)
 
-                    // No detection is possible without an installation: it is looked up, never stored.
-                    const installationId = yield* resolveInstallationId(app, {
-                        persist: false,
-                        warn: false,
-                    })
+                    const { owner, repo } = input.params
+                    // No detection is possible without an installation: it is looked up by owner.
+                    const installationId = yield* installationForOwner(app, owner)
                     if (!isInstalled(installationId)) {
                         return { detected: [], defaultBuilder: null }
                     }
 
-                    const { owner, repo } = input.params
                     let builder = null as string | null
                     const hints: RunnerDetectionHints = {}
 
@@ -718,7 +792,8 @@ export class GitHubAppsController {
                                     app.id,
                                     installationId,
                                     owner,
-                                    repo
+                                    repo,
+                                    input.query?.ref
                                 )
                             )
                             const readFile = (path: string) =>
@@ -727,7 +802,8 @@ export class GitHubAppsController {
                                     installationId,
                                     owner,
                                     repo,
-                                    path
+                                    path,
+                                    input.query?.ref
                                 )
 
                             // ── Node.js: package.json → framework, scripts, engines ──
@@ -753,7 +829,8 @@ export class GitHubAppsController {
                                 app.id,
                                 installationId,
                                 owner,
-                                repo
+                                repo,
+                                input.query?.ref
                             )
                             const composeCandidates = findComposeFiles(allFiles)
 

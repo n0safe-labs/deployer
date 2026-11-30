@@ -264,6 +264,18 @@ export type ClusterServiceShape = {
     readonly pruneImages: (
         all: boolean
     ) => Effect.Effect<ClusterImagePruneResult, unknown, SwarmPortNeeds>
+    /** Remove one volume from this engine; one already gone counts as removed. */
+    readonly removeVolume: (
+        name: string
+    ) => Effect.Effect<void, unknown, SwarmPortNeeds>
+    /** Pull an image onto this engine and report the id it landed as. */
+    readonly pullImage: (
+        reference: string
+    ) => Effect.Effect<
+        { readonly reference: string; readonly id: string | null },
+        unknown,
+        SwarmPortNeeds
+    >
     /** Mesh-wide swarm services with mode + desired/running task counts. */
     readonly listServices: () => Effect.Effect<
         SwarmServiceRuntime[],
@@ -894,6 +906,34 @@ export class ClusterService extends Context.Service<
                 return {
                     serviceId,
                     rolledBack: after.Version.Index > before.Version.Index,
+                }
+            })
+        }
+
+        removeVolume(
+            name: string
+        ): ReturnType<ClusterServiceShape['removeVolume']> {
+            return Effect.gen(function* () {
+                const engine = yield* DockerEngine
+                yield* engine.volumes.remove(name)
+            })
+        }
+
+        pullImage(
+            reference: string
+        ): ReturnType<ClusterServiceShape['pullImage']> {
+            return Effect.gen(function* () {
+                const engine = yield* DockerEngine
+                yield* engine.images.pull(reference)
+                const detail = yield* engine.images
+                    .inspect(reference)
+                    .pipe(Effect.orElseSucceed(() => null))
+                return {
+                    reference,
+                    id:
+                        detail !== null && typeof detail.Id === 'string'
+                            ? detail.Id
+                            : null,
                 }
             })
         }

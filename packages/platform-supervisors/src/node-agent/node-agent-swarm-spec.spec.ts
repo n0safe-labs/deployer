@@ -10,9 +10,9 @@ import {
     NODE_AGENT_TMPFS_DIR,
     NODE_AGENT_TMPFS_MODE,
     NODE_AGENT_TMPFS_SIZE_BYTES,
-    NODE_AGENT_USER,
     NODE_AGENT_WIREGUARD_PORT,
     nodeAgentContainerSpec,
+    nodeAgentHealthcheck,
 } from '@deployer/node-agent-container'
 
 import {
@@ -39,19 +39,28 @@ describe('nodeAgentSwarmSpec', () => {
     it("runs in the host network namespace with only the capabilities it uses (the interface must be the HOST's)", () => {
         expect(spec().networks).toEqual([{ target: 'host', aliases: [] }])
         expect(spec().capabilitiesDrop).toEqual(['ALL'])
-        expect(spec().capabilitiesAdd).toEqual(['NET_ADMIN', 'NET_BIND_SERVICE'])
-        // No overlay to create: the DNS stub's bind is the only capability left.
+        expect(spec().capabilitiesAdd).toEqual([
+            'NET_ADMIN',
+            'NET_BIND_SERVICE',
+            // Root with CapDrop ALL needs these for the volumes a uid-1001 agent wrote and for the door socket's
+            // chown+chmod. Same posture as the host container, because one builder cannot be fixed without the other.
+            'DAC_OVERRIDE',
+            'CHOWN',
+            'FOWNER',
+        ])
+        // No overlay to create: the rest is unchanged.
         expect(
             nodeAgentSwarmSpec({
                 name: 'deployer-node-agent-swarm',
                 image: 'agent:t',
                 wireguard: false,
             }).capabilitiesAdd
-        ).toEqual(['NET_BIND_SERVICE'])
+        ).toEqual(['NET_BIND_SERVICE', 'DAC_OVERRIDE', 'CHOWN', 'FOWNER'])
     })
 
-    it('runs as the agent user in the Docker socket group, with a read-only rootfs', () => {
-        expect(spec().user).toBe(NODE_AGENT_USER)
+    it('runs as root, in the Docker socket group, with a read-only rootfs', () => {
+        // A non-root uid gets an empty effective capability set, so NET_ADMIN above would be inert.
+        expect(spec().user).toBe('0')
         expect(spec().groups).toEqual(['999'])
         expect(spec().readOnlyRootfs).toBe(true)
     })
@@ -154,10 +163,7 @@ describe('nodeAgentSwarmSpec', () => {
     it('health-checks the task itself on /health, not the mesh', () => {
         expect(spec().healthcheck).toEqual({
             // The same probe as the host container's, from the shared builder: one shape cannot drift from the other.
-            test: [
-                'CMD-SHELL',
-                'wget -qO- http://127.0.0.1:3106/health >/dev/null || exit 1',
-            ],
+            test: nodeAgentHealthcheck(),
             intervalMs: 15_000,
             timeoutMs: 5_000,
             retries: 3,

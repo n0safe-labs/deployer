@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest'
 import { templateContract } from '@deployer/bff-contracts'
 import {
     domainContract,
+    groupContract,
     projectContract,
     serviceContract,
     servicePreviewTopologyContract,
@@ -35,6 +36,7 @@ const contract = oc.router({
     project: projectContract,
     service: serviceContract,
     domain: domainContract,
+    group: groupContract,
     servicePreviewTopology: servicePreviewTopologyContract,
     // Served here, owned by the BFF's package: the template catalogue.
     template: templateContract,

@@ -120,8 +120,13 @@ export class ClusterSettings extends Context.Service<
         ): Effect.Effect<A, ClusterSettingsUnavailable> {
             return Effect.tryPromise({
                 try: run,
-                catch: () =>
-                    new ClusterSettingsUnavailable({ operation }),
+                catch: (error) =>
+                    new ClusterSettingsUnavailable({
+                        operation:
+                            error instanceof Error && error.message !== ''
+                                ? `${operation}: ${error.message}`
+                                : operation,
+                    }),
             })
         }
 

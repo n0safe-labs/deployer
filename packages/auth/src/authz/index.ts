@@ -73,6 +73,7 @@ export {
     type HierarchyRefusal,
     type PlatformRoleName,
 } from './hierarchy'
+export { cappedApiKeyRole } from './api-key-ceiling'
 export {
     AuthzDenied,
     PLATFORM_SCOPE,

@@ -130,6 +130,109 @@ describe('TraefikIngressConfigService', () => {
         ).toBe('http://deployer-api:3005')
     })
 
+    const publicLanes = (
+        surfaces: IngressLanes['surfaces']
+    ): IngressLanes => ({
+        ...defaultIngressLanes(),
+        public: {
+            provider: TEST_TUNNEL_ID,
+            domain: 'apps.example.com',
+            acknowledgedInboundPorts: false,
+            options: { account: 'acc' },
+        },
+        consoleVisibility: 'public',
+        surfaces,
+    })
+
+    it('publishes the API on its own host under a stripped path', async () => {
+        const { http } = await (
+            await makeService({
+                lanes: publicLanes({
+                    console: { enabled: true, host: null, path: null },
+                    api: { host: 'api.edge.dev', path: '/api' },
+                }),
+            })
+        ).buildDynamicConfig()
+
+        expect(http.routers['platform-api-public']?.rule).toBe(
+            'Host(`api.edge.dev`) && PathPrefix(`/api`)'
+        )
+        expect(http.routers['platform-api-public']?.middlewares).toEqual([
+            'strip-platform-api',
+        ])
+        expect(http.middlewares?.['strip-platform-api']).toEqual({
+            stripPrefix: { prefixes: ['/api'] },
+        })
+        // The generated label is replaced on the public lane, kept locally.
+        expect(http.routers['platform-api-local']?.rule).toBe(
+            'Host(`api.deployer.localhost`)'
+        )
+    })
+
+    it('publishes a console prefix as an extra entry point on the same host', async () => {
+        const { http } = await (
+            await makeService({
+                lanes: publicLanes({
+                    console: {
+                        enabled: true,
+                        host: 'console.edge.dev',
+                        path: '/console',
+                    },
+                    api: { host: null, path: null },
+                }),
+            })
+        ).buildDynamicConfig()
+
+        expect(http.routers['platform-web-public']?.rule).toBe(
+            'Host(`console.edge.dev`)'
+        )
+        expect(http.routers['platform-web-prefix-public']?.rule).toBe(
+            'Host(`console.edge.dev`) && PathPrefix(`/console`)'
+        )
+        expect(http.routers['platform-web-prefix-public']?.priority).toBe(
+            1008
+        )
+        expect(
+            http.middlewares?.['strip-platform-console']
+        ).toEqual({ stripPrefix: { prefixes: ['/console'] } })
+    })
+
+    it('publishes the console on its own host, and not at all when disabled', async () => {
+        const custom = await (
+            await makeService({
+                lanes: publicLanes({
+                    console: {
+                        enabled: true,
+                        host: 'console.edge.dev',
+                        path: null,
+                    },
+                    api: { host: null, path: null },
+                }),
+            })
+        ).buildDynamicConfig()
+        expect(custom.http.routers['platform-web-public']?.rule).toBe(
+            'Host(`console.edge.dev`)'
+        )
+
+        const off = await (
+            await makeService({
+                lanes: publicLanes({
+                    console: { enabled: false, host: null, path: null },
+                    api: { host: null, path: null },
+                }),
+            })
+        ).buildDynamicConfig()
+        expect(
+            ['platform-web-local', 'platform-web-private', 'platform-web-public'].some(
+                (name) => off.http.routers[name] !== undefined
+            )
+        ).toBe(false)
+        expect(
+            off.http.services['platform-web-console-svc']?.loadBalancer
+                .servers[0]?.url
+        ).toBe('http://deployer-api:3005')
+    })
+
     it('routes deployments by label on every lane and by custom domain on the public one', async () => {
         const lanes: IngressLanes = {
             ...defaultIngressLanes(),
@@ -229,6 +332,22 @@ describe('TraefikIngressConfigService', () => {
                 { middlewares: ['platform-setup-redirect'], priority: 3100 }
             )
             expect(http.middlewares?.['platform-setup-redirect']).toBeDefined()
+        })
+
+        it('belongs to the API when the handover file targets the done page via replacePath', async () => {
+            // The form the boot authority actually writes: the backend URL has no
+            // path, the done page is reached through a `replacePath` middleware.
+            const service = await makeService({
+                setupFile:
+                    'http:\n  middlewares:\n    platform-setup-done:\n      replacePath:\n        path: /setup/done\n  services:\n    platform-setup-svc:\n      loadBalancer:\n        servers:\n          - url: "http://svc-bff:3005"\n',
+            })
+            expect(
+                await service.setupRouteTarget('http://deployer-api:3005')
+            ).toEqual({ url: 'http://deployer-api:3005', servedBySetup: false })
+            const { http } = await service.buildDynamicConfig()
+            expect(http.routers['platform-setup-redirect-local']).toMatchObject(
+                { middlewares: ['platform-setup-redirect'], priority: 3100 }
+            )
         })
 
         it('belongs to the API when setup never wrote a file', async () => {

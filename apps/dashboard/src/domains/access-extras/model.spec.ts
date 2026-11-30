@@ -1,0 +1,297 @@
+import { describe, expect, it } from 'vitest'
+
+import {
+    actionGroupOf,
+    auditToCsv,
+    auditToJson,
+    buildDirectory,
+    csvCell,
+    daysUntil,
+    deriveChanges,
+    describeRole,
+    expiringSoon,
+    expiryPresets,
+    filterAudit,
+    inactiveDays,
+    needsReview,
+    parseSavedFilters,
+    rangeBounds,
+    resolveActor,
+    resolveTarget,
+    resourceOf,
+    reviewReasons,
+    scopeSummary,
+    summarizeReview,
+    toggleScope,
+    upsertSavedFilter,
+    type AuditExportRow,
+    type ReviewPerson,
+} from './model'
+
+const NOW = new Date('2026-11-25T12:00:00Z')
+const directory = buildDirectory([
+    { id: 'u1', name: 'Ada Lovelace', email: 'ada@example.com' },
+])
+
+function daysAgo(days: number): string {
+    return new Date(NOW.getTime() - days * 24 * 60 * 60 * 1000).toISOString()
+}
+
+describe('resolveActor', () => {
+    it('names a user the directory knows', () => {
+        const view = resolveActor({ kind: 'user', id: 'u1', label: 'User u1' }, directory)
+        expect(view.label).toBe('Ada Lovelace')
+        expect(view.email).toBe('ada@example.com')
+        expect(view.href).toBe('/access/users/u1')
+    })
+
+    it('keeps the recorded label for an unknown user and marks it unresolved', () => {
+        const view = resolveActor({ kind: 'user', id: 'zz', label: 'User zz' }, directory)
+        expect(view).toEqual({ label: 'User zz', email: null, known: false, href: null })
+    })
+
+    it('leaves system actors alone', () => {
+        const view = resolveActor({ kind: 'system', id: null, label: 'System' }, directory)
+        expect(view.label).toBe('System')
+        expect(view.known).toBe(true)
+    })
+})
+
+describe('resolveTarget', () => {
+    it('returns null without a target and a name for a known one', () => {
+        expect(resolveTarget(null, directory)).toBeNull()
+        expect(resolveTarget('u1', directory)?.label).toBe('Ada Lovelace')
+        expect(resolveTarget('other', directory)?.known).toBe(false)
+    })
+})
+
+describe('action families', () => {
+    it('groups by verb', () => {
+        expect(actionGroupOf('role-change')).toBe('changed')
+        expect(actionGroupOf('invitation-create')).toBe('created')
+        expect(actionGroupOf('api-key-revoke')).toBe('removed')
+        expect(actionGroupOf('user-login')).toBe('sign-in')
+        expect(actionGroupOf('something')).toBe('other')
+    })
+
+    it('groups by noun', () => {
+        expect(resourceOf('invitation-create')).toBe('invitations')
+        expect(resourceOf('role-change')).toBe('roles')
+        expect(resourceOf('api-key-revoke')).toBe('keys')
+        expect(resourceOf('session-revoke')).toBe('sessions')
+        expect(resourceOf('user-suspend')).toBe('people')
+    })
+})
+
+describe('rangeBounds and filterAudit', () => {
+    const rows = [
+        { action: 'role-change', result: 'success' as const, createdAt: daysAgo(1) },
+        { action: 'api-key-revoke', result: 'refused' as const, createdAt: daysAgo(10) },
+        { action: 'user-login', result: 'success' as const, createdAt: daysAgo(40) },
+    ]
+
+    it('has no bounds for any time', () => {
+        expect(rangeBounds('any', NOW)).toEqual({ from: null, to: null })
+    })
+
+    it('keeps rows inside a 30 day preset', () => {
+        const kept = filterAudit(rows, {
+            group: 'all',
+            resource: 'all',
+            outcome: 'all',
+            bounds: rangeBounds('30d', NOW),
+        })
+        expect(kept).toHaveLength(2)
+    })
+
+    it('combines outcome and resource', () => {
+        const kept = filterAudit(rows, {
+            group: 'all',
+            resource: 'keys',
+            outcome: 'refused',
+            bounds: { from: null, to: null },
+        })
+        expect(kept.map((row) => row.action)).toEqual(['api-key-revoke'])
+    })
+
+    it('reads custom days as inclusive and ignores garbage', () => {
+        const bounds = rangeBounds('custom', NOW, '2026-11-01', '2026-11-02')
+        expect(bounds.to).toBeGreaterThan(bounds.from ?? 0)
+        expect(rangeBounds('custom', NOW, 'nope', '')).toEqual({ from: null, to: null })
+    })
+})
+
+describe('saved filters', () => {
+    it('drops malformed storage instead of throwing', () => {
+        expect(parseSavedFilters(null)).toEqual([])
+        expect(parseSavedFilters('{not json')).toEqual([])
+        expect(parseSavedFilters('{"a":1}')).toEqual([])
+    })
+
+    it('repairs unknown option values and replaces by name', () => {
+        const raw = JSON.stringify([
+            { name: 'Refusals', values: { outcome: 'bogus', action: 'x' } },
+        ])
+        const list = parseSavedFilters(raw)
+        expect(list[0]?.values.outcome).toBe('all')
+        expect(list[0]?.values.action).toBe('x')
+        const next = upsertSavedFilter(list, { name: 'refusals', values: list[0]!.values })
+        expect(next).toHaveLength(1)
+    })
+})
+
+describe('csv and json export', () => {
+    const row: AuditExportRow = {
+        id: 7,
+        action: 'role-change',
+        sentence: 'Ada said "hi", then left',
+        actor: { kind: 'user', id: 'u1', label: 'User u1' },
+        targetId: null,
+        result: 'success',
+        ip: null,
+        userAgent: null,
+        detail: [
+            { key: 'role', value: 'admin', redacted: false },
+            { key: 'token', value: null, redacted: true },
+        ],
+        createdAt: '2026-11-24T10:00:00.000Z',
+    }
+
+    it('escapes quotes and commas', () => {
+        expect(csvCell('a,b')).toBe('"a,b"')
+        expect(csvCell('say "x"')).toBe('"say ""x"""')
+        expect(csvCell(null)).toBe('')
+    })
+
+    it('defuses spreadsheet formulas', () => {
+        expect(csvCell('=SUM(A1)')).toBe("'=SUM(A1)")
+    })
+
+    it('writes a header, resolved names and hidden detail', () => {
+        const csv = auditToCsv([row], directory)
+        const [header, line] = csv.split('\n')
+        expect(header).toContain('actor_id')
+        expect(line).toContain('Ada Lovelace')
+        expect(line).toContain('[hidden]')
+        expect(line).not.toContain('User u1')
+    })
+
+    it('writes JSON with the resolved actor', () => {
+        const parsed: unknown = JSON.parse(auditToJson([row], directory))
+        expect(parsed).toMatchObject([{ actor: { name: 'Ada Lovelace' }, detail: { token: '[hidden]' } }])
+    })
+})
+
+describe('deriveChanges', () => {
+    it('uses recorded before and after pairs', () => {
+        const lines = deriveChanges('role-change', [
+            { key: 'oldRole', value: 'user', redacted: false },
+            { key: 'newRole', value: 'admin', redacted: false },
+        ])
+        expect(lines).toEqual([
+            { key: 'role', before: 'user', after: 'admin', recorded: true },
+        ])
+    })
+
+    it('marks single values as not fully recorded', () => {
+        const lines = deriveChanges('role-change', [{ key: 'role', value: 'admin', redacted: false }])
+        expect(lines[0]).toMatchObject({ before: null, after: 'admin', recorded: false })
+    })
+
+    it('shows nothing after a removal', () => {
+        const lines = deriveChanges('api-key-revoke', [{ key: 'name', value: 'ci', redacted: false }])
+        expect(lines[0]?.after).toBeNull()
+    })
+})
+
+describe('access review', () => {
+    const person: ReviewPerson = {
+        id: 'p',
+        name: 'P',
+        email: 'p@example.com',
+        roleLabel: 'Admin',
+        suspended: false,
+        lastActiveAt: daysAgo(10),
+        mfa: true,
+    }
+
+    it('counts whole days of inactivity', () => {
+        expect(inactiveDays(daysAgo(74), NOW)).toBe(74)
+        expect(inactiveDays(null, NOW)).toBeNull()
+        expect(inactiveDays('garbage', NOW)).toBeNull()
+    })
+
+    it('flags more than 60 days and missing MFA, not exactly 60', () => {
+        expect(needsReview(person, NOW)).toBe(false)
+        expect(needsReview({ ...person, lastActiveAt: daysAgo(60) }, NOW)).toBe(false)
+        expect(reviewReasons({ ...person, lastActiveAt: daysAgo(61) }, NOW)).toEqual([
+            'Inactive for 61 days',
+        ])
+        expect(reviewReasons({ ...person, mfa: false }, NOW)).toEqual(['No multi-factor sign-in'])
+        expect(needsReview({ ...person, mfa: null, lastActiveAt: null }, NOW)).toBe(false)
+    })
+
+    it('summarises decisions', () => {
+        const summary = summarizeReview(
+            [{ id: 'a' }, { id: 'b' }, { id: 'c' }],
+            { a: 'keep', b: 'remove' }
+        )
+        expect(summary).toEqual({ total: 3, kept: 1, removed: 1, undecided: 1 })
+    })
+})
+
+describe('api keys', () => {
+    const keys = [
+        { id: 'a', state: 'active', expiresAt: daysAgoFromNow(5) },
+        { id: 'b', state: 'active', expiresAt: daysAgoFromNow(40) },
+        { id: 'c', state: 'expired', expiresAt: daysAgoFromNow(2) },
+        { id: 'd', state: 'active', expiresAt: null },
+        { id: 'e', state: 'active', expiresAt: daysAgoFromNow(2) },
+    ]
+
+    function daysAgoFromNow(days: number): string {
+        return new Date(NOW.getTime() + days * 24 * 60 * 60 * 1000).toISOString()
+    }
+
+    it('lists active keys expiring within 14 days, soonest first', () => {
+        expect(expiringSoon(keys, NOW).map((key) => key.id)).toEqual(['e', 'a'])
+    })
+
+    it('counts days until expiry', () => {
+        expect(daysUntil(null, NOW)).toBeNull()
+        expect(daysUntil(daysAgoFromNow(5), NOW)).toBe(5)
+    })
+
+    it('caps "never" at what the service allows', () => {
+        const presets = expiryPresets(180)
+        expect(presets.map((preset) => preset.value)).toEqual(['30', '90', 'never'])
+        expect(presets.at(-1)).toMatchObject({ days: 180, capped: true })
+    })
+})
+
+describe('scopes', () => {
+    it('write brings read, and clearing read clears write', () => {
+        const withWrite = toggleScope([], 'releases', 'write', true)
+        expect(withWrite.sort()).toEqual(['releases:read', 'releases:write'])
+        expect(toggleScope(withWrite, 'releases', 'read', false)).toEqual([])
+    })
+
+    it('summarises', () => {
+        expect(scopeSummary([])).toBe('No scopes chosen')
+        expect(scopeSummary(['a:read', 'a:write', 'b:read'])).toBe('Read 2, write 1')
+    })
+})
+
+describe('describeRole', () => {
+    it('describes standard roles in sentences', () => {
+        for (const role of ['owner', 'maintainer', 'deployer', 'member']) {
+            const sentences = describeRole(role)
+            expect(sentences.length).toBeGreaterThan(1)
+            expect(sentences.every((sentence) => sentence.endsWith('.'))).toBe(true)
+        }
+    })
+
+    it('says so for an unknown role', () => {
+        expect(describeRole('custom')[0]).toContain('custom')
+    })
+})

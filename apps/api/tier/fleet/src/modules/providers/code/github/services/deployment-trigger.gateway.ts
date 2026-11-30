@@ -1,10 +1,13 @@
 import { Context, Effect } from 'effect'
 
+import type { RouterContract } from '@orpc/contract'
+
 import {
     deploymentContract,
     type DeployPreviewRunOutput,
     type PreviewRunPlan,
     type PreviewRunTeardownOutput,
+   deploymentPeerContract,
 } from '@deployer/runtime-contracts'
 import { PlatformSecret } from '@deployer/shared/core/modules/auth/orpc/secrets'
 import { signSystemActorClaim } from '@deployer/shared/core/modules/auth/system-actor/system-actor'
@@ -85,6 +88,22 @@ export type DeploymentTriggerGatewayShape = {
         unknown,
         SystemActorClients | PlatformSecret
     >
+    /**
+     * Deploy one service at a named ref into a named environment (a branch preview). The same
+     * system-actor call as `relay`, but resolved here instead of by the event's trigger source.
+     */
+    readonly triggerDeployment: (input: {
+        serviceId: string
+        repositoryUrl: string
+        branch: string
+        commitSha: string
+        environment: string
+        deliveryId: string
+    }) => Effect.Effect<
+        { deploymentId: string; status: string },
+        unknown,
+        SystemActorClients | PlatformSecret
+    >
 }
 
 /** Tag and implementation together: the tag is the contract, `live` the one implementation. */
@@ -94,7 +113,11 @@ export class DeploymentTriggerGateway extends Context.Service<
 >()('fleet/DeploymentTriggerGateway') {
     static readonly live = class DeploymentTriggerGatewayImpl implements DeploymentTriggerGatewayShape {
         /** Sign a runtime-audience claim and bind the runtime deployment client. */
-        private runtimeClient(source: string, deliveryId: string) {
+        private runtimeClient<C extends RouterContract = typeof deploymentContract>(
+            source: string,
+            deliveryId: string,
+            contract: C = deploymentContract as unknown as C
+        ) {
             return Effect.gen(function* () {
                 const secrets = yield* PlatformSecret
                 const secret = yield* secrets.get()
@@ -118,11 +141,7 @@ export class DeploymentTriggerGateway extends Context.Service<
                 )
                 const clients = yield* SystemActorClients
                 return yield* attemptSync(() =>
-                    clients.systemActorClientFor(
-                        'runtime',
-                        deploymentContract,
-                        token
-                    )
+                    clients.systemActorClientFor('runtime', contract, token)
                 )
             })
         }
@@ -180,6 +199,38 @@ export class DeploymentTriggerGateway extends Context.Service<
                         isFork: options?.isFork === true,
                     })
                 )
+            })
+        }
+
+        triggerDeployment(
+            input: {
+                serviceId: string
+                repositoryUrl: string
+                branch: string
+                commitSha: string
+                environment: string
+                deliveryId: string
+            }
+        ): ReturnType<DeploymentTriggerGatewayShape['triggerDeployment']> {
+            return Effect.gen({ self: this }, function* () {
+                const client = yield* this.runtimeClient(
+                    'fleet-branch-preview',
+                    `branch-${input.deliveryId}`,
+                    deploymentPeerContract
+                )
+                const started = yield* attempt(() =>
+                    client.triggerAsSystem({
+                        serviceId: input.serviceId,
+                        environment: input.environment,
+                        source: {
+                            sourceType: 'github' as const,
+                            repositoryUrl: input.repositoryUrl,
+                            branch: input.branch,
+                            commitSha: input.commitSha,
+                        },
+                    })
+                )
+                return { deploymentId: started.deploymentId, status: started.status }
             })
         }
 

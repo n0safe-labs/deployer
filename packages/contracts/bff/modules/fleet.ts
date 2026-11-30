@@ -1,0 +1,840 @@
+import { oc } from '@orpc/contract'
+import z from 'zod/v4'
+
+import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
+
+/**
+ * Fleet — screen-shaped procedures for the dashboard's Fleet section: the nodes, their
+ * admissions and join tokens, mesh membership, and this node's Docker engine.
+ *
+ * ── WHY `notChecked` ON EVERY READ ──────────────────────────────────────────
+ * A fleet that could not be read and an empty fleet are different facts. Every block that
+ * comes from a source that can fail is named in `notChecked` and left empty, never `0`.
+ *
+ * ── WHY THE DOCKER READS ARE "THIS NODE" ────────────────────────────────────
+ * The runtime answers for the engine of the node that served the call. The screens say so
+ * instead of implying a fleet-wide inventory.
+ *
+ * ── WHY EACH NODE CARRIES ITS OWN `actions` ─────────────────────────────────
+ * Whether "Drain" is allowed (the last manager, tasks still running) is decided here once, so
+ * every client agrees and a control is disabled WITH a reason instead of shown and refused.
+ * The fleet service still enforces it.
+ */
+
+// ─── Shared vocabulary ──────────────────────────────────────────────────────
+
+export const fleetPresenceSchema = z.enum([
+    'this-node',
+    'online',
+    'stale',
+    'offline',
+])
+export type FleetPresence = z.output<typeof fleetPresenceSchema>
+
+export const fleetSchedulingSchema = z.enum(['schedulable', 'paused', 'drained'])
+export type FleetScheduling = z.output<typeof fleetSchedulingSchema>
+
+export const fleetNodeActionSchema = z.enum([
+    'drain',
+    'pause',
+    'activate',
+    'promote',
+    'demote',
+    'remove',
+])
+export type FleetNodeAction = z.output<typeof fleetNodeActionSchema>
+
+export const fleetNodeActionStateSchema = z.object({
+    action: fleetNodeActionSchema,
+    allowed: z.boolean(),
+    /** Why the action is not available; null when it is. */
+    reason: z.string().nullable(),
+})
+
+export const fleetNodeSchema = z.object({
+    /** Route id: the registry id, or the engine id for a node that is not registered. */
+    id: z.string(),
+    /** The engine's id for the node; null when the engine inventory has no row for it. */
+    swarmNodeId: z.string().nullable(),
+    /** The name an operator would say: display name, hostname, or a short id. */
+    name: z.string(),
+    hostname: z.string().nullable(),
+    serverUrl: z.string().nullable(),
+    presence: fleetPresenceSchema,
+    /** Null when the engine inventory could not be read: unknown, not schedulable. */
+    scheduling: fleetSchedulingSchema.nullable(),
+    role: z.enum(['manager', 'worker', 'none']).nullable(),
+    isMaster: z.boolean(),
+    isIngress: z.boolean(),
+    platformRole: z.enum(['both', 'control', 'worker']).nullable(),
+    labels: z.record(z.string(), z.string()),
+    /** The registry marked the node removed: a record, not an incident. */
+    revoked: z.boolean(),
+    engineState: z.enum(['active', 'down']).nullable(),
+    lastSeenAt: z.string().nullable(),
+    agentVersion: z.string().nullable(),
+    /** CPU in use as a share of the node's CPU (0 to 1); null when no sample exists. */
+    cpuUsage: z.number().nullable(),
+    memoryUsage: z.number().nullable(),
+    runningContainers: z.number().nullable(),
+    ceilingCpuMillicores: z.number().nullable(),
+    ceilingMemoryMb: z.number().nullable(),
+    committedCpuMillicores: z.number().nullable(),
+    committedMemoryMb: z.number().nullable(),
+    committedServices: z.number().nullable(),
+    /** Empty when the engine inventory was not read. */
+    actions: z.array(fleetNodeActionStateSchema),
+})
+export type FleetNode = z.output<typeof fleetNodeSchema>
+
+export const fleetClusterSummarySchema = z.object({
+    managers: z.number(),
+    reachableManagers: z.number(),
+    majority: z.number(),
+    /** Managers that may still fail before the cluster stops accepting changes. */
+    tolerated: z.number(),
+    state: z.enum(['writable', 'at-risk', 'read-only']),
+    sentence: z.string(),
+    masterNodeId: z.string().nullable(),
+})
+export type FleetClusterSummary = z.output<typeof fleetClusterSummarySchema>
+
+// ─── Overview ───────────────────────────────────────────────────────────────
+
+export const fleetOverviewSourceSchema = z.enum([
+    'nodes',
+    'engine',
+    'mesh',
+    'admissions',
+])
+
+export const fleetOverviewSchema = z.object({
+    nodes: z.array(fleetNodeSchema),
+    cluster: fleetClusterSummarySchema.nullable(),
+    /** Capacity requests waiting for a decision; null when not checked. */
+    pendingAdmissions: z.number().nullable(),
+    notChecked: z.array(fleetOverviewSourceSchema),
+    generatedAt: z.string(),
+})
+export type FleetOverview = z.output<typeof fleetOverviewSchema>
+
+// ─── Node detail ────────────────────────────────────────────────────────────
+
+export const fleetTaskSchema = z.object({
+    id: z.string(),
+    serviceName: z.string(),
+    image: z.string(),
+    slot: z.number().nullable(),
+    state: z.string(),
+    desiredState: z.string(),
+    error: z.string().nullable(),
+    updatedAt: z.string().nullable(),
+})
+export type FleetTask = z.output<typeof fleetTaskSchema>
+
+export const fleetAllocationSchema = z.object({
+    mode: z.enum(['dedicated_full', 'dedicated_slice', 'shared_slice']),
+    cpuMillicores: z.number(),
+    memoryMb: z.number(),
+    maxServices: z.number().nullable(),
+    isEnabled: z.boolean(),
+    updatedAt: z.string(),
+})
+export type FleetAllocation = z.output<typeof fleetAllocationSchema>
+
+export const fleetMetricPointSchema = z.object({
+    at: z.string(),
+    cpuUsage: z.number().nullable(),
+    memoryUsage: z.number().nullable(),
+})
+
+export const fleetNodeDetailSourceSchema = z.enum([
+    'nodes',
+    'engine',
+    'mesh',
+    'tasks',
+    'allocation',
+    'metrics',
+])
+
+export const fleetNodeDetailSchema = z.object({
+    /** Null when the fleet was read and has no such node. */
+    node: fleetNodeSchema.nullable(),
+    cluster: fleetClusterSummarySchema.nullable(),
+    tasks: z.array(fleetTaskSchema),
+    /** Tasks the engine would have to move off this node. */
+    movingTasks: z.number().nullable(),
+    /** Null with `allocation` not in `notChecked` means no budget is set. */
+    allocation: fleetAllocationSchema.nullable(),
+    metrics: z.array(fleetMetricPointSchema),
+    metricsWindowMinutes: z.number(),
+    notChecked: z.array(fleetNodeDetailSourceSchema),
+    generatedAt: z.string(),
+})
+export type FleetNodeDetail = z.output<typeof fleetNodeDetailSchema>
+
+// ─── Admissions (capacity requests) ─────────────────────────────────────────
+
+export const fleetAdmissionStatusSchema = z.enum([
+    'pending',
+    'approved',
+    'rejected',
+    'cancelled',
+])
+
+export const fleetAdmissionRequestSchema = z.object({
+    id: z.string(),
+    status: fleetAdmissionStatusSchema,
+    cpuMillicores: z.number(),
+    memoryMb: z.number(),
+    services: z.number(),
+    requestedNodeId: z.string().nullable(),
+    requestedNodeName: z.string().nullable(),
+    decisionNodeId: z.string().nullable(),
+    requesterNote: z.string().nullable(),
+    reviewerNote: z.string().nullable(),
+    reviewedAt: z.string().nullable(),
+    createdAt: z.string(),
+})
+export type FleetAdmissionRequest = z.output<typeof fleetAdmissionRequestSchema>
+
+export const fleetAdmissionsSchema = z.object({
+    items: z.array(fleetAdmissionRequestSchema),
+    /** The nodes a request can be approved onto. */
+    nodeOptions: z.array(z.object({ id: z.string(), name: z.string() })),
+    notChecked: z.array(z.enum(['admissions', 'nodes'])),
+    generatedAt: z.string(),
+})
+export type FleetAdmissions = z.output<typeof fleetAdmissionsSchema>
+
+// ─── Membership: mesh members, join tokens, guests ──────────────────────────
+
+export const fleetMemberSchema = z.object({
+    nodeId: z.string(),
+    name: z.string(),
+    address: z.string().nullable(),
+    local: z.boolean(),
+    version: z.string().nullable(),
+    replicas: z.number(),
+})
+
+export const fleetJoinTokenSchema = z.object({
+    id: z.string(),
+    status: z.enum(['active', 'expired', 'revoked']),
+    expiresAt: z.string(),
+})
+export type FleetJoinToken = z.output<typeof fleetJoinTokenSchema>
+
+export const fleetGuestSchema = z.object({
+    nodeId: z.string(),
+    kind: z.enum(['node', 'operator']),
+    scope: z.array(z.string()),
+    issuedAt: z.string(),
+    /** Null when the admission does not expire. */
+    expiresAt: z.string().nullable(),
+    issuer: z.string(),
+})
+export type FleetGuest = z.output<typeof fleetGuestSchema>
+
+export const fleetGuestEventSchema = z.object({
+    at: z.string(),
+    action: z.enum(['issue', 'redeem', 'expire', 'revoke']),
+    subject: z.string(),
+    actor: z.string(),
+})
+
+export const fleetMembershipSourceSchema = z.enum([
+    'members',
+    'overlay',
+    'guests',
+    'joinTokens',
+])
+
+export const fleetMembershipSchema = z.object({
+    members: z.array(fleetMemberSchema),
+    /** Why the mesh agent could not report the members, when it could not. */
+    membersError: z.string().nullable(),
+    overlay: z
+        .object({
+            salt: z.number(),
+            address: z.string(),
+            attempts: z.number(),
+            admitted: z.boolean(),
+        })
+        .nullable(),
+    guests: z.array(fleetGuestSchema),
+    guestEvents: z.array(fleetGuestEventSchema),
+    joinTokens: z.array(fleetJoinTokenSchema),
+    notChecked: z.array(fleetMembershipSourceSchema),
+    generatedAt: z.string(),
+})
+export type FleetMembership = z.output<typeof fleetMembershipSchema>
+
+// ─── Docker engine of this node ─────────────────────────────────────────────
+
+export const fleetContainerStatusSchema = z.enum([
+    'created',
+    'running',
+    'paused',
+    'restarting',
+    'exited',
+    'dead',
+    'unknown',
+])
+
+export const fleetContainerActionSchema = z.enum([
+    'start',
+    'stop',
+    'restart',
+    'pause',
+    'unpause',
+    'kill',
+    'remove',
+])
+export type FleetContainerAction = z.output<typeof fleetContainerActionSchema>
+
+export const fleetContainerSchema = z.object({
+    id: z.string(),
+    name: z.string(),
+    status: fleetContainerStatusSchema,
+    health: z.enum(['healthy', 'unhealthy', 'starting', 'none']),
+    image: z.string().nullable(),
+    /** The platform deployment this container belongs to; null for a container nobody deployed. */
+    managed: z.boolean(),
+    managedProjectId: z.string().nullable(),
+    managedServiceId: z.string().nullable(),
+    environment: z.string().nullable(),
+    cpuPercent: z.number().nullable(),
+    memoryPercent: z.number().nullable(),
+    restartCount: z.number(),
+    ports: z.array(z.string()),
+    startedAt: z.string().nullable(),
+    createdAt: z.string(),
+    /** The actions that make sense in this state. */
+    actions: z.array(fleetContainerActionSchema),
+})
+export type FleetContainer = z.output<typeof fleetContainerSchema>
+
+export const fleetContainersSchema = z.object({
+    items: z.array(fleetContainerSchema),
+    total: z.number().nullable(),
+    notChecked: z.array(z.enum(['containers'])),
+    generatedAt: z.string(),
+})
+export type FleetContainers = z.output<typeof fleetContainersSchema>
+
+export const fleetContainerLogsSchema = z.object({
+    lines: z.array(
+        z.object({
+            id: z.string(),
+            at: z.string(),
+            stream: z.enum(['stdout', 'stderr']),
+            level: z.enum(['info', 'warn', 'error']),
+            text: z.string(),
+        })
+    ),
+    notChecked: z.array(z.enum(['logs'])),
+    generatedAt: z.string(),
+})
+export type FleetContainerLogs = z.output<typeof fleetContainerLogsSchema>
+
+export const fleetImageSchema = z.object({
+    id: z.string(),
+    name: z.string(),
+    tag: z.string().nullable(),
+    digest: z.string().nullable(),
+    sizeBytes: z.number().nullable(),
+    createdAt: z.string(),
+    lastSeenAt: z.string(),
+})
+
+export const fleetImagesSchema = z.object({
+    items: z.array(fleetImageSchema),
+    total: z.number().nullable(),
+    notChecked: z.array(z.enum(['images'])),
+    generatedAt: z.string(),
+})
+export type FleetImages = z.output<typeof fleetImagesSchema>
+
+export const fleetVolumeSchema = z.object({
+    id: z.string(),
+    name: z.string(),
+    driver: z.string(),
+    mountpoint: z.string().nullable(),
+    sizeBytes: z.number().nullable(),
+    usedBy: z.number(),
+    createdAt: z.string(),
+})
+
+export const fleetVolumesSchema = z.object({
+    items: z.array(fleetVolumeSchema),
+    total: z.number().nullable(),
+    notChecked: z.array(z.enum(['volumes'])),
+    generatedAt: z.string(),
+})
+export type FleetVolumes = z.output<typeof fleetVolumesSchema>
+
+export const fleetActivityStatusSchema = z.enum([
+    'queued',
+    'running',
+    'completed',
+    'error',
+    'info',
+])
+
+export const fleetActivityItemSchema = z.object({
+    id: z.string(),
+    source: z.string(),
+    action: z.string(),
+    status: fleetActivityStatusSchema,
+    severity: z.enum(['info', 'warning', 'error']),
+    category: z.enum(['image-scanning', 'runtime-event']),
+    subject: z.string().nullable(),
+    message: z.string().nullable(),
+    progress: z.number().nullable(),
+    occurredAt: z.string(),
+})
+export type FleetActivityItem = z.output<typeof fleetActivityItemSchema>
+
+export const fleetActivitySchema = z.object({
+    items: z.array(fleetActivityItemSchema),
+    total: z.number().nullable(),
+    notChecked: z.array(z.enum(['activity'])),
+    generatedAt: z.string(),
+})
+export type FleetActivity = z.output<typeof fleetActivitySchema>
+
+// ─── Mutation inputs and answers ────────────────────────────────────────────
+
+export const fleetChangeNodeInputSchema = z.object({
+    /** The engine id of the node (`swarmNodeId`). */
+    nodeId: z.string().min(1),
+    action: fleetNodeActionSchema,
+})
+export const fleetChangeNodeResultSchema = z.object({
+    nodeId: z.string(),
+    action: fleetNodeActionSchema,
+    /** Steps of a removal that did not finish, so a partial removal is not reported as done. */
+    failedSteps: z.array(z.string()),
+})
+export type FleetChangeNodeResult = z.output<typeof fleetChangeNodeResultSchema>
+
+export const fleetUpdateNodeInputSchema = z.object({
+    nodeId: z.string().min(1),
+    platformRole: z.enum(['both', 'control', 'worker']).optional(),
+    ingress: z.boolean().optional(),
+    /** A key set to a value is written, `null` removes it, a missing key is untouched. */
+    labels: z.record(z.string().min(1).max(253), z.string().max(4096).nullable()).optional(),
+})
+
+export const fleetSetCapacityInputSchema = z.object({
+    serverNodeId: z.string().min(1),
+    maxCpuMillicores: z.number().int().min(1).nullable(),
+    maxMemoryMb: z.number().int().min(1).nullable(),
+})
+
+export const fleetSaveAllocationInputSchema = z.object({
+    serverNodeId: z.string().min(1),
+    mode: z.enum(['dedicated_full', 'dedicated_slice', 'shared_slice']),
+    cpuMillicores: z.number().int().min(0),
+    memoryMb: z.number().int().min(0),
+    maxServices: z.number().int().min(0).nullable(),
+    isEnabled: z.boolean(),
+})
+
+export const fleetResolveAdmissionInputSchema = z.object({
+    requestId: z.string().min(1),
+    decision: z.enum(['approved', 'rejected']),
+    reviewerNote: z.string().max(1024).nullable().optional(),
+    /** The node the request is approved onto; omitted to keep the requested one. */
+    nodeId: z.string().nullable().optional(),
+})
+
+export const fleetIssueJoinTokenInputSchema = z.object({
+    /** Minutes the token is valid, 1 to 60. */
+    ttlMinutes: z.number().int().min(1).max(60).optional(),
+    nodeId: z.string().min(1).max(128).optional(),
+})
+export const fleetIssuedTokenSchema = z.object({
+    /** Shown once. */
+    token: z.string(),
+    expiresAt: z.string(),
+})
+export type FleetIssuedToken = z.output<typeof fleetIssuedTokenSchema>
+
+export const fleetIssueGuestInputSchema = z.object({
+    /** Hours the guest is a member, 1 to 24. */
+    ttlHours: z.number().int().min(1).max(24).optional(),
+    nodeId: z.string().min(1).max(128).optional(),
+})
+
+export const fleetContainerActionInputSchema = z.object({
+    containerId: z.string().min(1),
+    action: fleetContainerActionSchema,
+})
+
+export const fleetPruneImagesResultSchema = z.object({
+    reclaimedBytes: z.number(),
+    deleted: z.number(),
+})
+export type FleetPruneImagesResult = z.output<typeof fleetPruneImagesResultSchema>
+
+export const fleetPullImageResultSchema = z.object({
+    reference: z.string(),
+    /** The pulled image id, when the engine could describe it afterwards. */
+    id: z.string().nullable(),
+})
+export type FleetPullImageResult = z.output<typeof fleetPullImageResultSchema>
+
+const fleetOkSchema = z.object({ ok: z.boolean() })
+const emptyBody = z.object({}).optional()
+
+// ─── Query inputs ───────────────────────────────────────────────────────────
+
+const pageQuery = {
+    q: z.string().optional(),
+    limit: z.number().int().min(1).max(200).optional(),
+    offset: z.number().int().min(0).optional(),
+}
+
+// ─── Procedures: reads ──────────────────────────────────────────────────────
+
+export const fleetOverviewContract = standard
+    .zod(fleetOverviewSchema, 'fleetOverview')
+    .list()
+    .path('/fleet/overview')
+    .input(z.object({}).optional())
+    .output(fleetOverviewSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const fleetNodeContract = standard
+    .zod(fleetNodeDetailSchema, 'fleetNodeDetail')
+    .list()
+    .path('/fleet/node')
+    .input((b) => b.query(z.object({ nodeId: z.string().min(1) })))
+    .output(fleetNodeDetailSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const fleetAdmissionsContract = standard
+    .zod(fleetAdmissionsSchema, 'fleetAdmissions')
+    .list()
+    .path('/fleet/admissions')
+    .input((b) =>
+        b.query(z.object({ status: fleetAdmissionStatusSchema.optional() }))
+    )
+    .output(fleetAdmissionsSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const fleetMembershipContract = standard
+    .zod(fleetMembershipSchema, 'fleetMembership')
+    .list()
+    .path('/fleet/membership')
+    .input(z.object({}).optional())
+    .output(fleetMembershipSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const fleetContainersContract = standard
+    .zod(fleetContainersSchema, 'fleetContainers')
+    .list()
+    .path('/fleet/containers')
+    .input((b) =>
+        b.query(
+            z.object({
+                ...pageQuery,
+                status: fleetContainerStatusSchema.optional(),
+                sort: z.enum(['name', 'status', 'createdAt', 'updatedAt']).optional(),
+                direction: z.enum(['asc', 'desc']).optional(),
+            })
+        )
+    )
+    .output(fleetContainersSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const fleetContainerLogsContract = standard
+    .zod(fleetContainerLogsSchema, 'fleetContainerLogs')
+    .list()
+    .path('/fleet/containers/logs')
+    .input((b) =>
+        b.query(
+            z.object({
+                containerId: z.string().min(1),
+                tail: z.number().int().min(1).max(5000).optional(),
+            })
+        )
+    )
+    .output(fleetContainerLogsSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const fleetImagesContract = standard
+    .zod(fleetImagesSchema, 'fleetImages')
+    .list()
+    .path('/fleet/images')
+    .input((b) => b.query(z.object(pageQuery)))
+    .output(fleetImagesSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const fleetVolumesContract = standard
+    .zod(fleetVolumesSchema, 'fleetVolumes')
+    .list()
+    .path('/fleet/volumes')
+    .input((b) => b.query(z.object(pageQuery)))
+    .output(fleetVolumesSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const fleetActivityContract = standard
+    .zod(fleetActivitySchema, 'fleetActivity')
+    .list()
+    .path('/fleet/activity')
+    .input((b) =>
+        b.query(
+            z.object({
+                limit: z.number().int().min(1).max(200).optional(),
+                offset: z.number().int().min(0).optional(),
+                status: fleetActivityStatusSchema.optional(),
+                source: z.string().optional(),
+            })
+        )
+    )
+    .output(fleetActivitySchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+// ─── Procedures: mutations ──────────────────────────────────────────────────
+
+export const fleetChangeNodeContract = standard
+    .zod(fleetChangeNodeResultSchema, 'fleetChangeNode')
+    .create()
+    .path('/fleet/nodes/change')
+    .input((b) => b.body(fleetChangeNodeInputSchema))
+    .output(fleetChangeNodeResultSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const fleetUpdateNodeContract = standard
+    .zod(fleetOkSchema, 'fleetUpdateNode')
+    .create()
+    .path('/fleet/nodes/update')
+    .input((b) => b.body(fleetUpdateNodeInputSchema))
+    .output(fleetOkSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const fleetSetCapacityContract = standard
+    .zod(fleetOkSchema, 'fleetSetCapacity')
+    .create()
+    .path('/fleet/nodes/capacity')
+    .input((b) => b.body(fleetSetCapacityInputSchema))
+    .output(fleetOkSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const fleetSaveAllocationContract = standard
+    .zod(fleetOkSchema, 'fleetSaveAllocation')
+    .create()
+    .path('/fleet/nodes/allocation')
+    .input((b) => b.body(fleetSaveAllocationInputSchema))
+    .output(fleetOkSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const fleetDeleteAllocationContract = standard
+    .zod(fleetOkSchema, 'fleetDeleteAllocation')
+    .create()
+    .path('/fleet/nodes/allocation/delete')
+    .input((b) => b.body(z.object({ serverNodeId: z.string().min(1) })))
+    .output(fleetOkSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const fleetResolveAdmissionContract = standard
+    .zod(fleetOkSchema, 'fleetResolveAdmission')
+    .create()
+    .path('/fleet/admissions/resolve')
+    .input((b) => b.body(fleetResolveAdmissionInputSchema))
+    .output(fleetOkSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const fleetIssueJoinTokenContract = standard
+    .zod(fleetIssuedTokenSchema, 'fleetIssueJoinToken')
+    .create()
+    .path('/fleet/join-tokens/issue')
+    .input((b) => b.body(fleetIssueJoinTokenInputSchema))
+    .output(fleetIssuedTokenSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const fleetRevokeJoinTokenContract = standard
+    .zod(fleetOkSchema, 'fleetRevokeJoinToken')
+    .create()
+    .path('/fleet/join-tokens/revoke')
+    .input((b) => b.body(z.object({ id: z.string().min(1) })))
+    .output(fleetOkSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const fleetIssueGuestContract = standard
+    .zod(fleetIssuedTokenSchema, 'fleetIssueGuest')
+    .create()
+    .path('/fleet/guests/issue')
+    .input((b) => b.body(fleetIssueGuestInputSchema))
+    .output(fleetIssuedTokenSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const fleetRevokeGuestContract = standard
+    .zod(fleetOkSchema, 'fleetRevokeGuest')
+    .create()
+    .path('/fleet/guests/revoke')
+    .input((b) => b.body(z.object({ nodeId: z.string().min(1) })))
+    .output(fleetOkSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const fleetRetryOverlayContract = standard
+    .zod(fleetOkSchema, 'fleetRetryOverlay')
+    .create()
+    .path('/fleet/membership/retry-overlay')
+    .input((b) => b.body(emptyBody))
+    .output(fleetOkSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const fleetContainerActionContract = standard
+    .zod(fleetOkSchema, 'fleetContainerAction')
+    .create()
+    .path('/fleet/containers/action')
+    .input((b) => b.body(fleetContainerActionInputSchema))
+    .output(fleetOkSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const fleetRemoveVolumeContract = standard
+    .zod(
+        z.object({ name: z.string(), removed: z.literal(true) }),
+        'fleetRemoveVolume'
+    )
+    .create()
+    .path('/fleet/volumes/remove')
+    .input((b) => b.body(z.object({ name: z.string().min(1).max(255) })))
+    .output(z.object({ name: z.string(), removed: z.literal(true) }))
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const fleetPullImageContract = standard
+    .zod(fleetPullImageResultSchema, 'fleetPullImage')
+    .create()
+    .path('/fleet/images/pull')
+    .input((b) =>
+        b.body(z.object({ reference: z.string().min(1).max(512) }))
+    )
+    .output(fleetPullImageResultSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const fleetPruneImagesContract = standard
+    .zod(fleetPruneImagesResultSchema, 'fleetPruneImages')
+    .create()
+    .path('/fleet/images/prune')
+    .input((b) => b.body(z.object({ all: z.boolean().optional() })))
+    .output(fleetPruneImagesResultSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+// ─── The platform's own services (owned by the orchestrator) ────────────────
+
+export const fleetPlatformProcessSchema = z.object({
+    id: z.string(),
+    name: z.string(),
+    state: z.string(),
+    health: z.enum(['healthy', 'unhealthy', 'starting', 'none']),
+    image: z.string().nullable(),
+    restartCount: z.number().nullable(),
+    startedAt: z.string().nullable(),
+    ports: z.array(
+        z.object({
+            container: z.number(),
+            published: z.number().nullable(),
+            protocol: z.enum(['tcp', 'udp']),
+        })
+    ),
+})
+
+export const fleetPlatformServiceSchema = z.object({
+    name: z.string(),
+    engineName: z.string(),
+    address: z.string(),
+    port: z.number(),
+    role: z.enum(['control-plane', 'edge', 'data', 'interface', 'mesh', 'tooling']),
+    description: z.string(),
+    /** Null when the orchestrator did not read the swarm: unknown, not zero. */
+    desiredReplicas: z.number().nullable(),
+    runningReplicas: z.number().nullable(),
+    dependsOn: z.array(
+        z.object({
+            service: z.string(),
+            label: z.string(),
+            kind: z.enum(['http', 'database', 'cache', 'mesh', 'socket', 'route']),
+        })
+    ),
+    /** Replicas on the orchestrator's node. Empty with `engine` in `notChecked` means unknown, not stopped. */
+    processes: z.array(fleetPlatformProcessSchema),
+})
+export type FleetPlatformService = z.output<typeof fleetPlatformServiceSchema>
+
+export const fleetPlatformServicesSchema = z.object({
+    mode: z.enum(['compose', 'swarm']).nullable(),
+    services: z.array(fleetPlatformServiceSchema),
+    /**
+     * `orchestrator`: the orchestrator did not answer, so the list is empty and unknown.
+     * `engine` / `swarm`: the orchestrator could not read that source.
+     */
+    notChecked: z.array(z.enum(['orchestrator', 'engine', 'swarm'])),
+    generatedAt: z.string(),
+})
+export type FleetPlatformServices = z.output<typeof fleetPlatformServicesSchema>
+
+export const fleetPlatformServicesContract = standard
+    .zod(fleetPlatformServicesSchema, 'fleetPlatformServices')
+    .list()
+    .path('/fleet/platform-services')
+    .input(z.object({}).optional())
+    .output(fleetPlatformServicesSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const fleetContract = oc.router({
+    platformServices: fleetPlatformServicesContract,
+    overview: fleetOverviewContract,
+    node: fleetNodeContract,
+    admissions: fleetAdmissionsContract,
+    membership: fleetMembershipContract,
+    containers: fleetContainersContract,
+    containerLogs: fleetContainerLogsContract,
+    images: fleetImagesContract,
+    volumes: fleetVolumesContract,
+    activity: fleetActivityContract,
+    changeNode: fleetChangeNodeContract,
+    updateNode: fleetUpdateNodeContract,
+    setCapacity: fleetSetCapacityContract,
+    saveAllocation: fleetSaveAllocationContract,
+    deleteAllocation: fleetDeleteAllocationContract,
+    resolveAdmission: fleetResolveAdmissionContract,
+    issueJoinToken: fleetIssueJoinTokenContract,
+    revokeJoinToken: fleetRevokeJoinTokenContract,
+    issueGuest: fleetIssueGuestContract,
+    revokeGuest: fleetRevokeGuestContract,
+    retryOverlay: fleetRetryOverlayContract,
+    containerAction: fleetContainerActionContract,
+    pullImage: fleetPullImageContract,
+    removeVolume: fleetRemoveVolumeContract,
+    pruneImages: fleetPruneImagesContract,
+})

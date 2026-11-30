@@ -1,0 +1,124 @@
+import type {
+    IntegrationChannelAttempt,
+    IntegrationChannelKind,
+} from '@deployer/bff-contracts'
+
+/**
+ * The pure parts of the integrations screens: wording, parsing and the few rules a screen needs.
+ * No React, no `next/*`, so each can be tested on its own.
+ */
+
+/** The operator's word for each channel kind. */
+export const CHANNEL_KIND_LABEL: Record<IntegrationChannelKind, string> = {
+    slack: 'Slack',
+    discord: 'Discord',
+    webhook: 'Webhook',
+    push: 'Web push',
+}
+
+/** Kinds that post to an address; the others deliver to accounts' devices. */
+export function postsToAddress(kind: IntegrationChannelKind): boolean {
+    return kind !== 'push'
+}
+
+/**
+ * Account ids typed in one box: separated by commas, spaces or new lines, with
+ * duplicates and blanks dropped.
+ */
+export function parseRecipients(text: string): string[] {
+    const seen = new Set<string>()
+    for (const part of text.split(/[\s,]+/)) {
+        const id = part.trim()
+        if (id !== '') seen.add(id)
+    }
+    return [...seen]
+}
+
+/**
+ * The events a channel receives after one box is ticked or cleared.
+ *
+ * The API cannot store "no events" (an empty filter means every event), so the last
+ * ticked box cannot be cleared: the list is returned unchanged.
+ */
+export function toggleEvent(
+    chosen: readonly string[],
+    type: string,
+    on: boolean
+): string[] {
+    if (on) return chosen.includes(type) ? [...chosen] : [...chosen, type]
+    if (!chosen.includes(type)) return [...chosen]
+    if (chosen.length === 1) return [...chosen]
+    return chosen.filter((entry) => entry !== type)
+}
+
+/** "Every event", or "3 of 9 events". */
+export function describeEvents(
+    allEvents: boolean,
+    received: number,
+    switchable: number
+): string {
+    if (allEvents) return 'Every event'
+    return `${String(received)} of ${String(switchable)} events`
+}
+
+export type AttemptTone = 'live' | 'fault' | 'idle'
+
+/** An attempt as a tone and a word: delivered, failed or suppressed. */
+export function attemptMark(attempt: Pick<IntegrationChannelAttempt, 'status' | 'kind'>): {
+    tone: AttemptTone
+    word: string
+} {
+    if (attempt.status === 'delivered') {
+        return {
+            tone: 'live',
+            word: attempt.kind === 'test' ? 'Test delivered' : 'Delivered',
+        }
+    }
+    if (attempt.status === 'failed') {
+        return {
+            tone: 'fault',
+            word: attempt.kind === 'test' ? 'Test failed' : 'Failed',
+        }
+    }
+    return { tone: 'idle', word: 'Suppressed' }
+}
+
+/** "HTTP 200", or null when the target never answered. */
+export function httpLabel(statusCode: number | null): string | null {
+    return statusCode === null ? null : `HTTP ${String(statusCode)}`
+}
+
+/** A browser name from its user agent. Edge and Chrome both say "Chrome", so Edge is asked first. */
+export function browserName(userAgent: string | null): string {
+    if (userAgent === null) return 'Unknown browser'
+    if (userAgent.includes('Edg/')) return 'Edge'
+    if (userAgent.includes('Firefox')) return 'Firefox'
+    if (userAgent.includes('Chrome')) return 'Chrome'
+    if (userAgent.includes('Safari')) return 'Safari'
+    return 'Unknown browser'
+}
+
+/** The VAPID key as the push API wants it: URL-safe base64 turned into bytes. */
+export function urlBase64ToBytes(value: string): Uint8Array {
+    const padded = value + '='.repeat((4 - (value.length % 4)) % 4)
+    const raw = atob(padded.replace(/-/g, '+').replace(/_/g, '/'))
+    const bytes = new Uint8Array(raw.length)
+    for (let index = 0; index < raw.length; index += 1) {
+        bytes[index] = raw.charCodeAt(index)
+    }
+    return bytes
+}
+
+/** The page GitHub sends the browser back to after it creates an app. */
+export function githubCallbackUrl(origin: string): string {
+    return `${origin.replace(/\/+$/, '')}/settings/integrations/github/callback`
+}
+
+/** An address that is https, which is all a channel target may be. */
+export function isHttpsUrl(value: string): boolean {
+    try {
+        return new URL(value).protocol === 'https:'
+    } catch {
+        return false
+    }
+}

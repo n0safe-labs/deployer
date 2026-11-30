@@ -204,6 +204,15 @@ class BuildImpl implements BuildShape {
                 )
                 await followProgress(client, stream, options.onProgressLine)
             })
+            // A classic-builder cache failure arrives as a plain `error: …` stream line, not as an
+            // event with `error`, so `followProgress` cannot tell it apart from build output (a RUN
+            // that prints `error:` is legitimate). The tag is therefore the only honest evidence:
+            // no image under it means the build produced nothing, however calm the stream was.
+            yield* engineCall(
+                `verify built image ${imageTag}`,
+                async () => client.getImage(imageTag).inspect(),
+                `image ${imageTag} after its build completed`
+            )
             yield* Effect.logInfo(`Image ${imageTag} built successfully`)
         })()
     }

@@ -21,6 +21,7 @@ import { DatabasePortModule } from '@identity/core/database/database.module'
 import { reportDenial } from '@identity/core/orpc/denial'
 
 import { AnalyticsDomainModule } from './modules/analytics/analytics.module'
+import { ApiKeyDomainModule } from './modules/api-key/api-key.module'
 import { ApprovalDomainModule } from './modules/approval/approval.module'
 import { AuditDomainModule } from './modules/audit/audit.module'
 import { PushDomainModule } from './modules/push/push.module'
@@ -94,6 +95,7 @@ export class IdentityServiceModule extends createModuleContext({
         UserDomainModule,
         PushDomainModule,
         AnalyticsDomainModule,
+        ApiKeyDomainModule,
         ApprovalDomainModule,
         AuditDomainModule,
         RoleDomainModule,

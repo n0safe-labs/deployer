@@ -183,6 +183,63 @@ export const cloudflareListZonesContract = cloudflareZoneOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+/**
+ * Whether this account can host a wildcard for the domain: it owns the zone, it owns
+ * the parent (so a child zone can be delegated), or neither. `detail` is a sentence the
+ * console shows; the serve action refuses `missing`.
+ */
+export const cloudflareDomainStateSchema = z.object({
+    domain: z.string(),
+    status: z.enum(['zone', 'parent-zone', 'missing']),
+    zone: cloudflareZoneSchema.nullable(),
+    parent: cloudflareZoneSchema.nullable(),
+    nameservers: z.array(z.string()),
+    delegation: z.array(z.string()),
+    /** The delegation records carry this platform's marker. */
+    managedByDeployer: z.boolean(),
+    detail: z.string(),
+})
+export type CloudflareDomainState = z.output<
+    typeof cloudflareDomainStateSchema
+>
+
+const cloudflareDomainOps = standard.zod(
+    cloudflareDomainStateSchema,
+    'cloudflareDomain'
+)
+
+export const cloudflareInspectDomainContract = cloudflareDomainOps
+    .list()
+    .input((b) =>
+        b
+            .params(
+                (p) =>
+                    p`/dns/cloudflare/${p('providerId', z.string())}/domains`
+            )
+            .query(z.object({ domain: z.string().min(3).max(253) }))
+    )
+    .output(cloudflareDomainStateSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/**
+ * Create the domain's own zone and delegate it from the parent, both marked
+ * `managed by deployer`. Idempotent: an existing zone/delegation is returned as it is.
+ */
+export const cloudflarePrepareDomainContract = cloudflareDomainOps
+    .create()
+    .input((b) =>
+        b
+            .params(
+                (p) =>
+                    p`/dns/cloudflare/${p('providerId', z.string())}/domains`
+            )
+            .body(z.object({ domain: z.string().min(3).max(253) }))
+    )
+    .output(cloudflareDomainStateSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 export const cloudflareListRecordsContract = cloudflareRecordOps
     .list()
     .input((b) =>
@@ -319,6 +376,8 @@ export const cloudflareGetTunnelTokenContract = cloudflareTunnelOps
 
 export const cloudflareProviderContract = {
     listZones: cloudflareListZonesContract,
+    inspectDomain: cloudflareInspectDomainContract,
+    prepareDomain: cloudflarePrepareDomainContract,
     listRecords: cloudflareListRecordsContract,
     checkRecord: cloudflareCheckRecordContract,
     createRecord: cloudflareCreateRecordContract,

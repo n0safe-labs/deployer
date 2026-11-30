@@ -209,6 +209,53 @@ export type ClusterImagePruneResult = z.infer<
     typeof clusterImagePruneResultSchema
 >
 
+export const clusterPullImageInputSchema = z.object({
+    /** A reference the engine can resolve: `repo:tag`, `repo@sha256:…`, or a registry-qualified name. */
+    reference: z.string().min(1).max(512),
+})
+export type ClusterPullImageInput = z.infer<
+    typeof clusterPullImageInputSchema
+>
+
+export const clusterPullImageResultSchema = z.object({
+    reference: z.string(),
+    /** The pulled image id, when the engine can describe it afterwards. */
+    id: z.string().nullable(),
+})
+export type ClusterPullImageResult = z.infer<
+    typeof clusterPullImageResultSchema
+>
+
+/** Pull an image onto THIS engine (what a deploy would otherwise do implicitly). */
+export const clusterPullImageContract = standard
+    .zod(clusterPullImageResultSchema, 'clusterPullImage')
+    .create()
+    .path('/images/pull')
+    .input((b) => b.body(clusterPullImageInputSchema))
+    .output(clusterPullImageResultSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const clusterRemoveVolumeInputSchema = z.object({
+    name: z.string().min(1).max(255),
+})
+export type ClusterRemoveVolumeInput = z.infer<
+    typeof clusterRemoveVolumeInputSchema
+>
+
+/**
+ * Remove one volume from THIS engine. Docker refuses a volume a container still uses, so no
+ * application-level "in use" rule duplicates what the engine already enforces.
+ */
+export const clusterRemoveVolumeContract = standard
+    .zod(z.object({ name: z.string(), removed: z.literal(true) }), 'clusterRemoveVolume')
+    .create()
+    .path('/volumes/remove')
+    .input((b) => b.body(clusterRemoveVolumeInputSchema))
+    .output(z.object({ name: z.string(), removed: z.literal(true) }))
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 // ─── Fleet runtime views (services / tasks / node resources) ────────────────
 // The live swarm workload surface: services are mesh-wide, tasks carry a
 // scheduling slot and node, node resources aggregate both + local engine
@@ -596,6 +643,8 @@ export const clusterContract = oc
         removeService: clusterRemoveServiceContract,
         rollbackService: clusterRollbackServiceContract,
         pruneImages: clusterPruneImagesContract,
+        pullImage: clusterPullImageContract,
+        removeVolume: clusterRemoveVolumeContract,
         listTasks: clusterListTasksContract,
         streamTasks: clusterStreamTasksContract,
         getNodeResources: clusterGetNodeResourcesContract,

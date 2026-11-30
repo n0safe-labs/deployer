@@ -1,0 +1,121 @@
+import {
+    Bell,
+    Boxes,
+    Building2,
+    Container,
+    Database,
+    FileClock,
+    FolderTree,
+    Globe,
+    HardDrive,
+    KeyRound,
+    LayoutDashboard,
+    Network,
+    Rocket,
+    Route,
+    Server,
+    Settings,
+    ShieldCheck,
+    Users,
+    SlidersHorizontal,
+    Waypoints,
+    Workflow,
+} from 'lucide-react'
+
+import type { LucideIcon } from 'lucide-react'
+
+export interface NavItem {
+    href: string
+    label: string
+    icon: LucideIcon
+    /** The key pressed after `g` to go there ("g g" for Groups). */
+    key?: string
+    /** One quiet line the command menu shows beside the label. */
+    description?: string
+}
+
+/**
+ * Sections named for what the person is doing there. The Board is home; Groups is the way to
+ * reach any service (the tree is the product's one model); the rest are views of it or the
+ * administration behind it.
+ */
+export const WORK: readonly NavItem[] = [
+    { href: '/', label: 'Board', icon: LayoutDashboard, key: 'b', description: 'What is rolling out and what needs you' },
+    { href: '/groups', label: 'Groups', icon: FolderTree, key: 'g', description: 'The tree of groups and services, from the company down' },
+    { href: '/infrastructure', label: 'Infrastructure', icon: Workflow, key: 'm', description: 'The map of services and what they depend on' },
+    { href: '/shared', label: 'Shared services', icon: Network, key: 'h', description: 'Services other groups consume' },
+    { href: '/releases', label: 'Releases', icon: Rocket, key: 'r', description: 'Rollouts, previews and approvals' },
+    { href: '/fleet', label: 'Fleet', icon: Server, key: 'f', description: 'Nodes, containers, images and volumes' },
+    { href: '/network', label: 'Network', icon: Globe, key: 'n', description: 'Providers, tunnels and DNS' },
+]
+
+export const ADMIN: readonly NavItem[] = [
+    { href: '/access', label: 'Access', icon: ShieldCheck, key: 'a', description: 'People, roles, invitations and API keys' },
+    { href: '/settings', label: 'Settings', icon: Settings, key: 's', description: 'Your account, company defaults and the platform' },
+]
+
+/**
+ * The inbox is not a rail section: it is reached from the Board's "Needs you" panel and the bell
+ * in the header. It still has a route, a label and an icon here so the palette and the
+ * not-yet-built placeholder can name it.
+ */
+export const INBOX: NavItem = { href: '/inbox', label: 'Inbox', icon: Bell, key: 'i' }
+
+export function isActive(pathname: string, href: string): boolean {
+    return href === '/' ? pathname === '/' : pathname.startsWith(href)
+}
+
+/**
+ * Places below the sections that people look for by name: the palette offers them so
+ * nobody has to remember which tab holds the audit log. Keywords are what someone might type
+ * instead of the label.
+ */
+export interface DeepLink extends NavItem {
+    group: string
+    keywords?: readonly string[]
+}
+
+export const DEEP_LINKS: readonly DeepLink[] = [
+    { group: 'Infrastructure', href: '/infrastructure', label: 'Infrastructure map', icon: Workflow, keywords: ['graph', 'topology', 'dependencies', 'blast radius', 'environments'] },
+    { group: 'Infrastructure', href: '/shared', label: 'Shared services', icon: Network, keywords: ['global', 'grants', 'tools'] },
+    { group: 'Infrastructure', href: '/services', label: 'All services', icon: Boxes, keywords: ['every group', 'list', 'pause', 'redeploy'] },
+    { group: 'Groups', href: '/groups', label: 'All groups and services', icon: FolderTree, keywords: ['tree', 'address', 'path', 'company', 'project', 'organization'] },
+    { group: 'Releases', href: '/releases/previews', label: 'Preview deployments', icon: Rocket, keywords: ['pr', 'branch', 'preview'] },
+    { group: 'Releases', href: '/releases/insights', label: 'Release insights', icon: Rocket, keywords: ['stats', 'success rate', 'dora'] },
+    { group: 'Fleet', href: '/fleet/containers', label: 'Containers', icon: Container, keywords: ['docker', 'shell', 'terminal', 'logs'] },
+    { group: 'Fleet', href: '/fleet/images', label: 'Images', icon: HardDrive, keywords: ['docker', 'prune'] },
+    { group: 'Fleet', href: '/fleet/volumes', label: 'Volumes', icon: Database, keywords: ['storage', 'disk'] },
+    { group: 'Fleet', href: '/fleet/admissions', label: 'Join requests', icon: Server, keywords: ['admissions', 'nodes', 'token'] },
+    { group: 'Fleet', href: '/fleet/membership', label: 'Mesh membership', icon: Waypoints, keywords: ['overlay', 'wireguard'] },
+    { group: 'Fleet', href: '/fleet/activity', label: 'Fleet activity', icon: FileClock, keywords: ['events'] },
+    // Zones and tunnels live under an account, so there is no static route for them: they are found through Providers.
+    { group: 'Network', href: '/network/providers', label: 'Providers, zones and tunnels', icon: Waypoints, keywords: ['cloudflare', 'accounts', 'token', 'dns', 'domain', 'zone', 'record', 'tunnel', 'public', 'connector'] },
+    { group: 'Network', href: '/network/middlewares', label: 'Middleware', icon: SlidersHorizontal, keywords: ['traefik', 'rate limit', 'headers', 'redirect', 'strip prefix', 'buffer', 'preview'] },
+    { group: 'Network', href: '/network/routes', label: 'Routes', icon: Route, keywords: ['host', 'path', 'traefik', 'router', 'split', 'weight', 'canary', 'backend', 'chains'] },
+    { group: 'Network', href: '/network/certificates', label: 'Certificates', icon: ShieldCheck, keywords: ['tls', 'https', 'issuer'] },
+    { group: 'Access', href: '/access/users', label: 'People', icon: Users, keywords: ['users', 'accounts'] },
+    { group: 'Access', href: '/access/roles', label: 'Roles', icon: ShieldCheck, keywords: ['permissions'] },
+    { group: 'Access', href: '/access/invitations', label: 'Invitations', icon: Users, keywords: ['invite'] },
+    { group: 'Access', href: '/access/keys', label: 'API keys', icon: KeyRound, keywords: ['token', 'pat'] },
+    { group: 'Access', href: '/access/audit', label: 'Audit log', icon: FileClock, keywords: ['history', 'who did'] },
+    { group: 'Settings', href: '/settings/account', label: 'Your account', icon: Users, keywords: ['password', '2fa', 'passkey', 'profile'] },
+    { group: 'Settings', href: '/settings/company', label: 'Company defaults', icon: Building2, keywords: ['root group', 'defaults', 'organization', 'domain', 'owner', 'tier', 'inherit'] },
+    { group: 'Settings', href: '/settings/node', label: 'This node', icon: Server, keywords: ['database', 'agent', 'web'] },
+    { group: 'Settings', href: '/settings/secrets', label: 'Platform secrets', icon: KeyRound, keywords: ['rotate'] },
+    { group: 'Settings', href: '/settings/integrations', label: 'Integrations', icon: Settings, keywords: ['github', 'gitlab', 'webhook', 'notifications', 'push'] },
+    { group: 'Settings', href: '/settings/notifications', label: 'Notifications', icon: Bell, keywords: ['email', 'push', 'digest', 'quiet hours'] },
+    { group: 'Settings', href: '/settings/status-page', label: 'Status page', icon: Globe, keywords: ['public', 'incident', 'uptime'] },
+    { group: 'Settings', href: '/settings/registries', label: 'Image registries', icon: Container, keywords: ['docker hub', 'ghcr'] },
+    { group: 'Settings', href: '/settings/usage', label: 'Usage and billing', icon: FileClock, keywords: ['cost', 'spend', 'limits'] },
+]
+
+/** Whether the keyboard focus is somewhere typing is expected (a shortcut must not steal it). */
+export function isTypingTarget(target: EventTarget | null): boolean {
+    if (!(target instanceof HTMLElement)) return false
+    return (
+        target.isContentEditable ||
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        target instanceof HTMLSelectElement
+    )
+}

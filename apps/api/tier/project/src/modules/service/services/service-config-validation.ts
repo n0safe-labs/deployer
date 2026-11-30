@@ -6,8 +6,10 @@ import { SERVICE_RUNNER_TYPES } from '@deployer/contracts-common'
 import {
     providerConfigSchemaById,
     runnerConfigSchemaById,
+    serviceConfigFilesInputSchema,
     servicePortMappingsSchema,
     serviceProcessesSchema,
+    serviceSidecarsInputSchema,
     serviceTopologyIssues,
     serviceProviderUnavailableReason,
     serviceRunnerUnavailableReason,
@@ -157,6 +159,43 @@ export function topologyIssues(input: {
     return issues
 }
 
+/**
+ * POD: the sidecar/config-file lists, bounded and cross-entry validated, and
+ * only meaningful on the compose runner. A single-container runner would be
+ * refused at deploy (`pod-guard`), so the write refuses that pairing now.
+ */
+export function podConfigIssues(input: {
+    builderId: ServiceRunnerType
+    sidecars?: unknown
+    configFiles?: unknown
+}): ServiceConfigIssues[] {
+    const issues: ServiceConfigIssues[] = []
+    const sidecars = serviceSidecarsInputSchema.safeParse(input.sidecars ?? [])
+    const configFiles = serviceConfigFilesInputSchema.safeParse(
+        input.configFiles ?? []
+    )
+    if (!sidecars.success)
+        issues.push({ field: 'sidecars', issues: zodIssues(sidecars.error) })
+    if (!configFiles.success)
+        issues.push({
+            field: 'configFiles',
+            issues: zodIssues(configFiles.error),
+        })
+
+    const declared =
+        (Array.isArray(input.sidecars) ? input.sidecars.length : 0) +
+        (Array.isArray(input.configFiles) ? input.configFiles.length : 0)
+    if (declared > 0 && input.builderId !== 'compose') {
+        issues.push({
+            field: 'builderId',
+            issues: [
+                `a pod (sidecars/config files) needs the 'compose' runner; '${input.builderId}' starts a single container`,
+            ],
+        })
+    }
+    return issues
+}
+
 /** Every issue on a service-shaped record, including the nested tree. */
 export type ServiceConfigInput = {
     providerId: ServiceProviderType
@@ -165,6 +204,8 @@ export type ServiceConfigInput = {
     builderConfig?: unknown
     processes?: unknown
     portMappings?: unknown
+    sidecars?: unknown
+    configFiles?: unknown
     children?: readonly ServiceConfigInput[]
 }
 
@@ -187,6 +228,13 @@ export function serviceConfigIssues(
         ...topologyIssues({
             processes: input.processes,
             portMappings: input.portMappings,
+        })
+    )
+    issues.push(
+        ...podConfigIssues({
+            builderId: input.builderId,
+            sidecars: input.sidecars,
+            configFiles: input.configFiles,
         })
     )
     for (const child of input.children ?? []) {

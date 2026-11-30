@@ -10,7 +10,7 @@ import { WorkspaceScanner } from '../services/workspace-scanner.service'
  * The dependency-builder's Nest module.
  *
  * Providers, each with one job:
- *   ApplicationDetector — which applications compose has enabled (COMPOSE_PROFILES)
+ *   ApplicationDetector — which applications the repository has (Turbo's build graph)
  *   WorkspaceScanner    — read the workspace graph from the manifests on disk
  *   UnionPlanner        — compute and deduplicate the enabled applications' union
  *   TurboRunner         — link outputs, build the union once, then watch

@@ -64,6 +64,20 @@ export function isDockerSocketMissing(message: string): boolean {
     return message.includes('ENOENT') && message.includes('docker.sock')
 }
 
+/**
+ * Whether THIS process converges and supervises the agent container (`NODE_AGENT_SUPERVISE`, default on).
+ *
+ * The launcher lives in a shared module that any tier importing the swarm or edge modules gets, so without a switch
+ * every such tier becomes an owner, and several owners only agree while each computes a byte-identical container spec;
+ * the first difference makes them replace each other's agent forever. A deployment that wants ONE owner sets
+ * `NODE_AGENT_SUPERVISE=false` on the others: they still read the agent's door, they just never touch the container.
+ */
+export function supervisesNodeAgent(
+    env: NodeJS.ProcessEnv = process.env
+): boolean {
+    return (env.NODE_AGENT_SUPERVISE ?? '').trim().toLowerCase() !== 'false'
+}
+
 export class NodeAgentBootstrap extends Context.Service<
     NodeAgentBootstrap,
     NodeAgentBootstrapShape
@@ -257,6 +271,7 @@ export class NodeAgentBootstrap extends Context.Service<
 
         /** Ensure the node's agent once; resolves with what happened. Never fails: every step is best-effort and logged. */
         ensure(): Effect.Effect<void> {
+            if (!supervisesNodeAgent()) return Effect.void
             return this.ensureAgent().pipe(
                 Effect.catchCause((cause) => {
                     const message = String(cause)
@@ -281,6 +296,7 @@ export class NodeAgentBootstrap extends Context.Service<
          * rollout owns that replacement and is already waiting for readiness).
          */
         supervise(): Effect.Effect<void> {
+            if (!supervisesNodeAgent()) return Effect.void
             return Effect.gen({ self: this }, function* () {
                 yield* this.ensure()
                 if (isNodeAgentSwarmMode(this.settings.swarmMode())) return

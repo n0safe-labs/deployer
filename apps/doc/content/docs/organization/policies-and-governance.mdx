@@ -1,0 +1,49 @@
+---
+title: Policies and governance
+description: "How policies set on groups, limited by environment kind, will control deploys, shells, approvals and images, with the audit log as the graph's history."
+order: 2
+---
+
+<DocCallout tone="warning" title="Planned">
+    Everything on this page is planned. Deployer does not yet enforce policies or keep an audit log. The page describes what it will do, so you can judge whether it fits how your company works.
+</DocCallout>
+
+A policy is an enforced setting on a group: a rule about who may do what, and where it applies. It covers everything below the group, and it can be limited to an environment kind, so the strictest rules sit on production while staging stays open.
+
+## How enforcement works
+
+Every group carries the same settings sections, and each section is resolved down the tree in one of four modes: override, merge, default, or enforce. A policy is a setting in the enforce mode. Whoever sets it on a group, nothing below may loosen it. A subgroup or a service can only tighten it, and only the group that set it, or one above, can change it. Every effective value shows which group it came from.
+
+So "production needs approval" set once on the company group applies to every service in every team, and a team that wants two approvers adds that on its own group.
+
+## What policies will cover
+
+| Policy | What it will decide |
+| --- | --- |
+| Who may deploy | Which people, teams or tokens can start a release in an environment kind |
+| Who may open a shell in production | A shell is a separate permission, not a side effect of being allowed to deploy |
+| Approvals | Which releases need a person to approve them, with the change shown to review. Promoting an image from staging to production can require one |
+| Freeze windows | Production is frozen at set times, one-off or weekly, with a time zone. An override needs a role, and it is logged |
+| Previews | Whether previews are allowed, how long they live, and the sign-in in front of them |
+| Scheduled stop | Environments of a kind, such as previews and staging, stop at night and on weekends |
+| Accepted images | Which images may run: for example only signed images, and no container running as root in production. These are checked at release time |
+| Compliance modes | A group setting that turns on a set of policies together, such as for HIPAA or SOC 2 |
+
+Because policies are limited by environment kind, the same service is released freely to staging and held for approval in production with no change to the service. The kind is what a policy keys on, so a group that names its environment prod gets the same rule as one that names it production.
+
+## The audit log
+
+Every change to the model and every override will be recorded as an event on the node it touched. That makes the audit log the graph's own history: open a group, a service, a domain or a database and see what changed on it, by whom and when. The log will have filters and can be exported, for example to the security team.
+
+For Northwind, this is the answer to an auditor who asks who changed the production checkout, and what was approved before it.
+
+## Where to start today
+
+Today, access is by group membership. See [People and access](/docs/organization/people-and-access). Release controls such as approvals and freezes are described in [Rollouts and rollback](/docs/operate/rollouts-and-rollback) and are planned too.
+
+## Next
+
+- [People and access](/docs/organization/people-and-access)
+- [Ownership and tiers](/docs/organization/ownership-and-tiers)
+- [Groups and settings](/docs/concepts/groups-and-settings)
+- [Rollouts and rollback](/docs/operate/rollouts-and-rollback)

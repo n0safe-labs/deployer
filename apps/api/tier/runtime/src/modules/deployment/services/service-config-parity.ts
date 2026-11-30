@@ -85,6 +85,10 @@ export const SERVICE_CONFIG_PARITY: Readonly<
     port: plan('effectiveConfig.port + health probe port'),
     processes: plan('effectiveConfig.processes + options.processes'),
     portMappings: plan('effectiveConfig.portMappings + options.portMappings'),
+    sidecars: plan('effectiveConfig.sidecars + options.sidecars'),
+    configFiles: plan(
+        'effectiveConfig.configFiles (name/target/sha256) + options.configFiles (content)'
+    ),
     replicas: plan('effectiveConfig.replicas + options.replicas'),
     restartPolicy: plan('effectiveConfig.restartPolicy + options.restart*'),
     resourceLimits: plan(
@@ -167,6 +171,9 @@ export const SERVICE_CONFIG_PARITY: Readonly<
     ),
     'providerConfig.watchPaths': plan(
         'effectiveConfig.watchPaths (PROJ-046 push/watch filter)'
+    ),
+    'providerConfig.previewBranches': deployOther(
+        'GitHub push preview-branch selection in the fleet webhook'
     ),
 
     // ── builderConfig.* shared execution fields ────────────────────────────

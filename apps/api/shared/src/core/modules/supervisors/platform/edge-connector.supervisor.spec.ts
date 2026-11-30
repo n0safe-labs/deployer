@@ -1,5 +1,9 @@
+import { mkdtemp, readFile, rm, stat } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
 import { Effect } from 'effect'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { defaultIngressLanes } from '@deployer/contracts-entities/entities/ingress/index'
 import type { DockerEngineShape } from '@deployer/docker'
@@ -129,5 +133,46 @@ describe('edge connector supervisor registration', () => {
             healthy: true,
             payload: { runtime: 'managed', provider: null },
         })
+    })
+})
+
+describe('edge connector supervisor registration — compose-owned', () => {
+    let dir: string | undefined
+
+    afterEach(async () => {
+        delete process.env.MANAGED_EDGE_CONNECTOR_HANDOFF_DIR
+        if (dir !== undefined) await rm(dir, { recursive: true, force: true })
+        dir = undefined
+    })
+
+    const handoffDir = async () => {
+        dir = await mkdtemp(join(tmpdir(), 'edge-handoff-'))
+        process.env.MANAGED_EDGE_CONNECTOR_HANDOFF_DIR = dir
+        return join(dir, 'edge-connector.spec')
+    }
+
+    it('hands the connector to the deployment as a private file, and leaves the swarm alone', async () => {
+        const file = await handoffDir()
+        const { supervisor, reconciled } = make({
+            desired: { providerId: 'some-tunnel', spec: connector },
+        })
+        await supervisor.ensureDesiredState()
+        expect(reconciled).toEqual([])
+        expect(await readFile(file, 'utf8')).toBe(
+            'image:tunnel:1\nentrypoint:tunnel\narg:run\nenv:TOKEN=secret\n'
+        )
+        // It holds the tunnel's credential.
+        expect((await stat(file)).mode & 0o777).toBe(0o600)
+    })
+
+    it('removes the file when the edge no longer needs a connector', async () => {
+        const file = await handoffDir()
+        const first = make({
+            desired: { providerId: 'some-tunnel', spec: connector },
+        })
+        await first.supervisor.ensureDesiredState()
+        const second = make({ desired: null })
+        await second.supervisor.ensureDesiredState()
+        await expect(stat(file)).rejects.toMatchObject({ code: 'ENOENT' })
     })
 })

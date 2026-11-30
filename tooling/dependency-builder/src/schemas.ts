@@ -63,3 +63,26 @@ export const unionMemberSchema = zod.object({
 })
 
 export type UnionMember = zod.infer<typeof unionMemberSchema>
+
+/**
+ * The part of `turbo run build --dry=json` this tool reads.
+ *
+ * Turbo resolves the graph: `dependencies`/`dependents` are its edges after
+ * `^build` expansion, and `directory` is the workspace path Turbo found. Only
+ * these four fields are required, so a Turbo that adds output does not break the
+ * parse.
+ */
+export const turboTaskSchema = zod.object({
+    package: zod.string(),
+    directory: zod.string(),
+    dependencies: zod.array(zod.string()).default([]),
+    dependents: zod.array(zod.string()).default([]),
+})
+
+export type TurboTask = zod.infer<typeof turboTaskSchema>
+
+export const turboPlanSchema = zod.object({
+    tasks: zod.array(turboTaskSchema),
+})
+
+export type TurboBuildPlan = zod.infer<typeof turboPlanSchema>

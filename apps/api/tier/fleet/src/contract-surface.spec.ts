@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest'
 import {
     clusterContract,
     eventSyncContract,
+    ingressContract,
     meshContract,
     meshEnrollmentContract,
     nodesContract,
@@ -31,6 +32,7 @@ import {
  */
 const contract = oc.router({
     cluster: clusterContract,
+    ingress: ingressContract,
     nodes: nodesContract,
     platform: platformContract,
     providerSchema: providerSchemaContract,

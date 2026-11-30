@@ -1,0 +1,602 @@
+import { Context, Effect } from 'effect'
+
+import type {
+    NetworkCreatedTunnel,
+    NetworkDnsRecord,
+    NetworkDnsRecordType,
+    NetworkDomainQuery,
+    NetworkDomainState,
+    NetworkHostnameCheck,
+    NetworkLaneCheck,
+    NetworkLaneKey,
+    NetworkOverview,
+} from '@deployer/bff-contracts'
+import {
+    cloudflareProviderContract,
+    dnsProviderAppContract,
+    reachabilityContract,
+} from '@deployer/fleet-contracts'
+
+import {
+    optional,
+    type Section,
+} from '../../shared/services/screen-read.service'
+import {
+    isStackTunnel,
+    notCheckedLane,
+    toLaneCheck,
+    toNetworkDnsProvider,
+    toNetworkDnsRecord,
+    toNetworkOverview,
+    toNetworkTunnel,
+} from '../network-mappers'
+import {
+    NetworkProviderNotFoundError,
+    NetworkProviderRefusedError,
+    NetworkTunnelInUseError,
+    NetworkTunnelUnverifiedError,
+} from '../network.errors'
+import { NetworkClientsPort } from '../network.ports'
+
+type RecordFields = {
+    type: NetworkDnsRecordType
+    name: string
+    content: string
+    ttl?: number | undefined
+    proxied?: boolean | undefined
+}
+
+/** The body of a record write; unset optional fields are left out, not sent as `undefined`. */
+function recordBody(input: RecordFields) {
+    return {
+        type: input.type,
+        name: input.name,
+        content: input.content,
+        ...(input.ttl === undefined ? {} : { ttl: input.ttl }),
+        ...(input.proxied === undefined ? {} : { proxied: input.proxied }),
+    }
+}
+
+/**
+ * The Network's writes.
+ *
+ * ── WHY THE BFF RE-IMPLEMENTS NONE OF THE RULES ─────────────────────────────
+ * The fleet service validates and enforces every write (token verification before a
+ * credential is stored, the inbound-port acknowledgement, which record types may change).
+ * Each method forwards, reshapes the answer into what the screen needs to update itself, and
+ * returns it. The lane changes answer the fresh overview, so the page never makes a second
+ * call to see what it just did.
+ *
+ * Two things are composed here because they are about the screen's safety, not the service's
+ * rules: a provider's soft `error` is raised as a failure (so a refusal is never toasted as
+ * success), and a tunnel that carries the public lane is refused removal.
+ */
+class NetworkWriteServiceImpl {
+    // ─── Lanes ────────────────────────────────────────────────────────────
+
+    setPrivateLane(input: { enabled: boolean; exposeOnLan?: boolean | undefined }) {
+        return Effect.gen(function* () {
+            const clients = yield* NetworkClientsPort
+            const reachability = clients.effectFor(
+                'fleet',
+                reachabilityContract
+            )
+            const ingress = yield* reachability.updateIngress({
+                private: {
+                    enabled: input.enabled,
+                    ...(input.exposeOnLan === undefined
+                        ? {}
+                        : { exposeOnLan: input.exposeOnLan }),
+                },
+            })
+            const overview: NetworkOverview = toNetworkOverview(
+                ingress,
+                new Date()
+            )
+            return overview
+        })
+    }
+
+    setConsoleVisibility(input: { visibility: 'private' | 'public' }) {
+        return Effect.gen(function* () {
+            const clients = yield* NetworkClientsPort
+            const reachability = clients.effectFor(
+                'fleet',
+                reachabilityContract
+            )
+            const ingress = yield* reachability.updateIngress({
+                consoleVisibility: input.visibility,
+            })
+            const overview: NetworkOverview = toNetworkOverview(
+                ingress,
+                new Date()
+            )
+            return overview
+        })
+    }
+
+    servePublicLane(input: {
+        provider: string
+        domain: string
+        acknowledgedInboundPorts: boolean
+        options: Record<string, string | number | boolean | null>
+        surfaces?: {
+            console?: {
+                enabled?: boolean
+                host?: string | null
+                path?: string | null
+            }
+            api?: { host?: string | null; path?: string | null }
+        }
+    }) {
+        return Effect.gen(function* () {
+            const clients = yield* NetworkClientsPort
+            const reachability = clients.effectFor(
+                'fleet',
+                reachabilityContract
+            )
+            const ingress = yield* reachability.updateIngress({
+                public: {
+                    action: 'serve' as const,
+                    provider: input.provider,
+                    domain: input.domain,
+                    acknowledgedInboundPorts: input.acknowledgedInboundPorts,
+                    options: input.options,
+                },
+                ...(input.surfaces === undefined
+                    ? {}
+                    : { surfaces: input.surfaces }),
+            })
+            const overview: NetworkOverview = toNetworkOverview(
+                ingress,
+                new Date()
+            )
+            return overview
+        })
+    }
+
+    pausePublicLane() {
+        return Effect.gen(function* () {
+            const clients = yield* NetworkClientsPort
+            const reachability = clients.effectFor(
+                'fleet',
+                reachabilityContract
+            )
+            const ingress = yield* reachability.updateIngress({
+                public: { action: 'pause' as const },
+            })
+            const overview: NetworkOverview = toNetworkOverview(
+                ingress,
+                new Date()
+            )
+            return overview
+        })
+    }
+
+    resumePublicLane() {
+        return Effect.gen(function* () {
+            const clients = yield* NetworkClientsPort
+            const reachability = clients.effectFor(
+                'fleet',
+                reachabilityContract
+            )
+            const ingress = yield* reachability.updateIngress({
+                public: { action: 'resume' as const },
+            })
+            const overview: NetworkOverview = toNetworkOverview(
+                ingress,
+                new Date()
+            )
+            return overview
+        })
+    }
+
+    /**
+     * Create the domain's own zone and delegate it from the parent (idempotent).
+     * The console offers this when the chosen account owns only the parent; every
+     * record it writes is marked `managed by deployer`.
+     */
+    prepareDomain(input: NetworkDomainQuery) {
+        return Effect.gen(function* () {
+            const clients = yield* NetworkClientsPort
+            const cloudflare = clients.effectFor(
+                'fleet',
+                cloudflareProviderContract
+            )
+            return yield* cloudflare.prepareDomain({
+                params: { providerId: input.providerId },
+                body: { domain: input.domain },
+            })
+        })
+    }
+
+    teardownPublicLane() {
+        return Effect.gen(function* () {
+            const clients = yield* NetworkClientsPort
+            const reachability = clients.effectFor(
+                'fleet',
+                reachabilityContract
+            )
+            const ingress = yield* reachability.teardownPublicEdge({})
+            const overview: NetworkOverview = toNetworkOverview(
+                ingress,
+                new Date()
+            )
+            return overview
+        })
+    }
+
+    // ─── Checks ───────────────────────────────────────────────────────────
+
+    /**
+     * Probe a lane's console address from the node serving this request.
+     *
+     * A probe that cannot run (no address, the ingress unreadable, the check call failing) answers
+     * `notChecked` with the reason: that is not the same fact as "unreachable".
+     */
+    checkLane(input: { lane: NetworkLaneKey }) {
+        return Effect.gen(function* () {
+            const clients = yield* NetworkClientsPort
+            const reachability = clients.effectFor(
+                'fleet',
+                reachabilityContract
+            )
+            const sections: Section[] = []
+            const now = new Date()
+
+            const ingress = yield* optional(
+                sections,
+                'ingress',
+                reachability.getIngress({})
+            )
+            if (ingress === null) {
+                return notCheckedLane(
+                    input.lane,
+                    null,
+                    'The lanes could not be read, so there is no address to probe.',
+                    now
+                )
+            }
+            const url = ingress.consoleUrls[input.lane]
+            if (url === null) {
+                return notCheckedLane(
+                    input.lane,
+                    null,
+                    'This lane has no console address to probe.',
+                    now
+                )
+            }
+            const probe: Section[] = []
+            const result = yield* optional(
+                probe,
+                'check',
+                reachability.check({ url })
+            )
+            if (result === null) {
+                return notCheckedLane(
+                    input.lane,
+                    url,
+                    probe.find((section) => !section.ok)?.reason ??
+                        'The check did not run.',
+                    now
+                )
+            }
+            const check: NetworkLaneCheck = toLaneCheck(
+                input.lane,
+                url,
+                result,
+                new Date()
+            )
+            return check
+        })
+    }
+
+    /** Resolve a hostname and request it over HTTP; with an expected address, say whether DNS matches. */
+    checkHostname(input: { domain: string; expectedIp?: string | undefined }) {
+        return Effect.gen(function* () {
+            const clients = yield* NetworkClientsPort
+            const reachability = clients.effectFor(
+                'fleet',
+                reachabilityContract
+            )
+            const sections: Section[] = []
+            const expectedIp = input.expectedIp ?? null
+            const result = yield* optional(
+                sections,
+                'check',
+                reachability.checkDomain({
+                    domain: input.domain,
+                    ...(input.expectedIp === undefined
+                        ? {}
+                        : { expectedIp: input.expectedIp }),
+                })
+            )
+            const checkedAt = new Date().toISOString()
+            if (result === null) {
+                const unread: NetworkHostnameCheck = {
+                    domain: input.domain,
+                    expectedIp,
+                    outcome: 'notChecked',
+                    resolvedIps: [],
+                    httpReachable: null,
+                    httpStatusCode: null,
+                    dnsMatch: null,
+                    detail:
+                        sections.find((section) => !section.ok)?.reason ??
+                        'The check did not run.',
+                    checkedAt,
+                }
+                return unread
+            }
+            const checked: NetworkHostnameCheck = {
+                domain: result.domain,
+                expectedIp: result.expectedIp ?? expectedIp,
+                outcome: 'checked',
+                resolvedIps: [...result.resolvedIps],
+                httpReachable: result.httpReachable,
+                httpStatusCode: result.httpStatusCode ?? null,
+                dnsMatch: result.dnsMatch,
+                detail: result.error ?? null,
+                checkedAt,
+            }
+            return checked
+        })
+    }
+
+    // ─── DNS accounts ─────────────────────────────────────────────────────
+
+    createDnsProvider(input: {
+        name: string
+        providerType: string
+        apiToken: string
+        accountEmail?: string | undefined
+    }) {
+        return Effect.gen(function* () {
+            const clients = yield* NetworkClientsPort
+            const dns = clients.effectFor('fleet', dnsProviderAppContract)
+            const created = yield* dns.create({
+                name: input.name,
+                providerType: input.providerType,
+                apiToken: input.apiToken,
+                ...(input.accountEmail === undefined
+                    ? {}
+                    : { accountEmail: input.accountEmail }),
+            })
+            return toNetworkDnsProvider(created)
+        })
+    }
+
+    updateDnsProvider(input: {
+        id: string
+        name?: string | undefined
+        isActive?: boolean | undefined
+        dnsManagement?: boolean | undefined
+        tunnelManagement?: boolean | undefined
+    }) {
+        return Effect.gen(function* () {
+            const clients = yield* NetworkClientsPort
+            const dns = clients.effectFor('fleet', dnsProviderAppContract)
+            const hasFeatures =
+                input.dnsManagement !== undefined ||
+                input.tunnelManagement !== undefined
+            const updated = yield* dns.update({
+                params: { id: input.id },
+                body: {
+                    ...(input.name === undefined ? {} : { name: input.name }),
+                    ...(input.isActive === undefined
+                        ? {}
+                        : { isActive: input.isActive }),
+                    ...(hasFeatures
+                        ? {
+                              features: {
+                                  ...(input.dnsManagement === undefined
+                                      ? {}
+                                      : {
+                                            dnsManagement: input.dnsManagement,
+                                        }),
+                                  ...(input.tunnelManagement === undefined
+                                      ? {}
+                                      : {
+                                            tunnelManagement:
+                                                input.tunnelManagement,
+                                        }),
+                              },
+                          }
+                        : {}),
+                },
+            })
+            return toNetworkDnsProvider(updated)
+        })
+    }
+
+    removeDnsProvider(input: { id: string }) {
+        return Effect.gen(function* () {
+            const clients = yield* NetworkClientsPort
+            const dns = clients.effectFor('fleet', dnsProviderAppContract)
+            const removed = yield* dns.delete({ params: { id: input.id } })
+            return { ok: removed.success }
+        })
+    }
+
+    /** Re-check the token live, then answer the account as it stands now. */
+    verifyDnsProvider(input: { id: string }) {
+        return Effect.gen(function* () {
+            const clients = yield* NetworkClientsPort
+            const dns = clients.effectFor('fleet', dnsProviderAppContract)
+            yield* dns.checkState({ params: { id: input.id } })
+            const listed = yield* dns.list({})
+            const account = listed.providers.find(
+                (provider) => provider.id === input.id
+            )
+            if (account === undefined) {
+                return yield* Effect.fail(
+                    new NetworkProviderNotFoundError({ providerId: input.id })
+                )
+            }
+            return toNetworkDnsProvider(account)
+        })
+    }
+
+    replaceDnsToken(input: { id: string; apiToken: string }) {
+        return Effect.gen(function* () {
+            const clients = yield* NetworkClientsPort
+            const dns = clients.effectFor('fleet', dnsProviderAppContract)
+            const updated = yield* dns.replaceToken({
+                params: { id: input.id },
+                body: { apiToken: input.apiToken },
+            })
+            return toNetworkDnsProvider(updated)
+        })
+    }
+
+    // ─── DNS records ──────────────────────────────────────────────────────
+
+    createDnsRecord(
+        input: RecordFields & { providerId: string; zoneId: string }
+    ) {
+        return Effect.gen(function* () {
+            const clients = yield* NetworkClientsPort
+            const cloudflare = clients.effectFor(
+                'fleet',
+                cloudflareProviderContract
+            )
+            const created = yield* cloudflare.createRecord({
+                params: { providerId: input.providerId, zoneId: input.zoneId },
+                body: recordBody(input),
+            })
+            const record: NetworkDnsRecord = toNetworkDnsRecord(created)
+            return record
+        })
+    }
+
+    updateDnsRecord(
+        input: RecordFields & {
+            providerId: string
+            zoneId: string
+            id: string
+        }
+    ) {
+        return Effect.gen(function* () {
+            const clients = yield* NetworkClientsPort
+            const cloudflare = clients.effectFor(
+                'fleet',
+                cloudflareProviderContract
+            )
+            const updated = yield* cloudflare.updateRecord({
+                params: {
+                    providerId: input.providerId,
+                    zoneId: input.zoneId,
+                    id: input.id,
+                },
+                body: recordBody(input),
+            })
+            const record: NetworkDnsRecord = toNetworkDnsRecord(updated)
+            return record
+        })
+    }
+
+    removeDnsRecord(input: { providerId: string; zoneId: string; id: string }) {
+        return Effect.gen(function* () {
+            const clients = yield* NetworkClientsPort
+            const cloudflare = clients.effectFor(
+                'fleet',
+                cloudflareProviderContract
+            )
+            const removed = yield* cloudflare.deleteRecord({
+                params: {
+                    providerId: input.providerId,
+                    zoneId: input.zoneId,
+                    id: input.id,
+                },
+            })
+            return { ok: removed.success }
+        })
+    }
+
+    // ─── Tunnels ──────────────────────────────────────────────────────────
+
+    createTunnel(input: {
+        providerId: string
+        name: string
+        hostname?: string | undefined
+    }) {
+        return Effect.gen(function* () {
+            const clients = yield* NetworkClientsPort
+            const cloudflare = clients.effectFor(
+                'fleet',
+                cloudflareProviderContract
+            )
+            const created = yield* cloudflare.createTunnel({
+                params: { providerId: input.providerId },
+                body: {
+                    name: input.name,
+                    ...(input.hostname === undefined
+                        ? {}
+                        : { hostname: input.hostname }),
+                },
+            })
+            if (created.error !== null && created.error !== undefined) {
+                return yield* Effect.fail(
+                    new NetworkProviderRefusedError({ detail: created.error })
+                )
+            }
+            const answer: NetworkCreatedTunnel = {
+                tunnel: toNetworkTunnel(created.tunnel, false),
+                hostname: created.hostname,
+                dnsRecord: created.dnsRecord,
+            }
+            return answer
+        })
+    }
+
+    /**
+     * Remove a tunnel, unless the public lane's edge runs on it.
+     *
+     * The check fails closed: if the lanes cannot be read, the removal is refused and says why,
+     * because guessing wrong takes the public lane down.
+     */
+    removeTunnel(input: { providerId: string; id: string }) {
+        return Effect.gen(function* () {
+            const clients = yield* NetworkClientsPort
+            const cloudflare = clients.effectFor(
+                'fleet',
+                cloudflareProviderContract
+            )
+            const reachability = clients.effectFor(
+                'fleet',
+                reachabilityContract
+            )
+            const sections: Section[] = []
+            const ingress = yield* optional(
+                sections,
+                'ingress',
+                reachability.getIngress({})
+            )
+            if (ingress === null) {
+                return yield* Effect.fail(
+                    new NetworkTunnelUnverifiedError({ tunnelId: input.id })
+                )
+            }
+            const resources = ingress.edge.active?.status.resources ?? []
+            if (isStackTunnel(resources, input.providerId, input.id)) {
+                return yield* Effect.fail(
+                    new NetworkTunnelInUseError({ tunnelId: input.id })
+                )
+            }
+            const removed = yield* cloudflare.deleteTunnel({
+                params: { providerId: input.providerId, id: input.id },
+            })
+            return { ok: removed.success }
+        })
+    }
+}
+
+export type NetworkWriteServiceShape = NetworkWriteServiceImpl
+
+/** A `Context.Service`, so a procedure `yield*`s it instead of taking it in a constructor. */
+export class NetworkWriteService extends Context.Service<
+    NetworkWriteService,
+    NetworkWriteServiceShape
+>()('bff/NetworkWriteService') {
+    static readonly live = NetworkWriteServiceImpl
+}

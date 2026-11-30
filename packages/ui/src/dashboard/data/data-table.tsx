@@ -1,0 +1,430 @@
+'use client'
+
+import { ArrowDown, ArrowUp, ChevronsUpDown } from 'lucide-react'
+import type { ReactNode } from 'react'
+
+import { EmptyState } from '../feedback/empty-state'
+import { Skeleton } from '../feedback/skeleton'
+import { Button } from '../input/button'
+import { Checkbox } from '../input/checkbox'
+import { cn } from '../lib/cn'
+import type { LinkComponent } from '../lib/types'
+import { ActionMenu, type ActionMenuItem } from '../overlay/dropdown-menu'
+
+import {
+    ariaSort,
+    nextSort,
+    selectionState,
+    toggleAll,
+    toggleId,
+    type SortState,
+} from './data-table-model'
+
+export interface DataTableColumn<Row> {
+    /** Stable id; for sortable columns it is also the sort key you send to the API. */
+    id: string
+    header: string
+    cell: (row: Row, index: number) => ReactNode
+    /** `end` for numbers, sizes and durations: right-aligned so digits line up. */
+    align?: 'start' | 'end'
+    /**
+     * The one column that identifies the row (name, title). It is bold, stays visible while the
+     * table scrolls sideways, and should contain the row's main link. Mark exactly one.
+     */
+    primary?: boolean
+    sortable?: boolean
+    /** CSS width of the column (`'8rem'`); omit to share the remaining space. */
+    width?: string
+    /** Hide the column below this breakpoint (secondary columns on a phone). */
+    hideBelow?: 'sm' | 'md' | 'lg'
+    className?: string
+}
+
+export interface DataTableSelection<Row> {
+    selected: ReadonlySet<string>
+    onSelectedChange: (next: Set<string>) => void
+    /** Accessible name of a row's checkbox: "Select api-gateway". */
+    rowLabel?: (row: Row) => string
+    isSelectable?: (row: Row) => boolean
+}
+
+export interface DataTableProps<Row> {
+    columns: readonly DataTableColumn<Row>[]
+    rows: readonly Row[]
+    getRowId: (row: Row) => string
+    /** Names the table for assistive tech ("Releases"). Required. */
+    caption: string
+    /** Controlled sort state; the table never sorts rows itself (the API does). */
+    sort?: SortState | null
+    onSortChange?: (next: SortState | null) => void
+    loading?: boolean
+    skeletonRows?: number
+    /** Shown instead of the rows when the read failed: pass a `ReadError`. Wins over everything. */
+    error?: ReactNode
+    /** Shown instead of the rows when the source was not checked: pass a `NotChecked`. */
+    notChecked?: ReactNode
+    /** Shown when there are no rows: pass an `EmptyState`. */
+    empty?: ReactNode
+    /** The kebab menu items for a row; rendered in a fixed last column. */
+    rowActions?: (row: Row) => readonly ActionMenuItem[]
+    /** Names the kebab trigger: "Actions for api-gateway". */
+    rowActionsLabel?: (row: Row) => string
+    /** Link component for `href` items in the row menu. */
+    link?: LinkComponent
+    /** Convenience for pointer users only; the primary column's link is the keyboard route. */
+    onRowClick?: (row: Row) => void
+    selection?: DataTableSelection<Row>
+    /** Buttons shown in the bar that replaces the toolbar while rows are selected. */
+    bulkActions?: ReactNode
+    /** Search and filters, above the header. */
+    toolbar?: ReactNode
+    /** Usually a `Pagination`. */
+    footer?: ReactNode
+    /**
+     * Height at which the table scrolls vertically inside itself (so the header can stick).
+     * Default `70dvh`; use `'none'` to let the page scroll instead (the header then won't stick).
+     */
+    maxHeight?: string
+    /** Minimum table width in px before it scrolls sideways inside its own region. */
+    minWidth?: number
+    className?: string
+}
+
+const HIDE = {
+    sm: 'max-sm:hidden',
+    md: 'max-md:hidden',
+    lg: 'max-lg:hidden',
+} as const
+
+/** Width of the selection column, and the left offset of the sticky primary column behind it. */
+const SELECT_COL = 44
+
+const CELL =
+    'border-border bg-card group-hover:bg-muted group-aria-selected:bg-live-soft h-11 border-b px-4 py-2 align-middle group-last:border-b-0'
+
+const SKELETON_WIDTHS = ['w-24', 'w-16', 'w-20'] as const
+
+function isInteractive(target: EventTarget): boolean {
+    return (
+        target instanceof Element &&
+        target.closest(
+            'a,button,input,select,textarea,label,[role="checkbox"],[role="menuitem"],[role="switch"]'
+        ) !== null
+    )
+}
+
+/**
+ * The table every list in the dashboard uses.
+ *
+ * - **One primary column**, left, bold; **numbers right-aligned**; the **row menu** always last.
+ * - **Sticky header**; the table scrolls INSIDE its own bordered region (both ways), so a wide
+ *   table never widens the page at 375px.
+ * - **Sorting is controlled**: it shows `sort` and reports `onSortChange`; you re-query.
+ * - **States replace the rows**: `error` > `notChecked` > loading skeleton (same columns and row
+ *   height as real rows) > `empty`. A failed read is never an empty list.
+ * - **Selection** is opt-in: a checkbox column, a select-all for the page, and a bulk bar.
+ *
+ * ```tsx
+ * <DataTable caption="Releases" rows={items} getRowId={(r) => r.id}
+ *   columns={[
+ *     { id: 'name', header: 'Name', primary: true, sortable: true, cell: (r) => <AppLink href={`/releases/${r.id}`}>{r.name}</AppLink> },
+ *     { id: 'status', header: 'Status', cell: (r) => <DeploymentStatusMark status={r.status} /> },
+ *     { id: 'size', header: 'Size', align: 'end', cell: (r) => <Bytes value={r.size} /> },
+ *   ]}
+ *   sort={url.sort} onSortChange={(sort) => url.set({ sort })}
+ *   loading={query.isPending} footer={<Pagination … />} />
+ * ```
+ */
+export function DataTable<Row>({
+    columns,
+    rows,
+    getRowId,
+    caption,
+    sort,
+    onSortChange,
+    loading = false,
+    skeletonRows = 5,
+    error,
+    notChecked,
+    empty,
+    rowActions,
+    rowActionsLabel,
+    link,
+    onRowClick,
+    selection,
+    bulkActions,
+    toolbar,
+    footer,
+    maxHeight = '70dvh',
+    minWidth = 640,
+    className,
+}: DataTableProps<Row>) {
+    const selectableIds = selection
+        ? rows
+              .filter((row) => selection.isSelectable?.(row) ?? true)
+              .map((row) => getRowId(row))
+        : []
+    const headerState = selection
+        ? selectionState(selection.selected, selectableIds)
+        : 'none'
+    const bulkOpen = selection !== undefined && selection.selected.size > 0
+    const stickyLeft = selection ? SELECT_COL : 0
+
+    // Truthiness, not `??`: callers write `error={failed && <ReadError … />}`, which is `false`.
+    const stateSlot: ReactNode =
+        error ||
+        notChecked ||
+        (!loading && rows.length === 0
+            ? (empty ?? <EmptyState title="Nothing to show" />)
+            : null)
+
+    let top: ReactNode = null
+    if (bulkOpen && selection) {
+        top = (
+            <div
+                role="region"
+                aria-label="Bulk actions"
+                className="bg-live-soft border-border flex flex-wrap items-center gap-3 border-b px-4 py-2"
+            >
+                <p aria-live="polite" className="font-medium">
+                    {selection.selected.size} selected
+                </p>
+                <div className="flex flex-wrap items-center gap-2">{bulkActions}</div>
+                <Button
+                    variant="quiet"
+                    size="sm"
+                    className="ml-auto"
+                    onClick={() => {
+                        selection.onSelectedChange(new Set())
+                    }}
+                >
+                    Clear selection
+                </Button>
+            </div>
+        )
+    } else if (toolbar) {
+        top = <div className="border-border border-b px-4 py-3">{toolbar}</div>
+    }
+
+    return (
+        <div className={cn('border-border bg-card overflow-hidden rounded-lg border', className)}>
+            {top}
+            {stateSlot || (
+                <div
+                    role="region"
+                    aria-label={caption}
+                    tabIndex={0}
+                    className="overflow-auto"
+                    style={{ maxHeight }}
+                >
+                    <table
+                        aria-busy={loading || undefined}
+                        className="w-full border-separate border-spacing-0 text-left"
+                        style={{ minWidth }}
+                    >
+                        <caption className="sr-only">{caption}</caption>
+                        <thead>
+                            <tr>
+                                {selection ? (
+                                    <th
+                                        scope="col"
+                                        style={{ width: SELECT_COL, minWidth: SELECT_COL }}
+                                        className="border-border bg-card sticky top-0 left-0 z-20 h-10 border-b pl-4"
+                                    >
+                                        <Checkbox
+                                            aria-label="Select all rows on this page"
+                                            checked={
+                                                headerState === 'all'
+                                                    ? true
+                                                    : headerState === 'some'
+                                                      ? 'indeterminate'
+                                                      : false
+                                            }
+                                            disabled={loading || selectableIds.length === 0}
+                                            onCheckedChange={() => {
+                                                selection.onSelectedChange(
+                                                    toggleAll(selection.selected, selectableIds)
+                                                )
+                                            }}
+                                        />
+                                    </th>
+                                ) : null}
+                                {columns.map((column) => (
+                                    <th
+                                        key={column.id}
+                                        scope="col"
+                                        aria-sort={
+                                            column.sortable
+                                                ? ariaSort(sort, column.id)
+                                                : undefined
+                                        }
+                                        style={{
+                                            width: column.width,
+                                            left: column.primary ? stickyLeft : undefined,
+                                        }}
+                                        className={cn(
+                                            'border-border bg-card text-muted-foreground sticky top-0 h-10 border-b px-4 text-sm font-medium whitespace-nowrap',
+                                            column.primary ? 'z-20 left-0' : 'z-10',
+                                            column.align === 'end' && 'text-right',
+                                            column.hideBelow && HIDE[column.hideBelow],
+                                            column.className
+                                        )}
+                                    >
+                                        {column.sortable && onSortChange ? (
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    onSortChange(nextSort(sort, column.id))
+                                                }}
+                                                className="hover:bg-muted hover:text-foreground -mx-2 inline-flex h-8 items-center gap-1.5 rounded-md px-2 [&_svg]:size-4"
+                                            >
+                                                {column.header}
+                                                {sort?.id === column.id ? (
+                                                    sort.direction === 'asc' ? (
+                                                        <ArrowUp aria-hidden />
+                                                    ) : (
+                                                        <ArrowDown aria-hidden />
+                                                    )
+                                                ) : (
+                                                    <ChevronsUpDown aria-hidden className="opacity-60" />
+                                                )}
+                                            </button>
+                                        ) : (
+                                            column.header
+                                        )}
+                                    </th>
+                                ))}
+                                {rowActions ? (
+                                    <th
+                                        scope="col"
+                                        style={{ width: 56, minWidth: 56 }}
+                                        className="border-border bg-card sticky top-0 z-10 h-10 border-b px-2"
+                                    >
+                                        <span className="sr-only">Actions</span>
+                                    </th>
+                                ) : null}
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {loading
+                                ? Array.from({ length: skeletonRows }, (_, rowIndex) => (
+                                      <tr key={rowIndex} aria-hidden className="group">
+                                          {selection ? (
+                                              <td
+                                                  className={cn(CELL, 'sticky left-0 z-[1]')}
+                                                  style={{ width: SELECT_COL }}
+                                              >
+                                                  <Skeleton className="size-4" />
+                                              </td>
+                                          ) : null}
+                                          {columns.map((column, columnIndex) => (
+                                              <td
+                                                  key={column.id}
+                                                  style={{
+                                                      left: column.primary ? stickyLeft : undefined,
+                                                  }}
+                                                  className={cn(
+                                                      CELL,
+                                                      column.primary && 'sticky z-[1]',
+                                                      column.hideBelow && HIDE[column.hideBelow]
+                                                  )}
+                                              >
+                                                  <Skeleton
+                                                      className={cn(
+                                                          column.primary
+                                                              ? 'w-40'
+                                                              : (SKELETON_WIDTHS[
+                                                                    (rowIndex + columnIndex) % 3
+                                                                ] ?? 'w-20'),
+                                                          column.align === 'end' && 'ml-auto'
+                                                      )}
+                                                  />
+                                              </td>
+                                          ))}
+                                          {rowActions ? (
+                                              <td className={cn(CELL, 'px-2')}>
+                                                  <Skeleton className="ml-auto size-6" />
+                                              </td>
+                                          ) : null}
+                                      </tr>
+                                  ))
+                                : rows.map((row, rowIndex) => {
+                                      const id = getRowId(row)
+                                      const selected = selection?.selected.has(id) ?? false
+                                      const selectable =
+                                          selection?.isSelectable?.(row) ?? true
+                                      const items = rowActions?.(row) ?? []
+                                      return (
+                                          <tr
+                                              key={id}
+                                              aria-selected={selection ? selected : undefined}
+                                              onClick={
+                                                  onRowClick
+                                                      ? (event) => {
+                                                            if (isInteractive(event.target)) return
+                                                            onRowClick(row)
+                                                        }
+                                                      : undefined
+                                              }
+                                              className={cn('group', onRowClick && 'cursor-pointer')}
+                                          >
+                                              {selection ? (
+                                                  <td
+                                                      className={cn(CELL, 'sticky left-0 z-[1] pl-4')}
+                                                      style={{ width: SELECT_COL }}
+                                                  >
+                                                      <Checkbox
+                                                          aria-label={
+                                                              selection.rowLabel?.(row) ??
+                                                              'Select row'
+                                                          }
+                                                          checked={selected}
+                                                          disabled={!selectable}
+                                                          onCheckedChange={() => {
+                                                              selection.onSelectedChange(
+                                                                  toggleId(selection.selected, id)
+                                                              )
+                                                          }}
+                                                      />
+                                                  </td>
+                                              ) : null}
+                                              {columns.map((column) => (
+                                                  <td
+                                                      key={column.id}
+                                                      style={{
+                                                          left: column.primary ? stickyLeft : undefined,
+                                                      }}
+                                                      className={cn(
+                                                          CELL,
+                                                          column.primary &&
+                                                              'sticky z-[1] min-w-48 font-medium',
+                                                          column.align === 'end' && 'text-right',
+                                                          column.hideBelow && HIDE[column.hideBelow],
+                                                          column.className
+                                                      )}
+                                                  >
+                                                      {column.cell(row, rowIndex)}
+                                                  </td>
+                                              ))}
+                                              {rowActions ? (
+                                                  <td className={cn(CELL, 'px-2 text-right')}>
+                                                      <ActionMenu
+                                                          items={items}
+                                                          link={link}
+                                                          label={
+                                                              rowActionsLabel?.(row) ?? 'Row actions'
+                                                          }
+                                                      />
+                                                  </td>
+                                              ) : null}
+                                          </tr>
+                                      )
+                                  })}
+                        </tbody>
+                    </table>
+                </div>
+            )}
+            {footer ? <div className="border-border border-t">{footer}</div> : null}
+        </div>
+    )
+}

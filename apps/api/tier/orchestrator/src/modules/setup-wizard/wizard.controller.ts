@@ -18,6 +18,12 @@ import {
 
 import { SetupPreflightService } from '@/modules/setup-cluster/services/setup-preflight.service'
 import { SetupPhase } from '@/modules/setup-health/setup-phase.service'
+import {
+    isRunInFlight,
+    SETUP_ALREADY_RUNNING,
+} from '@/modules/setup-health/setup-run'
+import { installRunsInOrchestrator } from '@/modules/setup-install/install-job.config'
+import { localInstallPayloadOf } from '@/modules/setup-install/install-job.payload'
 import { OrchestrationStreamService } from '@/modules/setup-progress/services/orchestration-stream.service'
 
 import { MeshOnboardingService } from './mesh-onboarding.service'
@@ -283,6 +289,17 @@ export class WizardController {
                 // join token: a caller without the installer's URL has no business
                 // writing either into this node.
                 this.assertSetupOpen(Reflect.get(context, 'request'))
+                // CONCURRENCY — a second operator (or tab) holding the same claim
+                // link must not restart a run that is already going. `open()`
+                // upserts `node_config` and starts the cluster pipeline, so a
+                // second call would overwrite the first run's choices mid-flight.
+                // The wizard recognises this refusal and attaches to the running
+                // install instead of showing an error.
+                if (isRunInFlight(this.phase.current().phase)) {
+                    throw new ORPCError('CONFLICT', {
+                        message: SETUP_ALREADY_RUNNING,
+                    })
+                }
                 // The payload decides what gets built. A trigger that cannot produce
                 // a working install is refused HERE, before the gate writes
                 // `node_config` or starts a swarm — there is no undo for either, and
@@ -341,6 +358,18 @@ export class WizardController {
     }
 
     private async tryForwardTrigger(input: unknown): Promise<boolean> {
+        // ORCHESTRATOR_RUNS_INSTALL: the orchestrator installs a local platform
+        // itself (the handover runs the one-shot job), so there is nothing to
+        // forward. A remote join still goes the old way.
+        if (
+            installRunsInOrchestrator() &&
+            localInstallPayloadOf(input) !== null
+        ) {
+            this.logger.log(
+                'Setup trigger accepted; the orchestrator runs the install itself — nothing is forwarded to the API'
+            )
+            return false
+        }
         try {
             await this.upstream.forward('/setup/trigger', {
                 method: 'POST',

@@ -11,7 +11,10 @@ export const getAvailableDomainsForServiceContract = projectDomainMappingsOps
     .list()
     .input((b) =>
         b
-            .params((p) => p`/${p('projectId', z.uuid())}/domains/available`)
+            .params(
+                (p) =>
+                    p`/${p('projectId', z.uuid())}/domains/available-for-service`
+            )
             .query(
                 z.object({
                     serviceId: z.uuid().optional(),

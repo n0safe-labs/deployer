@@ -16,7 +16,6 @@ coverage/
 *.map
 .git/
 apps/doc/.next/
-apps/web/.next/
 reference/
 out/
 c:\workspace\

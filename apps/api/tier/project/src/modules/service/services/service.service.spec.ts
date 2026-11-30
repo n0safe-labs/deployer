@@ -669,6 +669,92 @@ describe('ServiceService', () => {
             )
         })
 
+        it('persists sidecars and config files on a compose pod', async () => {
+            const sidecars = [
+                {
+                    name: 'redis-exporter',
+                    image: 'oliver006/redis_exporter:v1.62.0',
+                },
+            ]
+            const configFiles = [
+                {
+                    name: 'redis.conf',
+                    target: '/etc/redis/redis.conf',
+                    content: 'maxmemory 256mb\n',
+                },
+            ]
+            const created = await run(
+                service.createService(
+                    {
+                        projectId: 'proj-1',
+                        name: 'redis-pod',
+                        type: 'application',
+                        providerId: 'container-registry',
+                        builderId: 'compose',
+                        sidecars,
+                        configFiles,
+                    } as never,
+                    'user-1'
+                )
+            )
+
+            expect(store.create).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    builderId: 'compose',
+                    sidecars,
+                    configFiles,
+                }),
+                'user-1'
+            )
+            expect(created.id).toBe('svc-1')
+        })
+
+        it('refuses a pod on a single-container runner', async () => {
+            await expect(
+                run(
+                    service.createService(
+                        {
+                            projectId: 'proj-1',
+                            name: 'redis-pod',
+                            type: 'application',
+                            providerId: 'container-registry',
+                            builderId: 'manual',
+                            sidecars: [
+                                {
+                                    name: 'redis-exporter',
+                                    image: 'oliver006/redis_exporter:v1.62.0',
+                                },
+                            ],
+                        } as never,
+                        'user-1'
+                    )
+                )
+            ).rejects.toBeInstanceOf(ProjectInvalid)
+            expect(store.create).not.toHaveBeenCalled()
+        })
+
+        it('refuses duplicate sidecar names before anything is written', async () => {
+            await expect(
+                run(
+                    service.createService(
+                        {
+                            projectId: 'proj-1',
+                            name: 'redis-pod',
+                            type: 'application',
+                            providerId: 'container-registry',
+                            builderId: 'compose',
+                            sidecars: [
+                                { name: 'a', image: 'x:1' },
+                                { name: 'a', image: 'x:1' },
+                            ],
+                        } as never,
+                        'user-1'
+                    )
+                )
+            ).rejects.toBeInstanceOf(ProjectInvalid)
+            expect(store.create).not.toHaveBeenCalled()
+        })
+
         it('keeps an explicit limit and fills only the missing ones', async () => {
             store.getProjectSettings = vi.fn(() =>
                 Effect.succeed({
@@ -775,6 +861,66 @@ describe('ServiceService', () => {
                     service.updateService(
                         'svc-1',
                         { parentId: 'svc-child' },
+                        'user-1'
+                    )
+                )
+            ).rejects.toBeInstanceOf(ProjectInvalid)
+            expect(store.update).not.toHaveBeenCalled()
+        })
+
+        it('replaces and clears the pod lists without touching other config', async () => {
+            const sidecars = [
+                {
+                    name: 'redis-exporter',
+                    image: 'oliver006/redis_exporter:v1.62.0',
+                },
+            ]
+            store.findById = vi.fn(() =>
+                Effect.succeed(
+                    mockService({
+                        builderId: 'compose',
+                        sidecars: [{ name: 'old', image: 'old:1' }],
+                        configFiles: [
+                            {
+                                name: 'a.conf',
+                                target: '/etc/a.conf',
+                                content: 'a\n',
+                            },
+                        ],
+                    })
+                )
+            )
+
+            await run(
+                service.updateService(
+                    'svc-1',
+                    { sidecars, configFiles: null },
+                    'user-1'
+                )
+            )
+
+            expect(store.update).toHaveBeenCalledWith(
+                'svc-1',
+                { sidecars, configFiles: null },
+                'user-1'
+            )
+        })
+
+        it('refuses clearing the runner while a pod is stored', async () => {
+            store.findById = vi.fn(() =>
+                Effect.succeed(
+                    mockService({
+                        builderId: 'compose',
+                        sidecars: [{ name: 'sidecar', image: 'x:1' }],
+                    })
+                )
+            )
+
+            await expect(
+                run(
+                    service.updateService(
+                        'svc-1',
+                        { builderId: 'manual' },
                         'user-1'
                     )
                 )

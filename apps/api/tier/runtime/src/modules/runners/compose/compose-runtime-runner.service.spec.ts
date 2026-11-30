@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 
 import { Effect } from 'effect'
@@ -83,7 +83,11 @@ const planFor = (model: ComposeModel): ComposeRealizationPlan =>
                 name: `deployer-project-1-${service.name}`,
                 image: service.image ?? '',
                 networkMode: 'vip',
-                networks: [{ target: 'default', aliases: [] }],
+                networks: service.networks.map((target) => ({
+                    target,
+                    aliases: [],
+                })),
+                mounts: service.mounts,
             },
         })),
     }) as unknown as ComposeRealizationPlan
@@ -223,6 +227,169 @@ describe('ComposeRuntimeRunner', () => {
             }
             expect(result.taskIds).toEqual(['task-1', 'task-1'])
             expect(result.serviceName).toBe('deployer-project-1-web')
+        } finally {
+            vi.unstubAllEnvs()
+        }
+    })
+
+    it('renders a pod: primary + sidecars on the shared network, config files bind-mounted read-only', async () => {
+        const context = writeComposeContext()
+        try {
+            const podInput = {
+                ...input,
+                artifact: {
+                    ...input.artifact,
+                    containerImage: 'redis:7-alpine',
+                },
+                executorOptions: {
+                    environmentVariables: { REDIS_ARGS: '--appendonly yes' },
+                },
+                runtimeRunnerOptions: {
+                    runner: 'docker_compose' as const,
+                    sidecars: [
+                        {
+                            name: 'redis-exporter',
+                            image: 'oliver006/redis_exporter:v1.62.0',
+                            command: ['/redis_exporter'],
+                            env: { REDIS_ADDR: 'redis://127.0.0.1:6379' },
+                            memory: '128m',
+                        },
+                    ],
+                    configFiles: [
+                        {
+                            name: 'redis.conf',
+                            target: '/etc/redis/redis.conf',
+                            content: 'maxmemory 256mb\n',
+                        },
+                        {
+                            name: 'acl.conf',
+                            target: '/etc/redis/acl.conf',
+                            content: 'user default on nopass ~* &* +@all\n',
+                        },
+                    ],
+                },
+            } satisfies RuntimeExecutionInput
+
+            await run(service.executeRuntime(podInput))
+
+            // The pod is rendered, so no compose file is parsed and the
+            // platform-generated model skips the file compatibility scan.
+            expect(realizer.parseComposeYaml).not.toHaveBeenCalled()
+            expect(realizer.validateCompatibility).not.toHaveBeenCalled()
+            expect(realizer.executeComposePlan).toHaveBeenCalledOnce()
+
+            const model = realizer.realizeCompose.mock
+                .calls[0]?.[0] as ComposeModel
+            expect(model.services.map((entry) => entry.name)).toEqual([
+                'primary',
+                'redis-exporter',
+            ])
+            expect(model.services[0]?.image).toBe('redis:7-alpine')
+            expect(model.services[0]?.env).toEqual([
+                'REDIS_ARGS=--appendonly yes',
+            ])
+            expect(model.services[1]?.image).toBe(
+                'oliver006/redis_exporter:v1.62.0'
+            )
+            // Sidecars and the primary share the compose network, and every
+            // container gets the same read-only file mounts.
+            for (const serviceModel of model.services) {
+                expect(serviceModel.networks).toEqual(['default'])
+                expect(serviceModel.mounts).toHaveLength(2)
+                expect(serviceModel.mounts).toEqual(
+                    expect.arrayContaining([
+                        expect.objectContaining({
+                            type: 'bind',
+                            target: '/etc/redis/redis.conf',
+                            readOnly: true,
+                        }),
+                        expect.objectContaining({
+                            type: 'bind',
+                            target: '/etc/redis/acl.conf',
+                            readOnly: true,
+                        }),
+                    ])
+                )
+            }
+            const redisConfig = model.services[0]?.mounts.find(
+                (mount) => mount.target === '/etc/redis/redis.conf'
+            )
+            expect(redisConfig?.source.startsWith(context)).toBe(true)
+            expect(readFileSync(redisConfig?.source ?? '', 'utf8')).toBe(
+                'maxmemory 256mb\n'
+            )
+
+            // Local images only: the runner checks existence, it never pulls.
+            const checkedImages = docker.images.exists.mock.calls.map(
+                (call) => call[0]
+            )
+            expect(checkedImages).toEqual(
+                expect.arrayContaining([
+                    'redis:7-alpine',
+                    'oliver006/redis_exporter:v1.62.0',
+                ])
+            )
+
+            const appliedPlan = realizer.executeComposePlan.mock
+                .calls[0]?.[0] as ComposeRealizationPlan
+            const platformOverlay = platformOverlayForPrefix(
+                process.env.DEPLOYER_PREFIX
+            )
+            for (const entry of appliedPlan.services) {
+                expect(entry.spec.mounts).toEqual(
+                    expect.arrayContaining([
+                        expect.objectContaining({
+                            type: 'bind',
+                            target: '/etc/redis/redis.conf',
+                            readOnly: true,
+                        }),
+                    ])
+                )
+                expect(entry.spec.networks).toEqual(
+                    expect.arrayContaining([
+                        expect.objectContaining({
+                            target: platformOverlay,
+                            aliases: [entry.serviceName],
+                        }),
+                    ])
+                )
+            }
+        } finally {
+            vi.unstubAllEnvs()
+        }
+    })
+
+    it('fails naming the missing sidecar image instead of pulling it', async () => {
+        writeComposeContext()
+        docker.images.exists.mockImplementation((image: string) =>
+            Effect.succeed(image === 'redis:7-alpine')
+        )
+        try {
+            const failure = await run(
+                Effect.flip(
+                    service.executeRuntime({
+                        ...input,
+                        artifact: {
+                            ...input.artifact,
+                            containerImage: 'redis:7-alpine',
+                        },
+                        runtimeRunnerOptions: {
+                            runner: 'docker_compose',
+                            sidecars: [
+                                {
+                                    name: 'redis-exporter',
+                                    image: 'missing/exporter:1',
+                                },
+                            ],
+                        },
+                    })
+                )
+            )
+            expect(failure).toBeInstanceOf(RuntimeInvalid)
+            expect((failure as RuntimeInvalid).reason).toMatch(
+                /Compose service 'redis-exporter' has no image: expected 'missing\/exporter:1'/
+            )
+            expect(realizer.executeComposePlan).not.toHaveBeenCalled()
         } finally {
             vi.unstubAllEnvs()
         }

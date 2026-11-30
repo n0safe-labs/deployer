@@ -1,0 +1,207 @@
+'use client'
+
+import {
+    BarChart3,
+    Bell,
+    BellRing,
+    Building2,
+    Fingerprint,
+    Globe,
+    KeyRound,
+    Package,
+    Plug,
+    Server,
+    SlidersHorizontal,
+    Users,
+} from 'lucide-react'
+
+import { AppLink } from '@/lib/app-link'
+import { useSession } from '@/lib/auth'
+
+import { PageFrame, PageHeader, Panel } from '@deployer/ui/dashboard'
+
+import type { LucideIcon } from 'lucide-react'
+
+type Area = {
+    href: string
+    title: string
+    description: string
+    icon: LucideIcon
+}
+
+const COMPANY: readonly Area[] = [
+    {
+        href: '/settings/company',
+        title: 'Company defaults',
+        description:
+            'The root group is the company. See what it sets for every group and service below, and where to change it.',
+        icon: Building2,
+    },
+]
+
+const YOU: readonly Area[] = [
+    {
+        href: '/settings/account',
+        title: 'Account',
+        description:
+            'Your name and email, password, two-factor, passkeys, the devices signed in, and your data.',
+        icon: Fingerprint,
+    },
+    {
+        href: '/settings/notifications',
+        title: 'Notifications',
+        description:
+            'Which events reach you in the inbox, by email or push, a digest, and quiet hours.',
+        icon: Bell,
+    },
+    {
+        href: '/settings/preferences',
+        title: 'Preferences',
+        description:
+            'Density, time and number formats, the page the console opens on, and keyboard shortcuts. Stored in this browser.',
+        icon: SlidersHorizontal,
+    },
+]
+
+const PLATFORM: readonly Area[] = [
+    {
+        href: '/settings/node',
+        title: 'This node',
+        description:
+            'The managed web app, the mesh agent, registered web instances and the node configuration file.',
+        icon: Server,
+    },
+    {
+        href: '/settings/secrets',
+        title: 'Secrets',
+        description:
+            'Which node holds each platform secret by fingerprint, and rotating or retiring a generation.',
+        icon: KeyRound,
+    },
+    {
+        href: '/settings/integrations',
+        title: 'Integrations',
+        description:
+            'Git providers, notification channels, webhooks and the delivery log.',
+        icon: Plug,
+    },
+    {
+        href: '/settings/registries',
+        title: 'Registries',
+        description:
+            'The container registries images are pulled from, their credentials and a connection test.',
+        icon: Package,
+    },
+    {
+        href: '/settings/alerts',
+        title: 'Alerts',
+        description:
+            'Rules that watch the platform, and the windows where they stay quiet.',
+        icon: BellRing,
+    },
+    {
+        href: '/settings/usage',
+        title: 'Usage and reports',
+        description:
+            'What each top-level group consumes, and reports you can download or have emailed on a schedule.',
+        icon: BarChart3,
+    },
+    {
+        href: '/settings/status-page',
+        title: 'Status page',
+        description:
+            'A public page that shows whether your services are up, with a message and the incident history.',
+        icon: Globe,
+    },
+]
+
+function AreaList({ areas }: { areas: readonly Area[] }) {
+    return (
+        <ul className="divide-border divide-y">
+            {areas.map((area) => {
+                const Icon = area.icon
+                return (
+                    <li key={area.href}>
+                        <AppLink
+                            href={area.href}
+                            className="hover:bg-muted/60 focus-visible:bg-muted/60 flex items-start gap-3 px-4 py-3 transition-colors focus-visible:outline-none"
+                        >
+                            <Icon
+                                aria-hidden
+                                className="text-muted-foreground mt-0.5 size-5 shrink-0"
+                            />
+                            <span className="min-w-0">
+                                <span className="block font-medium">
+                                    {area.title}
+                                </span>
+                                <span className="text-muted-foreground block">
+                                    {area.description}
+                                </span>
+                            </span>
+                        </AppLink>
+                    </li>
+                )
+            })}
+        </ul>
+    )
+}
+
+/**
+ * The Settings index: one row per area, each a link to a page of its own. It reads nothing but
+ * the session, so it has no loading, empty or read-error state of its own: every fact lives on
+ * the page it links to.
+ */
+export default function SettingsPage() {
+    const { data: session } = useSession()
+    const name = session?.user.name
+
+    return (
+        <PageFrame>
+            <PageHeader
+                title="Settings"
+                description={
+                    name
+                        ? `Signed in as ${name}. The company, you, then the platform: one page per job.`
+                        : 'The company, you, then the platform: one page per job.'
+                }
+            />
+            <Panel
+                title="Company"
+                description="Defaults every group and service inherits from the root group."
+            >
+                <AreaList areas={COMPANY} />
+            </Panel>
+            <Panel title="You">
+                <AreaList areas={YOU} />
+            </Panel>
+            <Panel title="This platform">
+                <AreaList areas={PLATFORM} />
+            </Panel>
+            <Panel title="Lives elsewhere" padded>
+                <p className="flex items-start gap-2">
+                    <Users
+                        aria-hidden
+                        className="text-muted-foreground mt-0.5 size-5 shrink-0"
+                    />
+                    <span>
+                        People, roles, invitations and API keys are under{' '}
+                        <AppLink
+                            href="/access"
+                            className="text-primary underline-offset-2 hover:underline"
+                        >
+                            Access
+                        </AppLink>
+                        . Settings of one group or service live on its own page under{' '}
+                        <AppLink
+                            href="/groups"
+                            className="text-primary underline-offset-2 hover:underline"
+                        >
+                            Groups
+                        </AppLink>
+                        .
+                    </span>
+                </p>
+            </Panel>
+        </PageFrame>
+    )
+}

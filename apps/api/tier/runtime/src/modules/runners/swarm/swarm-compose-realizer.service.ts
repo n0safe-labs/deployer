@@ -697,14 +697,17 @@ function realizeCompose(
                 ...service.labels,
             },
             containerLabels: {},
-            mounts: service.mounts
-                .filter((mount) => mount.type === 'volume')
-                .map((mount) => ({
-                    type: 'volume' as const,
-                    source: `deployer-${context.projectId}-${mount.source}`,
-                    target: mount.target,
-                    readOnly: mount.readOnly,
-                })),
+            mounts: service.mounts.map((mount) => ({
+                type: mount.type,
+                // A named volume is namespaced by project; a bind (a rendered
+                // pod's config file) keeps the host path the runner wrote.
+                source:
+                    mount.type === 'volume'
+                        ? `deployer-${context.projectId}-${mount.source}`
+                        : mount.source,
+                target: mount.target,
+                readOnly: mount.readOnly,
+            })),
             placementPreferences: service.deploy.preferences.map(
                 (descriptor) => ({ spreadDescriptor: descriptor })
             ),

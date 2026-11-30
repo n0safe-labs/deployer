@@ -20,10 +20,11 @@ function contextWithDockerfile(): string {
     return directory
 }
 
-function fakeClient() {
+function fakeClient(inspect: () => Promise<unknown> = () => Promise.resolve({})) {
     const buildImage = vi.fn().mockResolvedValue({})
     const client = {
         buildImage,
+        getImage: () => ({ inspect }),
         modem: {
             followProgress: vi.fn(
                 (_stream: unknown, done: (error: Error | null) => void) => {
@@ -50,6 +51,20 @@ describe('DockerBuild.image (DEPLOY-048)', () => {
         expect(options.buildargs).toEqual({ PUBLIC_FLAG: '1' })
         expect(options.secrets).toBeUndefined()
         expect(options.version).toBeUndefined()
+    })
+
+    it('fails when the stream ends without the image ever being tagged', async () => {
+        // A classic-builder cache failure ends the stream calmly; only the missing tag shows it.
+        const { client } = fakeClient(() =>
+            Promise.reject(
+                Object.assign(new Error('no such image'), { statusCode: 404 })
+            )
+        )
+        const build = new Build.live(client as never)
+
+        await expect(
+            run(build.image(contextWithDockerfile(), 'app:1'))
+        ).rejects.toMatchObject({ _tag: 'DockerNotFound' })
     })
 
     it('sends a build secret as a BuildKit secret, never as a build arg', async () => {

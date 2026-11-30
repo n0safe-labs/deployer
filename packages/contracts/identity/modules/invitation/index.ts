@@ -4,6 +4,7 @@ import {
     invitationAcceptContract,
     invitationCreateContract,
     invitationListContract,
+    invitationPreviewContract,
     invitationRevokeContract,
 } from './crud'
 
@@ -13,6 +14,7 @@ export const invitationContract = oc.router({
     list: invitationListContract,
     revoke: invitationRevokeContract,
     accept: invitationAcceptContract,
+    preview: invitationPreviewContract,
 })
 
 export type InvitationContract = typeof invitationContract

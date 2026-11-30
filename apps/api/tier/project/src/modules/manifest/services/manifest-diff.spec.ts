@@ -60,6 +60,11 @@ function lockFor(manifest: DeployerManifest): ManifestLock {
 
 /** The live state an apply of `manifest` would leave behind. */
 function convergedState(manifest: DeployerManifest): ManifestState {
+    const groupIdByName = new Map(
+        manifest.groups.map(
+            (group, index) => [group.name, `group-${index}`] as const
+        )
+    )
     return {
         project: {
             name: manifest.project.name,
@@ -74,9 +79,17 @@ function convergedState(manifest: DeployerManifest): ManifestState {
             kind: environment.kind,
             description: environment.description ?? null,
         })),
+        groups: manifest.groups.map((group, index) => ({
+            id: `group-${index}`,
+            name: group.name,
+            parent: group.parent ?? null,
+            description: group.description ?? null,
+        })),
+        projectGroupId: 'project-group',
         services: manifest.services.map((service, index) => ({
             id: `service-${index}`,
             name: service.name,
+            groupId: service.group ? (groupIdByName.get(service.group) ?? null) : null,
             type: service.type,
             description: service.description ?? null,
             providerId: service.provider.id,
@@ -177,6 +190,47 @@ describe('deployer.yaml schema', () => {
         ).toThrow()
     })
 
+    it('accepts a group tree and rejects an unknown parent, a cycle and an unknown service group', () => {
+        const withGroups = parsed({
+            groups: [
+                { name: 'platform', description: 'Shared' },
+                { name: 'platform/api', parent: 'platform' },
+            ],
+            services: [{ ...API, group: 'platform/api' }, DB],
+        })
+        expect(withGroups.groups.map((group) => group.name)).toEqual([
+            'platform',
+            'platform/api',
+        ])
+        expect(() =>
+            deployerManifestSchema.parse({
+                ...BASE,
+                groups: [{ name: 'a', parent: 'ghost' }],
+            })
+        ).toThrow(/unknown parent/)
+        expect(() =>
+            deployerManifestSchema.parse({
+                ...BASE,
+                groups: [
+                    { name: 'a', parent: 'b' },
+                    { name: 'b', parent: 'a' },
+                ],
+            })
+        ).toThrow(/ancestor/)
+        expect(() =>
+            deployerManifestSchema.parse({
+                ...BASE,
+                groups: [{ name: 'a' }, { name: 'a' }],
+            })
+        ).toThrow(/Duplicate group/)
+        expect(() =>
+            deployerManifestSchema.parse({
+                ...BASE,
+                services: [{ ...API, group: 'ghost' }, DB],
+            })
+        ).toThrow(/unknown group/)
+    })
+
     it('requires an external dependency to keep its target', () => {
         expect(() =>
             deployerManifestSchema.parse({
@@ -255,6 +309,8 @@ describe('diff', () => {
                     lock: null,
                 },
                 environments: [],
+                groups: [],
+                projectGroupId: null,
                 services: [],
                 projectDomains: [],
             },
@@ -372,7 +428,132 @@ describe('diff', () => {
     })
 })
 
+const GROUPS = {
+    groups: [
+        { name: 'platform', description: 'Shared' },
+        { name: 'platform/api', parent: 'platform' },
+    ],
+    services: [{ ...API, group: 'platform/api' }, DB],
+}
+
+describe('groups', () => {
+    it('plans a create for each declared group, with its depth', () => {
+        const manifest = parsed(GROUPS)
+        const diff = diffManifest(
+            {
+                project: {
+                    name: 'shop',
+                    description: null,
+                    baseDomain: null,
+                    env: {},
+                    lock: null,
+                },
+                environments: [],
+                groups: [],
+                projectGroupId: null,
+                services: [],
+                projectDomains: [],
+            },
+            manifest,
+            { ...context(manifest), lock: null }
+        )
+        expect(diff.groupWrites.create.map((group) => group.name)).toEqual([
+            'platform',
+            'platform/api',
+        ])
+        expect(diff.groupWrites.create.map((group) => group.depth)).toEqual([
+            1, 2,
+        ])
+        expect(
+            diff.view.changes.filter(
+                (change) =>
+                    change.entity === 'group' && change.action === 'create'
+            )
+        ).toHaveLength(2)
+        expect(
+            diff.serviceWrites.find((write) => write.name === 'api')?.group
+        ).toBe('platform/api')
+    })
+
+    it('reports a service group move as a field diff and a group write', () => {
+        const before = convergedState(
+            parsed({
+                groups: [{ name: 'a' }, { name: 'b' }],
+                services: [{ ...API, group: 'a' }, DB],
+            })
+        )
+        const manifest = parsed({
+            groups: [{ name: 'a' }, { name: 'b' }],
+            services: [{ ...API, group: 'b' }, DB],
+        })
+        const diff = diffManifest(before, manifest, context(manifest))
+        const move = diff.view.changes.find(
+            (change) =>
+                change.entity === 'service' &&
+                change.name === 'api' &&
+                change.action === 'update'
+        )
+        expect(move?.fields).toContainEqual({
+            field: 'group',
+            from: 'a',
+            to: 'b',
+        })
+        expect(
+            diff.serviceWrites.find((write) => write.name === 'api')?.group
+        ).toBe('b')
+    })
+
+    it('refuses to remove a group that still holds services', () => {
+        const before = convergedState(
+            parsed({
+                groups: [{ name: 'ops' }],
+                services: [{ ...API, group: 'ops' }, DB],
+            })
+        )
+        const manifest = parsed({ services: [API, DB] })
+        const diff = diffManifest(before, manifest, context(manifest))
+        const issue = diff.view.issues.find(
+            (entry) => entry.path === 'groups.ops'
+        )
+        expect(issue?.severity).toBe('error')
+        expect(diff.view.summary.errors).toBeGreaterThan(0)
+        expect(
+            diff.view.changes.find(
+                (change) =>
+                    change.entity === 'group' && change.action === 'remove'
+            )
+        ).toBeDefined()
+        // Removal is never a delete, so there is no group-removal write.
+        expect(diff.groupWrites).not.toHaveProperty('remove')
+    })
+})
+
 describe('generate', () => {
+    it('round-trips groups so generate then plan is empty', () => {
+        const manifest = parsed(GROUPS)
+        const generated = generateManifest(
+            convergedState(manifest),
+            'placeholder'
+        )
+        const reparsed = deployerManifestSchema.parse(generated.manifest)
+        expect(reparsed.groups.map((group) => group.name)).toEqual([
+            'platform',
+            'platform/api',
+        ])
+        expect(reparsed.groups[1]?.parent).toBe('platform')
+        expect(
+            reparsed.services.find((service) => service.name === 'api')?.group
+        ).toBe('platform/api')
+
+        const diff = diffManifest(
+            convergedState(reparsed),
+            reparsed,
+            context(reparsed)
+        )
+        expect(diff.view.summary.errors).toBe(0)
+        expect(diff.view.noop).toBe(true)
+    })
+
     it('round-trips live state with placeholder secrets by default', () => {
         const manifest = parsed()
         const generated = generateManifest(

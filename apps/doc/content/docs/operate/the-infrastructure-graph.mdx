@@ -1,0 +1,88 @@
+---
+title: The infrastructure graph
+description: "How to read and use the graph screen to see what depends on what, what breaks if something fails, and where boundaries and environments are crossed."
+order: 9
+---
+
+The infrastructure graph draws everything the company runs as one map: groups, services and their instances, components, domains, databases, previews, providers, outside APIs and the platform's own services. Use it to answer questions before you change something.
+
+## It opens group by group
+
+The graph starts closed, on the children of the root group and nothing more. You open one group at a time to see the groups and services inside it, open a service to see its instances (one per environment it runs in, such as `shop@production`), and open an instance to see its components. This keeps a large company readable.
+
+When a connection leads to something hidden, Deployer lifts it to the nearest visible parent and merges it. Ten services in a closed group that call one database become one line labelled "10 links". Open the group and the ten lines appear.
+
+<DocCallout tone="info" title="One level of groups today">
+    Today's screens show one level of groups, called projects, with their services. Opening groups to any depth is planned, together with nested groups.
+</DocCallout>
+
+## Environment is a lens
+
+An environment is not a container in the graph. It is a lens over the whole tree: choose an environment, or an environment kind such as production, and the graph filters or colours itself to show only that. Use it to see everything that runs in production without opening group after group.
+
+## Other filters
+
+Filters narrow the map to what you are looking at, so you can follow one kind of connection, such as routes, without the rest.
+
+## Edges and the direction of dependency
+
+| Edge | Meaning | Who depends on whom |
+| --- | --- | --- |
+| Routes | A request travels this way: domain, router, balancer, service or component | From depends on to |
+| Binds | A service or component connects to another under a name | From depends on to |
+| Uses | A service uses a provider or an outside API | From depends on to |
+| Tool | A tool is attached to a service | From depends on to |
+| Previews | A preview is wired to another preview, a copy or a stub | From depends on to |
+| Deploys | A git host or registry delivers code or an image to a service | To depends on from |
+| Shares | One service with no environments serves all of them | No dependency |
+
+A component also depends on the instance it belongs to, so when an instance is down, everything routed to its components is affected.
+
+## Questions the graph answers
+
+| Question | What it shows |
+| --- | --- |
+| Blast radius | What stops working, directly or through others, if this node does. It works for a whole group too. |
+| Dependencies | What this node needs to work, however far down |
+| Path | The shortest chain of connections between two nodes |
+| Crossings | Every edge that crosses an environment, a boundary group or the platform |
+
+Crossings matter most. A preview that reads production, or a production service that needs something in staging, is found by the model. Nobody draws it by hand.
+
+For Northwind, "the orders database is slow" starts by opening it and reading its blast radius, which shows everything that depends on it across groups.
+
+## Findings
+
+The graph also lists findings, each with a severity.
+
+| Finding | Severity |
+| --- | --- |
+| A preview reaches production | Danger if it can write, warning if it only reads |
+| Production depends on a non-production service | Danger |
+| A production service is stopped but still routed | Danger |
+| A failing service has dependents | Danger |
+| Staging reads production | Warning |
+| A service calls across a boundary that does not allow it | Warning |
+| A domain points nowhere, or is routed but not verified | Warning |
+| A preview is past its time | Warning |
+| A tool has no target, or a service is not deployed | Info |
+
+The environment kind is what these findings key on, so a company that names its environment prod in one group and production in another still gets the same findings.
+
+## Instances, components and previews
+
+Opening a service shows its instances, and opening an instance shows its components. A preview is drawn hanging off the instance it was cut from, not as an environment, and its dependencies are drawn as edges to a real instance, another preview, its own copy or a stub. This is how you see that a preview has its own throwaway database and a stubbed payment API.
+
+## The reserved internal group
+
+The platform's own services live under the reserved root group `_internal`. They appear in the graph like a customer's services, so "what does my API depend on?" has one answer whether the dependency is a customer database or the platform's own queue.
+
+<DocCallout tone="warning" title="Planned: live traffic">
+    The graph shows declared connections. It will also show live traffic on its edges: request rates and errors between services.
+</DocCallout>
+
+## Next
+
+- [One graph](/docs/concepts/one-graph)
+- [Environments and previews](/docs/concepts/environments-and-previews)
+- [Monitoring and alerts](/docs/operate/monitoring-and-alerts)

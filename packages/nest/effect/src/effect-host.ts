@@ -46,19 +46,48 @@ export type EffectHostShape = {
 
 type AnyFiber = ReturnType<EffectRuntime['runFork']>
 
+type PendingFork = {
+    readonly label: string
+    readonly effect: Effect.Effect<void>
+    fiber: AnyFiber | undefined
+    stopped: boolean
+}
+
 class EffectHostImpl implements EffectHostShape {
     private readonly live = new Map<string, AnyFiber>()
+    private readonly pending = new Set<PendingFork>()
+    private booted = false
 
     constructor(private readonly runtime: EffectRuntime) {}
 
-    private remove(label: string, fiber: AnyFiber): () => Promise<void> {
-        return () => {
-            this.live.delete(label)
-            return Effect.runPromise(Fiber.interrupt(fiber)).then(
-                () => undefined,
-                () => undefined
-            )
+    private stop(entry: PendingFork): Promise<void> {
+        entry.stopped = true
+        this.pending.delete(entry)
+        if (entry.fiber === undefined) return Promise.resolve()
+        this.live.delete(entry.label)
+        return Effect.runPromise(Fiber.interrupt(entry.fiber)).then(
+            () => undefined,
+            () => undefined
+        )
+    }
+
+    /**
+     * Start the forks requested while Nest was still constructing providers.
+     *
+     * A `useFactory` provider that schedules a loop runs before the other modules' providers exist, so the
+     * runtime built at that moment is the incomplete one `EffectRuntime.runtimeFor` answers with. The fiber
+     * then lived on a throwaway runtime that never had the ports, which is why the loops logged `null is not
+     * an object` on their first run. Bootstrap fires once every provider is instantiated, so the fork binds
+     * to the real runtime.
+     */
+    onApplicationBootstrap(): void {
+        this.booted = true
+        for (const entry of this.pending) {
+            if (entry.stopped) continue
+            entry.fiber = this.runtime.runFork(entry.effect)
+            this.live.set(entry.label, entry.fiber)
         }
+        this.pending.clear()
     }
 
     run<A, E, R>(effect: Effect.Effect<A, E, R>): Promise<A> {
@@ -81,9 +110,19 @@ class EffectHostImpl implements EffectHostShape {
         label: string,
         effect: Effect.Effect<void, E, R>
     ): () => Promise<void> {
-        const fiber = this.runtime.runFork(effect as Effect.Effect<void>)
-        this.live.set(label, fiber)
-        return this.remove(label, fiber)
+        const entry: PendingFork = {
+            label,
+            effect: effect as Effect.Effect<void>,
+            fiber: undefined,
+            stopped: false,
+        }
+        if (this.booted) {
+            entry.fiber = this.runtime.runFork(entry.effect)
+            this.live.set(label, entry.fiber)
+        } else {
+            this.pending.add(entry)
+        }
+        return () => this.stop(entry)
     }
 
     size(): number {

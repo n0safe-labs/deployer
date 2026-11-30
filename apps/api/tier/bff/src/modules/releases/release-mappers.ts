@@ -1,0 +1,311 @@
+import type {
+    ReleaseDetail,
+    ReleaseInsightTotals,
+    ReleasePhase,
+    ReleaseRow,
+    ReleaseVerification,
+} from '@deployer/bff-contracts'
+import type { Deployment } from '@deployer/contracts-entities'
+
+type Status = Deployment['status']
+
+/** Runs that have not settled: they can still be cancelled, and they have no duration yet. */
+const IN_FLIGHT: ReadonlySet<Status> = new Set<Status>([
+    'pending',
+    'awaiting_approval',
+    'queued',
+    'building',
+    'deploying',
+])
+
+export const isInFlight = (status: Status): boolean => IN_FLIGHT.has(status)
+
+/** Cancel is offered while the release is in flight; the runtime still decides (409 when it already ended). */
+export const canCancel = (status: Status): boolean => IN_FLIGHT.has(status)
+
+/** Retry re-runs a release that ended without succeeding. */
+export const canRetry = (status: Status): boolean =>
+    status === 'failed' || status === 'cancelled'
+
+const iso = (value: string | Date): string => new Date(value).toISOString()
+
+const isoOrNull = (value: string | Date | null): string | null =>
+    value === null ? null : iso(value)
+
+const time = (value: string | Date | null): number | null => {
+    if (value === null) return null
+    const ms = new Date(value).getTime()
+    return Number.isNaN(ms) ? null : ms
+}
+
+/** The span between two timestamps, or `null` when either is missing or the order is wrong. */
+export function spanMs(
+    from: string | Date | null,
+    to: string | Date | null
+): number | null {
+    const start = time(from)
+    const end = time(to)
+    if (start === null || end === null || end < start) return null
+    return end - start
+}
+
+/** When a settled release ended: its last recorded phase end, else the last update. */
+export function finishedAtOf(run: Deployment): string | null {
+    if (isInFlight(run.status)) return null
+    return iso(run.deployCompletedAt ?? run.buildCompletedAt ?? run.updatedAt)
+}
+
+/** The names a row can carry; each is `null` when its source could not be read. */
+export type ReleaseNames = {
+    serviceName: string | null
+    projectId: string | null
+    projectName: string | null
+}
+
+export function toReleaseRow(run: Deployment, names: ReleaseNames): ReleaseRow {
+    const finishedAt = finishedAtOf(run)
+    return {
+        id: run.id,
+        name: run.containerName ?? `run ${run.id.slice(0, 8)}`,
+        serviceId: run.serviceId,
+        serviceName: names.serviceName,
+        projectId: names.projectId,
+        projectName: names.projectName,
+        environment: run.environment,
+        status: run.status,
+        source: run.sourceType,
+        branch: run.sourceConfig?.branch ?? null,
+        commit: run.sourceConfig?.commitSha ?? null,
+        triggeredBy: run.triggeredBy,
+        createdAt: iso(run.createdAt),
+        finishedAt,
+        durationMs: spanMs(run.createdAt, finishedAt),
+        progressPercent: run.progress?.overallPercent ?? null,
+        summary: run.errorMessage,
+        inFlight: isInFlight(run.status),
+        canCancel: canCancel(run.status),
+        canRetry: canRetry(run.status),
+    }
+}
+
+/**
+ * The lifecycle the run actually recorded: queued, a build and a deploy phase for each start
+ * timestamp it has, then the outcome. A phase that never recorded a start gets no entry, so
+ * nothing is invented; a phase that started and never ended is `failed` only once the run ended.
+ */
+export function buildPhases(run: Deployment): ReleasePhase[] {
+    const running = isInFlight(run.status)
+    const waitingForApproval = run.status === 'awaiting_approval'
+    const phases: ReleasePhase[] = [
+        {
+            id: 'queued',
+            label: waitingForApproval ? 'Waiting for approval' : 'Queued',
+            state:
+                running && run.buildStartedAt === null
+                    ? waitingForApproval
+                        ? 'waiting'
+                        : 'running'
+                    : 'done',
+            startedAt: iso(run.createdAt),
+            finishedAt: isoOrNull(run.buildStartedAt),
+            durationMs: spanMs(run.createdAt, run.buildStartedAt),
+            detail: null,
+        },
+    ]
+
+    const recorded: {
+        id: 'build' | 'deploy'
+        label: string
+        start: string | null
+        end: string | null
+    }[] = [
+        {
+            id: 'build',
+            label: 'Build',
+            start: run.buildStartedAt,
+            end: run.buildCompletedAt,
+        },
+        {
+            id: 'deploy',
+            label: 'Deploy',
+            start: run.deployStartedAt,
+            end: run.deployCompletedAt,
+        },
+    ]
+    for (const phase of recorded) {
+        if (phase.start === null) continue
+        phases.push({
+            id: phase.id,
+            label: phase.label,
+            state:
+                phase.end !== null ? 'done' : running ? 'running' : 'failed',
+            startedAt: iso(phase.start),
+            finishedAt: isoOrNull(phase.end),
+            durationMs: spanMs(phase.start, phase.end),
+            detail: null,
+        })
+    }
+
+    const settled = !running
+    phases.push({
+        id: 'outcome',
+        label:
+            run.status === 'success'
+                ? 'Live'
+                : run.status === 'failed'
+                  ? 'Failed'
+                  : run.status === 'cancelled'
+                    ? 'Cancelled'
+                    : 'Outcome',
+        state: !settled
+            ? 'waiting'
+            : run.status === 'failed'
+              ? 'failed'
+              : run.status === 'cancelled'
+                ? 'cancelled'
+                : 'done',
+        startedAt: null,
+        finishedAt: finishedAtOf(run),
+        durationMs: null,
+        detail: settled
+            ? run.status === 'cancelled'
+                ? 'The release was stopped before it finished.'
+                : run.errorMessage
+            : null,
+    })
+    return phases
+}
+
+/**
+ * The last health probe the runtime stored on the release (`metadata.healthProbe`), or `null`
+ * when there is none or it does not have the shape we can state as fact.
+ */
+export function readVerification(
+    metadata: Deployment['metadata']
+): ReleaseVerification | null {
+    const probe = metadata?.['healthProbe']
+    if (typeof probe !== 'object' || probe === null) return null
+    const record = probe as Record<string, unknown>
+    const ok = record['ok']
+    const checkedAt = record['checkedAt']
+    if (typeof ok !== 'boolean' || typeof checkedAt !== 'string') return null
+    const url = record['url']
+    const statusCode = record['statusCode']
+    const error = record['error']
+    return {
+        url: typeof url === 'string' ? url : null,
+        ok,
+        statusCode: typeof statusCode === 'number' ? statusCode : null,
+        checkedAt,
+        error: typeof error === 'string' ? error : null,
+    }
+}
+
+/** Fold the runtime's detail fields onto a row. Names and the composed blocks are added by the service. */
+export function toDetailFields(
+    run: Deployment
+): Pick<
+    ReleaseDetail,
+    | 'image'
+    | 'imageDigest'
+    | 'repositoryUrl'
+    | 'pullRequestNumber'
+    | 'domainUrl'
+    | 'healthCheckUrl'
+    | 'errorMessage'
+    | 'etaSeconds'
+    | 'phases'
+    | 'verification'
+> {
+    return {
+        image: run.containerImage,
+        imageDigest: run.imageDigest,
+        repositoryUrl: run.sourceConfig?.repositoryUrl ?? null,
+        pullRequestNumber: run.sourceConfig?.pullRequestNumber ?? null,
+        domainUrl: run.domainUrl,
+        healthCheckUrl: run.healthCheckUrl,
+        errorMessage: run.errorMessage,
+        etaSeconds: run.progress?.etaSeconds ?? null,
+        phases: buildPhases(run),
+        verification: readVerification(run.metadata),
+    }
+}
+
+/** The names of the sources that failed, in the order the contract lists them. */
+export function failedSources<T extends string>(
+    sections: readonly { name: string; ok: boolean }[],
+    known: readonly T[]
+): T[] {
+    return known.filter((name) =>
+        sections.some((section) => section.name === name && !section.ok)
+    )
+}
+
+// ── Insights ────────────────────────────────────────────────────────────────
+
+export type InsightBucket = {
+    timestamp: string | Date
+    deploymentsCount: number
+    successRate: number
+    averageDeployTime: number
+    failureReasons: readonly { reason: string; count: number }[]
+    rollbackCount: number
+}
+
+/** Totals over the window. A rate or an average is `null`, never 0, when nothing backs it. */
+export function summarizeBuckets(
+    buckets: readonly InsightBucket[]
+): ReleaseInsightTotals {
+    let releases = 0
+    let rollbacks = 0
+    let rateWeight = 0
+    let rateSum = 0
+    let durationWeight = 0
+    let durationSum = 0
+    for (const bucket of buckets) {
+        releases += bucket.deploymentsCount
+        rollbacks += bucket.rollbackCount
+        if (bucket.deploymentsCount > 0) {
+            rateWeight += bucket.deploymentsCount
+            rateSum += bucket.successRate * bucket.deploymentsCount
+        }
+        if (bucket.averageDeployTime > 0 && bucket.deploymentsCount > 0) {
+            durationWeight += bucket.deploymentsCount
+            durationSum += bucket.averageDeployTime * bucket.deploymentsCount
+        }
+    }
+    return {
+        releases,
+        rollbacks,
+        successRate: rateWeight === 0 ? null : rateSum / rateWeight,
+        averageDurationMs:
+            durationWeight === 0 ? null : durationSum / durationWeight,
+    }
+}
+
+/** The five commonest failure reasons across all buckets. */
+export function topFailureReasons(
+    buckets: readonly InsightBucket[],
+    limit = 8
+): { reason: string; count: number }[] {
+    const counts = new Map<string, number>()
+    for (const bucket of buckets) {
+        for (const entry of bucket.failureReasons) {
+            counts.set(entry.reason, (counts.get(entry.reason) ?? 0) + entry.count)
+        }
+    }
+    return [...counts.entries()]
+        .map(([reason, count]) => ({ reason, count }))
+        .sort((a, b) => b.count - a.count || a.reason.localeCompare(b.reason))
+        .slice(0, limit)
+}
+
+/** Hourly for a day or three, daily beyond: the same buckets the old Analytics asked for. */
+export function granularityFor(range: '1d' | '3d' | '7d' | '30d' | '90d') {
+    return range === '1d' || range === '3d' ? ('hour' as const) : ('day' as const)
+}
+
+const UUID =
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+
+export const looksLikeId = (value: string): boolean => UUID.test(value)

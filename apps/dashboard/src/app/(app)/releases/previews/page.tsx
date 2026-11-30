@@ -1,0 +1,301 @@
+'use client'
+
+import { useState } from 'react'
+
+import { ReleasesTabs } from '@/domains/releases/components/releases-tabs'
+import {
+    useDestroyPreview,
+    useExtendPreview,
+    useReleasePreviews,
+} from '@/domains/releases/hooks'
+import { AppLink } from '@/lib/app-link'
+import { param } from '@/lib/url-state'
+import { useUrlState } from '@/lib/use-url-state'
+
+import {
+    Badge,
+    Button,
+    ConfirmDialog,
+    DataTable,
+    DeploymentStatusMark,
+    EmptyState,
+    MonoId,
+    NotChecked,
+    PageFrame,
+    PageHeader,
+    ReadError,
+    SearchInput,
+    StatusMark,
+    Time,
+    type ActionMenuItem,
+    type DataTableColumn,
+} from '@deployer/ui/dashboard'
+
+import type { ReleasePreview } from '@deployer/bff-contracts'
+
+const LIST = {
+    q: param.string(),
+    /** Narrows the list to one project; set by links from a project page. */
+    project: param.string(),
+}
+
+const DAY_HOURS = 24
+const WEEK_HOURS = 24 * 7
+
+function matches(preview: ReleasePreview, text: string): boolean {
+    const needle = text.trim().toLowerCase()
+    if (needle === '') return true
+    return [
+        preview.host,
+        preview.serviceName,
+        preview.projectName ?? '',
+        preview.branch ?? '',
+    ]
+        .join(' ')
+        .toLowerCase()
+        .includes(needle)
+}
+
+function isExpired(preview: ReleasePreview, now: number): boolean {
+    if (!preview.isActive) return true
+    return preview.expiresAt !== null && Date.parse(preview.expiresAt) < now
+}
+
+export default function PreviewsPage() {
+    const { state, set, reset } = useUrlState(LIST)
+    const query = useReleasePreviews(
+        state.project === '' ? undefined : state.project
+    )
+    const data = query.data
+    const retry = () => void query.refetch()
+
+    const extend = useExtendPreview()
+    const destroy = useDestroyPreview()
+    const [target, setTarget] = useState<ReleasePreview | null>(null)
+
+    const now = Date.now()
+    const rows = (data?.items ?? []).filter((preview) =>
+        matches(preview, state.q)
+    )
+
+    const columns: DataTableColumn<ReleasePreview>[] = [
+        {
+            id: 'preview',
+            header: 'Preview',
+            primary: true,
+            cell: (row) => (
+                <div className="min-w-0">
+                    <MonoId value={row.host} />
+                    <p className="text-muted-foreground truncate text-xs">
+                        {`Preview of the ${row.serviceName} service`}
+                    </p>
+                </div>
+            ),
+        },
+        {
+            id: 'project',
+            header: 'Project',
+            hideBelow: 'sm',
+            cell: (row) => (
+                <AppLink
+                    href={`/releases/previews`}
+                    className="hover:underline"
+                >
+                    {row.projectName ?? 'Open project'}
+                </AppLink>
+            ),
+        },
+        {
+            id: 'state',
+            header: 'State',
+            cell: (row) =>
+                isExpired(row, now) ? (
+                    <StatusMark tone="idle" word="Expired" />
+                ) : row.provisioning === 'failed' ? (
+                    <StatusMark tone="fault" word="Setup failed" />
+                ) : row.provisioning === 'provisioning' ? (
+                    <StatusMark tone="motion" word="Setting up" />
+                ) : (
+                    <StatusMark tone="live" word="Ready" />
+                ),
+        },
+        {
+            id: 'release',
+            header: 'Release',
+            hideBelow: 'sm',
+            cell: (row) => (
+                <AppLink
+                    href={`/releases/${row.releaseId}`}
+                    className="hover:underline"
+                >
+                    <DeploymentStatusMark status={row.releaseStatus} />
+                </AppLink>
+            ),
+        },
+        {
+            id: 'source',
+            header: 'Source',
+            hideBelow: 'md',
+            cell: (row) =>
+                row.pullRequestUrl === null ? (
+                    (row.branch ?? '—')
+                ) : (
+                    <a
+                        href={row.pullRequestUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="hover:underline"
+                    >
+                        {row.branch === null
+                            ? 'Pull request'
+                            : `Pull request on ${row.branch}`}
+                    </a>
+                ),
+        },
+        {
+            id: 'expires',
+            header: 'Expires',
+            align: 'end',
+            cell: (row) =>
+                row.expiresAt === null ? (
+                    <span className="text-muted-foreground">No expiry</span>
+                ) : (
+                    <Time value={row.expiresAt} />
+                ),
+        },
+    ]
+
+    const rowActions = (row: ReleasePreview): ActionMenuItem[] => [
+        { label: 'Open release', href: `/releases/${row.releaseId}` },
+        {
+            label: 'Extend by 24 hours',
+            onSelect: () => extend.mutate({ id: row.id, hours: DAY_HOURS }),
+        },
+        {
+            label: 'Extend by 7 days',
+            onSelect: () => extend.mutate({ id: row.id, hours: WEEK_HOURS }),
+        },
+        {
+            label: 'Destroy preview',
+            tone: 'danger',
+            separatorBefore: true,
+            onSelect: () => setTarget(row),
+        },
+    ]
+
+    const filtered = state.q !== '' || state.project !== ''
+    const previewsUnread = data?.notChecked.includes('previews') === true
+    const projectsUnread = data?.notChecked.includes('projects') === true
+
+    return (
+        <PageFrame>
+            <PageHeader
+                title="Previews"
+                description="Previews belong to services: a service with preview mode on runs one extra deployment of itself for each change. This lists them across projects; open a project to see how each one is wired."
+            />
+            <ReleasesTabs />
+
+            {previewsUnread && data !== undefined ? (
+                <NotChecked
+                    sources={[
+                        `previews of ${String(data.unreadProjects)} ${data.unreadProjects === 1 ? 'project' : 'projects'}`,
+                    ]}
+                    onRetry={retry}
+                />
+            ) : null}
+
+            <DataTable
+                caption="Previews across projects"
+                rows={rows}
+                getRowId={(row) => row.id}
+                columns={columns}
+                toolbar={
+                    <div className="flex flex-wrap items-center gap-3">
+                        <SearchInput
+                            className="max-w-xs"
+                            aria-label="Search previews"
+                            placeholder="Search by address, service or branch"
+                            value={state.q}
+                            onValueChange={(q) => set({ q })}
+                            debounceMs={200}
+                        />
+                        {state.project === '' ? null : (
+                            <Button
+                                variant="secondary"
+                                size="sm"
+                                onClick={() => set({ project: '' })}
+                            >
+                                Show every project
+                            </Button>
+                        )}
+                        {data !== undefined &&
+                        !projectsUnread &&
+                        !previewsUnread ? (
+                            <Badge>{`${String(rows.length)} ${rows.length === 1 ? 'preview' : 'previews'}`}</Badge>
+                        ) : null}
+                    </div>
+                }
+                loading={query.isPending}
+                error={
+                    query.isError && !data ? (
+                        <ReadError what="the previews" onRetry={retry} />
+                    ) : undefined
+                }
+                notChecked={
+                    projectsUnread ? (
+                        <NotChecked
+                            sources={[
+                                'projects, so previews could not be listed',
+                            ]}
+                            onRetry={retry}
+                        />
+                    ) : undefined
+                }
+                empty={
+                    filtered ? (
+                        <EmptyState
+                            title="No previews match"
+                            hint="Change the search, or clear it to see every preview."
+                            action={
+                                <Button onClick={reset}>Clear filters</Button>
+                            }
+                        />
+                    ) : previewsUnread ? undefined : (
+                        <EmptyState
+                            title="No previews yet"
+                            hint="A preview appears when a pull request opens on a service that has preview mode on. Open a project, then the Previews tab of a service, to turn it on."
+                            action={
+                                <Button asChild variant="primary">
+                                    <AppLink href="/groups">
+                                        Open groups
+                                    </AppLink>
+                                </Button>
+                            }
+                        />
+                    )
+                }
+                rowActions={rowActions}
+                rowActionsLabel={(row) => `Actions for ${row.host}`}
+                link={AppLink}
+            />
+
+            <ConfirmDialog
+                open={target !== null}
+                onOpenChange={(open) => {
+                    if (!open) setTarget(null)
+                }}
+                title={`Destroy preview ${target?.host ?? ''}?`}
+                consequence="Its address, DNS record and running resource are removed now. This cannot be undone; open the pull request again to get a new preview."
+                confirmLabel="Destroy preview"
+                onConfirm={() =>
+                    target === null
+                        ? undefined
+                        : destroy
+                              .mutateAsync({ id: target.id })
+                              .then(() => setTarget(null))
+                }
+                pending={destroy.pending}
+            />
+        </PageFrame>
+    )
+}

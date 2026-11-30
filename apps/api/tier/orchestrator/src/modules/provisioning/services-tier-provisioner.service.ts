@@ -45,7 +45,7 @@ type EnvKey = keyof ApiEnv
  * compile. A service scheduled under a name the BFF does not dial is a tier that
  * reports healthy while nothing routes to it.
  */
-const SERVICE_TIER = [
+export const SERVICE_TIER = [
     {
         name: 'health',
         pkg: '@deployer/svc-health',
@@ -287,6 +287,23 @@ class ServicesTierProvisionerImpl {
             // so more replicas need sticky routing that does not exist yet.
             replicas: 1,
             env: this.appEnvironment(app, managedWeb),
+            // ── ROOT, FOR TWO STRUCTURAL REASONS ─────────────────────────────
+            // 1. THE ENGINE SOCKET IS `root:docker`, and a SWARM SERVICE CANNOT be
+            //    given a supplementary group (ContainerSpec has `User`, no
+            //    GroupAdd). The apps that hold the socket — bff, fleet, runtime —
+            //    therefore get `connect EACCES /var/run/docker.sock` as uid 1001:
+            //    the supervisors never converge and the wizard's provisioning
+            //    cannot run. Measured on a live prod tier.
+            // 2. THE NODE'S SQLITE IS SHARED by every app via `/app/data`, and
+            //    SQLite in WAL mode needs WRITE access to `-wal`/`-shm` for
+            //    readers too. Mixed uids on that volume produce
+            //    `StorageFailure: The store is unavailable` (a write failure
+            //    reported as an unreachable store) — so the tier must have ONE
+            //    identity, and the socket already decides which.
+            // The image's non-root default stays the default: this is the tier
+            // override. Upgrade path: a filtered socket proxy, after which the
+            // whole tier can go back to 1001.
+            user: '0:0',
             command: [],
             args: [],
             labels: { 'deployer.platform.role': 'microservice' },
@@ -380,6 +397,18 @@ class ServicesTierProvisionerImpl {
         // `node_config`, which setup has just written. Pinning a compose hostname here
         // would point every app at a container that does not exist in this profile.
         env.push(`MANAGED_GLOBAL_DB_ENABLED=false`)
+
+        // ── THE BFF'S BIND PORT ──────────────────────────────────────────────
+        // `apps/api/tier/bff` binds `BFF_PORT` (`?? 3007`) and reads it from
+        // `process.env` DIRECTLY, while compose, this provisioner and the
+        // ingress healthcheck all speak `APP_PORT`. Two names for one port is
+        // how a service boots, listens on the wrong one and reports unhealthy
+        // forever — measured on a live prod tier: the task listened on 3007,
+        // the probe and `dynamic-api.yml` asked for 3005, and every task was
+        // killed as `unhealthy container` in a loop until the service was 0/1
+        // and `api.<host>` returned 502.
+        if (app.name === this.serviceName('bff'))
+            env.push(`BFF_PORT=${String(app.port)}`)
 
         // ── THE MESH AGENT'S SOCKET ──────────────────────────────────────────
         // The node's agent is a plain host-network container setup starts. Its socket

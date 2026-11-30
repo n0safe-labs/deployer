@@ -40,6 +40,7 @@ function setup(
         running?: number
         desiredFails?: boolean
         swarmActive?: boolean
+        handoff?: boolean
     } = {}
 ) {
     let desired = initial
@@ -61,6 +62,7 @@ function setup(
         })
     const reconciled: Spec[] = []
     const removed: string[] = []
+    const published: (DesiredEdgeConnector | null)[] = []
 
     const engine = {
         swarmCluster: {
@@ -111,11 +113,22 @@ function setup(
             ),
             routeTarget: () => 'http://deployer-traefik:8002',
             runtimeOverride: () => undefined,
+            ...(options.handoff === true
+                ? {
+                      handoff: {
+                          publish: (next: DesiredEdgeConnector | null) =>
+                              Effect.sync(() => {
+                                  published.push(next)
+                              }),
+                      },
+                  }
+                : {}),
         },
     })
     return {
         edge,
         reconciled,
+        published,
         removed,
         logger,
         setDesired: (next: DesiredEdgeConnector | null) => {
@@ -269,5 +282,51 @@ describe('edge connector — probe and process info', () => {
         }
         expect(live.process.live.exists).toBe(true)
         expect(live.edge.provider).toBe('some-tunnel')
+    })
+})
+
+describe('edge connector — compose-owned (handoff)', () => {
+    it('publishes the desired connector and never touches the swarm', async () => {
+        const { edge, published, reconciled, removed } = setup(connector, {
+            handoff: true,
+            existing: true,
+        })
+        await run(edge.spec.converge)
+        expect(published).toEqual([connector])
+        expect(reconciled).toEqual([])
+        expect(removed).toEqual([])
+        expect(edge.runtime()).toBe('managed')
+    })
+
+    it('publishes null when no tunnel edge needs a connector, so the launcher removes it', async () => {
+        const { edge, published, removed } = setup(null, {
+            handoff: true,
+            existing: true,
+        })
+        await run(edge.spec.converge)
+        expect(published).toEqual([null])
+        expect(removed).toEqual([])
+    })
+
+    it('follows the Network page: a connector appears, then goes', async () => {
+        const { edge, published, setDesired } = setup(null, { handoff: true })
+        await run(edge.spec.converge)
+        setDesired(connector)
+        await run(edge.spec.converge)
+        setDesired(null)
+        await run(edge.spec.converge)
+        expect(published).toEqual([null, connector, null])
+    })
+
+    it('reports healthy and says who runs the process, with no swarm to wait for', async () => {
+        const { edge } = setup(connector, { handoff: true, swarmActive: false })
+        await run(edge.reload)
+        expect(await run(edge.spec.probe)).toMatchObject({
+            healthy: true,
+            detail: expect.stringContaining('deployment runs the connector'),
+        })
+        expect(
+            await run(edge.spec.blocker ?? Effect.succeed('no blocker'))
+        ).toBeNull()
     })
 })

@@ -8,6 +8,8 @@ import { SetupHealthModule } from '@/modules/setup-health/setup-health.module'
 import { SetupPhase } from '@/modules/setup-health/setup-phase.service'
 import { BootstrapIngressService } from '@/modules/setup-ingress/services/bootstrap-ingress.service'
 import { SetupIngressModule } from '@/modules/setup-ingress/setup-ingress.module'
+import { InstallJobService } from '@/modules/setup-install/install-job.service'
+import { SetupInstallModule } from '@/modules/setup-install/setup-install.module'
 import { SetupProgressModule } from '@/modules/setup-progress/progress.module'
 import { OrchestrationStreamService } from '@/modules/setup-progress/services/orchestration-stream.service'
 import { SetupGateService } from '@/modules/setup-wizard/setup-gate.service'
@@ -73,6 +75,8 @@ export class HandoverModule extends createModuleContext({
         SetupIngressModule,
         SetupProgressModule,
         WizardModule,
+        // The one-shot install job (`ORCHESTRATOR_RUNS_INSTALL`); inert when off.
+        SetupInstallModule,
         // The handover calls `SetupCompletionService` and `OrchestratorService`
         // directly: both live in this process now.
         OrchestratorDomainModule,
@@ -114,6 +118,7 @@ export class HandoverModule extends createModuleContext({
                 EnvService,
                 OrchestratorService,
                 SetupCompletionService,
+                InstallJobService,
             ],
         },
         serviceLifecycle(HandoverOrchestratorService),

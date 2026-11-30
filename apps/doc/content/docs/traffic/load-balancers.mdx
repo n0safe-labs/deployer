@@ -1,0 +1,60 @@
+---
+title: Load balancers
+description: "The six kinds of load balancer Deployer chooses from, the backend settings that decide how copies share traffic, and when no balancer is needed."
+order: 3
+---
+
+A load balancer is not one thing. The kind decides where it listens, what it understands and who can reach it. You do not pick it by hand: Deployer chooses it from the port's exposure (group, ancestor or public), its protocol and where the service is placed, and you can take it over.
+
+## The six kinds
+
+| Kind | Chosen when | Understands |
+|---|---|---|
+| Public web, global | A public HTTP, HTTPS or gRPC port, and the service is placed in several regions. | Hosts, paths, headers, TLS, HTTP/2 and HTTP/3, WebSocket. |
+| Public web, regional | A public web port in a service placed in one region (the default). | The same, in one region. |
+| Internal web | A web port reaching its group or an ancestor's subtree, with more than one copy. | Paths, headers, retries and mutual TLS between services. |
+| Public TCP or UDP | A public port that is not HTTP: a game server, an SMTP relay, a database a partner must reach. | Ports and addresses only, TLS passed through. |
+| Internal TCP | A data store with replicas reached by its group. | Ports, with primary and replica endpoints. |
+| None | One copy, reached inside its group or its service. | The internal name resolves straight to the copy. |
+
+A public TCP port on a data store works, but the platform warns you: databases should not face the internet.
+
+Regions come from the service's placement: a service placed in two regions gets a global balancer, one placed in a single region gets a regional one.
+
+## How many copies decide whether a balancer exists
+
+A balancer only earns its place when there is something to balance. With one copy, there is no balancer: the route points straight at the copy, and an internal name resolves directly to it. With more than one copy, the platform adds a backend with a health check. This is why scaling a component from one to three copies can change what you see on the Routing screen without you touching routing. See [scaling](/docs/operate/scaling).
+
+## Backend settings (layer 8)
+
+The backend decides how requests are shared among copies.
+
+| Setting | Options and default |
+|---|---|
+| Algorithm | Round robin, least requests, client address, weighted, random, ring hash. Least requests for APIs, round robin for web apps. |
+| Session affinity | Cookie, header or client IP. Off unless the web app asked to keep a visitor on the same copy. |
+| Health check | Path, port, interval and thresholds. It copies the runner's probe, so you define health once. |
+| Outlier detection | Removes a copy that keeps failing from rotation for a while. |
+| Circuit breaker | Limits on connections, pending requests and in-flight requests, so one slow service cannot absorb everything. |
+| Connection draining | Lets in-flight requests finish when a copy leaves. Equals the runner's time to finish. |
+| Slow start | Eases a new copy in rather than sending it a full share at once. |
+| Locality | Prefers a copy in the same zone, then the same region, then fails over. |
+
+A critical service gets outlier detection, a circuit breaker and zone spreading by default. A function gets request buffering while it wakes up.
+
+## Endpoint groups (layer 9)
+
+An endpoint group says which copies a backend can send to. By default it is the component that owns the routed port, in the domain's environment, in every region it runs in, weighted equally. A preview's group contains only that preview, so preview traffic never reaches production.
+
+You can also set capacity and weight per group, a failover group, and an outside endpoint such as a legacy server or another cloud. See [routes and traffic splits](/docs/traffic/routes-and-traffic-splits) for adding one.
+
+## Replicas (layer 10)
+
+A replica is one running copy. It is ready when the runner's health probe passes, and it can carry a limit on concurrent requests, which comes from the function's or worker's setting.
+
+## Next
+
+- [The request path](/docs/traffic/request-path)
+- [Routes and traffic splits](/docs/traffic/routes-and-traffic-splits)
+- [Internal traffic](/docs/traffic/internal-traffic)
+- [Ports and exposure](/docs/concepts/ports-and-exposure)

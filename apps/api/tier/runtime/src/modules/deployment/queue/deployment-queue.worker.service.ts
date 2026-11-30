@@ -113,6 +113,8 @@ const executionPlanSchema = z.object({
     // DEPLOY-054: the ONE kind list (`RUNTIME_RUNNER_KINDS`). Spelling it again here silently
     // dropped the whole execution plan — release phase included — for a `swarm` deploy.
     runner: z.enum(RUNTIME_RUNNER_KINDS).nullable().optional(),
+    /** The Dockerfile the service named, relative to the repository root. */
+    dockerfilePath: z.string().nullable().optional(),
     runtimeRunnerOptions: runtimeRunnerOptionsSchema.nullable().optional(),
     customCommands: z
         .object({
@@ -725,6 +727,7 @@ function resolveContainerImageWithPolicy(
             deploymentId: input.deploymentId,
             serviceId: input.serviceId,
             builder: input.executionPlan?.builder ?? null,
+            dockerfilePath: input.executionPlan?.dockerfilePath ?? null,
             sourceCheckout: input.sourceCheckout,
             fallbackContainerImage: input.fallbackContainerImage,
             customCommands: input.executionPlan?.customCommands ?? null,

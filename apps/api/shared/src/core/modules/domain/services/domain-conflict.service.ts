@@ -172,6 +172,9 @@ export class DomainConflictService extends Context.Service<
             DomainConflictServiceShape['checkSubdomainAvailability']
         > {
             return Effect.gen(function* () {
+                yield* Effect.logInfo(
+                    `availability check start: domain=${projectDomainId} subdomain=${String(subdomain)} basePath=${String(basePath)}`
+                )
                 const mappings = yield* ServiceDomainMappingRepository
                 const existing =
                     yield* mappings.findByProjectDomainAndPathWithServiceNames(
@@ -180,6 +183,9 @@ export class DomainConflictService extends Context.Service<
                         basePath,
                         excludeServiceId
                     )
+                yield* Effect.logInfo(
+                    `availability check rows=${String(existing.length)}`
+                )
                 return decideAvailability(existing, basePath)
             }).pipe(
                 Effect.tapError((error) =>

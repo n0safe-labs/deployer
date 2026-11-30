@@ -17,16 +17,16 @@
 #
 #   COMPOSE_PROFILES=all    setup + every app image (the default)
 #   COMPOSE_PROFILES=api    setup + the tier images (BFF and five services), and the swarm it builds
-#   COMPOSE_PROFILES=web    setup + the web image
+#   COMPOSE_PROFILES=doc    the docs image
 #   COMPOSE_PROFILES=doc    setup + the doc image
 #
 # Here a profile selects which IMAGES are produced, not which containers stay
-# up: `setup-prod` is the only long-running service, and `web-prod`/`doc-prod`
+# up: `setup-prod` is the only long-running service, and `doc-prod`
 # build their image, print the tag, and exit. Building all three on a run that
 # only needs the API would be minutes of work for an unused tag.
 #
 # `setup-prod` carries every profile because it IS the entry point: a run that
-# selected `web` alone would produce an image for a swarm nothing founded.
+# selected one app alone would produce an image for a swarm nothing founded.
 # =====================================================================
 
 name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}
@@ -46,7 +46,7 @@ x-tier-producer: &tier-producer
   # a `depends_on` to a service whose profile is inactive makes the whole
   # compose project invalid, so the dependency's profiles must be a superset of
   # its dependents'.
-  profiles: ["all", "api", "web", "doc"]
+  profiles: ["all", "api", "doc"]
   # Runs once, ensures the tag exists, exits. `restart: "no"` is required —
   # the default restart policy would loop it forever.
   restart: "no"
@@ -128,6 +128,29 @@ services:
     image: ${DEPLOYER_SVC_RUNTIME_IMAGE:-deployer-svc-runtime:local}
     command: ["echo", "runtime image built: ${DEPLOYER_SVC_RUNTIME_IMAGE:-deployer-svc-runtime:local}"]
 
+  # ── The console: the swarm service the BFF's `managed-web` supervisor runs ──
+  #
+  # It has no compose service of its own — production runs it as a SWARM service
+  # from `MANAGED_WEB_APP_IMAGE` — so this is a PRODUCER like the tier's, and the
+  # tag below is what `svc-orchestrator` hands to the supervisor. Without it the
+  # supervisor falls back to its own default (`deployer-web:latest`), pulls
+  # nothing, and `web.<host>` has no service to route to.
+  build-svc-web:
+    <<: *tier-producer
+    build:
+      context: ../../..
+      dockerfile: ./infra/docker/builder/dashboard/Dockerfile.dashboard.prod
+      secrets:
+        - turbo_token
+        - turbo_team
+        - turbo_api
+      args:
+        # Baked into the client bundle (`NEXT_PUBLIC_*` is inlined at build time,
+        # and the supervisor passes the service NO env).
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://api.deployer.localhost}
+    image: ${MANAGED_WEB_APP_IMAGE:-deployer-web:local}
+    command: ["echo", "web image built: ${MANAGED_WEB_APP_IMAGE:-deployer-web:local}"]
+
   # The boot authority's own image. It is not scheduled by anything — it is the
   # process that schedules — so its producer is a sibling of the six above.
   build-svc-orchestrator:
@@ -141,6 +164,23 @@ services:
     image: ${DEPLOYER_SVC_ORCHESTRATOR_IMAGE:-deployer-svc-orchestrator:local}
     command: ["echo", "orchestrator image built: ${DEPLOYER_SVC_ORCHESTRATOR_IMAGE:-deployer-svc-orchestrator:local}"]
 
+  # ── The per-node mesh agent's IMAGE ────────────────────────────────────
+  # The dev stack has the same producer. It exists here because the agent is a HOST container the
+  # orchestrator starts, so its image must be in the daemon before setup boots — and because
+  # production refuses a floating tag: the tag below is pinned, which is what `productionImageProblems`
+  # validates at boot.
+  build-svc-node-agent:
+    profiles: ["all", "api", "doc"]
+    pull_policy: never
+    build:
+      context: ../../..
+      dockerfile: ./infra/docker/builder/node-agent/Dockerfile.svc-node-agent
+      args:
+        - BUILDKIT_INLINE_CACHE=1
+    image: ${NODE_AGENT_IMAGE:-deployer-svc-node-agent:1.0.0}
+    entrypoint: ["echo", "mesh agent image built: ${NODE_AGENT_IMAGE:-deployer-svc-node-agent:1.0.0}"]
+    restart: "no"
+
   # ── 2. The boot authority: founds the cluster and schedules the tier ─────
   #
   # It is the process that ACTS, so it holds the engine socket, the node-state
@@ -148,14 +188,37 @@ services:
   # none of that any more: setup renders the wizard and forwards `/setup/*` here.
   svc-orchestrator:
     image: ${DEPLOYER_SVC_ORCHESTRATOR_IMAGE:-deployer-svc-orchestrator:local}
+    # The tag exists only after `build-svc-orchestrator` ran: pulling it is a registry 404 that aborts `up`
+    # before the producer it `depends_on` gets its turn.
+    pull_policy: never
     container_name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-svc-orchestrator
+    # ROOT, and it is the same uid the tier it schedules runs as — the two cannot
+    # disagree:
+    #
+    #  * The engine socket is `root:docker`, and this process founds the swarm,
+    #    starts the ingress and schedules the tier. As uid 1001 it got
+    #    `connect EACCES /var/run/docker.sock` and did none of it. A HOST group id
+    #    would work here (`group_add`), but a SWARM SERVICE cannot be given one,
+    #    so the tier would still be root — and then the shared file below breaks.
+    #  * The node's local SQLite (`/app/data`) is SHARED with that tier, and
+    #    SQLite in WAL mode needs write access to `-wal`/`-shm` from every
+    #    connection. Mixed uids produced
+    #    `Cannot start Better Auth: this node has no platform secret` (a write
+    #    failure reported as a missing secret) in every tier task.
+    #
+    # One identity for the shared state, chosen by the socket. The image's
+    # non-root default still applies wherever it is not overridden; the way back
+    # is a filtered socket proxy, which would let the whole platform be 1001.
+    user: "0:0"
     # Every profile, for the same reason as the producers above: it is the
     # entry point's dependency and it must schedule whatever a run selected.
-    profiles: ["all", "api", "web", "doc"]
+    profiles: ["all", "api", "doc"]
     depends_on:
       # Its OWN image first, then every image IT schedules. These waits used to
       # live on `setup-prod`; the scheduling moved here, so they moved too.
       build-svc-orchestrator:
+        condition: service_completed_successfully
+      build-svc-node-agent:
         condition: service_completed_successfully
       build-svc-bff:
         condition: service_completed_successfully
@@ -168,6 +231,10 @@ services:
       build-svc-fleet:
         condition: service_completed_successfully
       build-svc-runtime:
+        condition: service_completed_successfully
+      # The console image: the supervised `deployer-managed-web` service is
+      # created from this tag, so it must exist before the tier is released.
+      build-svc-web:
         condition: service_completed_successfully
     environment:
       NODE_ENV: production
@@ -190,9 +257,50 @@ services:
       DEPLOYER_SVC_FLEET_IMAGE: ${DEPLOYER_SVC_FLEET_IMAGE:-deployer-svc-fleet:local}
       DEPLOYER_SVC_RUNTIME_IMAGE: ${DEPLOYER_SVC_RUNTIME_IMAGE:-deployer-svc-runtime:local}
       DEPLOYER_SVC_REPLICAS: ${DEPLOYER_SVC_REPLICAS:-1}
+      # The console the BFF's `managed-web` supervisor schedules (`MANAGED_WEB_APP_*`
+      # below decide WHETHER; this decides WHICH image). Forwarded to the tier by
+      # `ServicesTierProvisioner`'s image-key list.
+      MANAGED_WEB_APP_IMAGE: ${MANAGED_WEB_APP_IMAGE:-deployer-web:local}
       # The agent it starts before founding the swarm (the swarm binds the mesh
       # address it brings up).
-      NODE_AGENT_IMAGE: ${NODE_AGENT_IMAGE:-deployer-svc-node-agent:local}
+      # PINNED, not `:local`: production refuses a floating agent tag (NET-045) at boot, and the
+      # producer below publishes exactly this one.
+      NODE_AGENT_IMAGE: ${NODE_AGENT_IMAGE:-deployer-svc-node-agent:1.0.0}
+      # WHERE THE AGENT'S SOCKET IS. The mesh client defaults to
+      # `/var/lib/deployer/node-agent/run/agent.sock`, but compose mounts the run
+      # volume at `/run/deployer-node` — so without these the orchestrator reports
+      #
+      #   [orchestrator] No mesh agent at /var/lib/deployer/node-agent/run/agent.sock
+      #
+      # and never joins the mesh of the agent it just created. `common/api` sets
+      # both for the dev tier; the prod service declares its env inline, so it
+      # has to say so itself.
+      NODE_AGENT_SOCKET: ${NODE_AGENT_SOCKET:-/run/deployer-node/agent.sock}
+      NODE_AGENT_ADMIN_SOCKET: ${NODE_AGENT_ADMIN_SOCKET:-/run/deployer-node-admin/admin.sock}
+      # ── THE INSTALL AS A ONE-SHOT JOB (setup v2, phase B) ────────────────
+      # ON, as in dev: the job migrates the database and seeds the first
+      # administrator BEFORE the tier is released, so no service starts against a
+      # half-built schema. It requires a CONNECTION STRING — either the operator's
+      # (`existingDatabaseUrl` in the wizard) or a deployment-managed one
+      # (`MANAGED_GLOBAL_DB_URL`); it cannot spawn a database
+      #
+      #   resolveInstallDatabaseUrl: "No database to install into: the install
+      #   job needs a connection string"
+      #
+      # With the flag OFF the API is supposed to provision its own swarm Postgres,
+      # but it never gets the chance: the handover marks the node configured
+      # first, and the API's install then refuses as non-mutable. Measured on a
+      # fresh prod install — node_config ended `setup_done` with
+      # `database_provisioning: local` and an EMPTY `database_url`, every tier
+      # task died on `StorageFailure: The store is unavailable`, and the wizard
+      # reported `ready`. Hence: the wizard must be given a database here.
+      ORCHESTRATOR_RUNS_INSTALL: ${ORCHESTRATOR_RUNS_INSTALL:-1}
+      DEPLOYER_INSTALL_IMAGE: ${DEPLOYER_INSTALL_IMAGE:-deployer-svc-identity:local}
+      # The OVERLAY: the job runs migrations against the Postgres service, which
+      # lives on the platform overlay (a compose bridge name would not resolve).
+      INSTALL_JOB_NETWORK: ${INSTALL_JOB_NETWORK:-deployer-platform-overlay}
+      # MANAGED mode: compose owns the agent here (swarm is the default everywhere else).
+      NODE_AGENT_SWARM_MODE: ${NODE_AGENT_SWARM_MODE:-false}
       DEFAULT_ADMIN_EMAIL: ${DEFAULT_ADMIN_EMAIL:-}
       DEFAULT_ADMIN_PASSWORD: ${DEFAULT_ADMIN_PASSWORD:-}
       ADMIN_BOOTSTRAP: ${ADMIN_BOOTSTRAP:-auto}
@@ -247,7 +355,7 @@ services:
     container_name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-setup-prod
     # Every profile: setup is what makes a run usable, so a run that selected
     # only an image producer would still need somewhere to onboard.
-    profiles: ["all", "api", "web", "doc"]
+    profiles: ["all", "api", "doc"]
     depends_on:
       # The only prerequisite. It owns the gate, the cluster and the tier, and
       # setup asks it at boot whether this node is already configured.
@@ -280,17 +388,6 @@ services:
   # loop them forever. `depends_on` is deliberately absent — an image build does
   # not depend on the platform being converged, so gating it on setup's health
   # would put a multi-minute human step in front of a build.
-  web-prod:
-    extends:
-      file: ./common/web/docker-compose.config.prod.yml
-      service: web
-    image: ${DEPLOYER_WEB_IMAGE:-deployer-web:local}
-    profiles: ["all", "web"]
-    command: ["echo", "web image built: ${DEPLOYER_WEB_IMAGE:-deployer-web:local}"]
-    restart: "no"
-    networks:
-      app_network_prod: {}
-
   doc-prod:
     extends:
       file: ./common/doc/docker-compose.config.prod.yml
@@ -321,16 +418,10 @@ volumes:
     name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}_bun_cache_prod
   turbo_cache_prod:
     name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}_turbo_cache_prod
-  # Turbopack filesystem cache — one volume per app, so web and doc never
-  # share a cache directory (their graph roots differ: web/ vs doc/).
-  web_next_cache_prod:
-    name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}_web_next_cache_prod
   doc_next_cache_prod:
     name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}_doc_next_cache_prod
   api_uploads_prod:
     name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}_api_uploads_prod
-  web_instance_token_prod:
-    name: ${COMPOSE_PROJECT_NAME:-nextjs-nestjs}_web_instance_token_prod
   deployer-traefik-config:
     name: ${TRAEFIK_CONFIG_VOLUME:-deployer-traefik-config}
   # The mesh agent's control-socket volume. NAMED LITERALLY, never

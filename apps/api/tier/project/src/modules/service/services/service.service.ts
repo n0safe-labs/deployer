@@ -69,6 +69,7 @@ import {
     describeServiceConfigIssues,
     builderConfigIssues,
     builderExecutorIssues,
+    podConfigIssues,
     providerConfigIssues,
     providerExecutorIssues,
     serviceConfigIssues,
@@ -960,6 +961,8 @@ export class ServiceServiceImpl {
                 builderConfig: input.builderConfig,
                 processes: input.processes ?? null,
                 portMappings: input.portMappings ?? null,
+                sidecars: input.sidecars ?? null,
+                configFiles: input.configFiles ?? null,
                 children: input.children ?? [],
             })
             if (configIssues.length > 0) {
@@ -1135,6 +1138,34 @@ export class ServiceServiceImpl {
                         input.portMappings !== undefined
                             ? input.portMappings
                             : existing.portMappings,
+                })
+                if (issues.length > 0) {
+                    return yield* Effect.fail(
+                        new ProjectInvalid({
+                            reason: describeServiceConfigIssues(issues),
+                        })
+                    )
+                }
+            }
+
+            // POD: the stored list is validated whenever a pod list or the
+            // runner changes, so a pod cannot be saved on a single-container
+            // runner (or a compose pod be switched away from it).
+            if (
+                input.sidecars !== undefined ||
+                input.configFiles !== undefined ||
+                input.builderId !== undefined
+            ) {
+                const issues = podConfigIssues({
+                    builderId: input.builderId ?? existing.builderId,
+                    sidecars:
+                        input.sidecars !== undefined
+                            ? input.sidecars
+                            : existing.sidecars,
+                    configFiles:
+                        input.configFiles !== undefined
+                            ? input.configFiles
+                            : existing.configFiles,
                 })
                 if (issues.length > 0) {
                     return yield* Effect.fail(

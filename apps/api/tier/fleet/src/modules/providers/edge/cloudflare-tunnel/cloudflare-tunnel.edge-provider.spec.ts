@@ -15,6 +15,10 @@ import {
     CloudflareTunnelService,
     type CloudflareTunnelServiceShape,
 } from '../../dns/cloudflare/services/cloudflare-tunnel.service'
+import {
+    CloudflareDomainService,
+    type CloudflareDomainServiceShape,
+} from '../../dns/cloudflare/services/cloudflare-domain.service'
 
 import { CloudflaredSettings } from './cloudflare-tunnel.edge-ports'
 import {
@@ -67,6 +71,25 @@ function setup(initial: unknown = null) {
             })
         ),
     } as unknown as CloudflareTunnelServiceShape
+    const domains = {
+        inspect: vi.fn(() =>
+            Effect.succeed({
+                domain: 'apps.example.com',
+                status: 'zone' as const,
+                zone: {
+                    id: 'zone-1',
+                    name: 'apps.example.com',
+                    status: 'active',
+                    nameServers: [],
+                },
+                parent: null,
+                nameservers: [],
+                delegation: [],
+                managedByDeployer: false,
+                detail: 'apps.example.com is a zone in this account and is active.',
+            })
+        ),
+    } as unknown as CloudflareDomainServiceShape
     const settings = {
         image: () => 'cloudflare/cloudflared:2025.1.0',
         replicas: () => 2,
@@ -80,6 +103,7 @@ function setup(initial: unknown = null) {
                 new CloudflareTunnelEdge.live()
             ),
             Effect.provideService(CloudflareTunnelService, tunnels),
+            Effect.provideService(CloudflareDomainService, domains),
             Effect.provideService(EdgeStateStore, store),
             Effect.provideService(CloudflaredSettings, settings)
         ) as Effect.Effect<A, E>
@@ -92,6 +116,7 @@ function setup(initial: unknown = null) {
         new CloudflareTunnelEdge.live()
     ).pipe(
         Context.add(CloudflareTunnelService, tunnels),
+        Context.add(CloudflareDomainService, domains),
         Context.add(EdgeStateStore, store),
         Context.add(CloudflaredSettings, settings)
     )
@@ -104,6 +129,7 @@ function setup(initial: unknown = null) {
         edge,
         registry,
         tunnels,
+        domains,
         store,
         getState: () => state,
         provider: registry.find(CLOUDFLARE_TUNNEL_EDGE_ID)!,
@@ -140,6 +166,10 @@ describe('CloudflareTunnelEdge', () => {
                 },
                 public: lane('a'),
                 consoleVisibility: 'public',
+                surfaces: {
+                    console: { enabled: true, host: null, path: null },
+                    api: { host: null, path: null },
+                },
             })
         ).toEqual({
             publishedPorts: [],
@@ -166,6 +196,56 @@ describe('CloudflareTunnelEdge', () => {
             token: 'tok-new',
             wildcard: '*.apps.example.com',
         })
+    })
+
+    it('serves a second-level name whose parent zone this account owns', async () => {
+        const { edge, domains } = setup()
+        vi.mocked(domains.inspect).mockReturnValueOnce(
+            Effect.succeed({
+                domain: 'deployer.example.com',
+                status: 'parent-zone' as const,
+                zone: null,
+                parent: {
+                    id: 'zone-example.com',
+                    name: 'example.com',
+                    status: 'active',
+                    nameServers: [],
+                },
+                nameservers: [],
+                delegation: [],
+                managedByDeployer: false,
+                detail:
+                    'example.com is a zone in this account; a second-level wildcard cannot be certified without Enterprise or ACM.',
+            })
+        )
+
+        await expect(
+            Effect.runPromise(
+                edge.provision(ctx(lane('acc-1', 'deployer.example.com')))
+            )
+        ).resolves.toBeUndefined()
+    })
+
+    it('refuses a domain this account cannot host at all', async () => {
+        const { edge, domains } = setup()
+        vi.mocked(domains.inspect).mockReturnValueOnce(
+            Effect.succeed({
+                domain: 'nowhere.example.invalid',
+                status: 'missing' as const,
+                zone: null,
+                parent: null,
+                nameservers: [],
+                delegation: [],
+                managedByDeployer: false,
+                detail:
+                    'Neither nowhere.example.invalid nor example.invalid is a zone in this Cloudflare account.',
+            })
+        )
+
+        const exit = await Effect.runPromiseExit(
+            edge.provision(ctx(lane('acc-1', 'nowhere.example.invalid')))
+        )
+        expect(exit._tag).toBe('Failure')
     })
 
     it('reuses the tunnel on re-provision and only re-routes a new domain', async () => {

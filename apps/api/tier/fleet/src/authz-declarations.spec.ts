@@ -13,6 +13,7 @@ import {
 
 import { ClusterController } from './modules/cluster/controllers/cluster.controller'
 import { FleetController } from './modules/fleet/controllers/fleet.controller'
+import { IngressController } from './modules/ingress/controllers/ingress.controller'
 import { MeshViewController } from './modules/mesh-view/mesh-view.controller'
 import { PlatformManagedWebController } from './modules/platform/controllers/platform-managed-web.controller'
 import { PlatformController } from './modules/platform/controllers/platform.controller'
@@ -81,6 +82,7 @@ const converted = new Map<string, AccessAudit>([
         auditController(new ReachabilityController(), 'reachability'),
     ],
     ['secrets', auditController(new SecretInventoryController(), 'secrets')],
+    ['ingress', auditController(new IngressController(), 'ingress')],
 ])
 
 /** Namespaces still undeclared, with why. Closing one means auditing its controller here and deleting the entry. */
@@ -99,8 +101,8 @@ describe('fleet authz declarations', () => {
     it('covers every converted namespace with a real declaration', () => {
         for (const [name, audit] of converted) {
             expect(audit.declared.length, name).toBeGreaterThan(0)
-            // Preview rows are caller-scoped reads/writes: they defer to the handler's project check.
-            if (name !== 'previews') expect(audit.deferred, name).toEqual([])
+            // Peer-served routes (previews, deployment rules) are declared delegated: the BFF decides.
+            expect(audit.deferred, name).toEqual([])
             for (const entry of audit.publicSurface) {
                 expect(entry.reason.trim(), `${name}:${entry.path}`).not.toBe(
                     ''
@@ -119,7 +121,7 @@ describe('fleet authz declarations', () => {
             'providers:providers.receive',
         ])
         // `mesh` is the separate router; every procedure declares, and the invite preview is the only public one.
-        expect(mesh.declared).toHaveLength(10)
+        expect(mesh.declared).toHaveLength(14)
         expect(mesh.publicSurface.map((entry) => entry.path)).toEqual([
             'mesh.describeAdmission',
         ])
@@ -129,14 +131,15 @@ describe('fleet authz declarations', () => {
         expect(
             [...converted].map(([name, audit]) => [name, audit.declared.length])
         ).toEqual([
-            ['cluster', 27],
-            ['nodes', 11],
+            ['cluster', 29],
+            ['nodes', 12],
             ['previews', 3],
             ['platform', 10],
             ['providerSchema', 8],
-            ['providers', 38],
+            ['providers', 42],
             ['reachability', 17],
             ['secrets', 4],
+            ['ingress', 25],
         ])
     })
 

@@ -1,0 +1,328 @@
+import type {
+    ProjectLatestRelease,
+    ProjectListQuery,
+    ProjectMember,
+    ProjectRoleName,
+    ProjectSummary,
+} from '@deployer/bff-contracts'
+import {
+    POD_PRIMARY_CONTAINER_NAME,
+    type ServiceConfigFile,
+    type ServiceSidecar,
+} from '@deployer/contracts-entities'
+import type { ProjectListInput } from '@deployer/project-contracts'
+import type { ServiceCreateInputInput } from '@deployer/project-contracts/modules/service/crud/create'
+
+/** Pure mappers for the projects screens: no I/O, so each has a spec. */
+
+export function iso(value: string | Date): string {
+    return new Date(value).toISOString()
+}
+
+export function isoOrNull(
+    value: string | Date | null | undefined
+): string | null {
+    return value === null || value === undefined ? null : iso(value)
+}
+
+// ── projects ─────────────────────────────────────────────────────────────────
+
+/** The part of a project-with-stats row the summary reads. */
+export interface ProjectStatsRow {
+    id: string
+    name: string
+    description: string | null
+    baseDomain: string | null
+    archivedAt: string | null
+    ownerId: string
+    createdAt: string
+    updatedAt: string
+    _count: { services: number; environments: number; members: number }
+    latestDeployment: {
+        id: string
+        status: ProjectLatestRelease['status']
+        createdAt: string
+    } | null
+}
+
+export function toSummary(row: ProjectStatsRow): ProjectSummary {
+    return {
+        id: row.id,
+        name: row.name,
+        description: row.description,
+        baseDomain: row.baseDomain,
+        archived: row.archivedAt !== null,
+        ownerId: row.ownerId,
+        services: row._count.services,
+        environments: row._count.environments,
+        members: row._count.members,
+        latestRelease:
+            row.latestDeployment === null
+                ? null
+                : {
+                      id: row.latestDeployment.id,
+                      status: row.latestDeployment.status,
+                      createdAt: iso(row.latestDeployment.createdAt),
+                  },
+        createdAt: iso(row.createdAt),
+        updatedAt: iso(row.updatedAt),
+    }
+}
+
+/** The screen's query becomes the project service's query; defaults are applied here. */
+export function toProjectListQuery(query: ProjectListQuery): ProjectListInput {
+    const search = query.search?.trim() ?? ''
+    return {
+        limit: query.limit ?? 20,
+        offset: query.offset ?? 0,
+        sortBy: query.sortBy ?? 'updatedAt',
+        sortDirection: query.sortDirection ?? 'desc',
+        ...(search === ''
+            ? {}
+            : {
+                  filter: {
+                      name: { operator: 'ilike' as const, value: search },
+                  },
+              }),
+    }
+}
+
+// ── releases ─────────────────────────────────────────────────────────────────
+
+export interface ReleaseLike {
+    id: string
+    serviceId: string
+    status: ProjectLatestRelease['status']
+    createdAt: string
+}
+
+/** The newest release of each service, by `createdAt`, whatever order the page came in. */
+export function latestPerService(
+    releases: readonly ReleaseLike[]
+): Map<string, ProjectLatestRelease> {
+    const out = new Map<string, ProjectLatestRelease>()
+    for (const release of releases) {
+        const known = out.get(release.serviceId)
+        if (
+            known === undefined ||
+            Date.parse(release.createdAt) > Date.parse(known.createdAt)
+        ) {
+            out.set(release.serviceId, {
+                id: release.id,
+                status: release.status,
+                createdAt: iso(release.createdAt),
+            })
+        }
+    }
+    return out
+}
+
+// ── members ──────────────────────────────────────────────────────────────────
+
+export interface CollaboratorLike {
+    userId: string
+    role: ProjectRoleName
+    invitedAt: string
+    acceptedAt: string | null
+}
+
+export interface UserLike {
+    id: string
+    name: string
+    email: string
+}
+
+/**
+ * The owner is `project.ownerId`, not a collaborator row, so the list adds one.
+ * A collaborator row for the owner (after a transfer) wins: nobody appears twice.
+ * Names are null when the identity service did not answer.
+ */
+export function buildMembers(
+    project: { ownerId: string; createdAt: string },
+    collaborators: readonly CollaboratorLike[],
+    users: readonly UserLike[] | null
+): ProjectMember[] {
+    const byId = new Map((users ?? []).map((user) => [user.id, user]))
+    const toMember = (
+        userId: string,
+        role: ProjectRoleName,
+        invitedAt: string,
+        acceptedAt: string | null
+    ): ProjectMember => ({
+        userId,
+        name: byId.get(userId)?.name ?? null,
+        email: byId.get(userId)?.email ?? null,
+        role,
+        isOwner: userId === project.ownerId,
+        state: acceptedAt === null ? 'pending' : 'active',
+        invitedAt: iso(invitedAt),
+        acceptedAt: isoOrNull(acceptedAt),
+    })
+
+    const rows = collaborators.map((c) =>
+        toMember(c.userId, c.role, c.invitedAt, c.acceptedAt)
+    )
+    if (rows.some((row) => row.userId === project.ownerId)) return rows
+    return [
+        toMember(
+            project.ownerId,
+            'owner',
+            project.createdAt,
+            project.createdAt
+        ),
+        ...rows,
+    ]
+}
+
+// ── service creation ─────────────────────────────────────────────────────────
+
+export interface ServiceCreateFields {
+    name: string
+    description?: string | undefined
+    source: 'git' | 'image'
+    repositoryUrl?: string | undefined
+    /** The GitHub app (or PAT) a private repository is cloned with. */
+    providerAppId?: string | undefined
+    branch?: string | undefined
+    dockerfilePath?: string | undefined
+    image?: string | undefined
+    port?: number | undefined
+    healthCheckPath?: string | undefined
+    kind?: 'application' | 'worker' | 'database' | undefined
+    startCommand?: string | undefined
+    memoryLimit?: string | undefined
+    cpuLimit?: string | undefined
+    restartPolicy?: 'none' | 'on-failure' | 'any' | undefined
+    /** POD: extra containers; non-empty means the compose runner realizes the pod. */
+    sidecars?: ServiceSidecar[] | undefined
+    /** POD: files bind-mounted read-only in every container of the pod. */
+    configFiles?: ServiceConfigFile[] | undefined
+}
+
+/** True when the fields carry what the chosen source needs. */
+export function hasServiceSource(fields: ServiceCreateFields): boolean {
+    return fields.source === 'git'
+        ? (fields.repositoryUrl ?? '').trim() !== ''
+        : (fields.image ?? '').trim() !== ''
+}
+
+/**
+ * The service-create body for the two sources the dashboard offers.
+ *
+ * `git` is a repository built with the manual runner (the Dockerfile builds it);
+ * `image` is a prebuilt container image. The provider config requires a
+ * `sourceUrl`, so an image service stores its reference there.
+ */
+export function buildServiceCreate(
+    projectId: string,
+    fields: ServiceCreateFields
+): ServiceCreateInputInput {
+    const image = (fields.image ?? '').trim()
+    const repositoryUrl = (fields.repositoryUrl ?? '').trim()
+    const isGit = fields.source === 'git'
+    const providerConfig: Record<string, unknown> = {
+        sourceUrl: isGit ? repositoryUrl : image,
+        branch: (fields.branch ?? '').trim() || 'main',
+        rootPath: '/',
+        buildContext: '.',
+        autoSyncEnabled: false,
+        webhookEnabled: false,
+        authSecretRef: 'default',
+        ...(isGit && (fields.providerAppId ?? '').trim() !== ''
+            ? { providerAppId: (fields.providerAppId ?? '').trim() }
+            : {}),
+        ...(isGit
+            ? fields.dockerfilePath?.trim()
+                ? { dockerfilePath: fields.dockerfilePath.trim() }
+                : {}
+            : { image }),
+    }
+    const startCommand = fields.startCommand?.trim() ?? ''
+    // POD: only the compose runner starts a primary container plus sidecars and
+    // mounts config files, so a pod is stored as a compose service. The primary
+    // image is the provider's image; the runner derives the project name and
+    // renders the pod instead of reading a compose file.
+    const pod =
+        (fields.sidecars?.length ?? 0) > 0 ||
+        (fields.configFiles?.length ?? 0) > 0
+    const builderConfig: Record<string, unknown> = pod
+        ? {
+              strategy: 'rolling',
+              networkMode: 'bridge',
+              gracefulShutdownSeconds: 30,
+              profiles: [],
+              environment: {},
+              declaredServices: [
+                  {
+                      name: POD_PRIMARY_CONTAINER_NAME,
+                      ...(image === '' ? {} : { image }),
+                      ports: [],
+                  },
+                  ...(fields.sidecars ?? []).map((sidecar) => ({
+                      name: sidecar.name,
+                      image: sidecar.image,
+                      ports: [],
+                  })),
+              ],
+          }
+        : {
+              strategy: 'rolling',
+              networkMode: 'bridge',
+              gracefulShutdownSeconds: 30,
+              args: [],
+              ports: fields.port === undefined ? [] : [fields.port],
+              volumeMounts: [],
+              secretRefs: [],
+              ...(startCommand === '' ? {} : { startCommand }),
+          }
+    const memory = fields.memoryLimit?.trim() ?? ''
+    const cpu = fields.cpuLimit?.trim() ?? ''
+    const description = fields.description?.trim() ?? ''
+    const health = fields.healthCheckPath?.trim() ?? ''
+    return {
+        projectId,
+        name: fields.name.trim(),
+        type: fields.kind ?? 'application',
+        providerId: isGit ? 'github' : 'container-registry',
+        providerConfig:
+            providerConfig as ServiceCreateInputInput['providerConfig'],
+        builderId: pod ? 'compose' : 'manual',
+        builderConfig:
+            builderConfig as ServiceCreateInputInput['builderConfig'],
+        ...(fields.sidecars === undefined ? {} : { sidecars: fields.sidecars }),
+        ...(fields.configFiles === undefined
+            ? {}
+            : { configFiles: fields.configFiles }),
+        ...(description === '' ? {} : { description }),
+        ...(memory === '' && cpu === ''
+            ? {}
+            : {
+                  resourceLimits: {
+                      ...(memory === '' ? {} : { memory }),
+                      ...(cpu === '' ? {} : { cpu }),
+                  },
+              }),
+        ...(fields.restartPolicy === undefined
+            ? {}
+            : { restartPolicy: { condition: fields.restartPolicy } }),
+        ...(fields.port === undefined ? {} : { port: fields.port }),
+        ...(health === ''
+            ? {}
+            : {
+                  healthCheckPath: health,
+                  healthCheckInterval: 30,
+                  healthCheckTimeout: 10,
+                  healthCheckRetries: 3,
+              }),
+    }
+}
+
+/** A provider config's string field, or null when absent or not a string. */
+export function configString(
+    config: unknown,
+    key: 'sourceUrl' | 'branch' | 'image'
+): string | null {
+    if (typeof config !== 'object' || config === null) return null
+    const value = (config as Record<string, unknown>)[key]
+    return typeof value === 'string' && value !== '' ? value : null
+}

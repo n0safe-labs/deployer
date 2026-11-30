@@ -24,6 +24,8 @@ import { RuntimeDatabaseModule } from './core/database/database.module'
 import { DatabaseDomainModule } from './modules/database/database.module'
 import { DeploymentDomainModule } from './modules/deployment/deployment.module'
 import { DockerDomainModule } from './modules/docker/docker.module'
+import { ObservabilityModule } from './modules/observability/observability.module'
+import { SchedulesModule } from './modules/schedules/schedules.module'
 
 // Module-load, not a lifecycle hook: the column codecs run at QUERY time and the
 // first query can happen during bootstrap — before any `onModuleInit`.
@@ -106,5 +108,7 @@ export class RuntimeServiceModule extends createModuleContext({
         DeploymentDomainModule,
         DockerDomainModule,
         DatabaseDomainModule,
+        ObservabilityModule,
+        SchedulesModule,
     ],
 }) {}

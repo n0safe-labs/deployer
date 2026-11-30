@@ -18,6 +18,16 @@ import {
     type ServiceUpdateInput,
 } from './crud'
 import {
+    serviceSettingsContract,
+    serviceSettingsExplainContract,
+    serviceSettingsExplainSchema,
+    serviceSettingsImpactContract,
+    serviceSettingsImpactSchema,
+    serviceSettingsPatchContract,
+    serviceSettingsReadContract,
+    serviceSettingsViewSchema,
+} from './settings'
+import {
     serviceCreateDeployHookContract,
     serviceDeployHookContract,
     serviceDeployHookRouter,
@@ -80,6 +90,7 @@ export const serviceContract = oc
         network: serviceNetworkContract,
         // DEPLOY-081: status (GET), create/rotate (POST) and revoke (DELETE) on one path.
         deployHook: serviceDeployHookRouter,
+        settings: serviceSettingsContract,
     })
 
 export type ServiceContract = typeof serviceContract
@@ -141,6 +152,14 @@ export {
 export {
     serviceCreateDeployHookContract,
     serviceDeployHookContract,
+    serviceSettingsContract,
+    serviceSettingsReadContract,
+    serviceSettingsPatchContract,
+    serviceSettingsExplainContract,
+    serviceSettingsViewSchema,
+    serviceSettingsExplainSchema,
+    serviceSettingsImpactContract,
+    serviceSettingsImpactSchema,
     serviceDeployHookRouter,
     serviceDeployHookStatusSchema,
     serviceRevokeDeployHookContract,

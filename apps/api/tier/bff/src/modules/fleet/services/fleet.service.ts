@@ -1,0 +1,960 @@
+import { Context, Effect } from 'effect'
+
+import type {
+    FleetActivity,
+    FleetAdmissions,
+    FleetChangeNodeResult,
+    FleetContainerAction,
+    FleetContainerLogs,
+    FleetContainers,
+    FleetImages,
+    FleetMembership,
+    FleetNode,
+    FleetNodeAction,
+    FleetNodeDetail,
+    FleetOverview,
+    FleetPlatformServices,
+    FleetPruneImagesResult,
+    FleetVolumes,
+} from '@deployer/bff-contracts'
+import {
+    clusterContract,
+    meshContract,
+    nodesContract,
+} from '@deployer/fleet-contracts'
+import { orchestratorContract } from '@deployer/orchestrator-contracts'
+import { dockerContract } from '@deployer/runtime-contracts'
+
+import type { ServiceClientRegistry } from '@/clients/service-registry'
+
+import {
+    optional,
+    type Section,
+} from '../../shared/services/screen-read.service'
+import { FleetClientsPort } from '../fleet.ports'
+import {
+    buildFleetNodes,
+    countMovingTasks,
+    epochToIso,
+    nodeActions,
+    summarizeCluster,
+    toFleetContainer,
+} from '../fleet.mappers'
+
+type Clients = Pick<ServiceClientRegistry, 'effectFor'>
+
+const DEFAULT_PAGE = 50
+
+/** The names of the sources that did not answer, once each. */
+function unread<T extends string>(sections: readonly Section[]): T[] {
+    return [
+        ...new Set(
+            sections.filter((section) => !section.ok).map((s) => s.name)
+        ),
+    ] as T[]
+}
+
+function now(): string {
+    return new Date().toISOString()
+}
+
+function iso(value: string | Date): string {
+    return new Date(value).toISOString()
+}
+
+/**
+ * The reads the overview and the node page share: registry, engine inventory, master, mesh
+ * snapshot and pending admissions. Each leg is optional, so one dead source degrades the screen.
+ */
+function readCore(clients: Clients) {
+    return Effect.gen(function* () {
+        const nodes = clients.effectFor('fleet', nodesContract)
+        const cluster = clients.effectFor('fleet', clusterContract)
+        const mesh = clients.effectFor('fleet', meshContract)
+        const sections: Section[] = []
+
+        const [servers, inventory, master, snapshot, pending] =
+            yield* Effect.all(
+                [
+                    optional(sections, 'nodes', nodes.listServers({})),
+                    optional(
+                        sections,
+                        'engine',
+                        cluster.listNodes({ includeDown: true })
+                    ),
+                    optional(sections, 'engine', cluster.getMaster({})),
+                    optional(sections, 'mesh', mesh.membershipSnapshot({})),
+                    optional(
+                        sections,
+                        'admissions',
+                        nodes.listAdmissionRequests({
+                            query: { status: 'pending' },
+                        })
+                    ),
+                ] as const,
+                { concurrency: 'unbounded' }
+            )
+
+        // An agent that answers "not available" is a source that was not checked, not an empty mesh.
+        const meshAnswered = snapshot !== null && snapshot.available !== false
+        if (snapshot !== null && !meshAnswered) {
+            sections.push({
+                name: 'mesh',
+                ok: false,
+                reason: snapshot.error ?? 'The mesh agent is not available.',
+            })
+        }
+        const members = meshAnswered && snapshot !== null ? snapshot.nodes : null
+
+        const rows = buildFleetNodes({
+            servers: servers?.items ?? null,
+            engine: inventory,
+            members,
+            masterNodeId: master?.nodeId ?? null,
+            now: Date.now(),
+        })
+        const summary =
+            inventory === null
+                ? null
+                : summarizeCluster(inventory, master?.nodeId ?? null)
+
+        return {
+            rows,
+            summary,
+            pending: pending === null ? null : pending.items.length,
+            sections,
+        }
+    })
+}
+
+class FleetServiceImpl {
+    // ─── Reads: nodes ───────────────────────────────────────────────────────
+
+    overview() {
+        return Effect.gen(function* () {
+            const clients = yield* FleetClientsPort
+            const core = yield* readCore(clients)
+            const result: FleetOverview = {
+                nodes: core.rows,
+                cluster: core.summary,
+                pendingAdmissions: core.pending,
+                notChecked: unread<FleetOverview['notChecked'][number]>(
+                    core.sections
+                ),
+                generatedAt: now(),
+            }
+            return result
+        })
+    }
+
+    node(nodeId: string) {
+        return Effect.gen(function* () {
+            const clients = yield* FleetClientsPort
+            const nodes = clients.effectFor('fleet', nodesContract)
+            const cluster = clients.effectFor('fleet', clusterContract)
+            const core = yield* readCore(clients)
+            const found =
+                core.rows.find(
+                    (row) => row.id === nodeId || row.swarmNodeId === nodeId
+                ) ?? null
+
+            const extra: Section[] = []
+            let detailNode: FleetNode | null = found
+            let tasks: FleetNodeDetail['tasks'] = []
+            let movingTasks: number | null = null
+            let allocation: FleetNodeDetail['allocation'] = null
+            let metrics: FleetNodeDetail['metrics'] = []
+            const windowMinutes = 60
+
+            if (found !== null) {
+                const registered = found.serverUrl !== null
+                const [taskPage, allocationPage, history] = yield* Effect.all(
+                    [
+                        found.swarmNodeId === null
+                            ? Effect.succeed(null)
+                            : optional(
+                                  extra,
+                                  'tasks',
+                                  cluster.listTasks({
+                                      query: { nodeId: found.swarmNodeId },
+                                  })
+                              ),
+                        registered
+                            ? optional(
+                                  extra,
+                                  'allocation',
+                                  nodes.listAllocations({
+                                      query: { serverNodeId: found.id },
+                                  })
+                              )
+                            : Effect.succeed(null),
+                        registered
+                            ? optional(
+                                  extra,
+                                  'metrics',
+                                  nodes.metricsHistory({
+                                      serverNodeId: found.id,
+                                      windowMinutes,
+                                  })
+                              )
+                            : Effect.succeed(null),
+                    ] as const,
+                    { concurrency: 'unbounded' }
+                )
+
+                if (taskPage !== null) {
+                    tasks = taskPage.map((task) => ({
+                        id: task.id,
+                        serviceName: task.serviceName,
+                        image: task.image,
+                        slot: task.slot,
+                        state: task.state,
+                        desiredState: task.desiredState,
+                        error: task.error,
+                        updatedAt:
+                            task.updatedAt === '' ? null : task.updatedAt,
+                    }))
+                    movingTasks = countMovingTasks(taskPage)
+                }
+                const mine = allocationPage?.items[0]
+                if (mine !== undefined) {
+                    allocation = {
+                        mode: mine.allocationMode,
+                        cpuMillicores: mine.cpuMillicores,
+                        memoryMb: mine.memoryMb,
+                        maxServices: mine.maxServices,
+                        isEnabled: mine.isEnabled,
+                        updatedAt: mine.updatedAt,
+                    }
+                }
+                if (history !== null) {
+                    metrics = history.points.map((point) => ({
+                        at: point.at,
+                        cpuUsage: point.cpuUsage,
+                        memoryUsage: point.memoryUsage,
+                    }))
+                }
+                if (
+                    found.scheduling !== null &&
+                    found.role !== null &&
+                    core.summary !== null
+                ) {
+                    detailNode = {
+                        ...found,
+                        actions: nodeActions(
+                            { role: found.role, scheduling: found.scheduling },
+                            core.summary.managers,
+                            movingTasks
+                        ),
+                    }
+                }
+            }
+
+            const result: FleetNodeDetail = {
+                node: detailNode,
+                cluster: core.summary,
+                tasks,
+                movingTasks,
+                allocation,
+                metrics,
+                metricsWindowMinutes: windowMinutes,
+                notChecked: unread<FleetNodeDetail['notChecked'][number]>([
+                    ...core.sections,
+                    ...extra,
+                ]),
+                generatedAt: now(),
+            }
+            return result
+        })
+    }
+
+    // ─── Reads: the platform's own services (the orchestrator owns them) ────
+
+    platformServices() {
+        return Effect.gen(function* () {
+            const clients = yield* FleetClientsPort
+            const orchestrator = clients.effectFor(
+                'orchestrator',
+                orchestratorContract
+            )
+            const sections: Section[] = []
+            const answer = yield* optional(
+                sections,
+                'orchestrator',
+                orchestrator.services({})
+            )
+            const result: FleetPlatformServices = {
+                mode: answer?.mode ?? null,
+                services: answer?.services ?? [],
+                notChecked: [
+                    ...unread<'orchestrator'>(sections),
+                    ...(answer?.notChecked ?? []),
+                ],
+                generatedAt: now(),
+            }
+            return result
+        })
+    }
+
+    // ─── Reads: admissions ──────────────────────────────────────────────────
+
+    admissions(status: 'pending' | 'approved' | 'rejected' | 'cancelled' | undefined) {
+        return Effect.gen(function* () {
+            const clients = yield* FleetClientsPort
+            const nodes = clients.effectFor('fleet', nodesContract)
+            const sections: Section[] = []
+            const [page, servers] = yield* Effect.all(
+                [
+                    optional(
+                        sections,
+                        'admissions',
+                        nodes.listAdmissionRequests({
+                            query: status === undefined ? {} : { status },
+                        })
+                    ),
+                    optional(sections, 'nodes', nodes.listServers({})),
+                ] as const,
+                { concurrency: 'unbounded' }
+            )
+            const names = new Map(
+                (servers?.items ?? []).map((server) => [
+                    server.nodeId,
+                    server.displayName ?? server.nodeId.slice(0, 8),
+                ])
+            )
+            const result: FleetAdmissions = {
+                items: (page?.items ?? []).map((request) => ({
+                    id: request.id,
+                    status: request.status,
+                    cpuMillicores: request.requestedCpuMillicores,
+                    memoryMb: request.requestedMemoryMb,
+                    services: request.requestedServices,
+                    requestedNodeId: request.requestedServerNodeId,
+                    requestedNodeName:
+                        request.requestedServerNodeId === null
+                            ? null
+                            : (names.get(request.requestedServerNodeId) ??
+                              request.requestedServerNodeId.slice(0, 8)),
+                    decisionNodeId: request.decisionServerNodeId,
+                    requesterNote: request.requesterNote,
+                    reviewerNote: request.reviewerNote,
+                    reviewedAt: request.reviewedAt,
+                    createdAt: request.createdAt,
+                })),
+                nodeOptions: (servers?.items ?? [])
+                    .filter((server) => server.status !== 'revoked')
+                    .map((server) => ({
+                        id: server.nodeId,
+                        name: names.get(server.nodeId) ?? server.nodeId,
+                    })),
+                notChecked: unread<FleetAdmissions['notChecked'][number]>(
+                    sections
+                ),
+                generatedAt: now(),
+            }
+            return result
+        })
+    }
+
+    // ─── Reads: membership ──────────────────────────────────────────────────
+
+    membership() {
+        return Effect.gen(function* () {
+            const clients = yield* FleetClientsPort
+            const nodes = clients.effectFor('fleet', nodesContract)
+            const mesh = clients.effectFor('fleet', meshContract)
+            const sections: Section[] = []
+            const [snapshot, servers, overlay, guests, tokens] =
+                yield* Effect.all(
+                    [
+                        optional(sections, 'members', mesh.membershipSnapshot({})),
+                        optional(sections, 'members', nodes.listServers({})),
+                        optional(sections, 'overlay', mesh.overlayAdmission({})),
+                        optional(sections, 'guests', mesh.listAdmissions({})),
+                        optional(sections, 'joinTokens', mesh.listJoinTokens({})),
+                    ] as const,
+                    { concurrency: 'unbounded' }
+                )
+
+            const meshAnswered = snapshot !== null && snapshot.available !== false
+            let membersError: string | null = null
+            if (snapshot !== null && !meshAnswered) {
+                membersError = snapshot.error ?? 'The mesh agent is not available.'
+                sections.push({ name: 'members', ok: false, reason: membersError })
+            }
+            const names = new Map(
+                (servers?.items ?? []).map((server) => [
+                    server.nodeId,
+                    server.displayName ?? null,
+                ])
+            )
+
+            const result: FleetMembership = {
+                members:
+                    meshAnswered && snapshot !== null
+                        ? snapshot.nodes.map((member) => ({
+                              nodeId: member.nodeId,
+                              name:
+                                  names.get(member.nodeId) ??
+                                  member.nodeId.slice(0, 8),
+                              address: member.address === '' ? null : member.address,
+                              local: member.local,
+                              version:
+                                  member.version === undefined ||
+                                  member.version === ''
+                                      ? null
+                                      : member.version,
+                              replicas: snapshot.replicas.filter(
+                                  (replica) => replica.nodeId === member.nodeId
+                              ).length,
+                          }))
+                        : [],
+                membersError,
+                overlay: overlay ?? null,
+                guests: (guests?.admissions ?? []).map((guest) => ({
+                    nodeId: guest.nodeId,
+                    kind: guest.kind,
+                    scope: guest.scope,
+                    issuedAt: epochToIso(guest.issuedAt),
+                    expiresAt:
+                        guest.expiresAt === null ? null : epochToIso(guest.expiresAt),
+                    issuer: guest.issuer,
+                })),
+                guestEvents: (guests?.events ?? []).map((event) => ({
+                    at: epochToIso(event.at),
+                    action: event.action,
+                    subject: event.subject,
+                    actor: event.actor,
+                })),
+                joinTokens: (tokens?.items ?? []).map((token) => ({
+                    id: token.id,
+                    status: token.status,
+                    expiresAt: epochToIso(token.expiresAt),
+                })),
+                notChecked: unread<FleetMembership['notChecked'][number]>(sections),
+                generatedAt: now(),
+            }
+            return result
+        })
+    }
+
+    // ─── Reads: this node's Docker engine ───────────────────────────────────
+
+    containers(query: {
+        q?: string | undefined
+        status?: string | undefined
+        sort?: 'name' | 'status' | 'createdAt' | 'updatedAt' | undefined
+        direction?: 'asc' | 'desc' | undefined
+        limit?: number | undefined
+        offset?: number | undefined
+    }) {
+        return Effect.gen(function* () {
+            const clients = yield* FleetClientsPort
+            const docker = clients.effectFor('runtime', dockerContract)
+            const sections: Section[] = []
+            const page = yield* optional(
+                sections,
+                'containers',
+                docker.containers.list({
+                    query: {
+                        limit: query.limit ?? DEFAULT_PAGE,
+                        offset: query.offset ?? 0,
+                        sortBy: query.sort ?? 'updatedAt',
+                        sortDirection: query.direction ?? 'desc',
+                        filter: {
+                            ...(query.q
+                                ? {
+                                      name: {
+                                          operator: 'ilike' as const,
+                                          value: query.q,
+                                      },
+                                  }
+                                : {}),
+                            ...(query.status
+                                ? {
+                                      status: {
+                                          operator: 'eq' as const,
+                                          value: query.status as
+                                              | 'created'
+                                              | 'running'
+                                              | 'paused'
+                                              | 'restarting'
+                                              | 'exited'
+                                              | 'dead'
+                                              | 'unknown',
+                                      },
+                                  }
+                                : {}),
+                        },
+                    },
+                })
+            )
+            const result: FleetContainers = {
+                items: (page?.data ?? []).map(toFleetContainer),
+                total: page?.meta.total ?? null,
+                notChecked: unread<FleetContainers['notChecked'][number]>(sections),
+                generatedAt: now(),
+            }
+            return result
+        })
+    }
+
+    containerLogs(containerId: string, tail: number | undefined) {
+        return Effect.gen(function* () {
+            const clients = yield* FleetClientsPort
+            const docker = clients.effectFor('runtime', dockerContract)
+            const sections: Section[] = []
+            const snapshot = yield* optional(
+                sections,
+                'logs',
+                docker.containers.logs.list({
+                    query: {
+                        containerId,
+                        ...(tail === undefined ? {} : { tail }),
+                    },
+                })
+            )
+            const result: FleetContainerLogs = {
+                lines: (snapshot?.entries ?? []).map((entry) => ({
+                    id: entry.id,
+                    at: entry.timestamp,
+                    stream: entry.stream,
+                    level: entry.level,
+                    text: entry.message,
+                })),
+                notChecked: unread<FleetContainerLogs['notChecked'][number]>(
+                    sections
+                ),
+                generatedAt: now(),
+            }
+            return result
+        })
+    }
+
+    images(query: {
+        q?: string | undefined
+        limit?: number | undefined
+        offset?: number | undefined
+    }) {
+        return Effect.gen(function* () {
+            const clients = yield* FleetClientsPort
+            const docker = clients.effectFor('runtime', dockerContract)
+            const sections: Section[] = []
+            const page = yield* optional(
+                sections,
+                'images',
+                docker.images.list({
+                    query: {
+                        limit: query.limit ?? DEFAULT_PAGE,
+                        offset: query.offset ?? 0,
+                        filter: query.q
+                            ? {
+                                  repository: {
+                                      operator: 'ilike' as const,
+                                      value: query.q,
+                                  },
+                              }
+                            : {},
+                    },
+                })
+            )
+            const result: FleetImages = {
+                items: (page?.data ?? []).map((image) => ({
+                    id: image.id,
+                    name:
+                        image.registry === ''
+                            ? image.repository
+                            : `${image.registry}/${image.repository}`,
+                    tag: image.tag,
+                    digest: image.digest,
+                    sizeBytes: image.sizeBytes,
+                    createdAt: image.createdAt,
+                    lastSeenAt: image.lastSeenAt,
+                })),
+                total: page?.meta.total ?? null,
+                notChecked: unread<FleetImages['notChecked'][number]>(sections),
+                generatedAt: now(),
+            }
+            return result
+        })
+    }
+
+    volumes(query: {
+        q?: string | undefined
+        limit?: number | undefined
+        offset?: number | undefined
+    }) {
+        return Effect.gen(function* () {
+            const clients = yield* FleetClientsPort
+            const docker = clients.effectFor('runtime', dockerContract)
+            const sections: Section[] = []
+            const page = yield* optional(
+                sections,
+                'volumes',
+                docker.volumes.list({
+                    query: {
+                        limit: query.limit ?? DEFAULT_PAGE,
+                        offset: query.offset ?? 0,
+                        filter: query.q
+                            ? {
+                                  name: {
+                                      operator: 'ilike' as const,
+                                      value: query.q,
+                                  },
+                              }
+                            : {},
+                    },
+                })
+            )
+            const result: FleetVolumes = {
+                items: (page?.data ?? []).map((volume) => ({
+                    id: volume.id,
+                    name: volume.name,
+                    driver: volume.driver,
+                    mountpoint: volume.mountpoint,
+                    sizeBytes: volume.sizeBytes,
+                    usedBy: volume.usedByContainerIds.length,
+                    createdAt: volume.createdAt,
+                })),
+                total: page?.meta.total ?? null,
+                notChecked: unread<FleetVolumes['notChecked'][number]>(sections),
+                generatedAt: now(),
+            }
+            return result
+        })
+    }
+
+    activity(query: {
+        limit?: number | undefined
+        offset?: number | undefined
+        status?: 'queued' | 'running' | 'completed' | 'error' | 'info' | undefined
+        source?: string | undefined
+    }) {
+        return Effect.gen(function* () {
+            const clients = yield* FleetClientsPort
+            const docker = clients.effectFor('runtime', dockerContract)
+            const sections: Section[] = []
+            const page = yield* optional(
+                sections,
+                'activity',
+                docker.runtime.activity.list({
+                    query: {
+                        limit: query.limit ?? 100,
+                        offset: query.offset ?? 0,
+                        sortBy: 'occurredAt' as const,
+                        sortDirection: 'desc' as const,
+                        filter: {
+                            ...(query.status
+                                ? {
+                                      status: {
+                                          operator: 'eq' as const,
+                                          value: query.status,
+                                      },
+                                  }
+                                : {}),
+                            ...(query.source
+                                ? {
+                                      source: {
+                                          operator: 'eq' as const,
+                                          value: query.source as
+                                              | 'container'
+                                              | 'image'
+                                              | 'volume'
+                                              | 'network'
+                                              | 'daemon'
+                                              | 'service'
+                                              | 'node'
+                                              | 'task'
+                                              | 'secret'
+                                              | 'config'
+                                              | 'builder'
+                                              | 'unknown',
+                                      },
+                                  }
+                                : {}),
+                        },
+                    },
+                })
+            )
+            const result: FleetActivity = {
+                items: (page?.data ?? []).map((entry) => ({
+                    id: entry.id,
+                    source: entry.source,
+                    action: entry.action,
+                    status: entry.status,
+                    severity: entry.severity,
+                    category: entry.category,
+                    subject:
+                        entry.actorAttributes['name'] ?? entry.actorId ?? null,
+                    message: entry.message,
+                    progress: entry.progress,
+                    occurredAt: iso(entry.occurredAt),
+                })),
+                total: page?.meta.total ?? null,
+                notChecked: unread<FleetActivity['notChecked'][number]>(sections),
+                generatedAt: now(),
+            }
+            return result
+        })
+    }
+
+    // ─── Mutations: the fleet service validates and enforces ────────────────
+
+    changeNode(nodeId: string, action: FleetNodeAction) {
+        return Effect.gen(function* () {
+            const clients = yield* FleetClientsPort
+            const cluster = clients.effectFor('fleet', clusterContract)
+            const params = { nodeId }
+            const failedSteps: string[] = []
+            switch (action) {
+                case 'drain':
+                    yield* cluster.drainNode({ params })
+                    break
+                case 'pause':
+                    yield* cluster.pauseNode({ params })
+                    break
+                case 'activate':
+                    yield* cluster.activateNode({ params })
+                    break
+                case 'promote':
+                    yield* cluster.promoteNode({ params })
+                    break
+                case 'demote':
+                    yield* cluster.demoteNode({ params })
+                    break
+                case 'remove': {
+                    const removal = yield* cluster.removeNode({
+                        params,
+                        body: {},
+                    })
+                    for (const stage of removal.stages) {
+                        if (stage.status === 'failed')
+                            failedSteps.push(stage.step)
+                    }
+                    if (!removal.removed && failedSteps.length === 0)
+                        failedSteps.push('node-remove')
+                    break
+                }
+            }
+            const result: FleetChangeNodeResult = {
+                nodeId,
+                action,
+                failedSteps,
+            }
+            return result
+        })
+    }
+
+    updateNode(input: {
+        nodeId: string
+        platformRole?: 'both' | 'control' | 'worker' | undefined
+        ingress?: boolean | undefined
+        labels?: Record<string, string | null> | undefined
+    }) {
+        return Effect.gen(function* () {
+            const clients = yield* FleetClientsPort
+            const cluster = clients.effectFor('fleet', clusterContract)
+            yield* cluster.updateNode({
+                params: { nodeId: input.nodeId },
+                body: {
+                    ...(input.platformRole === undefined
+                        ? {}
+                        : { platformRole: input.platformRole }),
+                    ...(input.ingress === undefined
+                        ? {}
+                        : { ingress: input.ingress }),
+                    ...(input.labels === undefined
+                        ? {}
+                        : { labels: input.labels }),
+                },
+            })
+            return { ok: true }
+        })
+    }
+
+    setCapacity(input: {
+        serverNodeId: string
+        maxCpuMillicores: number | null
+        maxMemoryMb: number | null
+    }) {
+        return Effect.gen(function* () {
+            const clients = yield* FleetClientsPort
+            const nodes = clients.effectFor('fleet', nodesContract)
+            yield* nodes.setServerCapacity(input)
+            return { ok: true }
+        })
+    }
+
+    saveAllocation(input: {
+        serverNodeId: string
+        mode: 'dedicated_full' | 'dedicated_slice' | 'shared_slice'
+        cpuMillicores: number
+        memoryMb: number
+        maxServices: number | null
+        isEnabled: boolean
+    }) {
+        return Effect.gen(function* () {
+            const clients = yield* FleetClientsPort
+            const nodes = clients.effectFor('fleet', nodesContract)
+            yield* nodes.upsertAllocation({
+                serverNodeId: input.serverNodeId,
+                allocationMode: input.mode,
+                cpuMillicores: input.cpuMillicores,
+                memoryMb: input.memoryMb,
+                maxServices: input.maxServices,
+                isEnabled: input.isEnabled,
+            })
+            return { ok: true }
+        })
+    }
+
+    deleteAllocation(serverNodeId: string) {
+        return Effect.gen(function* () {
+            const clients = yield* FleetClientsPort
+            const nodes = clients.effectFor('fleet', nodesContract)
+            const result = yield* nodes.deleteAllocation({
+                serverNodeId,
+            })
+            return { ok: result.body.deleted }
+        })
+    }
+
+    resolveAdmission(input: {
+        requestId: string
+        decision: 'approved' | 'rejected'
+        reviewerNote?: string | null | undefined
+        nodeId?: string | null | undefined
+    }) {
+        return Effect.gen(function* () {
+            const clients = yield* FleetClientsPort
+            const nodes = clients.effectFor('fleet', nodesContract)
+            yield* nodes.resolveAdmissionRequest({
+                requestId: input.requestId,
+                decision: input.decision,
+                ...(input.reviewerNote === undefined
+                    ? {}
+                    : { reviewerNote: input.reviewerNote }),
+                ...(input.nodeId === undefined
+                    ? {}
+                    : { decisionServerNodeId: input.nodeId }),
+            })
+            return { ok: true }
+        })
+    }
+
+    issueJoinToken(input: {
+        ttlMinutes?: number | undefined
+        nodeId?: string | undefined
+    }) {
+        return Effect.gen(function* () {
+            const clients = yield* FleetClientsPort
+            const mesh = clients.effectFor('fleet', meshContract)
+            const issued = yield* mesh.issueJoinToken({
+                ttlMs: (input.ttlMinutes ?? 15) * 60 * 1000,
+                ...(input.nodeId === undefined
+                    ? {}
+                    : { nodeId: input.nodeId }),
+            })
+            return { token: issued.token, expiresAt: epochToIso(issued.expiresAt) }
+        })
+    }
+
+    revokeJoinToken(id: string) {
+        return Effect.gen(function* () {
+            const clients = yield* FleetClientsPort
+            const mesh = clients.effectFor('fleet', meshContract)
+            const result = yield* mesh.revokeJoinToken({ params: { id } })
+            return { ok: result.revoked }
+        })
+    }
+
+    issueGuest(input: {
+        ttlHours?: number | undefined
+        nodeId?: string | undefined
+    }) {
+        return Effect.gen(function* () {
+            const clients = yield* FleetClientsPort
+            const mesh = clients.effectFor('fleet', meshContract)
+            const issued = yield* mesh.issueAdmission({
+                ttlMs: (input.ttlHours ?? 4) * 60 * 60 * 1000,
+                scope: [],
+                ...(input.nodeId === undefined
+                    ? {}
+                    : { nodeId: input.nodeId }),
+            })
+            return { token: issued.token, expiresAt: epochToIso(issued.expiresAt) }
+        })
+    }
+
+    revokeGuest(nodeId: string) {
+        return Effect.gen(function* () {
+            const clients = yield* FleetClientsPort
+            const mesh = clients.effectFor('fleet', meshContract)
+            yield* mesh.revokeAdmission({ nodeId })
+            return { ok: true }
+        })
+    }
+
+    retryOverlay() {
+        return Effect.gen(function* () {
+            const clients = yield* FleetClientsPort
+            const mesh = clients.effectFor('fleet', meshContract)
+            const outcome = yield* mesh.retryOverlayAdmission({})
+            return { ok: outcome.admitted }
+        })
+    }
+
+    containerAction(containerId: string, action: FleetContainerAction) {
+        return Effect.gen(function* () {
+            const clients = yield* FleetClientsPort
+            const docker = clients.effectFor('runtime', dockerContract)
+            yield* docker.containers.actions.run({
+                containerId,
+                action,
+            })
+            return { ok: true }
+        })
+    }
+
+    removeVolume(name: string) {
+        return Effect.gen(function* () {
+            const clients = yield* FleetClientsPort
+            const cluster = clients.effectFor('fleet', clusterContract)
+            yield* cluster.removeVolume({ name })
+            return { name, removed: true as const }
+        })
+    }
+
+    pullImage(reference: string) {
+        return Effect.gen(function* () {
+            const clients = yield* FleetClientsPort
+            const cluster = clients.effectFor('fleet', clusterContract)
+            return yield* cluster.pullImage({ reference })
+        })
+    }
+
+    pruneImages(all: boolean | undefined) {
+        return Effect.gen(function* () {
+            const clients = yield* FleetClientsPort
+            const cluster = clients.effectFor('fleet', clusterContract)
+            const pruned = yield* cluster.pruneImages({
+                all: all ?? false,
+            })
+            const result: FleetPruneImagesResult = {
+                reclaimedBytes: pruned.reclaimedBytes,
+                deleted: pruned.deleted.length,
+            }
+            return result
+        })
+    }
+}
+
+export type FleetServiceShape = FleetServiceImpl
+
+/** A `Context.Service`, so a procedure `yield*`s it instead of taking it in a constructor. */
+export class FleetService extends Context.Service<
+    FleetService,
+    FleetServiceShape
+>()('bff/FleetService') {
+    static readonly live = FleetServiceImpl
+}

@@ -1,6 +1,7 @@
 // oRPC v2 moved these from `@orpc/nest` to `@orpc/server`. `@orpc/nest` no
 // longer re-exports them, so the import must name the package that declares
 // them.
+import { isClientAbort } from '../../../utils/client-abort'
 import { ValidationError } from '@orpc/contract'
 import { onError, ORPCError, type DefaultInitialContext } from '@orpc/server'
 import zod from 'zod/v4'
@@ -126,7 +127,7 @@ export function logOrpcErrors(
     logger: Logger,
     internalErrorInsightService?: InternalErrorInsightServiceShape
 ): StandardHandlerInterceptor<DefaultInitialContext> {
-    const logError = (error: unknown): void => {
+    const logError = (error: unknown, route?: string): void => {
         if (error instanceof ORPCError) {
             const isInternalServerError = error.code === 'INTERNAL_SERVER_ERROR'
             const traceId = isInternalServerError
@@ -153,35 +154,35 @@ export function logOrpcErrors(
                         const zodError = new zod.ZodError(
                             error.cause.issues as zod.core.$ZodIssue[]
                         )
+                        // NEVER spread the error: oRPC keeps the request on it, so every
+                        // property dump wrote `headers.cookie` (session tokens) into the
+                        // service log. Paths and messages are all an operator needs.
                         logger.error(
-                            `Validation Error [${error.code === 'BAD_REQUEST' ? 'INPUT' : 'OUTPUT'}]:`,
+                            `Validation Error [${error.code === 'BAD_REQUEST' ? 'INPUT' : 'OUTPUT'}]${route === undefined ? '' : ` ${route}`}:`,
                             {
                                 traceId,
                                 prettified: zod.prettifyError(zodError),
-                                ...Object.fromEntries(
-                                    Object.entries(
-                                        Object.getOwnPropertyDescriptors(error)
-                                    ).map(([key, desc]) => [
-                                        key,
-                                        'value' in desc ? desc.value : desc,
-                                    ])
-                                ),
+                                fields: (
+                                    error.cause.issues as ReadonlyArray<{
+                                        path?: readonly PropertyKey[]
+                                    }>
+                                )
+                                    .map((issue) =>
+                                        (issue.path ?? [])
+                                            .map((part) => String(part))
+                                            .join('.')
+                                    )
+                                    .filter((path) => path !== ''),
                             }
                         )
                     }
                     break
                 }
                 default:
+                    // Same reason as above: log the code and the message, never the error's
+                    // own properties (the request rides along, cookies included).
                     logger.error(
-                        `Error [${String(error.code)}]${traceId ? ` [trace:${traceId}]` : ''}:`,
-                        Object.fromEntries(
-                            Object.entries(
-                                Object.getOwnPropertyDescriptors(error)
-                            ).map(([key, desc]) => [
-                                key,
-                                'value' in desc ? desc.value : desc,
-                            ])
-                        )
+                        `Error [${String(error.code)}]${traceId ? ` [trace:${traceId}]` : ''}: ${error.message}`
                     )
                     break
             }
@@ -206,7 +207,12 @@ export function logOrpcErrors(
         try {
             return await options.next()
         } catch (error: unknown) {
-            logError(error)
+            // The browser closing a stream is not an error; do not capture or alert on it.
+            if (isClientAbort(error)) return undefined as never
+            logError(
+                error,
+                `${options.request.method} ${String(options.request.url)}`
+            )
             throw error
         }
     }

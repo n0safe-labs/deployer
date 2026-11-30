@@ -57,7 +57,8 @@
         "systeminformation": "^5.33.15",
         "yaml": "catalog:utils",
         "zod": "catalog:utils",
-        "@deployer/orchestrator": "*"
+        "@deployer/orchestrator": "*",
+        "@deployer/capabilities": "*"
     },
     "devDependencies": {
         "@deployer/config-eslint": "^0.1.0",

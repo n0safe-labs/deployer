@@ -1,0 +1,21 @@
+'use client'
+
+import { PathCrumbs } from '@/domains/tree/components/path-crumbs'
+import { serviceById } from '@/domains/tree/path'
+import { useTree } from '@/domains/tree/store'
+import { AppLink } from '@/lib/app-link'
+
+import { Breadcrumbs } from '@deployer/ui/dashboard'
+
+/**
+ * The path above a service: Groups, then every group down to the one it sits in, then the service.
+ * Until the tree knows the service it falls back to "Groups / name", so the header never jumps.
+ */
+export function ServiceCrumbs({ serviceId, name }: { serviceId: string; name: string }) {
+    const { state } = useTree()
+    const service = serviceById(state, serviceId)
+    if (service === undefined) {
+        return <Breadcrumbs link={AppLink} items={[{ label: 'Groups', href: '/groups' }, { label: name }]} />
+    }
+    return <PathCrumbs state={state} groupId={service.groupId} leaf={name} />
+}

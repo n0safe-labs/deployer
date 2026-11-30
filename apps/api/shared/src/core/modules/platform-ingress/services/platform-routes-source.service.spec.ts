@@ -91,7 +91,7 @@ describe('PlatformRoutesSource', () => {
         })
     })
 
-    it('routes successful deployments to their container:port, labelled <service>-<project>', async () => {
+    it('routes successful deployments to their container:port, labelled with the service id', async () => {
         const db = fakeDb([
             [],
             [
@@ -103,12 +103,12 @@ describe('PlatformRoutesSource', () => {
                         createdAt: new Date(),
                     },
                     service: {
+                        id: '5f1b7f4e-2a6f-4b0e-9a2e-7c1d0a3b5c6d',
                         name: 'web',
                         port: 3000,
                         customDomains: ['alt.example.com'],
                         network: { visibility: 'private' },
                     },
-                    project: { name: 'My App' },
                 },
             ],
             [],
@@ -120,7 +120,7 @@ describe('PlatformRoutesSource', () => {
 
         expect(routes).toHaveLength(1)
         expect(routes[0]).toMatchObject({
-            label: 'web-my-app',
+            label: '5f1b7f4e-2a6f-4b0e-9a2e-7c1d0a3b5c6d',
             hosts: [],
             visibility: 'private',
             source: 'deployment',
@@ -135,12 +135,12 @@ describe('PlatformRoutesSource', () => {
                 {
                     deployment: { containerName: 'api-1', domainUrl: null },
                     service: {
+                        id: '0b6a1e9c-7d34-4f52-8c11-2e9d4a6b8c01',
                         name: 'api',
                         port: 8080,
                         customDomains: [],
                         network: null,
                     },
-                    project: { name: 'shop' },
                 },
             ],
             [],
@@ -150,7 +150,7 @@ describe('PlatformRoutesSource', () => {
             new PlatformRoutesSource.live({ db }).listSupervisedRoutes()
         )
         expect(routes[0]).toMatchObject({
-            label: 'api-shop',
+            label: '0b6a1e9c-7d34-4f52-8c11-2e9d4a6b8c01',
             hosts: [],
             visibility: 'public',
         })
@@ -236,7 +236,10 @@ describe('PlatformRoutesSource', () => {
             [],
             [
                 {
-                    preview: { fullDomain: 'myapp-pr-123.preview.example.com' },
+                    preview: {
+                        id: 'a1d2c3b4-5e6f-4a7b-8c9d-0e1f2a3b4c5d',
+                        fullDomain: 'myapp-pr-123.preview.example.com',
+                    },
                     deployment: { containerName: 'myapp-pr-123' },
                     service: { port: 3001, network: null },
                 },
@@ -248,7 +251,7 @@ describe('PlatformRoutesSource', () => {
 
         expect(routes).toHaveLength(1)
         expect(routes[0]).toMatchObject({
-            label: 'myapp-pr-123',
+            label: 'a1d2c3b4-5e6f-4a7b-8c9d-0e1f2a3b4c5d',
             hosts: ['myapp-pr-123.preview.example.com'],
             source: 'preview',
             target: { kind: 'container', name: 'myapp-pr-123', port: 3001 },

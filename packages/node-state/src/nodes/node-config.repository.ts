@@ -136,13 +136,46 @@ class NodeConfigRepositoryImpl implements NodeConfigRepositoryShape {
         const local = this.findLocal()
         return this.records === null
             ? local
-            : this.records
-                  .read()
-                  .pipe(
-                      Effect.flatMap((row) =>
-                          row === null ? local : Effect.succeed(row)
-                      )
+            : this.records.read().pipe(
+                  Effect.flatMap((row) =>
+                      row === null ? local : this.completeFromLocal(row, local)
                   )
+              )
+    }
+
+    /**
+     * Fill in what the AGENT's record does not know yet, from the local file.
+     *
+     * The agent owns the record, but SETUP writes the onboarding row to the FILE
+     * (`LocalNodeConfig`, deliberately: the API only reads it). The agent, created
+     * moments earlier by the swarm bootstrap, already answers — with a node id and
+     * no database — so "agent first" returned a row whose `databaseUrl` was null
+     * and the shared pool fell back to `127.0.0.1:5432`:
+     *
+     *   error: connect ECONNREFUSED 127.0.0.1:5432
+     *
+     * in every tier task, while the provisioned URL sat in the file the whole time.
+     * Only the FIELDS the agent cannot answer are taken, so an agent that does know
+     * a value (a join, a rotation) keeps winning.
+     */
+    private completeFromLocal(
+        row: NodeConfigRow,
+        local: Effect.Effect<NodeConfigRow | null, LocalDatabaseError>
+    ): Effect.Effect<NodeConfigRow, LocalDatabaseError> {
+        if (row.databaseUrl !== null && row.databaseUrl.trim().length > 0) {
+            return Effect.succeed(row)
+        }
+        return Effect.map(local, (file) =>
+            file === null || (file.databaseUrl ?? '').trim().length === 0
+                ? row
+                : {
+                      ...row,
+                      databaseUrl: file.databaseUrl,
+                      databaseProvisioning:
+                          row.databaseProvisioning ??
+                          file.databaseProvisioning,
+                  }
+        )
     }
 
     private upsertLocal(

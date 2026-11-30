@@ -295,6 +295,23 @@ describe('agent store compare-and-set (NET-049)', () => {
         )
         await run(store.close())
     })
+    it('answers a missing admission and accepts a first block entry, instead of crashing on the null row', async () => {
+        // `bun:sqlite` answers a missing row with `null`: guarding on `undefined` alone threw on the other, which is how
+        // an operator write surfaced as "The node's local store failed" instead of applying.
+        const store = await openAgentStore(freshDir())
+        await expect(run(store.admission())).resolves.toBeNull()
+        const first = await run(
+            store.putBlockEntry({
+                nodeId: 'node-b',
+                blocked: true,
+                updatedAt: 1,
+                by: 'operator',
+                approvedBy: [],
+            })
+        )
+        expect(first).toBe(true)
+        await run(store.close())
+    })
 })
 
 describe('agent store join-token refusals', () => {
