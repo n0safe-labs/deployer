@@ -4,7 +4,9 @@ import { from } from 'rxjs'
 
 import { declareModule, serviceLifecycle } from '@deployer/nest-effect'
 
+import { EnvService } from '../../config/env/env.service'
 import { GLOBAL_DATABASE_POOL } from '../../core/modules/database/database-connection'
+import { expectedServiceMigrations } from '../../core/modules/database/migrations/service-migrations'
 import { LocalEventOutboxDispatcherService } from '../../core/modules/events/outbox/local-event-outbox-dispatcher.service'
 import { authzBootReadiness } from '../../core/authz/boot-invariant'
 
@@ -147,9 +149,22 @@ export class HealthModule {
                     },
                     {
                         provide: MigrationsHealthIndicator,
-                        useFactory: (databasePool: Pool | null | undefined) =>
-                            new MigrationsHealthIndicator.live(databasePool),
-                        inject: [pool],
+                        // A service on its OWN database is ready only when ALL of its migrations are applied, not just one.
+                        // The env is an optional injection: a process without it keeps the original rule.
+                        useFactory: (
+                            databasePool: Pool | null | undefined,
+                            env: EnvService | undefined
+                        ) =>
+                            new MigrationsHealthIndicator.live(
+                                databasePool,
+                                env === undefined
+                                    ? undefined
+                                    : expectedServiceMigrations({
+                                          mode: env.get('SERVICE_DB_MODE'),
+                                          service: env.get('DB_SERVICE'),
+                                      })
+                            ),
+                        inject: [pool, { token: EnvService, optional: true }],
                     },
                     {
                         provide: HealthRegistry,

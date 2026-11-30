@@ -45,11 +45,13 @@ const ALREADY_APPLIED_SQLSTATES: ReadonlySet<string> = new Set([
 export class MigrationFailedError extends AppError {
     constructor(
         readonly sqlState: string | null,
-        cause: unknown
+        cause: unknown,
+        /** What was being migrated, for the message: `Global` (the default) or `Service (<name>)`. */
+        label = 'Global'
     ) {
         const message = cause instanceof Error ? cause.message : String(cause)
         super(
-            `Global migrations failed${sqlState === null ? '' : ` (SQLSTATE ${sqlState})`}: ${message}`,
+            `${label} migrations failed${sqlState === null ? '' : ` (SQLSTATE ${sqlState})`}: ${message}`,
             'INTERNAL_ERROR',
             { sqlState, cause: message }
         )
@@ -72,7 +74,12 @@ function sqlStateOf(error: unknown): string | null {
  */
 export async function applyGlobalMigrations(
     db: GlobalDatabase,
-    options: { migrationsFolder: string; migrate?: typeof migratePg }
+    options: {
+        migrationsFolder: string
+        migrate?: typeof migratePg
+        /** Names what is being migrated in a failure message; `applyServiceMigrations` passes the service. */
+        label?: string
+    }
 ): Promise<GlobalMigrationOutcome> {
     const migrate = options.migrate ?? migratePg
 
@@ -84,6 +91,6 @@ export async function applyGlobalMigrations(
         if (sqlState !== null && ALREADY_APPLIED_SQLSTATES.has(sqlState)) {
             return 'already-applied'
         }
-        throw new MigrationFailedError(sqlState, error)
+        throw new MigrationFailedError(sqlState, error, options.label)
     }
 }

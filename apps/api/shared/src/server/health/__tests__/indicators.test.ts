@@ -142,6 +142,51 @@ describe('MigrationsHealthIndicator', () => {
         expect(statusOf(result)).toBe('down')
     })
 
+    describe('with an expected count (a service on its own database)', () => {
+        const poolWith = (applied: number) => ({
+            query: vi.fn(() =>
+                Promise.resolve({ rows: [{ applied, latest: '2026-11-19' }] })
+            ),
+        })
+
+        it('is down while migrations are still pending, saying how many', async () => {
+            const indicator = new MigrationsHealthIndicator.live(
+                poolWith(2) as unknown as never,
+                3
+            )
+
+            const result = await Effect.runPromise(indicator.check())
+
+            expect(statusOf(result)).toBe('down')
+            expect(Object.values(result)[0]?.message).toContain(
+                '1 migration(s) still pending (2 of 3 applied)'
+            )
+        })
+
+        it('is up once every expected migration is applied, reporting the expectation', async () => {
+            const indicator = new MigrationsHealthIndicator.live(
+                poolWith(3) as unknown as never,
+                3
+            )
+
+            const result = await Effect.runPromise(indicator.check())
+
+            expect(statusOf(result)).toBe('up')
+            expect(Object.values(result)[0]?.expected).toBe(3)
+        })
+
+        it('keeps the original rule without an expectation: at least one applied is enough', async () => {
+            const indicator = new MigrationsHealthIndicator.live(
+                poolWith(2) as unknown as never
+            )
+
+            const result = await Effect.runPromise(indicator.check())
+
+            expect(statusOf(result)).toBe('up')
+            expect(Object.values(result)[0]).not.toHaveProperty('expected')
+        })
+    })
+
     it('explains a missing journal table instead of relaying the raw error', async () => {
         const pool = {
             query: vi.fn(() =>

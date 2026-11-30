@@ -56,6 +56,7 @@ import { LocalDatabaseModule } from '../local/local-database.module'
 import { GlobalDatabasePoolLifecycle } from './global-database-lifecycle.service'
 import { GlobalDatabaseService } from './global-database.service'
 import { resolveProcessDatabaseUrl } from './process-database-url'
+import { ServiceMigrationBootstrap } from './service-migration-bootstrap'
 
 const logger = new Logger('GlobalDatabaseModule')
 
@@ -271,6 +272,24 @@ export const GlobalDatabaseModule = createGlobalModule({
                 ),
             inject: [GLOBAL_DATABASE_POOL],
         },
+        // A service on its OWN database brings it to the current schema before it serves (`SERVICE_DB_MODE=split`); in `shared`
+        // mode this does nothing, because the BFF migrates the shared database. A failure fails the boot.
+        {
+            provide: ServiceMigrationBootstrap,
+            useFactory: (
+                env: EnvService,
+                pool: Pool,
+                database: GlobalDatabaseService['Service']
+            ) =>
+                new ServiceMigrationBootstrap.live({
+                    mode: env.get('SERVICE_DB_MODE'),
+                    service: env.get('DB_SERVICE'),
+                    database,
+                    pool,
+                }),
+            inject: [EnvService, GLOBAL_DATABASE_POOL, GlobalDatabaseService],
+        },
+        serviceLifecycle(ServiceMigrationBootstrap),
     ],
     // NodeConfigRepository is NOT re-exported: it is owned by NodeStateModule,
     // which this module imports. NestJS validates exports against the module's

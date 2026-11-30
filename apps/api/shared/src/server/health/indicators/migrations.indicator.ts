@@ -32,11 +32,20 @@ export class MigrationsHealthIndicator extends Context.Service<
 
     static readonly live = class MigrationsHealthIndicatorImpl implements HealthIndicatorShape {
         /** The raw `pg.Pool`, NOT `GLOBAL_DATABASE_CONNECTION` (the drizzle handle): `check()` runs a bare statement. */
-        constructor(private readonly pool?: Pool | null | undefined) {}
+        constructor(
+            private readonly pool?: Pool | null | undefined,
+            /**
+             * How many migrations this database must have applied to be ready. Set for a service on its OWN database
+             * (database-per-service), where "at least one" is too weak: it would call the service ready halfway through its
+             * migrations. Unset (the shared database) keeps the original "at least one applied" rule.
+             */
+            private readonly expectedMigrations?: number
+        ) {}
 
         check(): Effect.Effect<IndicatorResult> {
             const name = MigrationsHealthIndicator.NAME
             const pool = this.pool
+            const expected = this.expectedMigrations
             return Effect.gen(function* () {
                 const check = indicatorFor(name)
 
@@ -92,8 +101,17 @@ export class MigrationsHealthIndicator extends Context.Service<
                     })
                 }
 
+                if (expected !== undefined && applied < expected) {
+                    return check.down({
+                        message: `${expected - applied} migration(s) still pending (${applied} of ${expected} applied)`,
+                        hint: 'this service applies its own migrations at boot: wait for it, or read its log if it stays down',
+                        latencyMs,
+                    })
+                }
+
                 return check.up({
                     applied,
+                    ...(expected === undefined ? {} : { expected }),
                     latest: row?.latest ?? null,
                     latencyMs,
                 })
