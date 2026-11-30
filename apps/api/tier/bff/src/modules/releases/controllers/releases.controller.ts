@@ -13,6 +13,9 @@ import { ReleasesService } from '../services/releases.service'
 const RUNTIME_REASON =
     'svc-runtime decides what the caller may see and do with a release (project role, state machine, no self-approval); the BFF forwards the caller’s credentials and never re-implements the rule'
 
+const QUEUE_REASON =
+    'svc-runtime owns the deployment queue and decides what this caller may read or replay (the platform-wide queue is operator-only); the BFF forwards the caller’s credentials and never re-implements the rule'
+
 const FLEET_REASON =
     'svc-fleet owns previews and decides what the caller may extend or destroy; the BFF forwards the caller’s credentials'
 
@@ -61,6 +64,21 @@ export class ReleasesController {
             .effect(function* ({ input }) {
                 const releases = yield* ReleasesService
                 return yield* releases.logs(input.params.id, input.query)
+            })
+    }
+
+    @Implement(bffContract.releases.logStream)
+    logStream() {
+        return procedure(bffContract.releases.logStream)
+            .use(requireAuth())
+            .use(accessDelegated(RUNTIME_REASON))
+            .effect(function* ({ input, lastEventId }) {
+                const releases = yield* ReleasesService
+                return yield* releases.logStream(
+                    input.params.id,
+                    input.query ?? {},
+                    { lastEventId: lastEventId ?? null }
+                )
             })
     }
 
@@ -182,6 +200,43 @@ export class ReleasesController {
                 const releases = yield* ReleasesService
                 return yield* releases.approvals(
                     context.auth.requireAuth().user.id
+                )
+            })
+    }
+
+    @Implement(bffContract.releases.queueSnapshot)
+    queueSnapshot() {
+        return procedure(bffContract.releases.queueSnapshot)
+            .use(requireAuth())
+            .use(accessDelegated(QUEUE_REASON))
+            .effect(function* ({ input }) {
+                const releases = yield* ReleasesService
+                return yield* releases.queueSnapshot(input.query)
+            })
+    }
+
+    @Implement(bffContract.releases.queueDeadLetters)
+    queueDeadLetters() {
+        return procedure(bffContract.releases.queueDeadLetters)
+            .use(requireAuth())
+            .use(accessDelegated(QUEUE_REASON))
+            .effect(function* ({ input }) {
+                const releases = yield* ReleasesService
+                return yield* releases.queueDeadLetters(input.query)
+            })
+    }
+
+    @Implement(bffContract.releases.queueReplayDeadLetter)
+    queueReplayDeadLetter() {
+        return procedure(bffContract.releases.queueReplayDeadLetter)
+            .use(requireAuth())
+            .use(accessDelegated(QUEUE_REASON))
+            .effect(function* ({ input }) {
+                const releases = yield* ReleasesService
+                const body = input.body ?? {}
+                return yield* releases.queueReplayDeadLetter(
+                    input.params.deadLetterJobId,
+                    body.reason
                 )
             })
     }

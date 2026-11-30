@@ -11,6 +11,8 @@ import {
     useRejectRelease,
     useRelease,
     useReleaseLogs,
+    useReleaseLogStream,
+    useLiveUsage,
     useRetryRelease,
     useRollbackRelease,
 } from '@/domains/releases/hooks'
@@ -256,7 +258,15 @@ function ReleaseView({
             <PageHeader
                 title={title}
                 description={`${release.environment}, release ${release.id.slice(0, 8)}`}
-                meta={<DeploymentStatusMark status={release.status} />}
+                meta={
+                    <div className="flex items-center gap-3">
+                        <DeploymentStatusMark status={release.status} />
+                        <LiveUsage
+                            containerId={release.containerId}
+                            live={release.inFlight}
+                        />
+                    </div>
+                }
                 breadcrumbs={
                     <Breadcrumbs
                         link={AppLink}
@@ -730,6 +740,21 @@ function ReleaseView({
     )
 }
 
+/** A running release's usage, streamed while it rolls out (never polled). */
+function LiveUsage({ containerId, live }: { containerId: string | null; live: boolean }) {
+    const usage = useLiveUsage(containerId, live)
+    if (!live || containerId === null) return null
+    const tone = usage.streaming ? 'bg-emerald-500' : 'bg-muted-foreground/40'
+    return (
+        <span className="text-muted-foreground inline-flex items-center gap-2 text-xs">
+            <span aria-hidden className={`size-1.5 rounded-full ${tone}`} />
+            {usage.cpu === null
+                ? 'Usage…'
+                : `CPU ${usage.cpu.toFixed(0)}% · MEM ${(usage.memory ?? 0).toFixed(0)}%`}
+        </span>
+    )
+}
+
 const LEVEL_OPTIONS = [
     { value: 'all', label: 'Every level' },
     { value: 'error', label: 'Errors' },
@@ -744,26 +769,27 @@ function LogsPanel({ releaseId, inFlight }: { releaseId: string; inFlight: boole
     const [phase, setPhase] = useState('all')
     const [search, setSearch] = useState('')
 
-    const logs = useReleaseLogs(
-        releaseId,
-        {
-            ...(level === 'all' ? {} : { level: level as 'debug' | 'info' | 'warn' | 'error' }),
-            ...(phase === 'all' ? {} : { phase }),
-        },
-        inFlight
-    )
+    const filter = {
+        ...(level === 'all' ? {} : { level: level as 'debug' | 'info' | 'warn' | 'error' }),
+        ...(phase === 'all' ? {} : { phase }),
+    }
+    // A live release is a stream, not a poll: the connection stays open and appends.
+    // A settled one is read once — its log will not grow.
+    const stream = useReleaseLogStream(releaseId, filter, inFlight)
+    const history = useReleaseLogs(releaseId, filter, false)
     const download = useDownloadReleaseLogs()
-    const data = logs.data
+    const data = inFlight ? undefined : history.data
+    const entries = inFlight ? stream.lines : (data?.lines ?? [])
 
     const lines = useMemo<LogLine[]>(
         () =>
-            (data?.lines ?? []).map((line) => ({
+            entries.map((line) => ({
                 id: line.id,
                 text: line.text,
                 at: new Date(line.at).toISOString().slice(11, 19),
                 level: line.level,
             })),
-        [data]
+        [entries]
     )
 
     const phaseOptions = [
@@ -819,15 +845,24 @@ function LogsPanel({ releaseId, inFlight }: { releaseId: string; inFlight: boole
                     options={phaseOptions}
                 />
                 {inFlight ? (
-                    <StatusMark tone="motion" word="Following live" />
+                    <StatusMark
+                        tone="motion"
+                        word={
+                            stream.failed
+                                ? 'Reconnecting'
+                                : stream.streaming
+                                  ? 'Streaming'
+                                  : 'Following live'
+                        }
+                    />
                 ) : (
                     <StatusMark tone="idle" word="Finished" />
                 )}
             </div>
-            {logs.isPending ? (
+            {!inFlight && history.isPending ? (
                 <SkeletonRows rows={6} />
-            ) : logs.isError && data === undefined ? (
-                <ReadError what="the logs" onRetry={() => void logs.refetch()} />
+            ) : !inFlight && history.isError && data === undefined ? (
+                <ReadError what="the logs" onRetry={() => void history.refetch()} />
             ) : (
                 <LogViewer
                     label="Release logs"

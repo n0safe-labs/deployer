@@ -1,4 +1,5 @@
-import { Context, Effect } from 'effect'
+import { withEventMeta } from '@orpc/server'
+import { Context, Effect, Schedule, Stream } from 'effect'
 
 import type {
     ReleaseApprovals,
@@ -8,12 +9,21 @@ import type {
     ReleaseListQuery,
     ReleaseLogs,
     ReleaseLogsFile,
+    ReleaseQueueDeadLetterSource,
+    ReleaseQueueDeadLetters,
+    ReleaseQueueReplayResult,
+    ReleaseQueueSnapshot,
+    ReleaseQueueSource,
     ReleaseStarted,
     ReleaseCancelResult,
     ReleaseTriggerInput,
     ReleaseTriggerResult,
     ReleaseVerification,
 } from '@deployer/bff-contracts'
+import type {
+    DeploymentDeadLetterJob,
+    DeploymentQueueJob,
+} from '@deployer/contracts-entities'
 import { deploymentContract } from '@deployer/runtime-contracts'
 import type { DeploymentTriggerSource } from '@deployer/runtime-contracts/modules/deployment/crud'
 
@@ -25,7 +35,10 @@ import {
 import { resolveEach } from '../release-names'
 import {
     failedSources,
+    isBlockedJob,
     toDetailFields,
+    toQueueJob,
+    toQueueProjects,
     toReleaseRow,
     type ReleaseNames,
 } from '../release-mappers'
@@ -49,6 +62,12 @@ const NO_NAMES: ReleaseNames = {
     projectName: null,
 }
 
+const isForbidden = (error: unknown): boolean => {
+    if (typeof error !== 'object' || error === null) return false
+    const candidate = error as { code?: unknown; status?: unknown }
+    return candidate.code === 'FORBIDDEN' || candidate.status === 403
+}
+
 /**
  * The Releases screens' reads and writes against the runtime.
  *
@@ -63,6 +82,28 @@ const NO_NAMES: ReleaseNames = {
  * block that failed is empty and named in `notChecked`; the release itself is the one read that
  * is allowed to fail the call, because without it there is nothing to show.
  */
+
+/** The runtime's log row as the screen reads it. */
+type ReleaseLogLine = ReleaseLogs['lines'][number]
+
+function toLogLine(log: {
+    id: string
+    timestamp: string | Date
+    level: ReleaseLogLevel
+    phase: string | null
+    step: string | null
+    message: string
+}): ReleaseLogLine {
+    return {
+        id: log.id,
+        at: iso(log.timestamp),
+        level: log.level,
+        phase: log.phase,
+        step: log.step,
+        text: log.message,
+    }
+}
+
 class ReleasesServiceImpl {
     /** The ledger: one filtered, sorted page of releases with names resolved. */
     list(query: ReleaseListQuery) {
@@ -393,6 +434,87 @@ class ReleasesServiceImpl {
         })
     }
 
+    /**
+     * The live tail of one release's log, as an effect stream the edge turns into SSE.
+     *
+     * The runtime only exposes a paginated read, so the tail is read here once a second
+     * and only the rows this connection has not sent yet are emitted. Each event carries
+     * its log row id: the browser resumes with `Last-Event-ID` (oRPC hands it to the
+     * handler) and a client that reconnects itself passes the same value as `afterId`.
+     * A failed read is a skipped beat, never the end of the stream.
+     */
+    logStream(
+        id: string,
+        query: {
+            level?: ReleaseLogLevel | undefined
+            phase?: string | undefined
+            afterId?: string | undefined
+        },
+        cursors: { lastEventId: string | null }
+    ) {
+        return Effect.gen(function* () {
+            const clients = yield* ReleasesClientsPort
+            const deployments = clients.effectFor('runtime', deploymentContract)
+            const seen = new Set<string>()
+            let cursor = cursors.lastEventId ?? query.afterId ?? null
+            let first = true
+
+            const readNew = Effect.gen(function* () {
+                const page = yield* deployments.getLogs({
+                    params: { id },
+                    query: {
+                        limit: 300,
+                        offset: 0,
+                        tail: true,
+                        includeRetrySummary: false,
+                        ...(query.level === undefined
+                            ? {}
+                            : { level: query.level }),
+                        ...(query.phase === undefined
+                            ? {}
+                            : { phase: query.phase }),
+                    },
+                })
+                let lines = page.logs
+                    .map(toLogLine)
+                    .sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
+                if (first) {
+                    first = false
+                    if (cursor !== null) {
+                        const at = lines.findIndex((line) => line.id === cursor)
+                        lines = at === -1 ? [] : lines.slice(at + 1)
+                    }
+                }
+                const fresh = lines.filter((line) => !seen.has(line.id))
+                for (const line of fresh) seen.add(line.id)
+                if (fresh.length > 0) cursor = fresh[fresh.length - 1]?.id ?? cursor
+                return fresh
+            }).pipe(
+                // A missed beat is not the end of the log: the next tick retries from the
+                // same cursor, and the client resumes by event id if the link drops.
+                Effect.catch((error) =>
+                    Effect.logWarning(
+                        `log stream ${id} read failed: ${error instanceof Error ? error.message : String(error)}`
+                    ).pipe(Effect.as([] as ReleaseLogLine[]))
+                )
+            )
+
+            return Stream.fromEffectSchedule(
+                readNew,
+                Schedule.spaced('1 second')
+            ).pipe(
+                Stream.filter((lines) => lines.length > 0),
+                Stream.flatMap((lines) =>
+                    Stream.fromIterable(
+                        lines.map((line) =>
+                            withEventMeta(line, { id: line.id })
+                        )
+                    )
+                )
+            )
+        })
+    }
+
     /** The whole log as a file (the runtime bounds it and says when it cut it). */
     downloadLogs(id: string) {
         return Effect.gen(function* () {
@@ -644,6 +766,324 @@ class ReleasesServiceImpl {
                 generatedAt: new Date().toISOString(),
             }
             return approvals
+        })
+    }
+
+    /**
+     * The deployment queue as one screen: the jobs, the counts, the slots, the retry-policy
+     * catalogue and the per-project tally.
+     *
+     * The queue read is a PLATFORM-WIDE list, read once per in-flight status (the list takes one
+     * status at a time). The runtime refuses an unscoped list to anyone who is not a platform
+     * operator (the same rule as an unscoped release list), so that refusal is
+     * `denied: ['queue']`, not an empty queue. Naming the jobs is done with the same per-id
+     * reads as the ledger, so a dead project service leaves names null and says so.
+     */
+    queueSnapshot(query: { limit: number }) {
+        return Effect.gen(function* () {
+            const reads = yield* ScreenReadService
+            const clients = yield* ReleasesClientsPort
+            const deployments = clients.effectFor('runtime', deploymentContract)
+            const notChecked: ReleaseQueueSource[] = []
+            const denied: ReleaseQueueSource[] = []
+
+            const read = <A, E, R>(
+                name: ReleaseQueueSource,
+                effect: Effect.Effect<A, E, R>
+            ): Effect.Effect<A | null, never, R> =>
+                Effect.matchEffect(effect, {
+                    onFailure: (error) => {
+                        if (isForbidden(error)) denied.push(name)
+                        else notChecked.push(name)
+                        const reason =
+                            error instanceof Error
+                                ? error.message
+                                : String(error)
+                        return Effect.as(
+                            Effect.logWarning(
+                                `Release queue source "${name}" not read: ${reason}`
+                            ),
+                            null
+                        )
+                    },
+                    onSuccess: (value) => Effect.succeed(value),
+                })
+
+            const [queuedPage, claimedPage, runningPage, catalog] =
+                yield* Effect.all(
+                    [
+                        read(
+                            'queue',
+                            deployments.queueListJobs({
+                                query: {
+                                    status: 'queued',
+                                    limit: query.limit,
+                                },
+                            })
+                        ),
+                        read(
+                            'queue',
+                            deployments.queueListJobs({
+                                query: {
+                                    status: 'claimed',
+                                    limit: query.limit,
+                                },
+                            })
+                        ),
+                        read(
+                            'queue',
+                            deployments.queueListJobs({
+                                query: {
+                                    status: 'running',
+                                    limit: query.limit,
+                                },
+                            })
+                        ),
+                        read(
+                            'retryPolicies',
+                            deployments.listRetryPolicies({ query: {} })
+                        ),
+                    ] as const,
+                    { concurrency: 'unbounded' }
+                )
+
+            const jobs = [
+                ...(queuedPage?.items ?? []),
+                ...(claimedPage?.items ?? []),
+                ...(runningPage?.items ?? []),
+            ]
+            const services = yield* resolveEach(
+                jobs.flatMap((job) =>
+                    job.payload.serviceId === undefined
+                        ? []
+                        : [job.payload.serviceId]
+                ),
+                (serviceId) => reads.findService(serviceId)
+            )
+            const projects = yield* resolveEach(
+                [
+                    ...jobs.flatMap((job) =>
+                        job.payload.projectId === undefined
+                            ? []
+                            : [job.payload.projectId]
+                    ),
+                    ...[...services.records.values()].map(
+                        (service) => service.projectId
+                    ),
+                ],
+                (projectId) => reads.findProject(projectId)
+            )
+            if (!services.complete) notChecked.push('services')
+            if (!projects.complete) notChecked.push('projects')
+
+            const projectIdOf = (job: DeploymentQueueJob): string | null =>
+                job.payload.projectId ??
+                (job.payload.serviceId === undefined
+                    ? null
+                    : (services.records.get(job.payload.serviceId)?.projectId ??
+                      null))
+            const projectNameOf = (projectId: string | null): string | null =>
+                projectId === null
+                    ? null
+                    : (projects.records.get(projectId)?.name ?? null)
+
+            const now = Date.now()
+            const queuedTotal = queuedPage?.total ?? 0
+            const runningTotal =
+                (claimedPage?.total ?? 0) + (runningPage?.total ?? 0)
+            // Availability has no server-side count: only a COMPLETE queued page can tell how
+            // many wait out a backoff. A cut-short page leaves both figures unknown, never a
+            // window count presented as a platform fact.
+            const queuedComplete =
+                queuedPage !== null && queuedPage.hasMore === false
+            const blocked = queuedComplete
+                ? jobs.filter((job) => isBlockedJob(job, now)).length
+                : null
+            const waiting =
+                blocked === null ? null : Math.max(0, queuedTotal - blocked)
+            const queueComplete =
+                queuedComplete &&
+                claimedPage !== null &&
+                claimedPage.hasMore === false &&
+                runningPage !== null &&
+                runningPage.hasMore === false
+
+            const snapshot: ReleaseQueueSnapshot = {
+                jobs: jobs
+                    .map((job) => {
+                        const service =
+                            job.payload.serviceId === undefined
+                                ? undefined
+                                : services.records.get(job.payload.serviceId)
+                        const projectId = projectIdOf(job)
+                        return toQueueJob(job, {
+                            serviceName: service?.name ?? null,
+                            projectId,
+                            projectName: projectNameOf(projectId),
+                        })
+                    })
+                    .sort(
+                        (a, b) =>
+                            Date.parse(a.createdAt) - Date.parse(b.createdAt)
+                    ),
+                counts: { waiting, running: runningTotal, blocked },
+                slots: {
+                    globalMax: null,
+                    perProject: null,
+                    running: runningTotal,
+                    waiting: queuedTotal,
+                },
+                policies: (catalog?.policies ?? []).map((policy) => ({
+                    id: policy.id,
+                    label: policy.label,
+                    jobType: policy.jobType ?? null,
+                    maxAttempts: policy.maxAttempts,
+                    strategy: policy.strategy,
+                    initialBackoffMs: policy.initialBackoffMs,
+                    maxBackoffMs: policy.maxBackoffMs,
+                    multiplier: policy.multiplier,
+                    jitterRatio: policy.jitterRatio,
+                    enabled: policy.enabled,
+                })),
+                projects: queueComplete
+                    ? toQueueProjects(jobs, projectIdOf, projectNameOf, now)
+                    : [],
+                notChecked: [...new Set(notChecked)],
+                denied: [...new Set(denied)],
+                generatedAt: new Date().toISOString(),
+            }
+            return snapshot
+        })
+    }
+
+    /** The dead-letter list: jobs whose retries were exhausted or that were moved by hand. */
+    queueDeadLetters(query: { limit: number }) {
+        return Effect.gen(function* () {
+            const reads = yield* ScreenReadService
+            const clients = yield* ReleasesClientsPort
+            const deployments = clients.effectFor('runtime', deploymentContract)
+            const notChecked: ReleaseQueueDeadLetterSource[] = []
+            const denied: ReleaseQueueDeadLetterSource[] = []
+
+            const read = <A, E, R>(
+                name: ReleaseQueueDeadLetterSource,
+                effect: Effect.Effect<A, E, R>
+            ): Effect.Effect<A | null, never, R> =>
+                Effect.matchEffect(effect, {
+                    onFailure: (error) => {
+                        if (isForbidden(error)) denied.push(name)
+                        else notChecked.push(name)
+                        return Effect.as(
+                            Effect.logWarning(
+                                `Dead-letter source "${name}" not read`
+                            ),
+                            null
+                        )
+                    },
+                    onSuccess: (value) => Effect.succeed(value),
+                })
+
+            const page = yield* read(
+                'deadLetters',
+                deployments.queueListDeadLetterJobs({
+                    query: { limit: query.limit },
+                })
+            )
+            const rows = page?.items ?? []
+            const services = yield* resolveEach(
+                rows.flatMap((row) =>
+                    row.payload.serviceId === undefined
+                        ? []
+                        : [row.payload.serviceId]
+                ),
+                (serviceId) => reads.findService(serviceId)
+            )
+            const projects = yield* resolveEach(
+                [
+                    ...rows.flatMap((row) =>
+                        row.payload.projectId === undefined
+                            ? []
+                            : [row.payload.projectId]
+                    ),
+                    ...[...services.records.values()].map(
+                        (service) => service.projectId
+                    ),
+                ],
+                (projectId) => reads.findProject(projectId)
+            )
+            if (!services.complete) notChecked.push('services')
+            if (!projects.complete) notChecked.push('projects')
+
+            const projectIdOf = (row: DeploymentDeadLetterJob): string | null =>
+                row.payload.projectId ??
+                (row.payload.serviceId === undefined
+                    ? null
+                    : (services.records.get(row.payload.serviceId)?.projectId ??
+                      null))
+            const projectNameOf = (projectId: string | null): string | null =>
+                projectId === null
+                    ? null
+                    : (projects.records.get(projectId)?.name ?? null)
+
+            const result: ReleaseQueueDeadLetters = {
+                items: rows.map((row) => {
+                    const service =
+                        row.payload.serviceId === undefined
+                            ? undefined
+                            : services.records.get(row.payload.serviceId)
+                    const projectId = projectIdOf(row)
+                    return {
+                        id: row.id,
+                        originalJobId: row.originalJobId,
+                        type: row.type,
+                        reason: row.reason,
+                        releaseId: row.payload.deploymentId ?? null,
+                        serviceId: row.payload.serviceId ?? null,
+                        serviceName: service?.name ?? null,
+                        projectId,
+                        projectName: projectNameOf(projectId),
+                        environment: row.payload.environment ?? null,
+                        attempts: row.attempts,
+                        maxAttempts: row.maxAttempts,
+                        lastError: row.lastError,
+                        movedAt: iso(row.movedAt),
+                        movedBy: row.movedBy,
+                        replayCount: row.replayCount,
+                        lastReplayAt:
+                            row.lastReplayAt === null
+                                ? null
+                                : iso(row.lastReplayAt),
+                    }
+                }),
+                total: page?.total ?? 0,
+                notChecked: [...new Set(notChecked)],
+                denied: [...new Set(denied)],
+                generatedAt: new Date().toISOString(),
+            }
+            return result
+        })
+    }
+
+    /** Put a dead-lettered job back on the queue. The runtime owns what a replay may do. */
+    queueReplayDeadLetter(
+        deadLetterJobId: string,
+        reason: string | undefined
+    ) {
+        return Effect.gen(function* () {
+            const clients = yield* ReleasesClientsPort
+            const deployments = clients.effectFor('runtime', deploymentContract)
+            const done = yield* deployments.queueReplayDeadLetterJob({
+                deadLetterJobId,
+                ...(reason === undefined ? {} : { reason }),
+            })
+            const result: ReleaseQueueReplayResult = {
+                replayed: done.replayed,
+                deadLetterJobId: done.deadLetterJobId,
+                replayJobId: done.replayJobId,
+                replayCount: done.replayCount,
+                message: done.message,
+            }
+            return result
         })
     }
 }

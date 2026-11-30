@@ -187,6 +187,8 @@ export const releaseDetailSchema = releaseRowSchema.extend({
     healthCheckUrl: z.string().nullable(),
     errorMessage: z.string().nullable(),
     etaSeconds: z.number().nullable(),
+    /** The running container, so a live panel can read its usage. */
+    containerId: z.string().nullable(),
     phases: z.array(releasePhaseSchema),
     approval: releaseApprovalSchema.nullable(),
     /** Older successes of the same service and environment, newest first. */
@@ -250,6 +252,33 @@ export const releaseLogsContract = releaseLogsOps
             )
     )
     .output(releaseLogsSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/**
+ * One release's log as it grows, over SSE.
+ *
+ * Each event carries its log row id, so the browser resumes with `Last-Event-ID`
+ * (`afterId` does the same for a client that reconnects on its own). A log is a
+ * stream, not a poll: the page keeps one connection open and appends.
+ */
+export const releaseLogStreamContract = standard
+    .zod(releaseLogLineSchema, 'releaseLogStream')
+    .list()
+    .path('/releases/:id/logs/stream')
+    .input((b) =>
+        b
+            .params((p) => p`/releases/${p('id', z.uuid())}/logs/stream`)
+            .query(
+                z.object({
+                    level: releaseLogLevelSchema.optional(),
+                    phase: z.string().min(1).max(128).optional(),
+                    /** Resume after this log row; the SSE `Last-Event-ID` is the same value. */
+                    afterId: z.string().min(1).max(64).optional(),
+                })
+            )
+    )
+    .output((b) => b.observable(releaseLogLineSchema))
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
@@ -599,10 +628,283 @@ export const releaseInsightsContract = releaseInsightsOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+// ── Queue ───────────────────────────────────────────────────────────────────
+
+/**
+ * The runtime's deployment queue: what is waiting for a worker, what is running, and the retry
+ * policies that govern a retry.
+ *
+ * ── WHAT THE RUNTIME ACTUALLY SERVES ───────────────────────────────────────
+ * `svc-runtime` serves the queue (list, get), the dead-letter list (list, get, replay) and the
+ * retry-policy catalogue. It serves NO concurrency-limit read or write and no queue-level
+ * cancel/retry/promote/evict: cancelling, retrying or promoting a release is a RELEASE action
+ * (`releases.cancel`, `releases.retry`, `releases.promote`). Those stay on their own procedures;
+ * this screen does not duplicate them.
+ *
+ * ── WHY `waiting` AND `blocked` ARE BOTH SAID ─────────────────────────────
+ * `waiting`, `running` and `blocked` partition the in-flight jobs. A queued job is `waiting`
+ * once its `availableAt` has arrived; while that instant is still in the future (a retry
+ * backoff) it is `blocked`, so a person knows why a queued job is not moving. The runtime
+ * enforces no slot limit, so "blocked" is never invented from one. `waiting` and `blocked`
+ * are `null` when the queued page was cut short: the runtime has no count for availability, and
+ * a count from a page window is not a platform fact.
+ *
+ * ── WHY LIMITS ARE NULL ───────────────────────────────────────────────────
+ * No procedure reads or writes them. `null` means "not reported", never 0 and never a default.
+ */
+
+export const releaseQueueSourceSchema = z.enum([
+    'queue',
+    'retryPolicies',
+    'services',
+    'projects',
+])
+export type ReleaseQueueSource = z.output<typeof releaseQueueSourceSchema>
+
+export const releaseQueueJobStatusSchema = z.enum([
+    'queued',
+    'claimed',
+    'running',
+    'succeeded',
+    'failed',
+    'cancelled',
+])
+export type ReleaseQueueJobStatus = z.output<typeof releaseQueueJobStatusSchema>
+
+export const releaseQueueJobTypeSchema = z.enum([
+    'deploy',
+    'rollback',
+    'retry',
+    'reconcile',
+    'cleanup',
+])
+export type ReleaseQueueJobType = z.output<typeof releaseQueueJobTypeSchema>
+
+export const releaseQueueJobSchema = z.object({
+    id: z.string(),
+    type: releaseQueueJobTypeSchema,
+    status: releaseQueueJobStatusSchema,
+    /** The release this job moves, when the job carries one. */
+    releaseId: z.string().nullable(),
+    serviceId: z.string().nullable(),
+    serviceName: z.string().nullable(),
+    projectId: z.string().nullable(),
+    projectName: z.string().nullable(),
+    environment: z.string().nullable(),
+    workerId: z.string().nullable(),
+    attempts: z.number().int(),
+    maxAttempts: z.number().int(),
+    /** When the job is eligible to run; still in the future for a retry backoff. */
+    availableAt: z.string(),
+    lastHeartbeatAt: z.string().nullable(),
+    leaseExpiresAt: z.string().nullable(),
+    startedAt: z.string().nullable(),
+    completedAt: z.string().nullable(),
+    lastError: z.string().nullable(),
+    createdAt: z.string(),
+})
+export type ReleaseQueueJob = z.output<typeof releaseQueueJobSchema>
+
+export const releaseQueueProjectSchema = z.object({
+    /** `null` when the job and its service did not name a project. */
+    projectId: z.string().nullable(),
+    /** `null` when the project could not be read; the id is still shown. */
+    name: z.string().nullable(),
+    running: z.number().int(),
+    waiting: z.number().int(),
+    blocked: z.number().int(),
+})
+export type ReleaseQueueProject = z.output<typeof releaseQueueProjectSchema>
+
+export const releaseQueuePolicySchema = z.object({
+    id: z.string(),
+    label: z.string(),
+    jobType: releaseQueueJobTypeSchema.nullable(),
+    maxAttempts: z.number().int(),
+    strategy: z.enum([
+        'fixed',
+        'linear',
+        'exponential',
+        'exponential_jitter',
+    ]),
+    initialBackoffMs: z.number().int(),
+    maxBackoffMs: z.number().int(),
+    multiplier: z.number(),
+    jitterRatio: z.number(),
+    enabled: z.boolean(),
+})
+export type ReleaseQueuePolicy = z.output<typeof releaseQueuePolicySchema>
+
+export const releaseQueueSlotsSchema = z.object({
+    /** `null`: the runtime serves no concurrency-limit procedure. Never 0. */
+    globalMax: z.number().int().nullable(),
+    /** `null`: the runtime serves no concurrency-limit procedure. Never 0. */
+    perProject: z.number().int().nullable(),
+    running: z.number().int(),
+    waiting: z.number().int(),
+})
+export type ReleaseQueueSlots = z.output<typeof releaseQueueSlotsSchema>
+
+export const releaseQueueSnapshotSchema = z.object({
+    jobs: z.array(releaseQueueJobSchema),
+    counts: z.object({
+        /**
+         * Queued jobs whose `availableAt` has arrived. `null` when the queued page was cut
+         * short: availability has no server-side count, so it is never estimated from a window.
+         */
+        waiting: z.number().int().nullable(),
+        /** Every claimed or running job (the server's total, not this page). */
+        running: z.number().int(),
+        /**
+         * Queued jobs whose `availableAt` is still in the future (a retry backoff). `null` when
+         * the queued page was cut short, for the same reason as `waiting`.
+         */
+        blocked: z.number().int().nullable(),
+    }),
+    slots: releaseQueueSlotsSchema,
+    policies: z.array(releaseQueuePolicySchema),
+    /** The jobs by project, busiest first; empty when a status page was cut short. */
+    projects: z.array(releaseQueueProjectSchema),
+    /** Sources that did not answer; their block is empty above. */
+    notChecked: z.array(releaseQueueSourceSchema),
+    /** Sources this caller may not read; the platform-wide queue is operator-only. */
+    denied: z.array(releaseQueueSourceSchema),
+    generatedAt: z.string(),
+})
+export type ReleaseQueueSnapshot = z.output<typeof releaseQueueSnapshotSchema>
+
+const releaseQueueSnapshotOps = standard.zod(
+    releaseQueueSnapshotSchema,
+    'releaseQueueSnapshot'
+)
+
+export const releaseQueueSnapshotContract = releaseQueueSnapshotOps
+    .list()
+    .path('/releases/queue')
+    .input((b) =>
+        b.query(
+            z.object({
+                limit: z.coerce.number().int().min(1).max(200).default(100),
+            })
+        )
+    )
+    .output(releaseQueueSnapshotSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+// ── Dead letters ────────────────────────────────────────────────────────────
+
+export const releaseQueueDeadLetterSourceSchema = z.enum([
+    'deadLetters',
+    'services',
+    'projects',
+])
+export type ReleaseQueueDeadLetterSource = z.output<
+    typeof releaseQueueDeadLetterSourceSchema
+>
+
+export const releaseQueueDeadLetterReasonSchema = z.enum([
+    'max_attempts_exceeded',
+    'non_retryable_error',
+    'manual_dead_letter',
+    'expired',
+    'poison_payload',
+])
+export type ReleaseQueueDeadLetterReason = z.output<
+    typeof releaseQueueDeadLetterReasonSchema
+>
+
+export const releaseQueueDeadLetterSchema = z.object({
+    id: z.string(),
+    /** The job whose retries were exhausted (or which was moved by hand). */
+    originalJobId: z.string(),
+    type: releaseQueueJobTypeSchema,
+    reason: releaseQueueDeadLetterReasonSchema,
+    releaseId: z.string().nullable(),
+    serviceId: z.string().nullable(),
+    serviceName: z.string().nullable(),
+    projectId: z.string().nullable(),
+    projectName: z.string().nullable(),
+    environment: z.string().nullable(),
+    attempts: z.number().int(),
+    maxAttempts: z.number().int(),
+    lastError: z.string().nullable(),
+    movedAt: z.string(),
+    movedBy: z.string().nullable(),
+    replayCount: z.number().int(),
+    lastReplayAt: z.string().nullable(),
+})
+export type ReleaseQueueDeadLetter = z.output<
+    typeof releaseQueueDeadLetterSchema
+>
+
+export const releaseQueueDeadLettersSchema = z.object({
+    items: z.array(releaseQueueDeadLetterSchema),
+    /** Every dead letter matching the filters, not only this page. */
+    total: z.number().int(),
+    notChecked: z.array(releaseQueueDeadLetterSourceSchema),
+    denied: z.array(releaseQueueDeadLetterSourceSchema),
+    generatedAt: z.string(),
+})
+export type ReleaseQueueDeadLetters = z.output<
+    typeof releaseQueueDeadLettersSchema
+>
+
+const releaseQueueDeadLettersOps = standard.zod(
+    releaseQueueDeadLettersSchema,
+    'releaseQueueDeadLetters'
+)
+
+export const releaseQueueDeadLettersContract = releaseQueueDeadLettersOps
+    .list()
+    .path('/releases/queue/dead-letters')
+    .input((b) =>
+        b.query(
+            z.object({
+                limit: z.coerce.number().int().min(1).max(200).default(100),
+            })
+        )
+    )
+    .output(releaseQueueDeadLettersSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const releaseQueueReplayResultSchema = z.object({
+    replayed: z.boolean(),
+    deadLetterJobId: z.string(),
+    /** The new queue job, when the runtime created one. */
+    replayJobId: z.string().nullable(),
+    replayCount: z.number().int(),
+    message: z.string(),
+})
+export type ReleaseQueueReplayResult = z.output<
+    typeof releaseQueueReplayResultSchema
+>
+
+const releaseQueueReplayOps = standard.zod(
+    releaseQueueReplayResultSchema,
+    'releaseQueueReplay'
+)
+
+export const releaseQueueReplayDeadLetterContract = releaseQueueReplayOps
+    .create()
+    .input((b) =>
+        b
+            .params(
+                (p) =>
+                    p`/releases/queue/dead-letters/${p('deadLetterJobId', z.uuid())}/replay`
+            )
+            .body(z.object({ reason: z.string().max(500).optional() }).optional())
+    )
+    .output(releaseQueueReplayResultSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 export const releasesContract = oc.router({
     list: releaseListContract,
     get: releaseGetContract,
     logs: releaseLogsContract,
+    logStream: releaseLogStreamContract,
     logsDownload: releaseLogsDownloadContract,
     trigger: releaseTriggerContract,
     cancel: releaseCancelContract,
@@ -617,4 +919,7 @@ export const releasesContract = oc.router({
     previewExtend: releasePreviewExtendContract,
     previewDestroy: releasePreviewDestroyContract,
     insights: releaseInsightsContract,
+    queueSnapshot: releaseQueueSnapshotContract,
+    queueDeadLetters: releaseQueueDeadLettersContract,
+    queueReplayDeadLetter: releaseQueueReplayDeadLetterContract,
 })

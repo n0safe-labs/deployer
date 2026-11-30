@@ -607,6 +607,7 @@
         "@deployer/bff-contracts": "*",
         "@deployer/capabilities": "*",
         "@deployer/contracts-entities": "*",
+        "@deployer/orpc-utils": "workspace:*",
         "@deployer/ui": "*",
         "@n0safe-labs/ui": "^1.0.0",
         "@orpc/client": "catalog:orpc",

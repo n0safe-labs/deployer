@@ -80,6 +80,14 @@ export default async function config(): Promise<NextConfig> {
 
     return {
     reactStrictMode: true,
+    /**
+     * SSE must arrive per event. Next's compressor buffers `text/event-stream`
+     * (the browser receives a `content-encoding: gzip` body that only flushes
+     * when the stream ends — a live log that never moves), so it is off for
+     * this app. The API is the one that compresses its JSON; Traefik compresses
+     * the console's static assets.
+     */
+    compress: false,
     // Same compiler setup as apps/web: the RUST compiler does the work, so Next never needs
     // `babel-plugin-react-compiler` (enabling `reactCompiler` alone makes Next look for it).
     reactCompiler: true,

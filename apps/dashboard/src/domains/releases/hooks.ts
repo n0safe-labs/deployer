@@ -1,11 +1,12 @@
 'use client'
 
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { useEffect, useRef, useState } from 'react'
 
 import { orpc, orpcClient } from '@/lib/orpc'
 import { useMutationToast } from '@/lib/use-mutation-toast'
 
-import type { ReleaseListInput } from '@deployer/bff-contracts'
+import type { ReleaseListInput, ReleaseLogs } from '@deployer/bff-contracts'
 
 /** Every releases query: invalidating it refreshes the ledger, a release, its logs and the queue. */
 const ALL = [orpc.releases.key()] as const
@@ -66,6 +67,21 @@ export function useReleaseApprovals() {
     return useQuery({
         ...orpc.releases.approvals.queryOptions(),
         refetchInterval: 15_000,
+        placeholderData: keepPreviousData,
+    })
+}
+
+/**
+ * The runtime's deployment queue: waiting and running jobs, the retry-policy catalogue and the
+ * per-source gaps. Polled every five seconds because jobs move; the rows stay while the next
+ * read loads.
+ */
+export function useReleaseQueue() {
+    return useQuery({
+        ...orpc.releases.queueSnapshot.queryOptions({
+            input: { query: { limit: 100 } },
+        }),
+        refetchInterval: 5_000,
         placeholderData: keepPreviousData,
     })
 }
@@ -234,4 +250,145 @@ export function useDestroyPreview() {
             }),
         invalidate: ALL,
     })
+}
+
+
+/**
+ * One release's log as it is written (SSE).
+ *
+ * The page keeps one connection open and appends; there is no poll. Each event carries
+ * its log row id, so a reconnect resumes from the last line seen (`afterId`, and
+ * `Last-Event-ID` when the transport carries it). A dropped connection is retried after
+ * a short pause with the same cursor, so nothing is lost by a proxy timeout.
+ */
+export function useReleaseLogStream(
+    id: string,
+    filter: { level?: 'debug' | 'info' | 'warn' | 'error'; phase?: string },
+    enabled: boolean
+): {
+    lines: ReleaseLogs['lines']
+    streaming: boolean
+    failed: boolean
+} {
+    const [lines, setLines] = useState<ReleaseLogs['lines']>([])
+    const [streaming, setStreaming] = useState(false)
+    const [failed, setFailed] = useState(false)
+    const cursor = useRef<string | null>(null)
+    const level = filter.level
+    const phase = filter.phase
+
+    useEffect(() => {
+        if (!enabled) return
+        const controller = new AbortController()
+        let cancelled = false
+        cursor.current = null
+        setLines([])
+        setFailed(false)
+
+        const run = async () => {
+            while (!cancelled) {
+                try {
+                    setStreaming(true)
+                    const observable = await orpcClient.releases.logStream(
+                        {
+                            params: { id },
+                            query: {
+                                ...(level === undefined ? {} : { level }),
+                                ...(phase === undefined ? {} : { phase }),
+                                ...(cursor.current === null
+                                    ? {}
+                                    : { afterId: cursor.current }),
+                            },
+                        },
+                        { signal: controller.signal }
+                    )
+                    await new Promise<void>((resolve) => {
+                        observable.subscribe({
+                            next: (event) => {
+                                if (cancelled) return
+                                setFailed(false)
+                                cursor.current = event.id
+                                setLines((previous) =>
+                                    previous.some(
+                                        (line) => line.id === event.id
+                                    )
+                                        ? previous
+                                        : [...previous, event].slice(-1000)
+                                )
+                            },
+                            error: () => {
+                                if (!cancelled) setFailed(true)
+                                resolve()
+                            },
+                            complete: () => resolve(),
+                        })
+                    })
+                } catch {
+                    if (cancelled || controller.signal.aborted) return
+                    setFailed(true)
+                }
+                setStreaming(false)
+                if (cancelled) return
+                await new Promise((resolve) => setTimeout(resolve, 1500))
+            }
+        }
+        void run()
+        return () => {
+            cancelled = true
+            controller.abort()
+        }
+    }, [id, level, phase, enabled])
+
+    return { lines, streaming, failed }
+}
+
+/**
+ * A container's live usage (CPU, memory) while a release is being rolled out.
+ * One stream, no poll; the latest sample is what the panel shows.
+ */
+export function useLiveUsage(containerId: string | null, enabled: boolean): {
+    cpu: number | null
+    memory: number | null
+    streaming: boolean
+} {
+    const [sample, setSample] = useState<{ cpu: number; memory: number } | null>(null)
+    const [streaming, setStreaming] = useState(false)
+
+    useEffect(() => {
+        if (!enabled || containerId === null) return
+        const controller = new AbortController()
+        let cancelled = false
+
+        const run = async () => {
+            try {
+                setStreaming(true)
+                const observable = await orpcClient.containers.metrics(
+                    { query: { containerId } },
+                    { signal: controller.signal }
+                )
+                observable.subscribe({
+                    next: (event) => {
+                        if (!cancelled) {
+                            setSample({ cpu: event.cpu, memory: event.memory })
+                        }
+                    },
+                    error: () => {
+                        if (!cancelled) setStreaming(false)
+                    },
+                    complete: () => {
+                        if (!cancelled) setStreaming(false)
+                    },
+                })
+            } catch {
+                if (!cancelled) setStreaming(false)
+            }
+        }
+        void run()
+        return () => {
+            cancelled = true
+            controller.abort()
+        }
+    }, [containerId, enabled])
+
+    return { cpu: sample?.cpu ?? null, memory: sample?.memory ?? null, streaming }
 }

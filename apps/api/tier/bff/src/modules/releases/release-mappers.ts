@@ -2,10 +2,15 @@ import type {
     ReleaseDetail,
     ReleaseInsightTotals,
     ReleasePhase,
+    ReleaseQueueJob,
+    ReleaseQueueProject,
     ReleaseRow,
     ReleaseVerification,
 } from '@deployer/bff-contracts'
-import type { Deployment } from '@deployer/contracts-entities'
+import type {
+    Deployment,
+    DeploymentQueueJob,
+} from '@deployer/contracts-entities'
 
 type Status = Deployment['status']
 
@@ -219,6 +224,7 @@ export function toDetailFields(
     | 'healthCheckUrl'
     | 'errorMessage'
     | 'etaSeconds'
+    | 'containerId'
     | 'phases'
     | 'verification'
 > {
@@ -231,9 +237,18 @@ export function toDetailFields(
         healthCheckUrl: run.healthCheckUrl,
         errorMessage: run.errorMessage,
         etaSeconds: run.progress?.etaSeconds ?? null,
+        containerId: containerIdOf(run),
         phases: buildPhases(run),
         verification: readVerification(run.metadata),
     }
+}
+
+/** The container the rollout created, when the run recorded one (a live panel reads its usage). */
+export function containerIdOf(run: Deployment): string | null {
+    const lifecycle = run.metadata?.['containerLifecycle']
+    if (typeof lifecycle !== 'object' || lifecycle === null) return null
+    const id = (lifecycle as Record<string, unknown>)['containerId']
+    return typeof id === 'string' && id.length > 0 ? id : null
 }
 
 /** The names of the sources that failed, in the order the contract lists them. */
@@ -314,3 +329,77 @@ const UUID =
     /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 
 export const looksLikeId = (value: string): boolean => UUID.test(value)
+
+// ── Queue ───────────────────────────────────────────────────────────────────
+
+export const isRunningJob = (status: DeploymentQueueJob['status']): boolean =>
+    status === 'claimed' || status === 'running'
+
+/** A queued job whose `availableAt` has not arrived (a retry backoff), not a slot limit. */
+export const isBlockedJob = (
+    job: DeploymentQueueJob,
+    now: number
+): boolean => job.status === 'queued' && Date.parse(job.availableAt) > now
+
+/** One queue row, with the names the screen can state (`null` where a source is missing). */
+export function toQueueJob(
+    job: DeploymentQueueJob,
+    names: ReleaseNames
+): ReleaseQueueJob {
+    return {
+        id: job.id,
+        type: job.type,
+        status: job.status,
+        releaseId: job.payload.deploymentId ?? null,
+        serviceId: job.payload.serviceId ?? null,
+        serviceName: names.serviceName,
+        projectId: names.projectId,
+        projectName: names.projectName,
+        environment: job.payload.environment ?? null,
+        workerId: job.workerId,
+        attempts: job.attempts,
+        maxAttempts: job.maxAttempts,
+        availableAt: iso(job.availableAt),
+        lastHeartbeatAt:
+            job.lastHeartbeatAt === null ? null : iso(job.lastHeartbeatAt),
+        leaseExpiresAt:
+            job.leaseExpiresAt === null ? null : iso(job.leaseExpiresAt),
+        startedAt: job.startedAt === null ? null : iso(job.startedAt),
+        completedAt: job.completedAt === null ? null : iso(job.completedAt),
+        lastError: job.lastError,
+        createdAt: iso(job.createdAt),
+    }
+}
+
+/**
+ * The per-project tally, busiest first. `waiting`, `running` and `blocked` partition the
+ * in-flight jobs: a queued job is `blocked` until its `availableAt` arrives, then `waiting`.
+ */
+export function toQueueProjects(
+    jobs: readonly DeploymentQueueJob[],
+    projectIdOf: (job: DeploymentQueueJob) => string | null,
+    nameOf: (projectId: string | null) => string | null,
+    now: number
+): ReleaseQueueProject[] {
+    const usage = new Map<string, ReleaseQueueProject>()
+    for (const job of jobs) {
+        const projectId = projectIdOf(job)
+        const key = projectId ?? ''
+        const entry = usage.get(key) ?? {
+            projectId,
+            name: nameOf(projectId),
+            running: 0,
+            waiting: 0,
+            blocked: 0,
+        }
+        if (isRunningJob(job.status)) entry.running += 1
+        else if (job.status === 'queued') {
+            if (isBlockedJob(job, now)) entry.blocked += 1
+            else entry.waiting += 1
+        }
+        usage.set(key, entry)
+    }
+    return [...usage.values()].sort(
+        (a, b) => b.running + b.waiting - (a.running + a.waiting)
+    )
+}

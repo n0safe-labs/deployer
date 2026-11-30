@@ -1,5 +1,6 @@
 import { createORPCClient } from '@orpc/client'
 import { OpenAPILink } from '@orpc/openapi/fetch'
+import { ObservableLinkPlugin } from '@deployer/orpc-utils/utils/observable/link-plugin'
 import { createTanstackQueryUtils } from '@orpc/tanstack-query'
 
 import { appContract, type AppContract } from './app-contract'
@@ -22,6 +23,9 @@ const origin = browserApiOrigin()
 
 const link = new OpenAPILink(appContract, {
     origin,
+    // Reconciles the contract's Observable outputs with the SSE transport, so a stream
+    // procedure arrives as an Observable a page can subscribe to (no polling).
+    plugins: [new ObservableLinkPlugin(appContract)],
     fetch(url, init) {
         return fetch(url, { ...init, credentials: 'include' })
     },
