@@ -4,22 +4,15 @@ import { ChevronRight, File as FileIcon, Folder } from 'lucide-react'
 import { Fragment, useMemo, useState } from 'react'
 
 import {
-    useContainerFs,
-    useDeleteEntry,
-    useMakeFolder,
-    useUploadFiles,
+    useContainerFile,
+    useContainerFiles,
+    useCreateContainerFolder,
+    useDeleteContainerEntry,
+    useUploadContainerFiles,
 } from '@/domains/containers/hooks'
-import type { ContainerSubject } from '@/domains/containers/mock-data'
-import {
-    listDir,
-    pathCrumbs,
-    sortEntries,
-    type FsNode,
-} from '@/domains/containers/mock-fs'
-import { PreviewNote } from '@/mocks/preview-note'
+import { containerPathCrumbs, joinContainerPath } from '@/domains/containers/paths'
 
 import {
-    Bytes,
     Button,
     CodeBlock,
     ConfirmDialog,
@@ -37,26 +30,28 @@ import {
     type SortState,
 } from '@deployer/ui/dashboard'
 
-function sortNodes(nodes: FsNode[], sort: SortState | null): FsNode[] {
-    if (sort === null) return sortEntries(nodes)
+import type { ContainerFileEntry } from '@deployer/bff-contracts'
+
+function sortNodes(nodes: readonly ContainerFileEntry[], sort: SortState | null): ContainerFileEntry[] {
+    if (sort === null) return [...nodes]
     const factor = sort.direction === 'asc' ? 1 : -1
     return [...nodes].sort((a, b) => {
-        if (sort.id === 'size') return (a.size - b.size) * factor
-        if (sort.id === 'modified') return a.modified.localeCompare(b.modified) * factor
-        return a.name.localeCompare(b.name) * factor
+        if (sort.id === 'size') return (Number(a.size) - Number(b.size)) * factor
+        if (sort.id === 'modified') return a.updatedAt.localeCompare(b.updatedAt) * factor
+        return a.path.localeCompare(b.path) * factor
     })
 }
 
 function NewFolderSheet({
     open,
     onOpenChange,
-    subject,
+    containerId,
     dir,
     taken,
 }: {
     open: boolean
     onOpenChange: (open: boolean) => void
-    subject: ContainerSubject
+    containerId: string
     dir: string
     taken: ReadonlySet<string>
 }) {
@@ -71,7 +66,7 @@ function NewFolderSheet({
         validate: (values) =>
             taken.has(values.name.trim()) ? { name: 'Something with this name is already here' } : {},
     })
-    const create = useMakeFolder(subject)
+    const create = useCreateContainerFolder(containerId)
     return (
         <FormSheet
             open={open}
@@ -84,15 +79,12 @@ function NewFolderSheet({
             submitLabel="Create folder"
             pending={create.pending}
             onSubmit={form.submit((values) => {
-                create.mutate(
-                    { dir, name: values.name.trim() },
-                    {
-                        onSuccess: () => {
-                            form.reset()
-                            onOpenChange(false)
-                        },
-                    }
-                )
+                create.mutate(joinContainerPath(dir, values.name.trim()), {
+                    onSuccess: () => {
+                        form.reset()
+                        onOpenChange(false)
+                    },
+                })
             })}
         >
             <Field label="Folder name" error={form.error('name')} required>
@@ -103,13 +95,15 @@ function NewFolderSheet({
 }
 
 export function FilesTab({
-    subject,
+    containerId,
+    name,
     dir,
     openPath,
     onDirChange,
     onOpenChange,
 }: {
-    subject: ContainerSubject
+    containerId: string
+    name: string
     /** The directory shown (from the URL). */
     dir: string
     /** The file being read, or empty. */
@@ -117,34 +111,40 @@ export function FilesTab({
     onDirChange: (dir: string) => void
     onOpenChange: (path: string) => void
 }) {
-    const fs = useContainerFs(subject)
+    const listing = useContainerFiles(containerId, dir)
+    const fileQuery = useContainerFile(containerId, openPath)
     const [sort, setSort] = useState<SortState | null>(null)
     const [folderOpen, setFolderOpen] = useState(false)
-    const [doomed, setDoomed] = useState<FsNode | null>(null)
-    const upload = useUploadFiles(subject)
-    const remove = useDeleteEntry(subject)
+    const [doomed, setDoomed] = useState<ContainerFileEntry | null>(null)
+    const upload = useUploadContainerFiles(containerId)
+    const remove = useDeleteContainerEntry(containerId)
 
-    const current = fs[dir]
-    const dirExists = current?.kind === 'dir'
-    const entries = useMemo(() => sortNodes(listDir(fs, dir), sort), [fs, dir, sort])
-    const taken = useMemo(() => new Set(entries.map((entry) => entry.name)), [entries])
-    const file = openPath === '' ? undefined : fs[openPath]
+    const entries = useMemo(
+        () => sortNodes(listing.data?.entries ?? [], sort),
+        [listing.data, sort]
+    )
+    const taken = useMemo(
+        () => new Set(entries.map((entry) => entry.path.split('/').pop() ?? '')),
+        [entries]
+    )
+    const denied = (listing.data?.denied ?? []).includes('files')
+    const unread = (listing.isError && !listing.data) || listing.data?.notChecked.includes('files')
+    const file = openPath === '' ? undefined : fileQuery.data
 
-    const crumbs = pathCrumbs(dir)
+    const crumbs = containerPathCrumbs(dir)
 
-    function activate(node: FsNode) {
-        if (node.kind === 'dir') onDirChange(node.path)
+    function activate(node: ContainerFileEntry) {
+        if (node.type === 'dir') onDirChange(node.path)
         else onOpenChange(node.path)
     }
 
     return (
         <div className="space-y-4">
-            <PreviewNote what="The files" />
             <Panel
                 title="Files"
-                meta={dirExists ? `${String(entries.length)} ${entries.length === 1 ? 'item' : 'items'}` : undefined}
+                meta={`${String(entries.length)} ${entries.length === 1 ? 'item' : 'items'}`}
                 actions={
-                    <Button size="sm" variant="secondary" onClick={() => setFolderOpen(true)} disabled={!dirExists}>
+                    <Button size="sm" variant="secondary" onClick={() => setFolderOpen(true)} disabled={unread}>
                         New folder
                     </Button>
                 }
@@ -183,7 +183,7 @@ export function FilesTab({
                     </ol>
                 </nav>
                 <DataTable
-                    caption={`Files in ${dir}`}
+                    caption={`Files in ${name}, ${dir}`}
                     rows={entries}
                     getRowId={(node) => node.path}
                     maxHeight="26rem"
@@ -199,13 +199,13 @@ export function FilesTab({
                                     className="flex items-center gap-2 text-left hover:underline"
                                     onClick={() => activate(node)}
                                 >
-                                    {node.kind === 'dir' ? (
+                                    {node.type === 'dir' ? (
                                         <Folder aria-hidden className="text-muted-foreground size-4 shrink-0" />
                                     ) : (
                                         <FileIcon aria-hidden className="text-muted-foreground size-4 shrink-0" />
                                     )}
-                                    <span className="font-mono text-xs break-all">{node.name}</span>
-                                    <span className="sr-only">{node.kind === 'dir' ? ', folder' : ', file'}</span>
+                                    <span className="font-mono text-xs break-all">{node.path.split('/').pop()}</span>
+                                    <span className="sr-only">{node.type === 'dir' ? ', folder' : ', file'}</span>
                                 </button>
                             ),
                         },
@@ -214,7 +214,7 @@ export function FilesTab({
                             header: 'Size',
                             align: 'end',
                             sortable: true,
-                            cell: (node) => (node.kind === 'dir' ? '—' : <Bytes value={node.size} />),
+                            cell: (node) => (node.type === 'dir' ? '—' : node.size),
                         },
                         {
                             id: 'modified',
@@ -222,38 +222,51 @@ export function FilesTab({
                             align: 'end',
                             sortable: true,
                             hideBelow: 'sm',
-                            cell: (node) => <Time value={node.modified} />,
+                            cell: (node) => <Time value={node.updatedAt} />,
                         },
                         {
                             id: 'mode',
                             header: 'Mode',
                             hideBelow: 'md',
-                            cell: (node) => <span className="font-mono text-xs">{node.mode}</span>,
+                            cell: (node) => <span className="font-mono text-xs">{node.permissions}</span>,
                         },
                     ]}
                     sort={sort}
                     onSortChange={setSort}
+                    loading={listing.isPending}
                     error={
-                        dirExists ? undefined : (
+                        denied ? (
                             <EmptyState
-                                title="This folder no longer exists"
+                                title="You may not read this folder"
+                                hint="This caller was refused the container filesystem. Ask an administrator for access."
+                            />
+                        ) : unread ? (
+                            <EmptyState
+                                title="This folder could not be read"
                                 hint="It was deleted, or the path in the address is wrong."
                                 action={
-                                    <Button variant="secondary" onClick={() => onDirChange('/')}>
-                                        Go to the root folder
-                                    </Button>
+                                    <div className="flex gap-2">
+                                        <Button variant="secondary" onClick={() => void listing.refetch()}>
+                                            Try again
+                                        </Button>
+                                        <Button variant="secondary" onClick={() => onDirChange('/')}>
+                                            Go to the root folder
+                                        </Button>
+                                    </div>
                                 }
+                            />
+                        ) : undefined
+                    }
+                    empty={
+                        denied || unread ? undefined : (
+                            <EmptyState
+                                title="This folder is empty"
+                                hint="Upload text files below, or create a folder to organise them."
                             />
                         )
                     }
-                    empty={
-                        <EmptyState
-                            title="This folder is empty"
-                            hint="Upload files below, or create a folder to organise them."
-                        />
-                    }
                     rowActions={(node) => [
-                        node.kind === 'dir'
+                        node.type === 'dir'
                             ? { label: 'Open folder', onSelect: () => activate(node) }
                             : { label: 'View file', onSelect: () => activate(node) },
                         {
@@ -263,14 +276,14 @@ export function FilesTab({
                             separatorBefore: true,
                         },
                     ]}
-                    rowActionsLabel={(node) => `Actions for ${node.name}`}
+                    rowActionsLabel={(node) => `Actions for ${node.path}`}
                 />
             </Panel>
 
             {file ? (
                 <Panel
-                    title={file.name}
-                    meta={`${file.path}`}
+                    title={file.path.split('/').pop() ?? file.path}
+                    meta={file.path}
                     actions={
                         <Button size="sm" variant="secondary" onClick={() => onOpenChange('')}>
                             Close file
@@ -278,28 +291,30 @@ export function FilesTab({
                     }
                     padded
                 >
-                    {file.kind === 'dir' ? null : file.content === undefined ? (
-                        <InlineAlert tone="info" title="Not shown">
-                            <p>This is a binary file, so there is no text to display.</p>
-                        </InlineAlert>
-                    ) : (
-                        <CodeBlock code={file.content} label={`Contents of ${file.name}`} maxHeight="22rem" />
-                    )}
+                    <CodeBlock
+                        code={file.content}
+                        label={`Contents of ${file.path}`}
+                        maxHeight="22rem"
+                    />
                 </Panel>
             ) : openPath !== '' ? (
-                <InlineAlert tone="warn" title="File not found">
-                    <p>
-                        {openPath} is not in the container any more. Pick another file from the list.
-                    </p>
-                </InlineAlert>
+                fileQuery.isError ? (
+                    <InlineAlert tone="warn" title="Could not read this file">
+                        <p>{openPath} could not be read. It may be binary, or it may have been removed.</p>
+                    </InlineAlert>
+                ) : (
+                    <Panel title={openPath.split('/').pop() ?? openPath} meta={openPath} padded>
+                        <p className="text-muted-foreground text-sm">Reading the file…</p>
+                    </Panel>
+                )
             ) : null}
 
-            <Panel title="Upload" description={`Adds files to ${dir}.`} padded>
+            <Panel title="Upload" description={`Writes text files into ${dir}.`} padded>
                 <FileDrop
                     multiple
                     label="Choose files or drop them here"
-                    hint="Text files can be read back here and in the terminal. Nothing leaves the browser."
-                    disabled={!dirExists || upload.pending}
+                    hint="Text files are written to the container. Binary files are not supported yet."
+                    disabled={unread || upload.pending}
                     onFiles={(files) => upload.mutate({ dir, files })}
                 />
             </Panel>
@@ -307,7 +322,7 @@ export function FilesTab({
             <NewFolderSheet
                 open={folderOpen}
                 onOpenChange={setFolderOpen}
-                subject={subject}
+                containerId={containerId}
                 dir={dir}
                 taken={taken}
             />
@@ -317,13 +332,13 @@ export function FilesTab({
                 onOpenChange={(open) => {
                     if (!open) setDoomed(null)
                 }}
-                title={`Delete ${doomed?.name ?? ''}?`}
+                title={`Delete ${doomed?.path.split('/').pop() ?? ''}?`}
                 consequence={
-                    doomed?.kind === 'dir'
+                    doomed?.type === 'dir'
                         ? 'The folder and everything in it are removed from the container. This cannot be undone.'
                         : 'The file is removed from the container. This cannot be undone.'
                 }
-                confirmLabel={doomed?.kind === 'dir' ? 'Delete folder' : 'Delete file'}
+                confirmLabel={doomed?.type === 'dir' ? 'Delete folder' : 'Delete file'}
                 destructive
                 pending={remove.pending}
                 onConfirm={() => {

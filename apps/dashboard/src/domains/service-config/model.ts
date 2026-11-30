@@ -114,13 +114,42 @@ export interface ServiceIdentity {
     builderId: string
 }
 
+/** One dashboard config revision, as the service's history ledger records it. */
 export interface Revision {
     id: string
     at: string
-    author: string
+    /** The account id that made the write; null for a system write. */
+    author: string | null
+    operation: 'apply' | 'rollback'
     summary: string
-    manifest: string
-    config: ServiceConfig
+    parentRevisionId: string | null
+    rollbackOf: string | null
+}
+
+/** One field-level change between a revision and its parent. */
+export interface RevisionChange {
+    path: string
+    kind: 'added' | 'removed' | 'changed'
+    redacted: boolean
+    before: unknown
+    after: unknown
+}
+
+/** Where the running service differs from the manifest declared for it. */
+export interface DriftItem {
+    id: string
+    setting: string
+    declared: string
+    running: string
+    detectedAt: string
+    note: string
+}
+
+/** The status of a service's deploy hook. The raw token is never read back. */
+export interface DeployHook {
+    enabled: boolean
+    prefix: string | null
+    rotatedAt: string | null
 }
 
 // ── numbers and sizes ────────────────────────────────────────────────────────
@@ -700,6 +729,59 @@ export interface DiffLine {
 export interface DiffGap {
     kind: 'gap'
     hidden: number
+}
+
+/** A changed value as one line the diff view can paint; secrets never show a value. */
+function changeText(path: string, value: unknown, redacted: boolean): string {
+    if (redacted) return `${path}: (secret changed)`
+    if (value === undefined) return `${path}: `
+    if (value === null) return `${path}: null`
+    if (typeof value === 'string') return `${path}: ${value}`
+    if (typeof value === 'number' || typeof value === 'boolean') {
+        return `${path}: ${String(value)}`
+    }
+    try {
+        return `${path}: ${JSON.stringify(value) ?? ''}`
+    } catch {
+        return `${path}: ${String(value)}`
+    }
+}
+
+/**
+ * Turn the API's field-level changes into unified diff lines.
+ *
+ * The backend stores a snapshot per revision and returns `path`/`kind`/`before`/
+ * `after`, not two files: inventing a whole before/after document to line-diff
+ * would show lines nobody wrote. One changed field is one removed line plus one
+ * added line, which is exactly what the same change looks like in a file.
+ */
+export function revisionDiffLines(
+    changes: readonly RevisionChange[]
+): DiffLine[] {
+    const out: DiffLine[] = []
+    let oldNo = 1
+    let newNo = 1
+    for (const change of changes) {
+        if (change.kind !== 'added') {
+            out.push({
+                kind: 'del',
+                text: changeText(change.path, change.before, change.redacted),
+                oldNo,
+                newNo: null,
+            })
+            oldNo += 1
+        }
+        if (change.kind !== 'removed') {
+            out.push({
+                kind: 'add',
+                text: changeText(change.path, change.after, change.redacted),
+                oldNo: null,
+                newNo,
+            })
+            newNo += 1
+        }
+    }
+    return out
 }
 
 const LCS_LIMIT = 4_000_000

@@ -110,9 +110,9 @@ export default function InfrastructurePage() {
     // The tree is the real graph: groups, services, instances, components. The sample company is
     // not a tree the browser stores, so it keeps its snapshot graph.
     const rawGraph = showingSample ? sampleGraph : treeGraph
-    const isPending = !showingSample && !tree.ready
-    const isError = false
-    const refetch = () => {}
+    const isPending = !showingSample && !tree.ready && !tree.isError
+    const isError = !showingSample && tree.isError
+    const refetch = () => void tree.refetch()
     const notChecked: string[] = []
     const edits = useInfraEdits()
     // Front-end graph edits (rename, stop, add, remove) are applied on top of the built graph, so
@@ -268,7 +268,7 @@ export default function InfrastructurePage() {
         )
     }
 
-    if (isError && !graph) {
+    if (isError) {
         return (
             <PageFrame>
                 {header}

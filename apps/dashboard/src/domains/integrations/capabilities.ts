@@ -228,39 +228,48 @@ export function gitlabCapabilities(input: {
 
 /** A container registry: pull a private image, receive the images the platform builds. */
 export function registryCapabilities(input: {
-    credential: 'valid' | 'rejected' | 'none'
-    status: 'reachable' | 'unauthorized' | 'unchecked'
+    /** Fleet's enabled flag on the credential. */
+    active: boolean
+    /** The last live probe in this visit; `null` when none has run. */
+    reachable: boolean | null
 }): Capability[] {
+    const pullState: Capability['state'] =
+        input.reachable === true
+            ? 'granted'
+            : input.reachable === false || !input.active
+              ? 'not-granted'
+              : 'not-verified'
+    const pullDetail =
+        input.reachable === true
+            ? 'The last probe was accepted.'
+            : input.reachable === false
+              ? 'The registry refused the stored credential.'
+              : input.active
+                ? 'No probe has run; a public image still pulls anonymously.'
+                : 'The credential is switched off.'
+
     return [
         {
             id: 'pull',
             label: 'Pull private images',
             description: 'Fetch a service’s image with the stored credential.',
-            state:
-                input.credential === 'valid'
-                    ? 'granted'
-                    : input.credential === 'rejected'
-                      ? 'not-granted'
-                      : input.status === 'reachable'
-                        ? 'granted'
-                        : 'not-verified',
-            detail:
-                input.credential === 'valid'
-                    ? 'The last credential check was accepted.'
-                    : input.credential === 'rejected'
-                      ? 'The registry rejected the stored credential.'
-                      : 'No credential was checked; a public image still pulls.',
+            state: pullState,
+            detail: pullDetail,
         },
         {
             id: 'push',
             label: 'Receive built images',
             description:
                 'Store the image the shared builder pushes, so a release can pull it back.',
-            state: input.status === 'unauthorized' ? 'not-granted' : 'granted',
-            detail:
-                input.status === 'unauthorized'
-                    ? 'The registry refused the credential, so a push would fail.'
-                    : 'The platform pushes the build result to this registry.',
+            state:
+                input.active && input.reachable !== false
+                    ? 'granted'
+                    : 'not-granted',
+            detail: !input.active
+                ? 'The credential is switched off.'
+                : input.reachable === false
+                  ? 'The last probe was refused, so a push would fail.'
+                  : 'The platform pushes the build result to this registry.',
         },
     ]
 }

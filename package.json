@@ -70,13 +70,21 @@
                 "babel-plugin-react-compiler": "^1.0.0"
             },
             "tanstack": {
-                "@tanstack/react-devtools": "^0.10.7",
-                "@tanstack/react-form": "^1.28.6",
+                "@tanstack/charts": "^1.5.0",
+                "@tanstack/highlight": "^1.2.12",
+                "@tanstack/react-devtools": "^0.10.15",
+                "@tanstack/react-form": "^1.33.6",
+                "@tanstack/react-form-devtools": "^0.2.35",
+                "@tanstack/react-hotkeys": "^0.29.6",
+                "@tanstack/react-hotkeys-devtools": "^0.14.25",
+                "@tanstack/react-pacer": "^0.24.1",
+                "@tanstack/react-pacer-devtools": "^0.9.1",
                 "@tanstack/react-query": "^5.99.0",
-                "@tanstack/react-query-devtools": "^5.81.5",
+                "@tanstack/react-query-devtools": "^5.108.4",
                 "@tanstack/eslint-plugin-query": "^5.81.5",
-                "@tanstack/react-table": "^8.21.3",
-                "@tanstack/react-virtual": "^3.14.3",
+                "@tanstack/react-table": "^9.3.1",
+                "@tanstack/react-table-devtools": "^9.3.2",
+                "@tanstack/react-virtual": "^3.14.31",
                 "@tanstack/redact": "^0.2.1"
             },
             "styling": {

@@ -7,7 +7,7 @@ import { useNetworkDnsProviders, useNetworkOverview } from '@/domains/network/ho
 import { useFleetOverview } from '@/domains/fleet/hooks'
 import { useChannels } from '@/domains/integrations/hooks'
 import { CHANNEL_KIND_LABEL } from '@/domains/integrations/model'
-import { hostOf, typeLabel } from '@/domains/registries/mock-data'
+import { hostOf, typeLabel } from '@/domains/registries/model'
 import { useSourceConnections } from '@/domains/source/hooks'
 
 import { EMPTY_CONTEXT, type SchemaContext, type SchemaOption } from './types'

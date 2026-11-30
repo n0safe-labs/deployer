@@ -11,6 +11,7 @@ import {
     markDoorConflicts,
     providerStatus,
     toExposure,
+    toNetworkCertificate,
     toNetworkDnsRecord,
     toNetworkOverview,
     unreadOverview,
@@ -371,5 +372,25 @@ describe('tunnels', () => {
             'nofeature',
         ])
         expect(excluded.every((entry) => entry.reason !== '')).toBe(true)
+    })
+})
+
+describe('certificates', () => {
+    it('keeps a missing certificate honest: no dates, and the reason is carried', () => {
+        const row = toNetworkCertificate({
+            id: 'cert-1',
+            projectDomainId: 'domain-1',
+            host: 'app.example.com',
+            status: 'missing',
+            issuer: null,
+            subject: null,
+            notBefore: null,
+            notAfter: null,
+            lastError: 'connection refused',
+            lastCheckedAt: '2026-01-01T00:00:00.000Z',
+        })
+        expect(row.status).toBe('missing')
+        expect(row.notAfter).toBeNull()
+        expect(row.lastError).toBe('connection refused')
     })
 })

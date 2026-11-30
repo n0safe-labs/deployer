@@ -1,21 +1,19 @@
 'use client'
 
-import { ChevronDown, Download, Pause, Play } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { ChevronDown, Download } from 'lucide-react'
+import { useState } from 'react'
 
-import { useEventStream } from '@/domains/swarm/hooks'
+import {
+    useFleetSwarmEvents,
+    type FleetEngineEvent,
+} from '@/domains/fleet/swarm-hooks'
 import {
     EVENT_TYPES,
-    eventsToJson,
-    filterEvents,
     filterSummary,
-    rawEvent,
     toggleValue,
-    type EngineEventLike,
 } from '@/domains/swarm/model'
 import { param } from '@/lib/url-state'
 import { useUrlState } from '@/lib/use-url-state'
-import { PreviewBadge, PreviewNote } from '@/mocks/preview-note'
 
 import {
     Badge,
@@ -25,15 +23,17 @@ import {
     DataTable,
     EmptyState,
     KeyValueList,
+    NotChecked,
     PageFrame,
     PageHeader,
+    Pagination,
     Popover,
     PopoverContent,
     PopoverTrigger,
+    ReadError,
     SearchInput,
     Sheet,
     SheetContent,
-    StatusMark,
     Time,
 } from '@deployer/ui/dashboard'
 
@@ -42,10 +42,9 @@ import { FleetTabs } from '../_components/fleet-tabs'
 const LIST = {
     q: param.string(),
     types: param.list(),
-    nodes: param.list(),
+    offset: param.int(0, { min: 0 }),
+    limit: param.int(50, { min: 1, max: 100 }),
 }
-
-const SHOWN = 300
 
 function download(name: string, text: string) {
     const url = URL.createObjectURL(new Blob([text], { type: 'application/json;charset=utf-8' }))
@@ -62,9 +61,9 @@ function clock(iso: string): string {
     return iso.slice(11, 19)
 }
 
-function summarize(event: EngineEventLike): string {
+function summarize(event: FleetEngineEvent): string {
     const pairs = Object.entries(event.attributes).map(([key, value]) => `${key}=${value}`)
-    return pairs.length === 0 ? '—' : pairs.join(', ')
+    return pairs.length === 0 ? (event.message ?? '—') : pairs.join(', ')
 }
 
 function FilterPopover({
@@ -120,66 +119,43 @@ function FilterPopover({
 }
 
 export default function FleetEventsPage() {
-    const { state, set, reset } = useUrlState(LIST)
-    const { events, paused, setPaused, context } = useEventStream()
-    const [open, setOpen] = useState<EngineEventLike | null>(null)
-
-    const nodeOptions = useMemo(
-        () => [...new Set([...context.nodes, ...events.map((event) => event.node)])].sort(),
-        [context.nodes, events]
-    )
-    const filtered = useMemo(
-        () => filterEvents(events, { types: state.types, nodes: state.nodes, query: state.q }),
-        [events, state.types, state.nodes, state.q]
-    )
-    const shown = filtered.slice(0, SHOWN)
-    const filtering = state.q.trim() !== '' || state.types.length > 0 || state.nodes.length > 0
+    const { state, set, reset } = useUrlState(LIST, { resetKeys: ['offset'] })
+    const query = useFleetSwarmEvents({
+        sources: state.types,
+        q: state.q,
+        limit: state.limit,
+        offset: state.offset,
+    })
+    const [open, setOpen] = useState<FleetEngineEvent | null>(null)
+    const data = query.data
+    const rows = data?.items ?? []
+    const filtering = state.q.trim() !== '' || state.types.length > 0
 
     return (
         <PageFrame>
             <PageHeader
                 title="Events"
-                description="What the Docker engines and the swarm report as it happens: containers starting and dying, images pulled, networks and services changing."
-                meta={
-                    <div className="flex flex-wrap items-center gap-3">
-                        {paused ? (
-                            <StatusMark tone="idle" word="Paused" />
-                        ) : (
-                            <StatusMark tone="live" word="Streaming" />
-                        )}
-                        <PreviewBadge />
-                    </div>
-                }
+                description="What this node's Docker engine reports as it happens: containers starting and dying, images pulled, networks and services changing."
                 actions={
-                    <>
-                        <Button
-                            variant="secondary"
-                            iconStart={paused ? <Play aria-hidden /> : <Pause aria-hidden />}
-                            onClick={() => setPaused(!paused)}
-                        >
-                            {paused ? 'Resume' : 'Pause'}
-                        </Button>
-                        <Button
-                            variant="secondary"
-                            iconStart={<Download aria-hidden />}
-                            disabled={filtered.length === 0}
-                            onClick={() =>
-                                download(
-                                    `engine-events-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.json`,
-                                    eventsToJson(filtered)
-                                )
-                            }
-                        >
-                            Export
-                        </Button>
-                    </>
+                    <Button
+                        variant="secondary"
+                        iconStart={<Download aria-hidden />}
+                        disabled={rows.length === 0}
+                        onClick={() =>
+                            download(
+                                `engine-events-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.json`,
+                                JSON.stringify(rows, null, 2)
+                            )
+                        }
+                    >
+                        Export
+                    </Button>
                 }
             />
             <FleetTabs />
-            <PreviewNote what="The events" />
             <DataTable
                 caption="Engine events, newest first"
-                rows={shown}
+                rows={rows}
                 getRowId={(event) => event.id}
                 onRowClick={(event) => setOpen(event)}
                 columns={[
@@ -191,7 +167,7 @@ export default function FleetEventsPage() {
                             <button
                                 type="button"
                                 className="rounded-md font-mono text-xs hover:underline"
-                                aria-label={`Open event: ${event.type} ${event.action} ${event.actor.name}`}
+                                aria-label={`Open event: ${event.source} ${event.action} ${event.actorName ?? event.actorId ?? ''}`}
                                 onClick={(click) => {
                                     click.stopPropagation()
                                     setOpen(event)
@@ -201,8 +177,7 @@ export default function FleetEventsPage() {
                             </button>
                         ),
                     },
-                    { id: 'node', header: 'Node', hideBelow: 'sm', cell: (event) => event.node },
-                    { id: 'type', header: 'Type', cell: (event) => <Badge>{event.type}</Badge> },
+                    { id: 'type', header: 'Type', cell: (event) => <Badge>{event.source}</Badge> },
                     {
                         id: 'action',
                         header: 'Action',
@@ -210,7 +185,11 @@ export default function FleetEventsPage() {
                             <span className="font-mono text-xs">{event.action}</span>
                         ),
                     },
-                    { id: 'actor', header: 'Actor', cell: (event) => event.actor.name },
+                    {
+                        id: 'actor',
+                        header: 'Actor',
+                        cell: (event) => event.actorName ?? event.actorId ?? '—',
+                    },
                     {
                         id: 'attributes',
                         header: 'Attributes',
@@ -227,7 +206,7 @@ export default function FleetEventsPage() {
                         <SearchInput
                             className="max-w-xs"
                             aria-label="Search events"
-                            placeholder="Search action, actor or attribute"
+                            placeholder="Search by action"
                             value={state.q}
                             onValueChange={(q) => set({ q })}
                             debounceMs={200}
@@ -238,20 +217,24 @@ export default function FleetEventsPage() {
                             selected={state.types}
                             onChange={(types) => set({ types })}
                         />
-                        <FilterPopover
-                            noun="node"
-                            options={nodeOptions}
-                            selected={state.nodes}
-                            onChange={(nodes) => set({ nodes })}
-                        />
                     </div>
                 }
-                loading={events.length === 0 && !filtering}
+                loading={query.isPending}
+                notChecked={
+                    data?.notChecked.includes('events') ? (
+                        <NotChecked sources={["this node's engine events"]} />
+                    ) : undefined
+                }
+                error={
+                    query.isError && !data ? (
+                        <ReadError what="the events" onRetry={() => void query.refetch()} />
+                    ) : undefined
+                }
                 empty={
                     filtering ? (
                         <EmptyState
                             title="No event matches"
-                            hint="Widen the type or node filters, or clear the search. New events keep arriving while the stream runs."
+                            hint="Widen the type filters, or clear the search. New events appear as the engine reports them."
                             action={
                                 <Button variant="secondary" onClick={reset}>
                                     Clear filters
@@ -261,16 +244,24 @@ export default function FleetEventsPage() {
                     ) : (
                         <EmptyState
                             title="No events yet"
-                            hint="Events appear here as soon as an engine reports one."
+                            hint="Events appear here as soon as the engine reports one."
                         />
                     )
                 }
                 footer={
-                    <p className="text-muted-foreground px-4 py-3 text-sm">
-                        {filtered.length > SHOWN
-                            ? `Showing the newest ${String(SHOWN)} of ${String(filtered.length)} matching events. Export saves all of them.`
-                            : `${String(filtered.length)} ${filtered.length === 1 ? 'event' : 'events'}${filtering ? ' match' : ''}. The last 1,000 are kept.`}
-                    </p>
+                    <div>
+                        <Pagination
+                            offset={state.offset}
+                            limit={state.limit}
+                            {...(data?.total == null ? { count: rows.length } : { total: data.total })}
+                            onOffsetChange={(offset) => set({ offset })}
+                            onLimitChange={(limit) => set({ limit, offset: 0 })}
+                        />
+                        <p className="text-muted-foreground px-4 pb-3 text-sm">
+                            Events are this node&apos;s engine only: fleet-wide, node-tagged
+                            collection is not served yet.
+                        </p>
+                    </div>
                 }
             />
 
@@ -283,23 +274,25 @@ export default function FleetEventsPage() {
                 >
                     <SheetContent
                         size="lg"
-                        title={`${open.type} ${open.action}`}
-                        description={`${open.actor.name} on ${open.node}`}
+                        title={`${open.source} ${open.action}`}
+                        description={open.actorName ?? open.actorId ?? 'Unknown actor'}
                     >
                         <div className="space-y-6">
                             <KeyValueList
                                 items={[
                                     { label: 'Time', value: <Time value={open.at} mode="absolute" /> },
-                                    { label: 'Node', value: open.node },
-                                    { label: 'Type', value: open.type },
+                                    { label: 'Source', value: open.source },
                                     { label: 'Action', value: open.action },
-                                    { label: 'Actor', value: open.actor.name },
-                                    { label: 'Actor id', value: open.actor.id, mono: true },
+                                    { label: 'Status', value: open.status },
+                                    { label: 'Severity', value: open.severity },
+                                    { label: 'Actor', value: open.actorName },
+                                    { label: 'Actor id', value: open.actorId, mono: true },
+                                    { label: 'Message', value: open.message },
                                 ]}
                             />
                             <CodeBlock
-                                label="Raw event JSON"
-                                code={JSON.stringify(rawEvent(open), null, 2)}
+                                label="Event attributes"
+                                code={JSON.stringify(open.attributes, null, 2)}
                                 maxHeight="24rem"
                             />
                         </div>

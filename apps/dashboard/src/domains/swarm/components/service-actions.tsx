@@ -4,6 +4,13 @@ import { Minus, Plus } from 'lucide-react'
 import { useMemo, useState } from 'react'
 
 import {
+    useRemoveSwarmService,
+    useRollbackSwarmService,
+    useScaleSwarmService,
+    type FleetSwarmService,
+} from '@/domains/fleet/swarm-hooks'
+
+import {
     ConfirmDialog,
     Field,
     FormSheet,
@@ -13,25 +20,22 @@ import {
     type ActionMenuItem,
 } from '@deployer/ui/dashboard'
 
-import {
-    useForceUpdateService,
-    useRemoveService,
-    useRollbackService,
-    useScaleService,
-} from '../hooks'
-import { imageTag, type SwarmService } from '../mock-data'
 import { parseReplicas, placementPreview, type PlacementNode } from '../model'
 
 export type ServiceActionKind = 'scale' | 'rollback' | 'force' | 'remove'
 
 export interface ServiceActionTarget {
-    service: SwarmService
+    service: FleetSwarmService
     action: ServiceActionKind
 }
 
-/** The row menu of a service: safe actions first, the destructive one last behind a rule. */
+/**
+ * The row menu of a service: safe actions first, the destructive one last behind a rule.
+ * "Force update" is disabled because the fleet contract has no procedure for it; the menu
+ * says so rather than offering a control that cannot succeed.
+ */
 export function serviceMenu(
-    service: SwarmService,
+    service: FleetSwarmService,
     request: (target: ServiceActionTarget) => void
 ): ActionMenuItem[] {
     return [
@@ -41,13 +45,13 @@ export function serviceMenu(
             disabled: service.mode === 'global',
         },
         {
-            label: 'Force update',
+            label: 'Force update (not served yet)',
             onSelect: () => request({ service, action: 'force' }),
+            disabled: true,
         },
         {
             label: 'Roll back',
             onSelect: () => request({ service, action: 'rollback' }),
-            disabled: service.previousImage === null,
         },
         {
             label: 'Remove service',
@@ -63,24 +67,24 @@ function ScaleSheet({
     nodes,
     onClose,
 }: {
-    service: SwarmService
+    service: FleetSwarmService
     nodes: readonly PlacementNode[]
     onClose: () => void
 }) {
-    const scale = useScaleService()
-    const [text, setText] = useState(String(service.desired))
+    const scale = useScaleSwarmService()
+    const [text, setText] = useState(String(service.desiredTasks))
     const parsed = parseReplicas(text)
     const placement = useMemo(
-        () => placementPreview(nodes, service.constraints, 'replicated', parsed ?? service.desired),
-        [nodes, service.constraints, parsed, service.desired]
+        () => placementPreview(nodes, [], 'replicated', parsed ?? service.desiredTasks),
+        [nodes, parsed, service.desiredTasks]
     )
     const step = (delta: number) => {
-        const current = parsed ?? service.desired
+        const current = parsed ?? service.desiredTasks
         setText(String(Math.min(100, Math.max(0, current + delta))))
     }
     const error =
         parsed === null ? 'Enter a whole number of replicas from 0 to 100.' : undefined
-    const unchanged = parsed === service.desired
+    const unchanged = parsed === service.desiredTasks
 
     return (
         <FormSheet
@@ -97,12 +101,12 @@ function ScaleSheet({
                 event.preventDefault()
                 if (parsed === null) return
                 void scale
-                    .mutateAsync({ service, replicas: parsed })
+                    .mutateAsync({ serviceId: service.id, replicas: parsed })
                     .then(onClose)
                     .catch(() => undefined)
             }}
         >
-            <Field label="Replicas" hint={`Now ${String(service.desired)}. Maximum 100.`} error={error}>
+            <Field label="Replicas" hint={`Now ${String(service.desiredTasks)}. Maximum 100.`} error={error}>
                 <div className="flex items-center gap-2">
                     <IconButton
                         type="button"
@@ -138,9 +142,7 @@ function ScaleSheet({
                     <p className="text-muted-foreground text-sm">Enter a replica count to see the placement.</p>
                 ) : placement.perNode.length === 0 ? (
                     <InlineAlert tone="warn" title="No node can take these tasks">
-                        {service.constraints.length > 0
-                            ? `No schedulable node satisfies ${service.constraints.join(', ')}. The tasks would stay pending.`
-                            : 'No node is schedulable. Activate a node first, or the tasks would stay pending.'}
+                        No node is schedulable. Activate a node first, or the tasks would stay pending.
                     </InlineAlert>
                 ) : (
                     <ul className="border-border divide-border divide-y rounded-lg border text-sm">
@@ -163,9 +165,8 @@ function ScaleSheet({
     )
 }
 
-function RollbackDialog({ service, onClose }: { service: SwarmService; onClose: () => void }) {
-    const rollback = useRollbackService()
-    const target = service.previousImage
+function RollbackDialog({ service, onClose }: { service: FleetSwarmService; onClose: () => void }) {
+    const rollback = useRollbackSwarmService()
     return (
         <ConfirmDialog
             open
@@ -173,33 +174,11 @@ function RollbackDialog({ service, onClose }: { service: SwarmService; onClose: 
                 if (!open) onClose()
             }}
             title={`Roll back ${service.name}?`}
-            consequence={
-                target === null
-                    ? 'This service has no earlier spec to return to.'
-                    : `Tasks are replaced one at a time with ${target}, using the update settings stored with the previous spec. Replicas not yet replaced keep serving.`
-            }
-            confirmLabel={target === null ? 'Roll back' : `Roll back to ${imageTag(target).tag}`}
+            consequence="Tasks are replaced one at a time with the service's previous good spec, using the update settings stored with it. Replicas not yet replaced keep serving."
+            confirmLabel="Roll back"
             destructive={false}
             pending={rollback.pending}
-            onConfirm={() => (target === null ? undefined : rollback.mutateAsync(service))}
-        />
-    )
-}
-
-function ForceUpdateDialog({ service, onClose }: { service: SwarmService; onClose: () => void }) {
-    const force = useForceUpdateService()
-    return (
-        <ConfirmDialog
-            open
-            onOpenChange={(open) => {
-                if (!open) onClose()
-            }}
-            title={`Force an update of ${service.name}?`}
-            consequence={`Every task is restarted on the same image, ${String(service.updateConfig.parallelism === 0 ? service.desired : service.updateConfig.parallelism)} at a time. Use it to redistribute tasks or to retry a paused update.`}
-            confirmLabel="Force update"
-            destructive={false}
-            pending={force.pending}
-            onConfirm={() => force.mutateAsync(service)}
+            onConfirm={() => rollback.mutateAsync(service.id)}
         />
     )
 }
@@ -209,11 +188,11 @@ function RemoveDialog({
     onClose,
     onRemoved,
 }: {
-    service: SwarmService
+    service: FleetSwarmService
     onClose: () => void
     onRemoved?: () => void
 }) {
-    const remove = useRemoveService()
+    const remove = useRemoveSwarmService()
     return (
         <ConfirmDialog
             open
@@ -221,12 +200,12 @@ function RemoveDialog({
                 if (!open) onClose()
             }}
             title={`Remove service ${service.name}?`}
-            consequence={`Its ${String(service.desired)} ${service.desired === 1 ? 'task' : 'tasks'} stop and the service disappears from the swarm. Volumes it mounted are kept. This cannot be undone.`}
+            consequence={`Its ${String(service.desiredTasks)} ${service.desiredTasks === 1 ? 'task' : 'tasks'} stop and the service disappears from the swarm. Volumes it mounted are kept. This cannot be undone.`}
             confirmLabel="Remove service"
             confirmPhrase={service.name}
             pending={remove.pending}
             onConfirm={() =>
-                remove.mutateAsync(service.name).then(() => {
+                remove.mutateAsync(service.id).then(() => {
                     onRemoved?.()
                 })
             }
@@ -247,14 +226,15 @@ export function ServiceActionHost({
     onRemoved?: () => void
 }) {
     if (!target) return null
-    const key = `${target.service.name}:${target.action}`
+    const key = `${target.service.id}:${target.action}`
     switch (target.action) {
         case 'scale':
             return <ScaleSheet key={key} service={target.service} nodes={nodes} onClose={onClose} />
         case 'rollback':
             return <RollbackDialog key={key} service={target.service} onClose={onClose} />
         case 'force':
-            return <ForceUpdateDialog key={key} service={target.service} onClose={onClose} />
+            // The menu item and the page button are disabled; this branch is the guard.
+            return null
         case 'remove':
             return (
                 <RemoveDialog

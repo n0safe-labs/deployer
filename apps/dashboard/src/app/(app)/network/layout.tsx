@@ -21,6 +21,7 @@ export default function NetworkLayout({ children }: { children: ReactNode }) {
                     { href: '/network', label: 'Overview', exact: true },
                     { href: '/network/providers', label: 'Providers' },
                     { href: '/network/routes', label: 'Routes' },
+                    { href: '/network/middlewares', label: 'Middleware' },
                     { href: '/network/certificates', label: 'Certificates' },
                 ]}
             />

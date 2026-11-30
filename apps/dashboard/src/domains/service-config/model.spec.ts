@@ -12,6 +12,7 @@ import {
     median,
     normalizeBuilder,
     parseDecimal,
+    revisionDiffLines,
     simulateScaling,
     summarizeChange,
     toManifest,
@@ -292,6 +293,23 @@ describe('checkManifest', () => {
         expect(checkManifest('  \n')).toContain('empty')
         expect(checkManifest('version: 1\nbuild:\n\tcache: true\n')).toContain('Line 3')
         expect(checkManifest('service:\n  name: api\n')).toContain('version')
+    })
+})
+
+describe('revision diffs', () => {
+    it('turns field changes into del/add lines and withholds secrets', () => {
+        const lines = revisionDiffLines([
+            { path: 'runtime.replicas', kind: 'changed', redacted: false, before: 2, after: 3 },
+            { path: 'env.TOKEN', kind: 'changed', redacted: true, before: 'x', after: 'y' },
+            { path: 'domains', kind: 'added', redacted: false, before: null, after: ['a'] },
+        ])
+        expect(lines.map((line) => `${line.kind} ${line.text}`)).toEqual([
+            'del runtime.replicas: 2',
+            'add runtime.replicas: 3',
+            'del env.TOKEN: (secret changed)',
+            'add env.TOKEN: (secret changed)',
+            'add domains: ["a"]',
+        ])
     })
 })
 

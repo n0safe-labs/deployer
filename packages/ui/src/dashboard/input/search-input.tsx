@@ -1,7 +1,8 @@
 'use client'
 
+import { useDebouncer } from '@tanstack/react-pacer'
 import { Search, X } from 'lucide-react'
-import { useEffect, useRef, useState, type ComponentProps } from 'react'
+import { useEffect, useState, type ComponentProps } from 'react'
 
 import { cn } from '../lib/cn'
 
@@ -13,8 +14,9 @@ import { fieldProps, useFieldControl } from './field-context'
  *
  * `value` is the committed value (typically from the URL). With `debounceMs` the box keeps what
  * you type locally and commits `onValueChange` after you pause, so the URL and the request do
- * not fire per keystroke; the box never snaps back while you type. Without it, every keystroke
- * commits.
+ * not fire per keystroke; the box never snaps back while you type. Debouncing is TanStack
+ * Pacer's, so the pending call is cancelled on unmount and on clear. Without `debounceMs` every
+ * keystroke commits.
  */
 export function SearchInput({
     value,
@@ -32,7 +34,6 @@ export function SearchInput({
     const [draft, setDraft] = useState(value)
     const [seen, setSeen] = useState(value)
     const [emitted, setEmitted] = useState<string | null>(null)
-    const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
 
     // The committed value changed. If it is not an echo of something we sent, it came from
     // outside (a "Clear filters" button): take it. Adjusting state during render is the
@@ -45,32 +46,27 @@ export function SearchInput({
         }
     }
 
-    useEffect(
-        () => () => {
-            clearTimeout(timer.current)
+    const commit = useDebouncer(
+        (next: string) => {
+            setEmitted(next)
+            onValueChange(next)
         },
-        []
+        { wait: Math.max(0, debounceMs) }
     )
 
-    function commit(next: string) {
-        clearTimeout(timer.current)
+    useEffect(() => () => commit.cancel(), [commit])
+
+    function change(next: string) {
+        setDraft(next)
         if (debounceMs <= 0) {
             onValueChange(next)
             return
         }
-        timer.current = setTimeout(() => {
-            setEmitted(next)
-            onValueChange(next)
-        }, debounceMs)
-    }
-
-    function change(next: string) {
-        setDraft(next)
-        commit(next)
+        commit.maybeExecute(next)
     }
 
     function clear() {
-        clearTimeout(timer.current)
+        commit.cancel()
         setDraft('')
         setEmitted('')
         onValueChange('')

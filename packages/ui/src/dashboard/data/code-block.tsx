@@ -1,6 +1,9 @@
 'use client'
 
+import { useMemo } from 'react'
+
 import { cn } from '../lib/cn'
+import { highlighter } from '../lib/highlight'
 
 import { CopyButton } from './copy-button'
 
@@ -8,13 +11,18 @@ import { CopyButton } from './copy-button'
  * A block of machine text: a command, a config file, a certificate. Monospace, scrolls inside
  * itself (never widens the page), and has a copy button. For streaming output use `LogViewer`.
  *
+ * Tokens come from TanStack Highlight (class-based, so the theme lives in CSS), and the text is
+ * rendered as React spans — no `dangerouslySetInnerHTML`. Pass `lang` when the format is known;
+ * the default `plaintext` keeps commands and unknown payloads uncoloured instead of guessing.
+ *
  * ```tsx
- * <CodeBlock label="Install command" code="curl -fsSL https://… | sh" />
+ * <CodeBlock label="Install command" code="curl -fsSL https://… | sh" lang="shell" />
  * ```
  */
 export function CodeBlock({
     code,
     label,
+    lang = 'plaintext',
     wrap = false,
     copy = true,
     maxHeight = '24rem',
@@ -23,11 +31,15 @@ export function CodeBlock({
     code: string
     /** Names the block for screen readers and the copy button. */
     label: string
+    /** TanStack Highlight language id; unknown ids fall back to plaintext. */
+    lang?: string
     wrap?: boolean
     copy?: boolean
     maxHeight?: string
     className?: string
 }) {
+    const tokens = useMemo(() => highlighter.tokenize(code, { lang }).tokens, [code, lang])
+
     return (
         <div className={cn('border-border bg-muted/50 relative rounded-lg border', className)}>
             <pre
@@ -39,7 +51,17 @@ export function CodeBlock({
                     wrap ? 'break-words whitespace-pre-wrap' : 'whitespace-pre'
                 )}
             >
-                <code>{code}</code>
+                <code>
+                    {tokens.map((token, index) =>
+                        token.className ? (
+                            <span key={index} className={`th-${token.className}`}>
+                                {token.value}
+                            </span>
+                        ) : (
+                            token.value
+                        )
+                    )}
+                </code>
             </pre>
             {copy ? (
                 <div className="absolute top-2 right-2">

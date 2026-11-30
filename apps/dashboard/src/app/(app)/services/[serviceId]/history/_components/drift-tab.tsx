@@ -1,34 +1,22 @@
 'use client'
 
-import { useState } from 'react'
-
-import { useDrift, useReconcileDrift } from '@/domains/service-config/hooks'
-import type { DriftItem } from '@/domains/service-config/mock'
-import type { ServiceIdentity } from '@/domains/service-config/model'
-import { PreviewBadge } from '@/mocks/preview-note'
+import { useDrift } from '@/domains/service-config/hooks'
+import type { DriftItem } from '@/domains/service-config/model'
 
 import {
-    Button,
-    ConfirmDialog,
     DataTable,
     EmptyState,
+    NotChecked,
     Panel,
     ReadError,
     Time,
     type DataTableColumn,
 } from '@deployer/ui/dashboard'
 
-export function DriftTab({
-    serviceId,
-    identity,
-}: {
-    serviceId: string
-    identity: ServiceIdentity
-}) {
-    const drift = useDrift(serviceId, identity)
-    const reconcile = useReconcileDrift(serviceId)
-    const [target, setTarget] = useState<DriftItem[] | null>(null)
-    const rows = drift.data ?? []
+export function DriftTab({ serviceId }: { serviceId: string }) {
+    const drift = useDrift(serviceId)
+    const rows = drift.data?.items ?? []
+    const denied = (drift.data?.denied ?? []).length > 0
 
     const columns: DataTableColumn<DriftItem>[] = [
         {
@@ -67,30 +55,22 @@ export function DriftTab({
         },
     ]
 
-    const label = (items: DriftItem[]) =>
-        items.length === 1 ? (items[0]?.setting ?? 'this setting') : `${String(items.length)} settings`
-
     return (
         <Panel
             title="Drift"
             description="Settings where the running service differs from its declared configuration."
-            meta={drift.data ? String(rows.length) : undefined}
-            actions={
-                <>
-                    <PreviewBadge />
-                    <Button
-                        size="sm"
-                        variant="primary"
-                        disabled={rows.length === 0}
-                        onClick={() => {
-                            setTarget(rows)
-                        }}
-                    >
-                        Reconcile all
-                    </Button>
-                </>
-            }
+            meta={drift.data && !denied ? String(rows.length) : undefined}
         >
+            {drift.data && drift.data.notChecked.length > 0 ? (
+                <div className="p-4">
+                    <NotChecked
+                        sources={drift.data.notChecked}
+                        onRetry={() => void drift.refetch()}
+                    >
+                        The repository plan could not be read, so drift is unknown — not empty.
+                    </NotChecked>
+                </div>
+            ) : null}
             <DataTable
                 caption="Settings that differ from the declared configuration"
                 rows={rows}
@@ -104,31 +84,18 @@ export function DriftTab({
                     ) : undefined
                 }
                 empty={
-                    <EmptyState
-                        title="No drift"
-                        hint="The running service matches the configuration declared for it."
-                    />
+                    denied ? (
+                        <EmptyState
+                            title="You may not read drift"
+                            hint="This caller was refused the running state. Ask an administrator for access."
+                        />
+                    ) : drift.data && drift.data.notChecked.length > 0 ? undefined : (
+                        <EmptyState
+                            title="No drift"
+                            hint="The running service matches the configuration declared for it."
+                        />
+                    )
                 }
-                rowActions={(item) => [
-                    {
-                        label: 'Reconcile',
-                        onSelect: () => {
-                            setTarget([item])
-                        },
-                    },
-                ]}
-                rowActionsLabel={(item) => `Actions for ${item.setting}`}
-            />
-            <ConfirmDialog
-                open={target !== null}
-                onOpenChange={(open) => {
-                    if (!open) setTarget(null)
-                }}
-                title={`Reconcile ${target ? label(target) : ''}?`}
-                consequence="The running service is changed to match the declared values. Replica and memory changes can restart instances."
-                confirmLabel="Reconcile"
-                pending={reconcile.pending}
-                onConfirm={() => (target ? reconcile.mutateAsync(target.map((item) => item.id)) : undefined)}
             />
         </Panel>
     )

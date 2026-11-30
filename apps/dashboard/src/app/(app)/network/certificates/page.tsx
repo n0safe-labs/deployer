@@ -1,246 +1,394 @@
 'use client'
 
-import { useCertificates, useNodeAddress, useNodeDomains, useRenewCertificates } from '@/domains/certificates/hooks'
-import { ISSUER_LABEL, type CertStatus } from '@/domains/certificates/model'
-import { AppLink } from '@/lib/app-link'
-import { PreviewNote } from '@/mocks/preview-note'
+import { useMemo } from 'react'
 
 import {
+    certificateRows,
+    useCertificates,
+    useNodeAddress,
+    useNodeDomains,
+    useRefreshCertificates,
+} from '@/domains/certificates/hooks'
+import { STATUS, daysLeft } from '@/domains/certificates/model'
+import { AppLink } from '@/lib/app-link'
+import { param } from '@/lib/url-state'
+import { useUrlState } from '@/lib/use-url-state'
+
+import {
+    Badge,
     Button,
     DataTable,
     EmptyState,
+    InlineAlert,
     KeyValueList,
     NotChecked,
     PageFrame,
     PageHeader,
     Panel,
     ReadError,
-    Section,
+    SearchInput,
+    SegmentedControl,
     Skeleton,
     StatusBadge,
     StatusMark,
     Time,
+    Tooltip,
+    type SortState,
 } from '@deployer/ui/dashboard'
+
+import type { CertificateRow, CertStatus } from '@/domains/certificates/model'
 
 /**
  * Every certificate this node answers for, across all projects.
  *
- * The domains are REAL (each project's own contract, read once per project — the same
- * reads the project pages make). The certificates are sample data until the ACME
- * service exists; see `domains/certificates/hooks.ts`.
+ * The rows are the fleet's real inventory: one TLS handshake per verified domain, refreshed daily
+ * or on demand. The fleet exposes no upload, auto-renew, TLS-policy or ACME procedure, so this page
+ * reports the inventory and says what it cannot change.
  */
 
-const STATUS: Record<CertStatus, { tone: 'live' | 'motion' | 'fault' | 'idle'; word: string }> = {
-    issued: { tone: 'live', word: 'Issued' },
-    pending: { tone: 'motion', word: 'Issuing' },
-    renewing: { tone: 'motion', word: 'Renewing' },
-    failed: { tone: 'fault', word: 'Failed' },
-    expired: { tone: 'fault', word: 'Expired' },
+const STATUSES = ['all', 'valid', 'expiring', 'expired', 'missing'] as const
+const LIST = {
+    q: param.string(),
+    status: param.oneOf(STATUSES, 'all'),
+    sort: param.sort({ id: 'domain', direction: 'asc' }),
 }
 
-function daysLeft(validUntil: string | null): number | null {
-    if (validUntil === null) return null
-    return Math.floor((new Date(validUntil).getTime() - Date.now()) / 86_400_000)
+const SEVERITY: Record<CertStatus, number> = {
+    expired: 0,
+    missing: 1,
+    expiring: 2,
+    valid: 3,
+}
+
+function sortRows(rows: readonly CertificateRow[], sort: SortState | null): CertificateRow[] {
+    if (sort === null) return [...rows]
+    const sign = sort.direction === 'asc' ? 1 : -1
+    return [...rows].sort((a, b) => {
+        switch (sort.id) {
+            case 'status':
+                return sign * (SEVERITY[a.status] - SEVERITY[b.status])
+            case 'valid':
+                return sign * (a.notAfter ?? '').localeCompare(b.notAfter ?? '')
+            case 'checked':
+                return sign * (a.lastCheckedAt ?? '').localeCompare(b.lastCheckedAt ?? '')
+            default:
+                return sign * a.host.localeCompare(b.host)
+        }
+    })
 }
 
 export default function NetworkCertificatesPage() {
+    const { state, set, reset } = useUrlState(LIST)
     const domains = useNodeDomains()
-    const certificates = useCertificates(domains.refs, !domains.loading)
-    const renew = useRenewCertificates()
+    const certificates = useCertificates(!domains.loading)
+    const refresh = useRefreshCertificates()
     const address = useNodeAddress()
 
-    const rows = certificates.data ?? []
-    const issued = rows.filter((row) => row.status === 'issued').length
-    const soon = rows.filter((row) => {
-        const left = daysLeft(row.validUntil)
-        return left !== null && left >= 0 && left <= 14
-    }).length
-    const broken = rows.filter((row) => row.status === 'failed' || row.status === 'expired').length
+    const allRows = useMemo(
+        () => certificateRows(certificates.rows, domains.refs),
+        [certificates.rows, domains.refs]
+    )
 
-    if (domains.failed) {
-        return (
-            <PageFrame>
-                <ReadError what="the domains on this node" onRetry={domains.refetch} />
-            </PageFrame>
+    const counts = useMemo(
+        () => ({
+            valid: allRows.filter((row) => row.status === 'valid').length,
+            expiring: allRows.filter((row) => row.status === 'expiring').length,
+            broken: allRows.filter(
+                (row) => row.status === 'expired' || row.status === 'missing'
+            ).length,
+        }),
+        [allRows]
+    )
+
+    const rows = useMemo(() => {
+        const needle = state.q.trim().toLowerCase()
+        const filtered = allRows.filter(
+            (row) =>
+                (state.status === 'all' || row.status === state.status) &&
+                (needle === '' ||
+                    row.host.toLowerCase().includes(needle) ||
+                    (row.issuer ?? '').toLowerCase().includes(needle) ||
+                    (row.projectName ?? '').toLowerCase().includes(needle))
         )
-    }
+        return sortRows(filtered, state.sort)
+    }, [allRows, state.q, state.status, state.sort])
+
+    const denied = certificates.denied.length > 0
+    const checking = refresh.isPending
 
     return (
         <PageFrame>
             <PageHeader
                 title="Certificates"
-                description="Every certificate this node serves, for every project's domains. Issued automatically unless a domain carries its own."
+                description="The TLS certificate each verified domain presents, as the fleet's last handshake saw it."
                 actions={
-                    <Button
-                        size="sm"
-                        variant="secondary"
-                        disabled={renew.isPending || rows.length === 0}
-                        onClick={() => renew.mutate(rows.map((row) => row.id))}
-                    >
-                        Renew all
-                    </Button>
+                    <div className="flex items-center gap-2">
+                        <Badge>Inventory only</Badge>
+                        <Button
+                            size="sm"
+                            variant="secondary"
+                            disabled={checking || domains.loading || denied}
+                            onClick={() => refresh.mutate({})}
+                        >
+                            {checking ? 'Checking…' : 'Check now'}
+                        </Button>
+                    </div>
                 }
             />
 
-            <div className="space-y-6">
-                <PreviewNote what="Certificate state, issuers and expiry">
-                    <p>Domains are real; certificates are sample data, so a renewal changes nothing.</p>
-                </PreviewNote>
+            {denied ? null : (
+                <div className="flex flex-wrap items-center gap-2">
+                    <Badge>{allRows.length} certificates</Badge>
+                    <StatusBadge tone="live" word={`${String(counts.valid)} valid`} />
+                    {counts.expiring > 0 ? (
+                        <StatusBadge tone="motion" word={`${String(counts.expiring)} expiring`} />
+                    ) : null}
+                    {counts.broken > 0 ? (
+                        <StatusBadge tone="fault" word={`${String(counts.broken)} unhealthy`} />
+                    ) : null}
+                </div>
+            )}
 
-                {domains.unread.length > 0 ? (
-                    <NotChecked
-                        sources={domains.unread.map((name) => `domains of ${name}`)}
-                        onRetry={domains.refetch}
-                    />
-                ) : null}
+            {domains.unread.length > 0 ? (
+                <NotChecked
+                    sources={domains.unread.map((name) => `domains of ${name}`)}
+                    onRetry={domains.refetch}
+                />
+            ) : null}
 
-                <Section title="This node" description="How the CAs reach it to validate a domain.">
-                    <Panel title="Address">
-                        <KeyValueList
-                            items={[
-                                {
-                                    label: 'Public address',
-                                    value: address.loading ? '…' : (address.ip ?? 'Not known yet'),
-                                    mono: true,
-                                },
-                                {
-                                    label: 'What HTTP-01 needs',
-                                    value: 'The domain resolves to this address, and port 80 is open.',
-                                },
-                                {
-                                    label: 'What DNS-01 needs',
-                                    value: 'The DNS provider account under Network → DNS, with a token that can write TXT records.',
-                                },
-                            ]}
-                        />
-                    </Panel>
-                </Section>
-
-                <Section
-                    title="Certificates"
-                    description="One row per domain that needs TLS."
-                    actions={
-                        <span className="flex items-center gap-2">
-                            <StatusBadge tone="live" word={`${String(issued)} issued`} />
-                            {soon > 0 ? <StatusBadge tone="motion" word={`${String(soon)} expiring soon`} /> : null}
-                            {broken > 0 ? <StatusBadge tone="fault" word={`${String(broken)} broken`} /> : null}
-                        </span>
+            {denied ? (
+                <InlineAlert title="Not available to your role">
+                    Your role cannot read the certificate inventory. Ask someone who administers the
+                    platform if you need it.
+                </InlineAlert>
+            ) : (
+                <DataTable
+                    caption="Certificates on this node"
+                    rows={rows}
+                    getRowId={(row) => row.id}
+                    columns={[
+                        {
+                            id: 'domain',
+                            header: 'Domain',
+                            primary: true,
+                            sortable: true,
+                            cell: (row) => (
+                                <span className="flex min-w-0 flex-col">
+                                    <span className="truncate font-mono text-sm">{row.host}</span>
+                                    {row.projectName === null ? (
+                                        <span className="text-muted-foreground text-xs">
+                                            Project not read
+                                        </span>
+                                    ) : (
+                                        <AppLink
+                                            href={
+                                                row.groupPath === null || row.groupPath === ''
+                                                    ? '/groups'
+                                                    : `/groups/${row.groupPath}`
+                                            }
+                                            className="text-muted-foreground truncate text-xs hover:underline"
+                                        >
+                                            {row.projectName}
+                                        </AppLink>
+                                    )}
+                                </span>
+                            ),
+                        },
+                        {
+                            id: 'status',
+                            header: 'Status',
+                            sortable: true,
+                            cell: (row) => (
+                                <span className="flex min-w-0 flex-col">
+                                    <StatusMark
+                                        tone={STATUS[row.status].tone}
+                                        word={STATUS[row.status].word}
+                                    />
+                                    {row.lastError === null ? null : (
+                                        <Tooltip content={row.lastError}>
+                                            <span
+                                                tabIndex={0}
+                                                className="text-destructive max-w-48 truncate text-xs"
+                                            >
+                                                Handshake failed
+                                            </span>
+                                        </Tooltip>
+                                    )}
+                                </span>
+                            ),
+                        },
+                        {
+                            id: 'issuer',
+                            header: 'Issuer',
+                            hideBelow: 'lg',
+                            cell: (row) => (
+                                <span className="block max-w-48 truncate text-sm">
+                                    {row.issuer ?? '—'}
+                                </span>
+                            ),
+                        },
+                        {
+                            id: 'valid',
+                            header: 'Valid until',
+                            sortable: true,
+                            cell: (row) => {
+                                if (row.notAfter === null) {
+                                    return (
+                                        <span className="text-muted-foreground text-sm">
+                                            Not reported
+                                        </span>
+                                    )
+                                }
+                                const left = daysLeft(row.notAfter, Date.now())
+                                return (
+                                    <span className="inline-flex flex-col">
+                                        <Time value={row.notAfter} />
+                                        <span
+                                            className={
+                                                left === null || left > 14
+                                                    ? 'text-muted-foreground text-xs'
+                                                    : left <= 0
+                                                      ? 'text-destructive text-xs'
+                                                      : 'text-foreground text-xs'
+                                            }
+                                        >
+                                            {left === null
+                                                ? 'Not reported'
+                                                : left <= 0
+                                                  ? 'Expired'
+                                                  : `${String(left)} days left`}
+                                        </span>
+                                    </span>
+                                )
+                            },
+                        },
+                        {
+                            id: 'checked',
+                            header: 'Last checked',
+                            align: 'end',
+                            sortable: true,
+                            hideBelow: 'sm',
+                            cell: (row) =>
+                                row.lastCheckedAt === null ? (
+                                    <span className="text-muted-foreground text-sm">Never</span>
+                                ) : (
+                                    <Time value={row.lastCheckedAt} />
+                                ),
+                        },
+                    ]}
+                    sort={state.sort}
+                    onSortChange={(sort) => set({ sort })}
+                    toolbar={
+                        <div className="flex flex-wrap items-center gap-3">
+                            <SearchInput
+                                className="max-w-xs"
+                                aria-label="Search certificates"
+                                placeholder="Search domain, issuer or project"
+                                value={state.q}
+                                onValueChange={(q) => set({ q })}
+                                debounceMs={250}
+                            />
+                            <SegmentedControl
+                                aria-label="Certificate status"
+                                value={state.status}
+                                onValueChange={(status) =>
+                                    set({ status: status as (typeof STATUSES)[number] })
+                                }
+                                options={[
+                                    { value: 'all', label: 'All' },
+                                    { value: 'valid', label: 'Valid' },
+                                    { value: 'expiring', label: 'Expiring' },
+                                    { value: 'expired', label: 'Expired' },
+                                    { value: 'missing', label: 'Missing' },
+                                ]}
+                            />
+                        </div>
                     }
-                >
-                    {domains.loading || certificates.isPending ? (
-                        <Skeleton className="h-32 w-full" />
-                    ) : rows.length === 0 ? (
+                    loading={certificates.isPending}
+                    notChecked={
+                        certificates.notChecked.length > 0 ? (
+                            <NotChecked
+                                sources={['the certificate inventory']}
+                                onRetry={() => void certificates.refetch()}
+                            >
+                                {certificates.detail ??
+                                    'The fleet did not answer, so these rows are missing rather than absent.'}
+                            </NotChecked>
+                        ) : undefined
+                    }
+                    error={
+                        certificates.failed ? (
+                            <ReadError
+                                what="the certificate inventory"
+                                onRetry={() => void certificates.refetch()}
+                            />
+                        ) : undefined
+                    }
+                    empty={
                         <EmptyState
-                            title="No domains to certify"
-                            hint="Add a domain to a project and its certificate appears here."
+                            title={
+                                allRows.length > 0
+                                    ? 'No certificate matches'
+                                    : 'No certificates found'
+                            }
+                            hint={
+                                allRows.length > 0
+                                    ? 'Clear the search or status filter to see every certificate.'
+                                    : 'A certificate appears once a verified domain answers a TLS handshake. Check now to probe every verified domain.'
+                            }
                             action={
-                                <Button size="sm" asChild>
-                                    <AppLink href="/groups">Go to projects</AppLink>
-                                </Button>
+                                allRows.length > 0 ? (
+                                    <Button variant="secondary" onClick={reset}>
+                                        Clear filters
+                                    </Button>
+                                ) : (
+                                    <Button
+                                        size="sm"
+                                        disabled={checking}
+                                        onClick={() => refresh.mutate({})}
+                                    >
+                                        {checking ? 'Checking…' : 'Check now'}
+                                    </Button>
+                                )
                             }
                         />
-                    ) : (
-                        <DataTable
-                            caption="Certificates on this node"
-                            rows={rows}
-                            getRowId={(row) => row.id}
-                            columns={[
-                                {
-                                    id: 'domain',
-                                    header: 'Domain',
-                                    primary: true,
-                                    cell: (row) => (
-                                        <span className="flex flex-col">
-                                            <span className="font-mono text-sm">{row.domain}</span>
-                                            <AppLink
-                                                href={`/network`}
-                                                className="text-muted-foreground text-xs hover:underline"
-                                            >
-                                                {row.projectName}
-                                            </AppLink>
-                                        </span>
-                                    ),
-                                },
-                                {
-                                    id: 'status',
-                                    header: 'Status',
-                                    cell: (row) => (
-                                        <StatusMark
-                                            tone={STATUS[row.status].tone}
-                                            word={STATUS[row.status].word}
-                                        />
-                                    ),
-                                },
-                                {
-                                    id: 'issuer',
-                                    header: 'Issuer',
-                                    cell: (row) => ISSUER_LABEL[row.issuer],
-                                },
-                                {
-                                    id: 'valid',
-                                    header: 'Valid until',
-                                    cell: (row) => {
-                                        if (row.validUntil === null) {
-                                            return (
-                                                <span className="text-muted-foreground text-sm">
-                                                    Not issued yet
-                                                </span>
-                                            )
-                                        }
-                                        const left = daysLeft(row.validUntil) ?? 0
-                                        return (
-                                            <span className="inline-flex flex-col">
-                                                <Time value={row.validUntil} />
-                                                <span
-                                                    className={
-                                                        left <= 14
-                                                            ? 'text-destructive text-xs'
-                                                            : 'text-muted-foreground text-xs'
-                                                    }
-                                                >
-                                                    {left <= 0
-                                                        ? 'expired'
-                                                        : `${String(left)} days left`}
-                                                </span>
-                                            </span>
-                                        )
-                                    },
-                                },
-                                {
-                                    id: 'ownership',
-                                    header: 'Domain',
-                                    cell: (row) => (
-                                        <StatusMark
-                                            tone={
-                                                row.ownership === 'verified'
-                                                    ? 'live'
-                                                    : row.ownership === 'failed'
-                                                      ? 'fault'
-                                                      : 'motion'
-                                            }
-                                            word={row.ownership}
-                                        />
-                                    ),
-                                },
-                                {
-                                    id: 'actions',
-                                    header: '',
-                                    cell: (row) => (
-                                        <Button
-                                            size="sm"
-                                            variant="quiet"
-                                            disabled={renew.isPending}
-                                            onClick={() => renew.mutate([row.id])}
-                                        >
-                                            Renew
-                                        </Button>
-                                    ),
-                                },
-                            ]}
-                        />
-                    )}
-                </Section>
-            </div>
+                    }
+                />
+            )}
+
+            <Panel
+                title="How the fleet validates a domain"
+                description="What a successful certificate check needs from this node."
+                padded
+            >
+                <KeyValueList
+                    items={[
+                        {
+                            label: 'Public address',
+                            value: address.loading ? (
+                                <Skeleton className="h-4 w-32" />
+                            ) : (
+                                (address.ip ?? 'Not known yet')
+                            ),
+                            mono: true,
+                        },
+                        {
+                            label: 'HTTP-01',
+                            value: 'The domain resolves to this address and port 80 is open.',
+                        },
+                        {
+                            label: 'DNS-01',
+                            value: 'A DNS provider under Network → DNS whose token can write TXT records.',
+                        },
+                    ]}
+                />
+            </Panel>
+
+            <InlineAlert title="Certificate management is not available yet">
+                Uploading a custom certificate, switching a domain to automatic certificates, the
+                auto-renew setting, the TLS policy and the ACME resolver have no backend procedure
+                yet. This page reports what the fleet probed; it does not change it.
+            </InlineAlert>
         </PageFrame>
     )
 }

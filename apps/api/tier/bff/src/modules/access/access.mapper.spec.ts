@@ -104,7 +104,11 @@ describe('userFilter', () => {
         const filter = userFilter({ q: 'ann', role: 'admin', status: 'suspended' })
         expect(filter?.banned).toEqual({ operator: 'eq', value: true })
         expect(filter?.role).toEqual({ operator: 'eq', value: 'admin' })
-        expect(filter?._or).toHaveLength(2)
+        // `ann` cannot be an email, and the identity email filter would 400 on it.
+        expect(filter?._or).toHaveLength(1)
+        expect(
+            userFilter({ q: 'ann@example.com', status: 'all' })?._or
+        ).toHaveLength(2)
     })
 })
 

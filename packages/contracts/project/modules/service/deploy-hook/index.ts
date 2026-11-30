@@ -44,7 +44,14 @@ const createOps = standard.zod(
 export const serviceCreateDeployHookContract = createOps
     .create()
     .summary('Create or rotate a service deploy hook')
-    .input((b) => b.params((p) => p`/${p('serviceId', z.uuid())}/deploy-hook`))
+    // Creating or rotating a hook takes no body. `.create()` defaults the body
+    // to the output entity, so the explicit empty body is what keeps clients
+    // from being asked for one.
+    .input((b) =>
+        b
+            .params((p) => p`/${p('serviceId', z.uuid())}/deploy-hook`)
+            .body(z.object({}))
+    )
     .output(serviceCreateDeployHookOutputSchema)
     .errors((e) => [
         // 404 for unknown service; 403 when the caller may not administer it.

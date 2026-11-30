@@ -1,6 +1,7 @@
 import { Context, Effect } from 'effect'
 
 import type {
+    NetworkCertificates,
     NetworkCreatedTunnel,
     NetworkDnsRecord,
     NetworkDnsRecordType,
@@ -25,6 +26,7 @@ import {
     isStackTunnel,
     notCheckedLane,
     toLaneCheck,
+    toNetworkCertificate,
     toNetworkDnsProvider,
     toNetworkDnsRecord,
     toNetworkOverview,
@@ -340,6 +342,35 @@ class NetworkWriteServiceImpl {
                 checkedAt,
             }
             return checked
+        })
+    }
+
+    // ─── Certificates ─────────────────────────────────────────────────────
+
+    /**
+     * Probe every verified domain now.
+     *
+     * The fleet's refresh re-reads each host's certificate and rewrites the inventory, so the answer
+     * is the fresh list, not a second read. A refusal or an outage FAILS this call: the operator
+     * asked for a probe and a folded payload would toast "done" for a probe that never ran.
+     */
+    refreshCertificates() {
+        return Effect.gen(function* () {
+            const clients = yield* NetworkClientsPort
+            const reachability = clients.effectFor(
+                'fleet',
+                reachabilityContract
+            )
+            const refreshed = yield* reachability.refreshCertificates({})
+            const answer: NetworkCertificates = {
+                certificates:
+                    refreshed.certificates.map(toNetworkCertificate),
+                notChecked: [],
+                denied: [],
+                detail: null,
+                generatedAt: new Date().toISOString(),
+            }
+            return answer
         })
     }
 

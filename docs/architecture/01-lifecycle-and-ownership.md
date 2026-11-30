@@ -89,8 +89,8 @@ is why the CLI can answer `deployer status` **without any server running**.
 | Validate configuration *meaning* | **CLI** | the CLI is the source of truth for "is this deployable here" |
 | Apply configuration (write `node_config`) | **CLI** | local write |
 | Found / join the swarm | **CLI** | triggers; `SwarmBootstrapService` converges |
-| Provision the database | **BFF** (bootstrap module) | needs Drizzle schema + migrations |
-| Run migrations, seed, create admin | **BFF** (bootstrap module) | same reason |
+| Provision the database | **orchestrator** (install job / boot pipeline) | needs Drizzle schema + migrations |
+| Run migrations, seed, create admin | **orchestrator** (install job / boot pipeline) | same reason |
 | Start the services | **swarm** (via the CLI's `start`) | service specs, restart policy |
 | Place / reschedule service tasks | **swarm** | `scope` + `resolveSupervisorRuntime` |
 | Health of each service | **swarm** (healthcheck) + **BFF** (roll-up) | BFF aggregates for the operator |

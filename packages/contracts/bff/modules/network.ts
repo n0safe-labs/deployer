@@ -430,6 +430,49 @@ export const networkPublicIpSchema = z.object({
 })
 export type NetworkPublicIp = z.output<typeof networkPublicIpSchema>
 
+// ─── Certificates ─────────────────────────────────────────────────────────
+
+/**
+ * `missing` is honest: the TLS handshake did not produce a certificate, and `lastError` says why.
+ * `expiring` is the fleet's own window (30 days), not a threshold this screen invents.
+ */
+export const networkCertificateStatusSchema = z.enum([
+    'valid',
+    'expiring',
+    'expired',
+    'missing',
+])
+export type NetworkCertificateStatus = z.output<
+    typeof networkCertificateStatusSchema
+>
+
+export const networkCertificateSchema = z.object({
+    id: z.string(),
+    /** The project domain this probe belongs to; the screen joins it to its project. */
+    projectDomainId: z.string(),
+    host: z.string(),
+    status: networkCertificateStatusSchema,
+    issuer: z.string().nullable(),
+    subject: z.string().nullable(),
+    notBefore: z.string().nullable(),
+    notAfter: z.string().nullable(),
+    lastError: z.string().nullable(),
+    lastCheckedAt: z.string(),
+})
+export type NetworkCertificate = z.output<typeof networkCertificateSchema>
+
+export const networkCertificatesSchema = z.object({
+    certificates: z.array(networkCertificateSchema),
+    /** The fleet did not answer: the rows are missing, not absent. */
+    notChecked: z.array(z.enum(['certificates'])),
+    /** This caller may not read the inventory. */
+    denied: z.array(z.enum(['certificates'])),
+    /** What the fleet said when the inventory could not be read; null otherwise. */
+    detail: z.string().nullable(),
+    generatedAt: z.string(),
+})
+export type NetworkCertificates = z.output<typeof networkCertificatesSchema>
+
 // ─── Inputs ───────────────────────────────────────────────────────────────
 
 const networkEmptyInputSchema = z.object({}).optional()
@@ -600,6 +643,10 @@ const dnsRecordCheckOps = standard.zod(
     'networkDnsRecordCheck'
 )
 const publicIpOps = standard.zod(networkPublicIpSchema, 'networkPublicIp')
+const certificatesOps = standard.zod(
+    networkCertificatesSchema,
+    'networkCertificates'
+)
 const laneCheckOps = standard.zod(networkLaneCheckSchema, 'networkLaneCheck')
 const hostnameCheckOps = standard.zod(
     networkHostnameCheckSchema,
@@ -768,6 +815,32 @@ export const networkCheckHostnameContract = hostnameCheckOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+// ─── Certificates ─────────────────────────────────────────────────────────
+
+/**
+ * Every certificate the fleet last probed, one row per verified domain.
+ *
+ * The inventory is a fact about the last handshake, not a claim that issuance or renewal exists:
+ * the fleet contract has no upload, auto-renew or TLS-policy procedure, and this surface does not
+ * pretend otherwise.
+ */
+export const networkCertificatesContract = certificatesOps
+    .list()
+    .path('/network/certificates')
+    .input(z.object({}).optional())
+    .output(networkCertificatesSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/** Probe every verified domain now, then answer the fresh inventory. A read, not a change. */
+export const networkRefreshCertificatesContract = certificatesOps
+    .create()
+    .path('/network/certificates/refresh')
+    .input((b) => b.body(networkEmptyInputSchema))
+    .output(networkCertificatesSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 // ─── DNS accounts ─────────────────────────────────────────────────────────
 
 /** The token is verified with the provider before it is stored. */
@@ -870,6 +943,8 @@ export const networkContract = oc.router({
     checkLane: networkCheckLaneContract,
     checkHostname: networkCheckHostnameContract,
     publicIp: networkPublicIpContract,
+    certificates: networkCertificatesContract,
+    refreshCertificates: networkRefreshCertificatesContract,
     tunnels: networkTunnelsContract,
     createTunnel: networkCreateTunnelContract,
     removeTunnel: networkRemoveTunnelContract,

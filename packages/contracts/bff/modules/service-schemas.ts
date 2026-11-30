@@ -342,7 +342,6 @@ export const projectCreatedSchema = z.object({
 
 // ── inputs ───────────────────────────────────────────────────────────────────
 
-const projectIdSchema = z.uuid()
 const nameSchema = z.string().trim().min(1).max(100)
 
 export const projectCreateInputSchema = z.object({

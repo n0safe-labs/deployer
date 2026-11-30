@@ -4,31 +4,24 @@ import { Download, FilePlus2 } from 'lucide-react'
 import { useMemo, useState } from 'react'
 
 import { MetricChart } from '@/components/charts/metric-chart'
-import { useProjectGroups } from '@/domains/tree/use-project-groups'
 import {
-    addSchedule,
-    downloadText,
+    CADENCE_LABEL,
+    KIND_LABEL,
     RANGES,
     REPORT_KINDS,
-    removeReport,
-    removeSchedule,
-    reportBody,
-    reports,
-    schedules,
-    startReport,
-    toggleSchedule,
-    usageRows,
-    usageSeries,
-    type Report,
-    type ReportFormat,
-    type ReportKind,
-    type ReportSchedule,
-    type UsageRange,
-    type UsageRow,
-} from '@/domains/usage/mock-data'
-import { PreviewBadge, PreviewNote } from '@/mocks/preview-note'
-import { useStore } from '@/mocks/store'
-import { useMockMutation } from '@/mocks/use-mock'
+    rangeLabel,
+} from '@/domains/usage/labels'
+import {
+    useCreateSchedule,
+    useDeleteReport,
+    useDeleteSchedule,
+    useDownloadReport,
+    useGenerateReport,
+    useUpdateSchedule,
+    useUsage,
+} from '@/domains/usage/hooks'
+
+import { SourceGate } from '../_components/source-gate'
 
 import {
     Bytes,
@@ -38,6 +31,7 @@ import {
     EmptyState,
     Field,
     FormSheet,
+    NotChecked,
     Num,
     PageFrame,
     PageHeader,
@@ -50,20 +44,59 @@ import {
     Time,
     rules,
     useFormState,
-    formatBytes,
     type SortState,
 } from '@deployer/ui/dashboard'
 
-const KIND_LABEL: Record<ReportKind, string> = {
-    usage: 'Resource usage',
-    deployments: 'Releases',
-    audit: 'Access audit',
-}
+import type {
+    UsageGroupRow,
+    UsageReport,
+    UsageReportFormat,
+    UsageReportKind,
+    UsageRange,
+    UsageSchedule,
+    UsageSource,
+} from '@deployer/bff-contracts'
 
 const FORMAT_OPTIONS = [
     { value: 'csv', label: 'CSV (spreadsheet)' },
     { value: 'json', label: 'JSON' },
 ]
+
+const WORDS: Record<UsageSource, string> = {
+    deployments: 'the consumption series',
+    reports: 'the reports',
+    schedules: 'the schedules',
+}
+
+/** A null figure has no source, which is not the same as a measured zero. */
+function Figure({ value }: { value: number | null }) {
+    return value === null ? (
+        <span className="text-muted-foreground">Not reported</span>
+    ) : (
+        <Num value={value} />
+    )
+}
+
+function ByteFigure({ value }: { value: number | null }) {
+    return value === null ? (
+        <span className="text-muted-foreground">Not reported</span>
+    ) : (
+        <Bytes value={value} />
+    )
+}
+
+function NotReported({ what }: { what: string }) {
+    return (
+        <p className="text-muted-foreground flex h-[180px] items-center justify-center rounded-md border border-dashed px-4 text-center text-sm">
+            {what} are not reported: no source records them.
+        </p>
+    )
+}
+
+function dayOf(value: string): string {
+    const date = new Date(value)
+    return Number.isNaN(date.getTime()) ? '—' : date.toISOString().slice(0, 10)
+}
 
 function GenerateReportSheet({
     open,
@@ -74,18 +107,11 @@ function GenerateReportSheet({
     onOpenChange: (open: boolean) => void
     defaultRange: UsageRange
 }) {
-    const [kind, setKind] = useState<ReportKind>('usage')
+    const [kind, setKind] = useState<UsageReportKind>('usage')
     const [range, setRange] = useState<UsageRange>(defaultRange)
-    const [format, setFormat] = useState<ReportFormat>('csv')
+    const [format, setFormat] = useState<UsageReportFormat>('csv')
 
-    const generate = useMockMutation({
-        label: 'Generate report',
-        success: 'Report is being generated',
-        run: (input: { kind: ReportKind; range: UsageRange; format: ReportFormat }) => startReport(input),
-        onSuccess: () => {
-            onOpenChange(false)
-        },
-    })
+    const generate = useGenerateReport()
 
     const hint = REPORT_KINDS.find((entry) => entry.value === kind)?.hint
 
@@ -94,20 +120,31 @@ function GenerateReportSheet({
             open={open}
             onOpenChange={onOpenChange}
             title="Generate a report"
-            description="The file is built in the background and appears in the list when it is ready."
+            description="The file is built from stored data and appears in the list when it is ready."
             submitLabel="Generate report"
             pending={generate.pending}
             onSubmit={() => {
-                generate.mutate({ kind, range, format })
+                generate.mutate(
+                    {
+                        kind,
+                        range,
+                        // `pdf` is legacy on the stored rows; generation offers the two live formats.
+                        format: format === 'pdf' ? 'csv' : format,
+                    },
+                    { onSuccess: () => onOpenChange(false) }
+                )
             }}
         >
             <Field label="What to include" hint={hint}>
                 <Select
                     value={kind}
                     onValueChange={(value) => {
-                        setKind(value as ReportKind)
+                        setKind(value as UsageReportKind)
                     }}
-                    options={REPORT_KINDS.map((entry) => ({ value: entry.value, label: entry.label }))}
+                    options={REPORT_KINDS.map((entry) => ({
+                        value: entry.value,
+                        label: entry.label,
+                    }))}
                 />
             </Field>
             <Field label="Period" group>
@@ -117,14 +154,17 @@ function GenerateReportSheet({
                     onValueChange={(value) => {
                         setRange(value as UsageRange)
                     }}
-                    options={RANGES.map((entry) => ({ value: entry.value, label: entry.label }))}
+                    options={RANGES.map((entry) => ({
+                        value: entry.value,
+                        label: entry.label,
+                    }))}
                 />
             </Field>
             <Field label="Format">
                 <Select
                     value={format}
                     onValueChange={(value) => {
-                        setFormat(value as ReportFormat)
+                        setFormat(value as UsageReportFormat)
                     }}
                     options={FORMAT_OPTIONS}
                 />
@@ -140,25 +180,19 @@ function ScheduleSheet({
     open: boolean
     onOpenChange: (open: boolean) => void
 }) {
-    const [kind, setKind] = useState<ReportKind>('usage')
-    const [cadence, setCadence] = useState<ReportSchedule['cadence']>('monthly')
-    const [format, setFormat] = useState<ReportFormat>('csv')
+    const [kind, setKind] = useState<UsageReportKind>('usage')
+    const [cadence, setCadence] = useState<'weekly' | 'monthly'>('monthly')
     const form = useFormState({
         initial: { recipient: '' },
         rules: {
-            recipient: [rules.required('Enter who receives it'), rules.email('Enter a valid email address')],
+            recipient: [
+                rules.required('Enter who receives it'),
+                rules.email('Enter a valid email address'),
+            ],
         },
     })
 
-    const create = useMockMutation({
-        label: 'Schedule report',
-        success: 'Report scheduled',
-        run: (input: Omit<ReportSchedule, 'id' | 'enabled'>) => addSchedule(input),
-        onSuccess: () => {
-            form.reset()
-            onOpenChange(false)
-        },
-    })
+    const create = useCreateSchedule()
 
     return (
         <FormSheet
@@ -172,16 +206,31 @@ function ScheduleSheet({
             submitLabel="Schedule report"
             pending={create.pending}
             onSubmit={form.submit((values) => {
-                create.mutate({ kind, cadence, format, recipient: values.recipient.trim() })
+                create.mutate(
+                    {
+                        kind,
+                        cadence,
+                        recipient: values.recipient.trim(),
+                    },
+                    {
+                        onSuccess: () => {
+                            form.reset()
+                            onOpenChange(false)
+                        },
+                    }
+                )
             })}
         >
             <Field label="What to include">
                 <Select
                     value={kind}
                     onValueChange={(value) => {
-                        setKind(value as ReportKind)
+                        setKind(value as UsageReportKind)
                     }}
-                    options={REPORT_KINDS.map((entry) => ({ value: entry.value, label: entry.label }))}
+                    options={REPORT_KINDS.map((entry) => ({
+                        value: entry.value,
+                        label: entry.label,
+                    }))}
                 />
             </Field>
             <Field label="How often" group>
@@ -189,7 +238,7 @@ function ScheduleSheet({
                     aria-label="How often"
                     value={cadence}
                     onValueChange={(value) => {
-                        setCadence(value as ReportSchedule['cadence'])
+                        setCadence(value as 'weekly' | 'monthly')
                     }}
                     options={[
                         { value: 'weekly', label: 'Every Monday' },
@@ -197,66 +246,73 @@ function ScheduleSheet({
                     ]}
                 />
             </Field>
-            <Field label="Format">
-                <Select
-                    value={format}
-                    onValueChange={(value) => {
-                        setFormat(value as ReportFormat)
-                    }}
-                    options={FORMAT_OPTIONS}
-                />
-            </Field>
             <Field label="Send to" error={form.error('recipient')} required>
-                <TextInput {...form.bind('recipient')} type="email" autoComplete="off" placeholder="finance@example.com" />
+                <TextInput
+                    {...form.bind('recipient')}
+                    type="email"
+                    autoComplete="off"
+                    placeholder="finance@example.com"
+                />
             </Field>
         </FormSheet>
     )
 }
 
-function sortRows(rows: UsageRow[], sort: SortState | null): UsageRow[] {
+function sortRows(
+    rows: UsageGroupRow[],
+    sort: SortState | null
+): UsageGroupRow[] {
     if (sort === null) return rows
-    const key = sort.id as keyof UsageRow
+    const key = sort.id as keyof UsageGroupRow
     const factor = sort.direction === 'asc' ? 1 : -1
     return [...rows].sort((a, b) => {
         const left = a[key]
         const right = b[key]
-        if (typeof left === 'number' && typeof right === 'number') return (left - right) * factor
+        if (typeof left === 'number' && typeof right === 'number') {
+            return (left - right) * factor
+        }
+        if (left === null && right === null) return 0
+        if (left === null) return 1
+        if (right === null) return -1
         return String(left).localeCompare(String(right)) * factor
     })
 }
 
 export default function UsagePage() {
     const [range, setRange] = useState<UsageRange>('30d')
-    const [sort, setSort] = useState<SortState | null>({ id: 'cpuHours', direction: 'desc' })
+    const [sort, setSort] = useState<SortState | null>({
+        id: 'releases',
+        direction: 'desc',
+    })
     const [generating, setGenerating] = useState(false)
     const [scheduling, setScheduling] = useState(false)
-    const [deleting, setDeleting] = useState<Report | null>(null)
-    const [unscheduling, setUnscheduling] = useState<ReportSchedule | null>(null)
+    const [deleting, setDeleting] = useState<UsageReport | null>(null)
+    const [unscheduling, setUnscheduling] = useState<UsageSchedule | null>(null)
 
-    const projects = useProjectGroups()
-    const allReports = useStore(reports)
-    const allSchedules = useStore(schedules)
+    const query = useUsage(range)
+    const data = query.data
+    const retry = () => void query.refetch()
 
-    const data = useMemo(() => usageSeries(range), [range])
+    const deleteReport = useDeleteReport()
+    const deleteSchedule = useDeleteSchedule()
+    const download = useDownloadReport()
+    const updateSchedule = useUpdateSchedule()
+
     const rows = useMemo(
-        () => usageRows(projects.items, range),
-        [projects.items, range]
-    )
-    const sorted = useMemo(() => sortRows(rows, sort), [rows, sort])
-
-    const totals = useMemo(
-        () => ({
-            cpu: data.cpuHours.reduce((sum, value) => sum + value, 0),
-            memory: data.memoryGibHours.reduce((sum, value) => sum + value, 0),
-            releases: data.deployments.reduce((sum, value) => sum + value, 0),
-        }),
-        [data]
+        () => sortRows(data?.groups ?? [], sort),
+        [data?.groups, sort]
     )
 
-    const download = (report: Report) => {
-        const body = reportBody(report, usageRows(projects.items, report.range))
-        downloadText(`${report.kind}-${report.range}.${report.format}`, body.text, body.type)
-    }
+    const stateOf = (source: UsageSource) => ({
+        pending: query.isPending,
+        failed:
+            (query.isError && !data) ||
+            (data?.notChecked.includes(source) ?? false),
+        denied: data?.denied.includes(source) ?? false,
+    })
+
+    const releases = data?.figures.releases ?? null
+    const shownRange = data?.range ?? range
 
     return (
         <PageFrame>
@@ -275,12 +331,21 @@ export default function UsagePage() {
                     </Button>
                 }
             />
-            <PreviewNote what="Usage figures and reports" />
+
+            {data && data.notChecked.length > 0 ? (
+                <NotChecked
+                    sources={data.notChecked.map((source) => WORDS[source])}
+                    onRetry={retry}
+                />
+            ) : null}
 
             <Panel
                 title="Consumption"
-                meta={<PreviewBadge />}
-                description={`${totals.cpu.toFixed(0)} CPU hours, ${totals.memory.toFixed(0)} GiB hours of memory and ${String(totals.releases)} releases in the last ${RANGES.find((entry) => entry.value === range)?.label ?? ''}.`}
+                description={
+                    releases === null
+                        ? 'CPU, memory and outbound traffic are not reported by any source.'
+                        : `${String(releases)} releases in the last ${rangeLabel(shownRange)}. CPU, memory and outbound traffic are not reported by any source.`
+                }
                 actions={
                     <SegmentedControl
                         aria-label="Period"
@@ -289,131 +354,317 @@ export default function UsagePage() {
                         onValueChange={(value) => {
                             setRange(value as UsageRange)
                         }}
-                        options={RANGES.map((entry) => ({ value: entry.value, label: entry.label }))}
+                        options={RANGES.map((entry) => ({
+                            value: entry.value,
+                            label: entry.label,
+                        }))}
                     />
                 }
                 padded
             >
-                <div className="grid gap-8 lg:grid-cols-2">
-                    <MetricChart
-                        title="CPU hours per day"
-                        series={[{ id: 'cpu', label: 'CPU', values: data.cpuHours, tone: 'live' }]}
-                        times={data.times}
-                        format={(value) => `${String(Math.round(value))} h`}
-                    />
-                    <MetricChart
-                        title="Memory GiB hours per day"
-                        series={[{ id: 'mem', label: 'Memory', values: data.memoryGibHours, tone: 'live' }]}
-                        times={data.times}
-                        format={(value) => `${String(Math.round(value))} GiB·h`}
-                    />
-                    <MetricChart
-                        title="Outbound traffic per day"
-                        series={[{ id: 'egress', label: 'Egress', values: data.egressGib, tone: 'idle' }]}
-                        times={data.times}
-                        format={(value) => formatBytes(value * 1024 ** 3)}
-                    />
-                    <MetricChart
-                        title="Releases per day"
-                        series={[{ id: 'releases', label: 'Releases', values: data.deployments, tone: 'motion' }]}
-                        times={data.times}
-                        filled={false}
-                        format={(value) => String(Math.round(value))}
-                    />
-                </div>
+                <SourceGate
+                    what={WORDS.deployments}
+                    {...stateOf('deployments')}
+                    onRetry={retry}
+                >
+                    <div className="grid gap-8 lg:grid-cols-2">
+                        {data?.series.cpu ? (
+                            <MetricChart
+                                title="CPU hours per day"
+                                series={[
+                                    {
+                                        id: 'cpu',
+                                        label: 'CPU',
+                                        values: data.series.cpu.values,
+                                        tone: 'live',
+                                    },
+                                ]}
+                                times={data.series.cpu.times}
+                                format={(value) =>
+                                    `${String(Math.round(value))} h`
+                                }
+                            />
+                        ) : (
+                            <NotReported what="CPU hours" />
+                        )}
+                        {data?.series.memory ? (
+                            <MetricChart
+                                title="Memory GiB hours per day"
+                                series={[
+                                    {
+                                        id: 'mem',
+                                        label: 'Memory',
+                                        values: data.series.memory.values,
+                                        tone: 'live',
+                                    },
+                                ]}
+                                times={data.series.memory.times}
+                                format={(value) =>
+                                    `${String(Math.round(value))} GiB·h`
+                                }
+                            />
+                        ) : (
+                            <NotReported what="Memory hours" />
+                        )}
+                        {data?.series.egress ? (
+                            <MetricChart
+                                title="Outbound traffic per day"
+                                series={[
+                                    {
+                                        id: 'egress',
+                                        label: 'Egress',
+                                        values: data.series.egress.values,
+                                        tone: 'idle',
+                                    },
+                                ]}
+                                times={data.series.egress.times}
+                                format={(value) =>
+                                    `${String(Math.round(value))} B`
+                                }
+                            />
+                        ) : (
+                            <NotReported what="Outbound traffic" />
+                        )}
+                        {data?.series.releases ? (
+                            <MetricChart
+                                title="Releases per day"
+                                series={[
+                                    {
+                                        id: 'releases',
+                                        label: 'Releases',
+                                        values: data.series.releases.values,
+                                        tone: 'motion',
+                                    },
+                                ]}
+                                times={data.series.releases.times}
+                                filled={false}
+                                format={(value) =>
+                                    String(Math.round(value))
+                                }
+                            />
+                        ) : (
+                            <NotReported what="Releases" />
+                        )}
+                    </div>
+                </SourceGate>
             </Panel>
 
-            <Panel title="By group" meta={<PreviewBadge />}>
-                <DataTable
-                    caption="Resource use by top-level group"
-                    rows={sorted}
-                    getRowId={(row) => row.projectId}
-                    sort={sort}
-                    onSortChange={setSort}
-                    columns={[
-                        { id: 'name', header: 'Group', primary: true, sortable: true, cell: (row) => row.name },
-                        { id: 'cpuHours', header: 'CPU hours', align: 'end', sortable: true, cell: (row) => <Num value={row.cpuHours} /> },
-                        { id: 'memoryGibHours', header: 'Memory GiB·h', align: 'end', sortable: true, hideBelow: 'sm', cell: (row) => <Num value={row.memoryGibHours} /> },
-                        { id: 'storageBytes', header: 'Storage', align: 'end', sortable: true, hideBelow: 'md', cell: (row) => <Bytes value={row.storageBytes} /> },
-                        { id: 'egressBytes', header: 'Traffic out', align: 'end', sortable: true, hideBelow: 'md', cell: (row) => <Bytes value={row.egressBytes} /> },
-                        { id: 'deployments', header: 'Releases', align: 'end', sortable: true, cell: (row) => <Num value={row.deployments} /> },
-                    ]}
-                    loading={!projects.ready}
-                    empty={
-                        <EmptyState
-                            title="No group to report on"
-                            hint="Usage appears here once a group has services running."
-                        />
-                    }
-                />
+            <Panel title="By group">
+                <SourceGate
+                    what={WORDS.deployments}
+                    {...stateOf('deployments')}
+                    onRetry={retry}
+                >
+                    <DataTable
+                        caption="Resource use by top-level group"
+                        rows={rows}
+                        getRowId={(row) => row.key}
+                        sort={sort}
+                        onSortChange={setSort}
+                        loading={query.isPending}
+                        columns={[
+                            {
+                                id: 'name',
+                                header: 'Group',
+                                primary: true,
+                                sortable: true,
+                                cell: (row) => row.name,
+                            },
+                            {
+                                id: 'cpuHours',
+                                header: 'CPU hours',
+                                align: 'end',
+                                sortable: true,
+                                cell: (row) => (
+                                    <Figure value={row.cpuHours} />
+                                ),
+                            },
+                            {
+                                id: 'memoryGibHours',
+                                header: 'Memory GiB·h',
+                                align: 'end',
+                                sortable: true,
+                                hideBelow: 'sm',
+                                cell: (row) => (
+                                    <Figure value={row.memoryGibHours} />
+                                ),
+                            },
+                            {
+                                id: 'storageBytes',
+                                header: 'Storage',
+                                align: 'end',
+                                sortable: true,
+                                hideBelow: 'md',
+                                cell: (row) => (
+                                    <ByteFigure value={row.storageBytes} />
+                                ),
+                            },
+                            {
+                                id: 'egressBytes',
+                                header: 'Traffic out',
+                                align: 'end',
+                                sortable: true,
+                                hideBelow: 'md',
+                                cell: (row) => (
+                                    <ByteFigure value={row.egressBytes} />
+                                ),
+                            },
+                            {
+                                id: 'releases',
+                                header: 'Releases',
+                                align: 'end',
+                                sortable: true,
+                                cell: (row) => (
+                                    <Figure value={row.releases} />
+                                ),
+                            },
+                            {
+                                id: 'rollbacks',
+                                header: 'Rollbacks',
+                                align: 'end',
+                                sortable: true,
+                                hideBelow: 'sm',
+                                cell: (row) => (
+                                    <Num value={row.rollbacks} />
+                                ),
+                            },
+                        ]}
+                        empty={
+                            <EmptyState
+                                title="No group to report on"
+                                hint="Usage appears here once a group has releases in this period."
+                            />
+                        }
+                    />
+                </SourceGate>
             </Panel>
 
-            <Panel title="Reports" meta={<PreviewBadge />}>
-                <DataTable
-                    caption="Generated reports"
-                    rows={allReports}
-                    getRowId={(row) => row.id}
-                    columns={[
-                        { id: 'kind', header: 'Report', primary: true, cell: (row) => KIND_LABEL[row.kind] },
-                        { id: 'range', header: 'Period', hideBelow: 'sm', cell: (row) => RANGES.find((entry) => entry.value === row.range)?.label ?? row.range },
-                        { id: 'format', header: 'Format', hideBelow: 'md', cell: (row) => row.format.toUpperCase() },
-                        {
-                            id: 'status',
-                            header: 'Status',
-                            cell: (row) => (
-                                <StatusMark
-                                    tone={row.status === 'ready' ? 'live' : row.status === 'failed' ? 'fault' : 'motion'}
-                                    word={row.status === 'ready' ? 'Ready' : row.status === 'failed' ? 'Failed' : 'Generating'}
-                                />
-                            ),
-                        },
-                        { id: 'size', header: 'Size', align: 'end', hideBelow: 'md', cell: (row) => <Bytes value={row.sizeBytes} /> },
-                        { id: 'createdAt', header: 'Requested', align: 'end', cell: (row) => <Time value={row.createdAt} /> },
-                        {
-                            id: 'download',
-                            header: 'File',
-                            align: 'end',
-                            cell: (row) => (
-                                <Button
-                                    size="sm"
-                                    variant="secondary"
-                                    iconStart={<Download aria-hidden />}
-                                    disabled={row.status !== 'ready'}
-                                    onClick={() => {
-                                        download(row)
-                                    }}
-                                >
-                                    Download
-                                </Button>
-                            ),
-                        },
-                    ]}
-                    rowActions={(row) => [
-                        { label: 'Delete report', tone: 'danger', onSelect: () => { setDeleting(row) } },
-                    ]}
-                    rowActionsLabel={(row) => `Actions for the ${KIND_LABEL[row.kind].toLowerCase()} report`}
-                    empty={
-                        <EmptyState
-                            title="No report yet"
-                            hint="Generate one to get the numbers as a file you can share."
-                            action={
-                                <Button
-                                    variant="secondary"
-                                    onClick={() => {
-                                        setGenerating(true)
-                                    }}
-                                >
-                                    Generate report
-                                </Button>
-                            }
-                        />
-                    }
-                />
+            <Panel title="Reports">
+                <SourceGate
+                    what={WORDS.reports}
+                    {...stateOf('reports')}
+                    onRetry={retry}
+                >
+                    <DataTable
+                        caption="Generated reports"
+                        rows={data?.reports ?? []}
+                        getRowId={(row) => row.id}
+                        loading={query.isPending}
+                        columns={[
+                            {
+                                id: 'name',
+                                header: 'Report',
+                                primary: true,
+                                cell: (row) => row.name,
+                            },
+                            {
+                                id: 'range',
+                                header: 'Period',
+                                hideBelow: 'sm',
+                                cell: (row) =>
+                                    `${dayOf(row.periodStart)} → ${dayOf(row.periodEnd)}`,
+                            },
+                            {
+                                id: 'format',
+                                header: 'Format',
+                                hideBelow: 'md',
+                                cell: (row) => row.format.toUpperCase(),
+                            },
+                            {
+                                id: 'status',
+                                header: 'Status',
+                                cell: (row) => (
+                                    <StatusMark
+                                        tone={
+                                            row.status === 'completed'
+                                                ? 'live'
+                                                : row.status === 'failed'
+                                                  ? 'fault'
+                                                  : 'motion'
+                                        }
+                                        word={
+                                            row.status === 'completed'
+                                                ? 'Ready'
+                                                : row.status === 'failed'
+                                                  ? 'Failed'
+                                                  : 'Generating'
+                                        }
+                                    />
+                                ),
+                            },
+                            {
+                                id: 'size',
+                                header: 'Size',
+                                align: 'end',
+                                hideBelow: 'md',
+                                cell: (row) => (
+                                    <Bytes value={row.sizeBytes} />
+                                ),
+                            },
+                            {
+                                id: 'createdAt',
+                                header: 'Requested',
+                                align: 'end',
+                                cell: (row) => (
+                                    <Time value={row.createdAt} />
+                                ),
+                            },
+                            {
+                                id: 'download',
+                                header: 'File',
+                                align: 'end',
+                                cell: (row) => (
+                                    <Button
+                                        size="sm"
+                                        variant="secondary"
+                                        iconStart={<Download aria-hidden />}
+                                        disabled={
+                                            row.status !== 'completed' ||
+                                            download.pending
+                                        }
+                                        onClick={() => {
+                                            download.mutate(row.id)
+                                        }}
+                                    >
+                                        Download
+                                    </Button>
+                                ),
+                            },
+                        ]}
+                        rowActions={(row) => [
+                            {
+                                label: 'Delete report',
+                                tone: 'danger',
+                                onSelect: () => {
+                                    setDeleting(row)
+                                },
+                            },
+                        ]}
+                        rowActionsLabel={(row) =>
+                            `Actions for the ${row.name} report`
+                        }
+                        empty={
+                            <EmptyState
+                                title="No report yet"
+                                hint="Generate one to get the numbers as a file you can share."
+                                action={
+                                    <Button
+                                        variant="secondary"
+                                        onClick={() => {
+                                            setGenerating(true)
+                                        }}
+                                    >
+                                        Generate report
+                                    </Button>
+                                }
+                            />
+                        }
+                    />
+                </SourceGate>
             </Panel>
 
             <Panel
                 title="Scheduled reports"
-                meta={<PreviewBadge />}
                 actions={
                     <Button
                         size="sm"
@@ -425,45 +676,81 @@ export default function UsagePage() {
                     </Button>
                 }
             >
-                {allSchedules.length === 0 ? (
-                    <EmptyState
-                        title="Nothing is scheduled"
-                        hint="A scheduled report is generated for you and emailed on the first of the month or every Monday."
-                    />
-                ) : (
-                    <ul className="divide-border divide-y">
-                        {allSchedules.map((schedule) => (
-                            <li key={schedule.id} className="flex flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3">
-                                <div className="min-w-0 flex-1">
-                                    <p className="font-medium">{KIND_LABEL[schedule.kind]}</p>
-                                    <p className="text-muted-foreground text-sm">
-                                        {schedule.cadence === 'weekly' ? 'Every Monday' : 'First of the month'} as{' '}
-                                        {schedule.format.toUpperCase()}, sent to {schedule.recipient}
-                                    </p>
-                                </div>
-                                <Switch
-                                    aria-label={`${schedule.enabled ? 'Pause' : 'Resume'} the ${KIND_LABEL[schedule.kind].toLowerCase()} schedule`}
-                                    checked={schedule.enabled}
-                                    onCheckedChange={(checked) => {
-                                        toggleSchedule(schedule.id, checked)
-                                    }}
-                                />
-                                <Button
-                                    size="sm"
-                                    variant="quiet"
-                                    onClick={() => {
-                                        setUnscheduling(schedule)
-                                    }}
+                <SourceGate
+                    what={WORDS.schedules}
+                    {...stateOf('schedules')}
+                    onRetry={retry}
+                >
+                    {(data?.schedules ?? []).length === 0 ? (
+                        <EmptyState
+                            title="Nothing is scheduled"
+                            hint="A scheduled report is generated for you and emailed on the first of the month or every Monday."
+                        />
+                    ) : (
+                        <ul className="divide-border divide-y">
+                            {(data?.schedules ?? []).map((schedule) => (
+                                <li
+                                    key={schedule.id}
+                                    className="flex flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3"
                                 >
-                                    Remove
-                                </Button>
-                            </li>
-                        ))}
-                    </ul>
-                )}
+                                    <div className="min-w-0 flex-1">
+                                        <p className="font-medium">
+                                            {schedule.kind === null
+                                                ? schedule.name
+                                                : KIND_LABEL[schedule.kind]}
+                                        </p>
+                                        <p className="text-muted-foreground text-sm">
+                                            {schedule.cadence === null
+                                                ? 'Paused'
+                                                : CADENCE_LABEL[
+                                                      schedule.cadence
+                                                  ]}
+                                            {schedule.recipients.length > 0
+                                                ? `, sent to ${schedule.recipients.join(', ')}`
+                                                : ''}
+                                        </p>
+                                    </div>
+                                    <Switch
+                                        aria-label={`${schedule.enabled ? 'Pause' : 'Resume'} the ${schedule.name}`}
+                                        checked={schedule.enabled}
+                                        onCheckedChange={(checked) => {
+                                            // `daily` is a stored schedule this surface does
+                                            // not edit; omitting the cadence keeps it.
+                                            updateSchedule.mutate({
+                                                id: schedule.id,
+                                                enabled: checked,
+                                                ...(schedule.cadence ===
+                                                    'weekly' ||
+                                                schedule.cadence === 'monthly'
+                                                    ? {
+                                                          cadence:
+                                                              schedule.cadence,
+                                                      }
+                                                    : {}),
+                                            })
+                                        }}
+                                    />
+                                    <Button
+                                        size="sm"
+                                        variant="quiet"
+                                        onClick={() => {
+                                            setUnscheduling(schedule)
+                                        }}
+                                    >
+                                        Remove
+                                    </Button>
+                                </li>
+                            ))}
+                        </ul>
+                    )}
+                </SourceGate>
             </Panel>
 
-            <GenerateReportSheet open={generating} onOpenChange={setGenerating} defaultRange={range} />
+            <GenerateReportSheet
+                open={generating}
+                onOpenChange={setGenerating}
+                defaultRange={range}
+            />
             <ScheduleSheet open={scheduling} onOpenChange={setScheduling} />
 
             <ConfirmDialog
@@ -471,12 +758,12 @@ export default function UsagePage() {
                 onOpenChange={(open) => {
                     if (!open) setDeleting(null)
                 }}
-                title={`Delete the ${deleting ? KIND_LABEL[deleting.kind].toLowerCase() : ''} report?`}
+                title="Delete this report?"
                 consequence="The generated file is removed. You can generate it again at any time."
                 confirmLabel="Delete report"
                 destructive
                 onConfirm={() => {
-                    if (deleting) removeReport(deleting.id)
+                    if (deleting) deleteReport.mutate(deleting.id)
                 }}
             />
             <ConfirmDialog
@@ -489,7 +776,9 @@ export default function UsagePage() {
                 confirmLabel="Remove schedule"
                 destructive
                 onConfirm={() => {
-                    if (unscheduling) removeSchedule(unscheduling.id)
+                    if (unscheduling) {
+                        deleteSchedule.mutate(unscheduling.id)
+                    }
                 }}
             />
         </PageFrame>

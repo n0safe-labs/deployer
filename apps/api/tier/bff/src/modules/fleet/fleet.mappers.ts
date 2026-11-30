@@ -2,10 +2,14 @@ import type {
     FleetClusterSummary,
     FleetContainer,
     FleetContainerAction,
+    FleetEngineEvent,
+    FleetNetwork,
     FleetNode,
     FleetNodeAction,
     FleetPresence,
     FleetScheduling,
+    FleetSwarmService,
+    FleetSwarmTask,
 } from '@deployer/bff-contracts'
 
 /**
@@ -452,4 +456,258 @@ export function toFleetContainer(source: SourceContainer): FleetContainer {
 
 export function epochToIso(ms: number): string {
     return new Date(ms).toISOString()
+}
+
+// ─── Swarm services and tasks ───────────────────────────────────────────────
+
+export type SwarmServiceSource = {
+    id: string
+    name: string
+    image: string
+    mode: 'global' | 'replicated'
+    replicas: number | null
+    desiredTasks: number
+    runningTasks: number
+    networks: readonly string[]
+    updateStatus: {
+        state: string
+        startedAt: string | null
+        message: string | null
+    } | null
+    createdAt: string
+    updatedAt: string
+}
+
+export type SwarmTaskSource = {
+    id: string
+    serviceId: string
+    nodeId: string | null
+    slot: number | null
+    state: string
+    desiredState: string
+    error: string | null
+    updatedAt: string
+    image: string
+    /** Only the detail read uses it, to reach the task's container logs. */
+    containerId?: string | null
+}
+
+export type EngineNodeName = {
+    nodeId: string
+    hostname?: string
+}
+
+const FAILED_TASK_STATES = new Set(['failed', 'rejected'])
+
+function nodeNamesOf(
+    nodes: readonly EngineNodeName[] | null
+): ReadonlyMap<string, string> {
+    return new Map(
+        (nodes ?? []).map((node) => [
+            node.nodeId,
+            node.hostname != null && node.hostname !== ''
+                ? node.hostname
+                : node.nodeId.slice(0, 8),
+        ])
+    )
+}
+
+/**
+ * The engine's update status, flattened. Docker reports `rollback_started` and
+ * `rollback_completed` separately; a paused rollback is still a paused update to an operator.
+ */
+export function swarmUpdateState(
+    status: SwarmServiceSource['updateStatus']
+): { state: FleetSwarmService['updateState']; message: string | null } {
+    const state = status?.state ?? ''
+    const message =
+        status?.message == null || status.message === '' ? null : status.message
+    switch (state) {
+        case 'updating':
+            return { state: 'updating', message }
+        case 'paused':
+        case 'rollback_paused':
+            return { state: 'paused', message }
+        case 'rollback_started':
+            return { state: 'rolling_back', message }
+        case 'completed':
+        case 'rollback_completed':
+            return { state: 'completed', message }
+        default:
+            return { state: 'none', message }
+    }
+}
+
+export function toFleetSwarmTask(
+    task: SwarmTaskSource,
+    nodeNames: ReadonlyMap<string, string>
+): FleetSwarmTask {
+    return {
+        id: task.id,
+        slot: task.slot,
+        nodeId: task.nodeId,
+        nodeName:
+            task.nodeId === null
+                ? null
+                : (nodeNames.get(task.nodeId) ?? task.nodeId.slice(0, 12)),
+        image: task.image,
+        state: task.state,
+        desiredState: task.desiredState,
+        error: task.error === '' ? null : task.error,
+        updatedAt: task.updatedAt === '' ? null : task.updatedAt,
+    }
+}
+
+/** Every task of one service, with the node name its id resolves to. */
+export function buildFleetSwarmTasks(
+    tasks: readonly SwarmTaskSource[],
+    nodes: readonly EngineNodeName[] | null
+): FleetSwarmTask[] {
+    const nodeNames = nodeNamesOf(nodes)
+    return tasks.map((task) => toFleetSwarmTask(task, nodeNames))
+}
+
+/** One service row, joined with its tasks (null when the tasks were not read). */
+export function toFleetSwarmService(
+    service: SwarmServiceSource,
+    tasks: readonly SwarmTaskSource[] | null,
+    nodeNames: ReadonlyMap<string, string>
+): FleetSwarmService {
+    const update = swarmUpdateState(service.updateStatus)
+    const runningNodes = new Set<string>()
+    let failedTasks = 0
+    for (const task of tasks ?? []) {
+        const live =
+            task.desiredState === 'running' &&
+            !FAILED_TASK_STATES.has(task.state) &&
+            task.state !== 'shutdown' &&
+            task.state !== 'complete'
+        if (live && task.nodeId !== null) {
+            runningNodes.add(nodeNames.get(task.nodeId) ?? task.nodeId.slice(0, 12))
+        }
+        // A failed task the engine still wants is the failure worth counting; the kept
+        // failures of a replaced slot are history, not the service's current state.
+        if (
+            FAILED_TASK_STATES.has(task.state) &&
+            task.desiredState === 'running'
+        )
+            failedTasks += 1
+    }
+    return {
+        id: service.id,
+        name: service.name,
+        image: service.image,
+        mode: service.mode,
+        desiredTasks: service.desiredTasks,
+        runningTasks: service.runningTasks,
+        failedTasks: tasks === null ? null : failedTasks,
+        networks: [...service.networks],
+        nodes: [...runningNodes].sort(),
+        updateState: update.state,
+        updateMessage: update.message,
+        updateStartedAt: service.updateStatus?.startedAt ?? null,
+        createdAt: service.createdAt,
+        updatedAt: service.updatedAt,
+    }
+}
+
+/** The service list, grouped by service id, risk-free order (the name clients sort). */
+export function buildFleetSwarmServices(input: {
+    services: readonly SwarmServiceSource[]
+    /** Null when the tasks were not read. */
+    tasks: readonly SwarmTaskSource[] | null
+    /** Null when the node inventory was not read; node ids stand in for names. */
+    nodes: readonly EngineNodeName[] | null
+}): FleetSwarmService[] {
+    const nodeNames = nodeNamesOf(input.nodes)
+    const byService = new Map<string, SwarmTaskSource[]>()
+    for (const task of input.tasks ?? []) {
+        const bucket = byService.get(task.serviceId)
+        if (bucket) bucket.push(task)
+        else byService.set(task.serviceId, [task])
+    }
+    return input.services.map((service) =>
+        toFleetSwarmService(
+            service,
+            input.tasks === null ? null : (byService.get(service.id) ?? []),
+            nodeNames
+        )
+    )
+}
+
+// ─── Docker networks of this node ───────────────────────────────────────────
+
+export type DockerNetworkSource = {
+    id: string
+    name: string
+    driver: string
+    scope: string
+    attachable: boolean
+    internal: boolean
+    subnet: string | null
+    gateway: string | null
+    containerIds: readonly string[]
+    createdAt: string
+}
+
+/** The networks the engine creates for itself; they are not removable either. */
+const BUILTIN_NETWORKS = new Set(['bridge', 'host', 'none', 'ingress'])
+
+/**
+ * One network with its attachments. A container the engine no longer describes is still
+ * listed by id: `network inspect` said it is attached, so dropping it would under-count.
+ */
+export function toFleetNetwork(
+    network: DockerNetworkSource,
+    containerNames: ReadonlyMap<string, string>
+): FleetNetwork {
+    return {
+        id: network.id,
+        name: network.name,
+        driver: network.driver,
+        scope: network.scope,
+        attachable: network.attachable,
+        internal: network.internal,
+        subnet: network.subnet,
+        gateway: network.gateway,
+        builtin: BUILTIN_NETWORKS.has(network.name),
+        createdAt: network.createdAt,
+        attachmentCount: network.containerIds.length,
+        attachments: network.containerIds
+            .map((containerId) => ({
+                id: containerId,
+                name: containerNames.get(containerId) ?? containerId.slice(0, 12),
+                containerId,
+            }))
+            .sort((a, b) => a.name.localeCompare(b.name)),
+    }
+}
+
+// ─── Engine activity, as the Events screen renders it ───────────────────────
+
+export type ActivitySource = {
+    id: string
+    source: FleetEngineEvent['source']
+    action: string
+    actorId: string | null
+    status: string
+    severity: FleetEngineEvent['severity']
+    message: string | null
+    actorAttributes: Readonly<Record<string, string>>
+    occurredAt: string | Date
+}
+
+export function toFleetEngineEvent(entry: ActivitySource): FleetEngineEvent {
+    return {
+        id: entry.id,
+        at: new Date(entry.occurredAt).toISOString(),
+        source: entry.source,
+        action: entry.action,
+        actorId: entry.actorId,
+        actorName: entry.actorAttributes['name'] ?? null,
+        status: entry.status,
+        severity: entry.severity,
+        message: entry.message,
+        attributes: { ...entry.actorAttributes },
+    }
 }

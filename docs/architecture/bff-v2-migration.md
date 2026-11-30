@@ -42,9 +42,9 @@ Facts below come from a survey of the code as it stands (imports across the tier
 |---|---|---|---|
 | Browser sessions, sign-in, cookie domain | **bff** | `AuthModule` from shared | Imported by every tier; only the BFF parses a *browser* session. Stays with the edge. |
 | Dashboard screens | **bff** | one contract per screen | Replaces `bff-contracts` + generated delegation. |
-| Global DB migrations on boot | **svc-orchestrator** | move `BootstrapModule` | Only the BFF imports it. Migrations take an advisory lock, so both may run during the transition. |
-| Default admin bootstrap | **svc-orchestrator** | with migrations | Same module. |
-| Postgres / Redis / Traefik / managed-web supervisors | **svc-orchestrator** | move `Supervisors*`, `SwarmCore` | Only the BFF imports the supervisors. Leader election already exists (`ControlPlaneLeaderService`). |
+| Global DB migrations on boot | **svc-orchestrator** | `BootstrapModule` (done) | The orchestrator imports it; the BFF no longer does. Migrations take an advisory lock, so both may run during a transition. |
+| Default admin bootstrap | **svc-orchestrator** | with migrations (done) | Same module. |
+| Postgres / Redis / Traefik / managed-web supervisors | **svc-orchestrator** | `BootstrapModule` → `SupervisorsPlatformModule` (done) | The orchestrator now imports the supervisors; leader election already exists (`ControlPlaneLeaderService`). |
 | Traefik route source (HTTP provider) | **svc-orchestrator** | `TraefikCoreModule` + platform-ingress | Read by fleet/project/runtime helpers; the *served* endpoint moves, helpers stay shared. |
 | Mesh/ingress provisioning config | **svc-orchestrator**; mesh runtime on **node-agent** | already partly there (`provisioning`, `setup-ingress`) | Node agent keeps serving the mesh control socket. |
 | Setup wizard backend (`/setup/*`) | **setup app** + orchestrator state | wizard calls orchestrator directly | Today the orchestrator proxies *to* the BFF's setup domain; that loop is removed. |
@@ -87,13 +87,16 @@ Projects → Project → Service, Releases, Fleet, Network, Access, Settings, on
 **Accept per screen:** works against real data in the browser at 1440 and 375 wide; every
 failed source shows "Not checked".
 
-### Phase 2 — migrations and bootstrap move to the orchestrator
-Behind `ORCHESTRATOR_RUNS_MIGRATIONS=1`. Both run during the transition (advisory lock).
+### Phase 2 — migrations and bootstrap move to the orchestrator ✅
+The orchestrator imports `BootstrapModule` (restart-path global migrations + optional default
+admin). Gated by `ORCHESTRATOR_RUNS_PLATFORM` (default on; `false` gives the boot spec a graph
+with neither Postgres nor the engine). The BFF no longer imports it.
 **Accept:** a cold database comes up migrated with only the orchestrator running them.
 
-### Phase 3 — supervisors move to the orchestrator
-Behind a flag, with leader election. **Accept:** Postgres/Redis/Traefik converge with the old
-BFF's supervisors disabled.
+### Phase 3 — supervisors move to the orchestrator ✅
+The same `BootstrapModule` import brings `SupervisorsPlatformModule`. Leader election is
+unchanged (`ControlPlaneLeaderService`). **Accept:** Postgres/Redis/Traefik converge with the
+BFF's supervisors removed.
 
 ### Phase 4 — ingress routes and mesh config
 The Traefik HTTP-provider endpoint is served by the orchestrator; Traefik's provider URL

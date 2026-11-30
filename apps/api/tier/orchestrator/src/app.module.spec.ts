@@ -21,6 +21,7 @@ describe('OrchestratorServiceModule', () => {
     const previous = {
         db: process.env.NODE_LOCAL_DB_PATH,
         state: process.env.ORCHESTRATOR_STATE_PATH,
+        platform: process.env.ORCHESTRATOR_RUNS_PLATFORM,
     }
     let dir = ''
 
@@ -28,12 +29,18 @@ describe('OrchestratorServiceModule', () => {
         dir = mkdtempSync(join(tmpdir(), 'orchestrator-boot-'))
         process.env.NODE_LOCAL_DB_PATH = join(dir, 'local.db')
         process.env.ORCHESTRATOR_STATE_PATH = join(dir, 'state.json')
+        // The platform boot module (migrations + supervisors) is deliberately
+        // excluded here: its supervisors converge services through the engine,
+        // and this spec proves the DECISION graph needs neither Postgres nor the
+        // engine. Its own wiring is covered by its module specs.
+        process.env.ORCHESTRATOR_RUNS_PLATFORM = 'false'
     })
 
     afterAll(() => {
         for (const [key, value] of [
             ['NODE_LOCAL_DB_PATH', previous.db],
             ['ORCHESTRATOR_STATE_PATH', previous.state],
+            ['ORCHESTRATOR_RUNS_PLATFORM', previous.platform],
         ] as const) {
             // eslint-disable-next-line @typescript-eslint/no-dynamic-delete -- restoring arbitrary saved keys
             if (value === undefined) delete process.env[key]

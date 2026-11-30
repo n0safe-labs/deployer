@@ -1,8 +1,9 @@
 'use client'
 
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 
 import { ReleasesTabs } from '@/domains/releases/components/releases-tabs'
+import { useProjectGroups } from '@/domains/tree/use-project-groups'
 import {
     useDestroyPreview,
     useExtendPreview,
@@ -72,6 +73,11 @@ export default function PreviewsPage() {
     const extend = useExtendPreview()
     const destroy = useDestroyPreview()
     const [target, setTarget] = useState<ReleasePreview | null>(null)
+    const projects = useProjectGroups()
+    const groupPath = useMemo(
+        () => new Map(projects.items.map((project) => [project.id, project.path])),
+        [projects.items]
+    )
 
     const now = Date.now()
     const rows = (data?.items ?? []).filter((preview) =>
@@ -96,14 +102,17 @@ export default function PreviewsPage() {
             id: 'project',
             header: 'Project',
             hideBelow: 'sm',
-            cell: (row) => (
-                <AppLink
-                    href={`/releases/previews`}
-                    className="hover:underline"
-                >
-                    {row.projectName ?? 'Open project'}
-                </AppLink>
-            ),
+            cell: (row) => {
+                const path = groupPath.get(row.projectId)
+                return (
+                    <AppLink
+                        href={path === undefined ? '/groups' : `/groups/${path}`}
+                        className="hover:underline"
+                    >
+                        {row.projectName ?? 'Open project'}
+                    </AppLink>
+                )
+            },
         },
         {
             id: 'state',

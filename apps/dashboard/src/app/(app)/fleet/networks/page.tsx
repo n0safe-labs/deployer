@@ -1,29 +1,31 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useMemo } from 'react'
 
-import { useRemoveNetwork, useSwarmNetworks, type NetworkRow } from '@/domains/swarm/hooks'
+import {
+    useFleetSwarmNetworks,
+    type FleetNetwork,
+} from '@/domains/fleet/swarm-hooks'
 import { param } from '@/lib/url-state'
 import { useUrlState } from '@/lib/use-url-state'
-import { PreviewBadge, PreviewNote } from '@/mocks/preview-note'
 
 import {
     Badge,
     Button,
-    ConfirmDialog,
     DataTable,
     EmptyState,
+    NotChecked,
     PageFrame,
     PageHeader,
     Panel,
     ReadError,
     SearchInput,
     SegmentedControl,
+    Tooltip,
 } from '@deployer/ui/dashboard'
 
 import { FleetTabs } from '../_components/fleet-tabs'
 
-import { CreateNetworkSheet } from './_components/create-network-sheet'
 import { NetworkSheet } from './_components/network-sheet'
 import { NetworkTopology } from './_components/topology'
 
@@ -37,15 +39,13 @@ const LIST = {
 
 export default function FleetNetworksPage() {
     const { state, set, reset } = useUrlState(LIST)
-    const { query } = useSwarmNetworks()
+    const query = useFleetSwarmNetworks()
     const data = query.data
-    const remove = useRemoveNetwork()
-    const [creating, setCreating] = useState(false)
-    const [removing, setRemoving] = useState<NetworkRow | null>(null)
+    const selectedName = state.network === '' ? null : state.network
 
     const rows = useMemo(() => {
         const needle = state.q.trim().toLowerCase()
-        const filtered = (data?.networks ?? []).filter(
+        const filtered = (data?.items ?? []).filter(
             (network) =>
                 (state.driver === 'all' || network.driver === state.driver) &&
                 (needle === '' ||
@@ -56,7 +56,7 @@ export default function FleetNetworksPage() {
         return [...filtered].sort((a, b) => {
             switch (state.sort?.id) {
                 case 'attached':
-                    return sign * (a.attached - b.attached)
+                    return sign * (a.attachmentCount - b.attachmentCount)
                 case 'driver':
                     return sign * a.driver.localeCompare(b.driver)
                 default:
@@ -65,53 +65,34 @@ export default function FleetNetworksPage() {
         })
     }, [data, state.q, state.driver, state.sort])
 
-    const selected = data?.networks.find((network) => network.name === state.network) ?? null
-    const selectedAttachments = (data?.attachments ?? []).filter(
-        (attachment) => attachment.network === selected?.name
-    )
-    const existing = (data?.networks ?? []).map((network) => ({
-        name: network.name,
-        subnet: network.subnet,
-    }))
-
-    const askRemove = (network: NetworkRow) => {
-        if (network.builtin || network.attached > 0) {
-            // The sheet says why it cannot go and what to disconnect first.
-            set({ network: network.name })
-            return
-        }
-        setRemoving(network)
-    }
+    const selected = data?.items.find((network) => network.name === selectedName) ?? null
+    const notChecked = data?.notChecked ?? []
 
     return (
         <PageFrame>
             <PageHeader
                 title="Networks"
-                description="Docker networks on the swarm and on this node, and what is attached to each."
-                meta={<PreviewBadge />}
+                description="Docker networks on this node, and the containers attached to each."
                 actions={
-                    <Button variant="primary" onClick={() => setCreating(true)}>
-                        Create network
-                    </Button>
+                    <Tooltip content="The API does not serve network writes yet; create, connect and remove are unavailable.">
+                        <span tabIndex={0} className="inline-block rounded-md">
+                            <Button variant="primary" disabled>
+                                Create network
+                            </Button>
+                        </span>
+                    </Tooltip>
                 }
             />
             <FleetTabs />
-            <PreviewNote what="Networks and their attachments">
-                <p className="mt-2">
-                    Attachments are derived from the services listed in Services; the engine&rsquo;s
-                    network inspect is not served by the BFF yet.
-                </p>
-            </PreviewNote>
 
             <Panel
                 title="Topology"
-                {...(data ? { meta: `${String(data.networks.length)} networks` } : {})}
+                {...(data ? { meta: `${String(data.items.length)} networks` } : {})}
             >
                 {data ? (
                     <NetworkTopology
-                        networks={data.networks}
-                        attachments={data.attachments}
-                        selected={state.network === '' ? null : state.network}
+                        networks={data.items}
+                        selected={selectedName}
                         onSelect={(name) => set({ network: name })}
                     />
                 ) : (
@@ -171,7 +152,7 @@ export default function FleetNetworksPage() {
                         header: 'Attached',
                         align: 'end',
                         sortable: true,
-                        cell: (network) => network.attached,
+                        cell: (network) => network.attachmentCount,
                     },
                 ]}
                 sort={state.sort}
@@ -198,6 +179,11 @@ export default function FleetNetworksPage() {
                     </div>
                 }
                 loading={query.isPending}
+                notChecked={
+                    notChecked.includes('networks') ? (
+                        <NotChecked sources={["this node's networks"]} />
+                    ) : undefined
+                }
                 error={
                     query.isError && !data ? (
                         <ReadError what="the networks" onRetry={() => void query.refetch()} />
@@ -206,7 +192,7 @@ export default function FleetNetworksPage() {
                 empty={
                     <EmptyState
                         title="No network matches"
-                        hint="Clear the filters, or create a network for services to share."
+                        hint="Networks appear here once the engine on this node reports one. Clear the filters to see them all."
                         action={
                             <Button variant="secondary" onClick={reset}>
                                 Clear filters
@@ -214,14 +200,15 @@ export default function FleetNetworksPage() {
                         }
                     />
                 }
-                rowActions={(network) => [
+                footer={
+                    notChecked.includes('containers') ? (
+                        <p className="text-muted-foreground px-4 py-3 text-sm">
+                            The containers could not be read, so attachments show their ids.
+                        </p>
+                    ) : undefined
+                }
+                rowActions={(network: FleetNetwork) => [
                     { label: 'Inspect network', onSelect: () => set({ network: network.name }) },
-                    {
-                        label: 'Remove network',
-                        onSelect: () => askRemove(network),
-                        tone: 'danger',
-                        separatorBefore: true,
-                    },
                 ]}
                 rowActionsLabel={(network) => `Actions for ${network.name}`}
             />
@@ -229,30 +216,7 @@ export default function FleetNetworksPage() {
             {selected ? (
                 <NetworkSheet
                     network={selected}
-                    attachments={selectedAttachments}
                     onClose={() => set({ network: '' })}
-                    onRemove={setRemoving}
-                />
-            ) : null}
-
-            <CreateNetworkSheet open={creating} onOpenChange={setCreating} existing={existing} />
-
-            {removing ? (
-                <ConfirmDialog
-                    open
-                    onOpenChange={(open) => {
-                        if (!open) setRemoving(null)
-                    }}
-                    title={`Remove network ${removing.name}?`}
-                    consequence="The network and its address range are deleted from the swarm. Nothing is attached to it. This cannot be undone."
-                    confirmLabel="Remove network"
-                    confirmPhrase={removing.name}
-                    pending={remove.pending}
-                    onConfirm={() =>
-                        remove.mutateAsync(removing).then(() => {
-                            if (state.network === removing.name) set({ network: '' })
-                        })
-                    }
                 />
             ) : null}
         </PageFrame>

@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 
 import {
     useDeleteRegistry,
@@ -9,8 +9,15 @@ import {
     useTestRegistry,
 } from '@/domains/registries/hooks'
 import { RegistryIntegrationPanel } from '@/domains/integrations/components/integration-overview'
-import { hostOf, typeLabel, type Registry, type RegistryStatus } from '@/domains/registries/mock-data'
-import { PreviewNote } from '@/mocks/preview-note'
+import {
+    hostOf,
+    typeLabel,
+    type Registry,
+    type RegistryProbe,
+    type RegistryStatus,
+} from '@/domains/registries/model'
+import { param } from '@/lib/url-state'
+import { useUrlState } from '@/lib/use-url-state'
 
 import {
     Button,
@@ -21,6 +28,7 @@ import {
     PageFrame,
     PageHeader,
     ReadError,
+    SearchInput,
     Sheet,
     SheetContent,
     StatusMark,
@@ -33,14 +41,58 @@ import { RegistrySheet } from './_components/registry-sheet'
 const STATUS: Record<RegistryStatus, { tone: Tone; word: string }> = {
     reachable: { tone: 'live', word: 'Reachable' },
     unauthorized: { tone: 'fault', word: 'Unauthorized' },
-    unchecked: { tone: 'idle', word: 'Not checked' },
+}
+
+/**
+ * Enabled/disabled is what fleet stores; reachable/unauthorized is a live probe. Both are answers
+ * to different questions, so the row shows the enabled flag until a probe replaces it this visit.
+ */
+function statusOf(
+    registry: Registry,
+    probe: RegistryProbe | undefined
+): { tone: Tone; word: string } {
+    if (probe !== undefined) {
+        return STATUS[probe.reachable ? 'reachable' : 'unauthorized']
+    }
+    return registry.isActive
+        ? { tone: 'idle', word: 'Enabled' }
+        : { tone: 'fault', word: 'Disabled' }
+}
+
+const LIST = {
+    q: param.string(),
+    sort: param.sort({ id: 'name', direction: 'asc' }),
 }
 
 export default function RegistriesPage() {
+    const { state, set } = useUrlState(LIST)
     const query = useRegistries()
-    const registries = query.data ?? []
+    const registries = query.data?.registries ?? []
     const counts = useRegistryImageCounts(registries)
-    const test = useTestRegistry()
+    const rows = useMemo(() => {
+        const needle = state.q.trim().toLowerCase()
+        const filtered = registries.filter(
+            (registry) =>
+                needle === '' ||
+                registry.name.toLowerCase().includes(needle) ||
+                registry.host.toLowerCase().includes(needle) ||
+                typeLabel(registry.kind).toLowerCase().includes(needle) ||
+                registry.username.toLowerCase().includes(needle)
+        )
+        const sort = state.sort
+        if (sort === null) return filtered
+        const sign = sort.direction === 'asc' ? 1 : -1
+        return [...filtered].sort((a, b) =>
+            sort.id === 'type'
+                ? sign * typeLabel(a.kind).localeCompare(typeLabel(b.kind))
+                : sign * a.name.localeCompare(b.name)
+        )
+    }, [registries, state.q, state.sort])
+    // A probe is an answer from the registry, not a column fleet stores: it lives for this visit.
+    const [probes, setProbes] = useState<Record<string, RegistryProbe>>({})
+    const test = useTestRegistry((id, probe) => {
+        setProbes((all) => ({ ...all, [id]: probe }))
+    })
     const [details, setDetails] = useState<Registry | null>(null)
     const remove = useDeleteRegistry()
     // `undefined` is closed, `null` adds a registry, a registry edits it.
@@ -58,22 +110,28 @@ export default function RegistriesPage() {
                     </Button>
                 }
             />
-            <PreviewNote what="The registries and their connection tests">
-                <p className="mt-1">
-                    Accounts start from sample data and are saved in this browser; there is no
-                    registry backend yet. The image counts are real: they come from the images on
-                    this node.
-                </p>
-            </PreviewNote>
             <DataTable
                 caption="Container registries"
-                rows={registries}
+                rows={rows}
                 getRowId={(registry) => registry.id}
+                sort={state.sort}
+                onSortChange={(sort) => set({ sort })}
+                toolbar={
+                    <SearchInput
+                        className="max-w-xs"
+                        aria-label="Search registries"
+                        placeholder="Search by name, host or type"
+                        value={state.q}
+                        onValueChange={(q) => set({ q })}
+                        debounceMs={250}
+                    />
+                }
                 columns={[
                     {
                         id: 'name',
                         header: 'Registry',
                         primary: true,
+                        sortable: true,
                         cell: (registry) => (
                             <span className="flex flex-col">
                                 <button
@@ -84,7 +142,7 @@ export default function RegistriesPage() {
                                     {registry.name}
                                 </button>
                                 <span className="text-muted-foreground font-mono text-xs break-all">
-                                    {hostOf(registry.url)}
+                                    {hostOf(registry.host)}
                                 </span>
                             </span>
                         ),
@@ -92,22 +150,29 @@ export default function RegistriesPage() {
                     {
                         id: 'status',
                         header: 'Status',
-                        cell: (registry) => (
-                            <span className="flex flex-col gap-0.5">
-                                <StatusMark {...STATUS[registry.status]} />
-                                {registry.lastCheckedAt ? (
-                                    <span className="text-muted-foreground text-xs">
-                                        Checked <Time value={registry.lastCheckedAt} />
-                                    </span>
-                                ) : null}
-                            </span>
-                        ),
+                        cell: (registry) => {
+                            const probe = probes[registry.id]
+                            return (
+                                <span className="flex flex-col gap-0.5">
+                                    <StatusMark
+                                        {...statusOf(registry, probe)}
+                                    />
+                                    {probe === undefined ? null : (
+                                        <span className="text-muted-foreground text-xs">
+                                            Checked{' '}
+                                            <Time value={probe.checkedAt} />
+                                        </span>
+                                    )}
+                                </span>
+                            )
+                        },
                     },
                     {
                         id: 'type',
                         header: 'Type',
                         hideBelow: 'lg',
-                        cell: (registry) => typeLabel(registry.type),
+                        sortable: true,
+                        cell: (registry) => typeLabel(registry.kind),
                     },
                     {
                         id: 'username',
@@ -115,18 +180,12 @@ export default function RegistriesPage() {
                         hideBelow: 'md',
                         cell: (registry) =>
                             registry.username === '' ? (
-                                <span className="text-muted-foreground">Anonymous</span>
+                                <span className="text-muted-foreground">—</span>
                             ) : (
-                                <span className="font-mono text-xs">{registry.username}</span>
+                                <span className="font-mono text-xs">
+                                    {registry.username}
+                                </span>
                             ),
-                    },
-                    {
-                        id: 'lastUsed',
-                        header: 'Last used',
-                        align: 'end',
-                        hideBelow: 'md',
-                        cell: (registry) =>
-                            registry.lastUsedAt ? <Time value={registry.lastUsedAt} /> : 'Never',
                     },
                     {
                         id: 'images',
@@ -135,7 +194,11 @@ export default function RegistriesPage() {
                         hideBelow: 'sm',
                         cell: (registry) => {
                             const count = counts[registry.id]
-                            return count === null || count === undefined ? '—' : <Num value={count} />
+                            return count === null || count === undefined ? (
+                                '—'
+                            ) : (
+                                <Num value={count} />
+                            )
                         },
                     },
                     {
@@ -146,9 +209,14 @@ export default function RegistriesPage() {
                             <Button
                                 size="sm"
                                 variant="secondary"
-                                loading={test.isPending && test.variables === registry.id}
+                                loading={
+                                    test.isPending &&
+                                    test.variables?.params.id === registry.id
+                                }
                                 disabled={test.isPending}
-                                onClick={() => test.mutate(registry.id)}
+                                onClick={() =>
+                                    test.mutate({ params: { id: registry.id } })
+                                }
                             >
                                 Test connection
                             </Button>
@@ -158,19 +226,37 @@ export default function RegistriesPage() {
                 loading={query.isPending}
                 error={
                     query.isError && !query.data ? (
-                        <ReadError what="the registries" onRetry={() => void query.refetch()} />
+                        <ReadError
+                            what="the registries"
+                            onRetry={() => void query.refetch()}
+                        />
                     ) : undefined
                 }
                 empty={
-                    <EmptyState
-                        title="No registry yet"
-                        hint="Add one to pull private images, or to avoid Docker Hub rate limits."
-                        action={
-                            <Button variant="primary" onClick={() => setSheet(null)}>
-                                Add registry
-                            </Button>
-                        }
-                    />
+                    registries.length > 0 ? (
+                        <EmptyState
+                            title="No registry matches"
+                            hint="Clear the search to see every saved registry."
+                            action={
+                                <Button variant="secondary" onClick={() => set({ q: '' })}>
+                                    Clear search
+                                </Button>
+                            }
+                        />
+                    ) : (
+                        <EmptyState
+                            title="No registry yet"
+                            hint="Add one to pull private images, or to avoid Docker Hub rate limits."
+                            action={
+                                <Button
+                                    variant="primary"
+                                    onClick={() => setSheet(null)}
+                                >
+                                    Add registry
+                                </Button>
+                            }
+                        />
+                    )
                 }
                 onRowClick={(registry) => setDetails(registry)}
                 rowActions={(registry) => [
@@ -197,7 +283,10 @@ export default function RegistriesPage() {
                         description="What this registry does for the platform, and which parts are stored where."
                         size="lg"
                     >
-                        <RegistryIntegrationPanel registry={details} />
+                        <RegistryIntegrationPanel
+                            registry={details}
+                            probe={probes[details.id] ?? null}
+                        />
                     </SheetContent>
                 </Sheet>
             )}
@@ -220,7 +309,11 @@ export default function RegistriesPage() {
                 confirmLabel="Delete registry"
                 destructive
                 pending={remove.pending}
-                onConfirm={() => (doomed ? remove.mutateAsync(doomed) : undefined)}
+                onConfirm={() =>
+                    doomed
+                        ? remove.mutateAsync({ params: { id: doomed.id } })
+                        : undefined
+                }
             />
         </PageFrame>
     )

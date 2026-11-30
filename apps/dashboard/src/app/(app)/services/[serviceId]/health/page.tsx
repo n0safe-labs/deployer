@@ -1,345 +1,276 @@
 'use client'
 
-import { useServiceRoute } from '../_components/params'
-import { useState } from 'react'
-
-import {
-    useHealthConfig,
-    useRunCheck,
-    useSaveHealthConfig,
-    useServiceHealth,
-} from '@/domains/alerts/hooks'
-import {
-    HEALTH_RANGES,
-    type HealthConfig,
-    type HealthRange,
-} from '@/domains/alerts/mock-data'
-import { CHECK_TYPE_LABEL } from '@/domains/alerts/model'
-import { useService } from '@/domains/services/hooks'
-import { PreviewNote } from '@/mocks/preview-note'
+import { useServiceHealth } from '@/domains/service-config/service-health-hooks'
 
 import {
     Badge,
-    Button,
     DataTable,
+    DeploymentStatusMark,
     EmptyState,
+    HealthStatusMark,
+    InlineAlert,
     KeyValueList,
+    NotChecked,
     Panel,
     ReadError,
-    Section,
-    SegmentedControl,
-    Select,
-    Skeleton,
-    StatusMark,
-    TextInput,
+    SkeletonCard,
     Time,
+    type DataTableColumn,
 } from '@deployer/ui/dashboard'
 
 import { ServiceFrame } from '../_components/service-frame'
 
-/**
- * The service's health check: the settings, the recent runs and how the last day looks.
- *
- * The service and its `healthCheckPath` are REAL. The checks themselves are sample
- * data until the health service reports per-service results — see
- * `domains/alerts/hooks.ts`.
- */
+import type {
+    ServiceHealthContainer,
+    ServiceHealthDeployment,
+    ServiceHealthView,
+} from '@deployer/bff-contracts'
 
-const RANGE_LABEL: Record<HealthRange, string> = {
-    '24h': '24 hours',
-    '7d': '7 days',
-    '30d': '30 days',
+const NOT_SET = <span className="text-muted-foreground">Not set</span>
+
+function seconds(value: number | null) {
+    return value === null ? NOT_SET : `${String(value)} s`
 }
 
-function ConfigPanel({
-    serviceId,
-    config,
+const containerColumns: DataTableColumn<ServiceHealthContainer>[] = [
+    {
+        id: 'name',
+        header: 'Container',
+        primary: true,
+        cell: (container) => (
+            <span className="font-mono text-sm">{container.name}</span>
+        ),
+    },
+    {
+        id: 'status',
+        header: 'Status',
+        cell: (container) => <Badge>{container.status}</Badge>,
+    },
+    {
+        id: 'health',
+        header: 'Docker health',
+        cell: (container) =>
+            container.health === 'none' ? (
+                <span className="text-muted-foreground">No check</span>
+            ) : (
+                <HealthStatusMark status={container.health} />
+            ),
+    },
+    {
+        id: 'restarts',
+        header: 'Restarts',
+        align: 'end',
+        hideBelow: 'md',
+        cell: (container) => container.restartCount,
+    },
+    {
+        id: 'started',
+        header: 'Started',
+        hideBelow: 'lg',
+        cell: (container) => <Time value={container.startedAt} />,
+    },
+]
+
+const deploymentColumns: DataTableColumn<ServiceHealthDeployment>[] = [
+    {
+        id: 'at',
+        header: 'When',
+        primary: true,
+        cell: (run) => <Time value={run.createdAt} />,
+    },
+    {
+        id: 'status',
+        header: 'Outcome',
+        cell: (run) => <DeploymentStatusMark status={run.status} />,
+    },
+    {
+        id: 'environment',
+        header: 'Environment',
+        hideBelow: 'md',
+        cell: (run) => run.environment,
+    },
+    {
+        id: 'completed',
+        header: 'Completed',
+        hideBelow: 'lg',
+        cell: (run) => <Time value={run.completedAt} />,
+    },
+    {
+        id: 'error',
+        header: 'Failure',
+        hideBelow: 'lg',
+        cell: (run) =>
+            run.errorMessage === null ? (
+                <span className="text-muted-foreground">—</span>
+            ) : (
+                <span className="text-sm">{run.errorMessage}</span>
+            ),
+    },
+]
+
+function HealthBody({
+    view,
+    retry,
 }: {
-    serviceId: string
-    config: HealthConfig
+    view: ServiceHealthView
+    retry: () => void
 }) {
-    const [draft, setDraft] = useState<HealthConfig>(config)
-    const save = useSaveHealthConfig(serviceId)
-    const dirty = JSON.stringify(draft) !== JSON.stringify(config)
-    const set = (patch: Partial<HealthConfig>) => {
-        setDraft((current) => ({ ...current, ...patch }))
-    }
+    const { check } = view
 
     return (
-        <Panel
-            title="Check settings"
-            description="What the platform requests, how often, and what counts as healthy."
-            actions={
-                <Button
-                    size="sm"
-                    disabled={!dirty || save.isPending}
-                    onClick={() => save.mutate(draft)}
+        <div className="space-y-6">
+            {view.denied.length > 0 ? (
+                <InlineAlert
+                    tone="warn"
+                    title="Some of this service is not readable by you"
                 >
-                    Save
-                </Button>
-            }
-        >
-            <div className="space-y-4">
-                <div className="grid gap-3 sm:grid-cols-2">
-                    <label className="space-y-1 text-sm">
-                        <span className="font-medium">Kind of check</span>
-                        <Select
-                            value={draft.type}
-                            onValueChange={(value) =>
-                                set({ type: value as HealthConfig['type'] })
-                            }
-                            options={(
-                                Object.keys(CHECK_TYPE_LABEL) as (keyof typeof CHECK_TYPE_LABEL)[]
-                            ).map((type) => ({
-                                value: type,
-                                label: CHECK_TYPE_LABEL[type],
-                            }))}
-                        />
-                    </label>
-                    <label className="space-y-1 text-sm">
-                        <span className="font-medium">Path</span>
-                        <TextInput
-                            value={draft.path}
-                            onChange={(event) => set({ path: event.target.value })}
-                            className="font-mono"
-                            placeholder="/health"
-                        />
-                    </label>
-                </div>
+                    The refused source is left out of the answer. Ask someone with
+                    access to the service to see it.
+                </InlineAlert>
+            ) : null}
+            <NotChecked sources={view.notChecked} onRetry={retry} />
 
-                <div className="grid gap-3 sm:grid-cols-3">
-                    <label className="space-y-1 text-sm">
-                        <span className="font-medium">Expected status</span>
-                        <TextInput
-                            value={draft.expectedStatus}
-                            onChange={(event) => set({ expectedStatus: event.target.value })}
-                            placeholder="200-299"
-                            className="font-mono"
-                        />
-                    </label>
-                    <label className="space-y-1 text-sm">
-                        <span className="font-medium">Every (seconds)</span>
-                        <TextInput
-                            type="number"
-                            min={5}
-                            value={String(draft.intervalSeconds)}
-                            onChange={(event) =>
-                                set({ intervalSeconds: Number(event.target.value) })
-                            }
-                        />
-                    </label>
-                    <label className="space-y-1 text-sm">
-                        <span className="font-medium">Timeout (seconds)</span>
-                        <TextInput
-                            type="number"
-                            min={1}
-                            value={String(draft.timeoutSeconds)}
-                            onChange={(event) =>
-                                set({ timeoutSeconds: Number(event.target.value) })
-                            }
-                        />
-                    </label>
-                </div>
+            <Panel
+                title="Health check"
+                description="What the service declares. Unset fields keep the runner's default."
+            >
+                <KeyValueList
+                    items={[
+                        {
+                            label: 'Path',
+                            value: check.path ?? NOT_SET,
+                            mono: true,
+                        },
+                        { label: 'Method', value: check.method ?? NOT_SET },
+                        { label: 'Scheme', value: check.scheme ?? NOT_SET },
+                        { label: 'Host', value: check.host ?? NOT_SET },
+                        {
+                            label: 'Port',
+                            value:
+                                check.port === null
+                                    ? 'The service port'
+                                    : String(check.port),
+                        },
+                        {
+                            label: 'Interval',
+                            value: seconds(check.intervalSeconds),
+                        },
+                        {
+                            label: 'Timeout',
+                            value: seconds(check.timeoutSeconds),
+                        },
+                        {
+                            label: 'Retries',
+                            value:
+                                check.retries === null
+                                    ? NOT_SET
+                                    : String(check.retries),
+                        },
+                        {
+                            label: 'Start period',
+                            value: seconds(check.startPeriodSeconds),
+                        },
+                        {
+                            label: 'Expected status',
+                            value:
+                                check.expectedStatus === null
+                                    ? 'Any 2xx'
+                                    : String(check.expectedStatus),
+                        },
+                        {
+                            label: 'Expected text',
+                            value: check.expectedText ?? NOT_SET,
+                        },
+                        {
+                            label: 'Command',
+                            value: check.command ?? NOT_SET,
+                            mono: true,
+                        },
+                    ]}
+                />
+            </Panel>
 
-                <div className="grid gap-3 sm:grid-cols-2">
-                    <label className="space-y-1 text-sm">
-                        <span className="font-medium">Retries before unhealthy</span>
-                        <TextInput
-                            type="number"
-                            min={0}
-                            value={String(draft.retries)}
-                            onChange={(event) => set({ retries: Number(event.target.value) })}
-                        />
-                    </label>
-                    <label className="space-y-1 text-sm">
-                        <span className="font-medium">Grace period (seconds)</span>
-                        <TextInput
-                            type="number"
-                            min={0}
-                            value={String(draft.gracePeriodSeconds)}
-                            onChange={(event) =>
-                                set({ gracePeriodSeconds: Number(event.target.value) })
-                            }
-                        />
-                    </label>
-                </div>
+            {view.historyStored ? null : (
+                <InlineAlert
+                    tone="info"
+                    title="Check history is not stored"
+                >
+                    This platform records the configured check and each
+                    container's current Docker health. It keeps no per-check
+                    results, latency or uptime, so there is no trend to draw
+                    here.
+                </InlineAlert>
+            )}
 
-                <p className="text-muted-foreground text-xs">
-                    A failing check does not restart the service on its own: the deployment policy
-                    decides that.
-                </p>
-            </div>
-        </Panel>
+            <Panel
+                title="Containers"
+                meta={String(view.containers.length)}
+                description="What the runtime reports for this service's containers right now: status, Docker health, restarts and start time."
+            >
+                <DataTable
+                    caption="Containers of this service"
+                    rows={view.containers}
+                    getRowId={(container) => container.id}
+                    columns={containerColumns}
+                    maxHeight="none"
+                    empty={
+                        <EmptyState
+                            title="No container reported"
+                            hint="The service has no running container right now, or none was deployed yet."
+                        />
+                    }
+                />
+            </Panel>
+
+            <Panel
+                title="Recent deployments"
+                meta={String(view.deployments.length)}
+                description="The outcomes the runtime records for this service, newest first."
+            >
+                <DataTable
+                    caption="Recent deployments of this service"
+                    rows={view.deployments}
+                    getRowId={(run) => run.id}
+                    columns={deploymentColumns}
+                    maxHeight="none"
+                    empty={
+                        <EmptyState
+                            title="No deployment recorded"
+                            hint="Nothing has been deployed from this service yet."
+                        />
+                    }
+                />
+            </Panel>
+        </div>
     )
 }
 
-export default function ServiceHealthPage() {
-    const { projectId, serviceId } = useServiceRoute()
-    const service = useService(serviceId)
-    const realPath = service.data?.service.healthCheckPath ?? null
-    const config = useHealthConfig(serviceId, realPath)
-    const [range, setRange] = useState<HealthRange>('24h')
-    const health = useServiceHealth(serviceId, range, config.data)
-    const runCheck = useRunCheck(serviceId, config.data)
+function HealthView({ serviceId }: { serviceId: string }) {
+    const query = useServiceHealth(serviceId)
+
+    if (query.isPending) return <SkeletonCard lines={5} />
+    if (query.isError || query.data === undefined) {
+        return (
+            <ReadError
+                what="the health of this service"
+                onRetry={() => void query.refetch()}
+            />
+        )
+    }
 
     return (
+        <HealthBody
+            view={query.data}
+            retry={() => void query.refetch()}
+        />
+    )
+}
+
+/** The service's health check as configured, what its containers report, and recent outcomes. */
+export default function ServiceHealthPage() {
+    return (
         <ServiceFrame>
-            {() => (
-                <div className="space-y-6">
-                    <PreviewNote what="Check results, latency and uptime">
-                        <p>The service, its health path and the probe settings (type, port, interval, timeout, retries, grace, expected status) are real; check results are sample data.</p>
-                    </PreviewNote>
-
-                    {service.isError && service.data === undefined ? (
-                        <ReadError
-                            what="this service"
-                            onRetry={() => void service.refetch()}
-                        />
-                    ) : null}
-
-                    <Section
-                        title="Now"
-                        description="The latest result, and the check behind it."
-                        actions={
-                            <span className="flex items-center gap-2">
-                                <SegmentedControl
-                                    size="sm"
-                                    aria-label="Time range"
-                                    value={range}
-                                    onValueChange={(value) => setRange(value as HealthRange)}
-                                    options={HEALTH_RANGES.map((entry) => ({
-                                        value: entry.value,
-                                        label: entry.label,
-                                    }))}
-                                />
-                                <Button
-                                    size="sm"
-                                    variant="secondary"
-                                    disabled={runCheck.isPending}
-                                    onClick={() => runCheck.mutate()}
-                                >
-                                    Run check now
-                                </Button>
-                            </span>
-                        }
-                    >
-                        {health.isPending ? (
-                            <Skeleton className="h-32 w-full" />
-                        ) : (
-                            <Panel title={RANGE_LABEL[range]}>
-                                <KeyValueList
-                                    items={[
-                                        {
-                                            label: 'Checks kept',
-                                            value: String(health.data?.checks.length ?? 0),
-                                        },
-                                        {
-                                            label: 'Last result',
-                                            value:
-                                                health.data?.checks[0] === undefined ? (
-                                                    <span className="text-muted-foreground">
-                                                        No check yet
-                                                    </span>
-                                                ) : (
-                                                    <span className="inline-flex items-center gap-2">
-                                                        <StatusMark
-                                                            tone={
-                                                                health.data.checks[0].result ===
-                                                                'pass'
-                                                                    ? 'live'
-                                                                    : 'fault'
-                                                            }
-                                                            word={health.data.checks[0].result}
-                                                        />
-                                                        <Time
-                                                            value={health.data.checks[0].at}
-                                                        />
-                                                        <Badge>
-                                                            {health.data.checks[0].latencyMs} ms
-                                                        </Badge>
-                                                    </span>
-                                                ),
-                                        },
-                                        {
-                                            label: 'Outages',
-                                            value: String(health.data?.outages.length ?? 0),
-                                        },
-                                        {
-                                            label: 'Check path',
-                                            value: config.data?.path ?? realPath ?? '/',
-                                            mono: true,
-                                        },
-                                    ]}
-                                />
-                            </Panel>
-                        )}
-                    </Section>
-
-                    <Section
-                        title="Recent checks"
-                        description="Newest first. A manual check is marked as such."
-                    >
-                        {health.isPending ? (
-                            <Skeleton className="h-40 w-full" />
-                        ) : (health.data?.checks.length ?? 0) === 0 ? (
-                            <EmptyState
-                                title="No checks yet"
-                                hint="Run one now, or wait for the first interval."
-                            />
-                        ) : (
-                            <DataTable
-                                caption="Recent health checks"
-                                rows={health.data?.checks ?? []}
-                                getRowId={(check) => check.id}
-                                columns={[
-                                    {
-                                        id: 'at',
-                                        header: 'When',
-                                        primary: true,
-                                        cell: (check) => (
-                                            <span className="inline-flex items-center gap-2">
-                                                <Time value={check.at} />
-                                                {check.manual ? <Badge>manual</Badge> : null}
-                                            </span>
-                                        ),
-                                    },
-                                    {
-                                        id: 'result',
-                                        header: 'Result',
-                                        cell: (check) => (
-                                            <StatusMark
-                                                tone={
-                                                    check.result === 'pass' ? 'live' : 'fault'
-                                                }
-                                                word={check.result}
-                                            />
-                                        ),
-                                    },
-                                    {
-                                        id: 'status',
-                                        header: 'Status code',
-                                        align: 'end',
-                                        cell: (check) => check.statusCode ?? '—',
-                                    },
-                                    {
-                                        id: 'latency',
-                                        header: 'Latency',
-                                        align: 'end',
-                                        cell: (check) => `${String(check.latencyMs)} ms`,
-                                    },
-                                    { id: 'node', header: 'Node', cell: (check) => check.node },
-                                ]}
-                            />
-                        )}
-                    </Section>
-
-                    {config.data === undefined ? (
-                        <Skeleton className="h-40 w-full" />
-                    ) : (
-                        <ConfigPanel serviceId={serviceId} config={config.data} />
-                    )}
-                </div>
-            )}
+            {({ id }) => <HealthView serviceId={id} />}
         </ServiceFrame>
     )
 }

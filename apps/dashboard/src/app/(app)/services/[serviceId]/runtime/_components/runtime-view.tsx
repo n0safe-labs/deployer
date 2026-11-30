@@ -1,10 +1,8 @@
 'use client'
 
-import { Minus, Plus, Trash2 } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { Minus, Plus } from 'lucide-react'
+import { useState } from 'react'
 
-import { MetricChart } from '@/components/charts/metric-chart'
-import { useUpdateServiceById } from '@/domains/services/hooks'
 import {
     NumberField,
     QuantityField,
@@ -12,31 +10,20 @@ import {
     useDraft,
 } from '@/domains/service-config/fields'
 import {
-    useClusterNodes,
-    useRuntimeConfig,
-    useSaveRuntimeConfig,
-    useServiceIdentity,
-} from '@/domains/service-config/hooks'
-import {
-    matchNodes,
-    simulateScaling,
-    validateRuntime,
-    type ClusterNode,
-    type Constraint,
-    type RestartPolicy,
-    type RuntimeConfig,
-    type ServiceIdentity,
-    type UpdateStrategy,
-    type VolumeConfig,
-} from '@/domains/service-config/model'
+    countRuntimeDraftErrors,
+    draftFromOverview,
+    draftToSaveBody,
+    useRuntimeOverview,
+    useRuntimePlacement,
+    useSaveRuntime,
+    useScaleRuntime,
+    validateRuntimeDraft,
+    type RuntimeDraft,
+} from '@/domains/service-config/runtime-hooks'
 import { AppLink } from '@/lib/app-link'
-import { series as demandSeries, timeline } from '@/mocks/random'
-import { PreviewBadge } from '@/mocks/preview-note'
-import { nextId } from '@/mocks/store'
 
 import {
     Button,
-    ConfirmDialog,
     DataTable,
     EmptyState,
     errorMessage,
@@ -48,243 +35,156 @@ import {
     Panel,
     ReadError,
     rules,
-    SegmentedControl,
     Select,
     SkeletonCard,
     StatusMark,
-    Switch,
     TextInput,
     useFormState,
     type DataTableColumn,
 } from '@deployer/ui/dashboard'
 
+import type {
+    ServiceRuntimeHealthCheck,
+    ServiceRuntimeOverview,
+    ServiceRuntimePlacement,
+    ServiceRuntimePlacementNode,
+} from '@deployer/bff-contracts'
+
 const RESTART_OPTIONS = [
-    { value: 'always', label: 'Always', description: 'Restart whenever the instance stops.' },
-    { value: 'on-failure', label: 'On failure', description: 'Restart only after a crash, up to a limit.' },
-    { value: 'never', label: 'Never', description: 'Leave a stopped instance stopped.' },
+    {
+        value: 'default',
+        label: 'Runner default',
+        description: 'Keep the restart policy the runner ships with.',
+    },
+    { value: 'any', label: 'Always', description: 'Restart whenever the instance stops.' },
+    {
+        value: 'on-failure',
+        label: 'On failure',
+        description: 'Restart only after a crash, up to a limit.',
+    },
+    { value: 'none', label: 'Never', description: 'Leave a stopped instance stopped.' },
 ]
 
-const OP_OPTIONS = [
-    { value: 'equals', label: 'is' },
-    { value: 'not-equals', label: 'is not' },
-]
+export function RuntimeView({ serviceId }: { serviceId: string }) {
+    const overview = useRuntimeOverview(serviceId)
+    const placement = useRuntimePlacement(serviceId)
 
-const MINUTES = 60
-const STEP_MS = 60_000
-
-export function RuntimeView({
-    projectId,
-    serviceId,
-}: {
-    projectId: string
-    serviceId: string
-}) {
-    const { query, service, identity } = useServiceIdentity(serviceId)
-    if (!service || !identity) {
-        return query.isPending ? (
-            <SkeletonCard lines={8} />
-        ) : (
-            <ReadError what="this service" onRetry={() => void query.refetch()} />
-        )
-    }
-    return (
-        <RuntimeLoader
-            projectId={projectId}
-            serviceId={serviceId}
-            identity={identity}
-            serviceType={service.type}
-        />
-    )
-}
-
-function RuntimeLoader({
-    projectId,
-    serviceId,
-    serviceType,
-    identity,
-}: {
-    projectId: string
-    serviceId: string
-    serviceType: string
-    identity: ServiceIdentity
-}) {
-    const config = useRuntimeConfig(serviceId, identity)
-    const nodes = useClusterNodes()
-    if (!config.data || !nodes.data) {
-        if (config.isError || nodes.isError) {
+    if (!overview.data || !placement.data) {
+        if (overview.isError || placement.isError) {
             return (
                 <ReadError
                     what="the runtime settings"
                     onRetry={() => {
-                        void config.refetch()
-                        void nodes.refetch()
+                        void overview.refetch()
+                        void placement.refetch()
                     }}
                 />
             )
         }
         return <SkeletonCard lines={8} />
     }
+
     return (
         <RuntimeEditor
-            projectId={projectId}
             serviceId={serviceId}
-            serviceType={serviceType}
-            identity={identity}
-            saved={config.data}
-            nodes={nodes.data}
+            saved={overview.data}
+            placement={placement.data}
         />
     )
 }
 
 function RuntimeEditor({
-    projectId,
     serviceId,
-    serviceType,
-    identity,
     saved,
-    nodes,
+    placement,
 }: {
-    projectId: string
     serviceId: string
-    serviceType: string
-    identity: ServiceIdentity
-    saved: RuntimeConfig
-    nodes: ClusterNode[]
+    saved: ServiceRuntimeOverview
+    placement: ServiceRuntimePlacement
 }) {
-    const { value: runtime, update, dirty, discard } = useDraft(saved)
-    const save = useSaveRuntimeConfig(serviceId, identity)
-    const [addingVolume, setAddingVolume] = useState(false)
-    const [removingVolume, setRemovingVolume] = useState<VolumeConfig | null>(null)
+    const { value: runtime, update, dirty, discard } = useDraft(draftFromOverview(saved))
+    const save = useSaveRuntime(serviceId)
+    const scale = useScaleRuntime(serviceId)
+    const [portOpen, setPortOpen] = useState(false)
 
-    const set = <K extends keyof RuntimeConfig>(key: K, next: RuntimeConfig[K]) => {
+    const set = <K extends keyof RuntimeDraft>(key: K, next: RuntimeDraft[K]) => {
         update((current) => ({ ...current, [key]: next }))
     }
-    const setAutoscale = (patch: Partial<RuntimeConfig['autoscale']>) => {
-        update((current) => ({ ...current, autoscale: { ...current.autoscale, ...patch } }))
-    }
-    const setUpdate = (patch: Partial<RuntimeConfig['update']>) => {
-        update((current) => ({ ...current, update: { ...current.update, ...patch } }))
-    }
 
-    const errors = validateRuntime(runtime)
-    const errorCount =
-        Object.entries(errors).reduce(
-            (count, [key, value]) =>
-                key === 'constraints' ? count + Object.keys(value as object).length : count + (value ? 1 : 0),
-            0
-        )
-
-    const matching = useMemo(() => matchNodes(runtime.constraints, nodes), [runtime.constraints, nodes])
+    const errors = validateRuntimeDraft(runtime)
+    const errorCount = countRuntimeDraftErrors(errors)
     const base = `/services/${serviceId}`
 
     return (
         <>
-            {serviceType === 'worker' ? null : (
-                <PortPanel
-                    projectId={projectId}
-                    serviceId={serviceId}
-                    serviceName={identity.name}
-                    port={identity.port}
-                />
-            )}
+            <PortPanel
+                serviceId={serviceId}
+                serviceName={saved.service.name}
+                port={saved.service.port}
+                open={portOpen}
+                onOpenChange={setPortOpen}
+            />
 
             <Panel
                 title="Scaling"
-                description="How many instances run, and whether Deployer adds and removes them for you."
-                actions={<PreviewBadge />}
+                description="The desired number of instances of this service."
                 padded
             >
                 <div className="space-y-5">
-                    <Switch
-                        label="Autoscale"
-                        description="Add instances when average CPU is above the target and remove them after the delay."
-                        checked={runtime.autoscale.enabled}
-                        onCheckedChange={(checked) => {
-                            setAutoscale({ enabled: checked })
-                        }}
-                    />
-                    {runtime.autoscale.enabled ? (
-                        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                            <Field label="Minimum replicas" error={errors.autoscaleMin}>
-                                <NumberField
-                                    integer
-                                    value={runtime.autoscale.min}
-                                    onValueChange={(next) => {
-                                        setAutoscale({ min: next })
-                                    }}
-                                />
-                            </Field>
-                            <Field label="Maximum replicas" error={errors.autoscaleMax}>
-                                <NumberField
-                                    integer
-                                    value={runtime.autoscale.max}
-                                    onValueChange={(next) => {
-                                        setAutoscale({ max: next })
-                                    }}
-                                />
-                            </Field>
-                            <Field label="Target CPU" hint="Percent, per replica." error={errors.targetCpu}>
-                                <NumberField
-                                    integer
-                                    value={runtime.autoscale.targetCpu}
-                                    onValueChange={(next) => {
-                                        setAutoscale({ targetCpu: next })
-                                    }}
-                                />
-                            </Field>
-                            <Field label="Scale-down delay" hint="Minutes below target.">
-                                <NumberField
-                                    integer
-                                    value={runtime.autoscale.scaleDownDelayMin}
-                                    onValueChange={(next) => {
-                                        setAutoscale({ scaleDownDelayMin: next })
-                                    }}
-                                />
-                            </Field>
+                    <Field
+                        label="Replicas"
+                        hint="Instances of this service. Use 0 to keep it deployed with nothing running."
+                        error={errors.replicas}
+                    >
+                        <div className="flex items-center gap-2">
+                            <IconButton
+                                aria-label="Remove a replica"
+                                disabled={runtime.replicas <= 0}
+                                onClick={() => {
+                                    set('replicas', Math.max(0, runtime.replicas - 1))
+                                }}
+                            >
+                                <Minus />
+                            </IconButton>
+                            <NumberField
+                                integer
+                                className="w-20 text-center"
+                                value={runtime.replicas}
+                                onValueChange={(next) => {
+                                    set('replicas', next)
+                                }}
+                            />
+                            <IconButton
+                                aria-label="Add a replica"
+                                onClick={() => {
+                                    set('replicas', runtime.replicas + 1)
+                                }}
+                            >
+                                <Plus />
+                            </IconButton>
+                            <Button
+                                size="sm"
+                                variant="secondary"
+                                loading={scale.pending}
+                                disabled={save.pending}
+                                onClick={() => {
+                                    scale.mutate(runtime.replicas)
+                                }}
+                            >
+                                Apply to running service
+                            </Button>
                         </div>
-                    ) : (
-                        <Field
-                            label="Replicas"
-                            hint="Instances of this service. Use 0 to keep it deployed with nothing running."
-                            error={errors.replicas}
-                        >
-                            <div className="flex items-center gap-2">
-                                <IconButton
-                                    aria-label="Remove a replica"
-                                    disabled={runtime.replicas <= 0}
-                                    onClick={() => {
-                                        set('replicas', Math.max(0, runtime.replicas - 1))
-                                    }}
-                                >
-                                    <Minus />
-                                </IconButton>
-                                <NumberField
-                                    integer
-                                    className="w-20 text-center"
-                                    value={runtime.replicas}
-                                    onValueChange={(next) => {
-                                        set('replicas', next)
-                                    }}
-                                />
-                                <IconButton
-                                    aria-label="Add a replica"
-                                    onClick={() => {
-                                        set('replicas', runtime.replicas + 1)
-                                    }}
-                                >
-                                    <Plus />
-                                </IconButton>
-                            </div>
-                        </Field>
-                    )}
-                    <ScalingPreview serviceId={serviceId} runtime={runtime} />
+                    </Field>
+                    <p className="text-muted-foreground text-sm">
+                        Autoscaling is not served by the API yet. This count is the fixed
+                        desired state the next rollout applies.
+                    </p>
                 </div>
             </Panel>
 
             <Panel
                 title="Resources"
                 description="A reservation is what the scheduler sets aside. A limit is the most an instance may use."
-                actions={<PreviewBadge />}
                 padded
             >
                 <div className="grid gap-4 sm:grid-cols-2">
@@ -337,7 +237,7 @@ function RuntimeEditor({
                 </div>
             </Panel>
 
-            <Panel title="Process" actions={<PreviewBadge />} padded>
+            <Panel title="Process" padded>
                 <div className="space-y-4">
                     <Field
                         label="Start command"
@@ -357,20 +257,25 @@ function RuntimeEditor({
                     <div className="grid gap-4 sm:grid-cols-2">
                         <Field label="Restart policy">
                             <Select
-                                value={runtime.restartPolicy}
+                                value={runtime.restartCondition ?? 'default'}
                                 options={RESTART_OPTIONS}
                                 onValueChange={(next) => {
-                                    set('restartPolicy', next as RestartPolicy)
+                                    set(
+                                        'restartCondition',
+                                        next === 'default'
+                                            ? null
+                                            : (next as 'none' | 'on-failure' | 'any')
+                                    )
                                 }}
                             />
                         </Field>
-                        {runtime.restartPolicy === 'on-failure' ? (
+                        {runtime.restartCondition === 'on-failure' ? (
                             <Field label="Maximum retries" error={errors.maxRetries}>
                                 <NumberField
                                     integer
-                                    value={runtime.maxRetries}
+                                    value={runtime.maxAttempts}
                                     onValueChange={(next) => {
-                                        set('maxRetries', next)
+                                        set('maxAttempts', next)
                                     }}
                                 />
                             </Field>
@@ -392,109 +297,30 @@ function RuntimeEditor({
                 </div>
             </Panel>
 
-            <Panel
-                title="Update strategy"
-                description="How a new version replaces the running one."
-                actions={<PreviewBadge />}
-                padded
-            >
-                <div className="space-y-4">
-                    <Field label="Strategy" group>
-                        <SegmentedControl
-                            aria-label="Update strategy"
-                            value={runtime.update.strategy}
-                            onValueChange={(next) => {
-                                setUpdate({ strategy: next as UpdateStrategy })
-                            }}
-                            options={[
-                                { value: 'rolling', label: 'Rolling' },
-                                { value: 'recreate', label: 'Recreate' },
-                            ]}
-                        />
-                    </Field>
-                    {runtime.update.strategy === 'rolling' ? (
-                        <div className="grid gap-4 sm:grid-cols-2">
-                            <Field
-                                label="Maximum surge"
-                                hint="Extra instances allowed during the update."
-                                error={errors.update}
-                            >
-                                <NumberField
-                                    integer
-                                    value={runtime.update.maxSurge}
-                                    onValueChange={(next) => {
-                                        setUpdate({ maxSurge: next })
-                                    }}
-                                />
-                            </Field>
-                            <Field
-                                label="Maximum unavailable"
-                                hint="Instances that may be down during the update."
-                            >
-                                <NumberField
-                                    integer
-                                    value={runtime.update.maxUnavailable}
-                                    onValueChange={(next) => {
-                                        setUpdate({ maxUnavailable: next })
-                                    }}
-                                />
-                            </Field>
-                        </div>
-                    ) : (
-                        <p className="text-muted-foreground text-sm">
-                            Every old instance stops before the new ones start, so the service is
-                            down for a moment on each release.
-                        </p>
-                    )}
-                    <Switch
-                        label="Roll back when the health check fails"
-                        description="If new instances never become healthy, restore the previous version on its own."
-                        checked={runtime.update.rollbackOnFailedHealth}
-                        onCheckedChange={(checked) => {
-                            setUpdate({ rollbackOnFailedHealth: checked })
-                        }}
-                    />
-                </div>
-            </Panel>
-
-            <PlacementPanel
-                constraints={runtime.constraints}
-                replicas={runtime.replicas}
-                nodes={nodes}
-                matching={matching}
-                errors={errors.constraints}
-                onChange={(constraints) => {
-                    set('constraints', constraints)
-                }}
+            <HealthCheckPanel health={saved.healthCheck} />
+            <RetentionPanel retention={saved.retention} />
+            <DeclaredProcessesPanel
+                processes={saved.processes}
+                portMappings={saved.portMappings}
+                primaryPort={saved.service.port}
             />
 
-            <Panel
-                title="Persistent volumes"
-                description="Storage that survives restarts and new releases."
-                meta={String(runtime.volumes.length)}
-                actions={
-                    <>
-                        <PreviewBadge />
-                        <Button
-                            size="sm"
-                            iconStart={<Plus />}
-                            onClick={() => {
-                                setAddingVolume(true)
-                            }}
-                        >
-                            Add volume
-                        </Button>
-                    </>
-                }
-            >
-                {errors.volumes ? (
-                    <div className="p-4 pb-0">
-                        <InlineAlert tone="danger" title="Two volumes share a mount path">
-                            {errors.volumes}
-                        </InlineAlert>
-                    </div>
-                ) : null}
-                <VolumesTable volumes={runtime.volumes} onRemove={setRemovingVolume} />
+            <Panel title="Update strategy" padded>
+                <p className="text-muted-foreground max-w-prose text-sm">
+                    The service row does not store an update strategy, and no project or
+                    runtime contract exposes one per service. A release uses the runtime&apos;s
+                    own start-first replacement; there is nothing to read or edit here yet.
+                </p>
+            </Panel>
+
+            <PlacementPanel placement={placement} replicas={runtime.replicas} />
+
+            <Panel title="Persistent volumes" padded>
+                <p className="text-muted-foreground max-w-prose text-sm">
+                    No procedure here lists or writes the volumes attached to a service. The
+                    fleet lists the volumes that exist on this node, which is a different
+                    question, so this tab reports none rather than showing a sample set.
+                </p>
             </Panel>
 
             <Panel title="Pause or delete" padded>
@@ -514,7 +340,7 @@ function RuntimeEditor({
                 pending={save.pending}
                 saveLabel="Save runtime settings"
                 onSave={() => {
-                    save.mutate(runtime)
+                    save.mutate(draftToSaveBody(runtime))
                 }}
                 onDiscard={discard}
                 {...(errorCount > 0
@@ -523,35 +349,6 @@ function RuntimeEditor({
                       }
                     : {})}
             />
-
-            <AddVolumeSheet
-                open={addingVolume}
-                onOpenChange={setAddingVolume}
-                nodes={nodes}
-                onAdd={(volume) => {
-                    update((current) => ({ ...current, volumes: [...current.volumes, volume] }))
-                }}
-            />
-
-            <ConfirmDialog
-                open={removingVolume !== null}
-                onOpenChange={(open) => {
-                    if (!open) setRemovingVolume(null)
-                }}
-                title={`Remove the volume at ${removingVolume?.mountPath ?? ''}?`}
-                consequence="When you save, the volume is detached and its data is deleted. This cannot be undone."
-                confirmLabel="Remove volume"
-                destructive
-                onConfirm={() => {
-                    const target = removingVolume
-                    if (target) {
-                        update((current) => ({
-                            ...current,
-                            volumes: current.volumes.filter((volume) => volume.id !== target.id),
-                        }))
-                    }
-                }}
-            />
         </>
     )
 }
@@ -559,17 +356,18 @@ function RuntimeEditor({
 // ── port (real) ──────────────────────────────────────────────────────────────
 
 function PortPanel({
-    projectId,
     serviceId,
     serviceName,
     port,
+    open,
+    onOpenChange,
 }: {
-    projectId: string
     serviceId: string
     serviceName: string
     port: number | null
+    open: boolean
+    onOpenChange: (open: boolean) => void
 }) {
-    const [open, setOpen] = useState(false)
     return (
         <Panel
             title="Network port"
@@ -578,7 +376,7 @@ function PortPanel({
                 <Button
                     size="sm"
                     onClick={() => {
-                        setOpen(true)
+                        onOpenChange(true)
                     }}
                 >
                     Change port
@@ -587,13 +385,18 @@ function PortPanel({
             padded
         >
             <KeyValueList
-                items={[{ label: 'Port', value: port === null ? 'None' : String(port), mono: port !== null }]}
+                items={[
+                    {
+                        label: 'Port',
+                        value: port === null ? 'None' : String(port),
+                        mono: port !== null,
+                    },
+                ]}
             />
             <PortSheet
                 key={String(port)}
                 open={open}
-                onOpenChange={setOpen}
-                projectId={projectId}
+                onOpenChange={onOpenChange}
                 serviceId={serviceId}
                 serviceName={serviceName}
                 port={port}
@@ -605,14 +408,12 @@ function PortPanel({
 function PortSheet({
     open,
     onOpenChange,
-    projectId,
     serviceId,
     serviceName,
     port,
 }: {
     open: boolean
     onOpenChange: (open: boolean) => void
-    projectId: string
     serviceId: string
     serviceName: string
     port: number | null
@@ -631,16 +432,7 @@ function PortSheet({
             ],
         },
     })
-    // Real: the same mutation the service overview uses.
-    const save = useUpdateServiceById(
-        serviceId,
-        { label: 'Save port', success: 'Port saved' },
-        {
-            onSuccess: () => {
-                onOpenChange(false)
-            },
-        }
-    )
+    const save = useSaveRuntime(serviceId)
     return (
         <FormSheet
             open={open}
@@ -653,7 +445,14 @@ function PortSheet({
             pending={save.pending}
             submitDisabled={!form.dirty}
             onSubmit={form.submit((values) => {
-                save.mutate({ port: values.port.trim() === '' ? null : Number(values.port) })
+                save.mutate(
+                    { port: values.port.trim() === '' ? null : Number(values.port) },
+                    {
+                        onSuccess: () => {
+                            onOpenChange(false)
+                        },
+                    }
+                )
             })}
             error={save.error ? errorMessage(save.error) : undefined}
         >
@@ -669,105 +468,267 @@ function PortSheet({
     )
 }
 
-// ── scaling preview ──────────────────────────────────────────────────────────
+// ── read-only service facts ──────────────────────────────────────────────────
 
-const percent = (value: number) => `${String(Math.round(value))}%`
-const count = (value: number) => String(Math.round(value))
-
-function ScalingPreview({ serviceId, runtime }: { serviceId: string; runtime: RuntimeConfig }) {
-    const load = useMemo(
-        () => demandSeries(`demand:${serviceId}`, MINUTES, { base: 150, swing: 110, jitter: 30, min: 10 }),
-        [serviceId]
-    )
-    const times = useMemo(() => timeline(MINUTES, STEP_MS), [])
-    const { autoscale } = runtime
-    const result = useMemo(
-        () =>
-            simulateScaling(load, {
-                enabled: autoscale.enabled,
-                min: autoscale.min,
-                max: autoscale.max,
-                targetCpu: autoscale.targetCpu,
-                scaleDownDelayMin: autoscale.scaleDownDelayMin,
-                replicas: runtime.replicas,
-            }),
-        [load, autoscale, runtime.replicas]
-    )
-    const target = useMemo(() => result.cpu.map(() => autoscale.targetCpu), [result.cpu, autoscale.targetCpu])
-
-    if (!autoscale.enabled) {
-        return (
-            <p className="text-muted-foreground text-sm">
-                Fixed at {runtime.replicas} {runtime.replicas === 1 ? 'replica' : 'replicas'}. Turn on
-                autoscaling to preview how the count follows demand.
-            </p>
-        )
+function healthItems(
+    health: ServiceRuntimeHealthCheck
+): { label: string; value: string; mono?: boolean }[] {
+    const items: { label: string; value: string; mono?: boolean }[] = []
+    if (health.command !== null) {
+        items.push({ label: 'Command', value: health.command, mono: true })
     }
+    if (health.path !== null) {
+        items.push({ label: 'Path', value: health.path, mono: true })
+    }
+    if (health.method !== null || health.scheme !== null) {
+        items.push({
+            label: 'Request',
+            value: `${health.method ?? 'GET'} ${health.scheme ?? 'http'}`,
+        })
+    }
+    if (health.host !== null) {
+        items.push({ label: 'Host', value: health.host, mono: true })
+    }
+    if (health.port !== null) {
+        items.push({ label: 'Port', value: String(health.port), mono: true })
+    }
+    if (health.intervalSeconds !== null) {
+        items.push({ label: 'Interval', value: `${String(health.intervalSeconds)} s` })
+    }
+    if (health.timeoutSeconds !== null) {
+        items.push({ label: 'Timeout', value: `${String(health.timeoutSeconds)} s` })
+    }
+    if (health.retries !== null) {
+        items.push({ label: 'Retries', value: String(health.retries) })
+    }
+    if (health.startPeriodSeconds !== null) {
+        items.push({
+            label: 'Start period',
+            value: `${String(health.startPeriodSeconds)} s`,
+        })
+    }
+    if (health.expectedStatus !== null) {
+        items.push({ label: 'Expected status', value: String(health.expectedStatus) })
+    }
+    if (health.expectedText !== null) {
+        items.push({ label: 'Expected text', value: health.expectedText, mono: true })
+    }
+    return items
+}
+
+function HealthCheckPanel({ health }: { health: ServiceRuntimeHealthCheck }) {
+    const items = healthItems(health)
     return (
-        <div className="space-y-2">
-            <p className="text-muted-foreground text-sm">
-                Preview: the policy replayed against a sample hour of demand. It is not your real traffic.
-            </p>
-            <div className="grid gap-6 xl:grid-cols-2">
-                <MetricChart
-                    title="Replicas under sample demand"
-                    times={times}
-                    series={[{ id: 'replicas', label: 'Replicas', values: result.replicas, tone: 'live' }]}
-                    format={count}
-                    min={0}
-                    filled={false}
+        <Panel
+            title="Health check"
+            description="How a new instance proves it is ready before traffic reaches it."
+            padded
+        >
+            {items.length === 0 ? (
+                <EmptyState
+                    title="No health check configured"
+                    hint="The runtime does not probe this service; a rollout waits for the container to start."
                 />
-                <MetricChart
-                    title="CPU per replica under sample demand"
-                    times={times}
-                    series={[
-                        { id: 'cpu', label: 'CPU', values: result.cpu, tone: 'live' },
-                        { id: 'target', label: 'Target', values: target, tone: 'idle' },
-                    ]}
-                    format={percent}
-                    max={100}
-                    filled={false}
-                />
-            </div>
-        </div>
+            ) : (
+                <KeyValueList items={items} />
+            )}
+        </Panel>
     )
 }
 
-// ── placement ────────────────────────────────────────────────────────────────
+function RetentionPanel({
+    retention,
+}: {
+    retention: ServiceRuntimeOverview['retention']
+}) {
+    if (retention === null) {
+        return (
+            <Panel title="Deployment retention" padded>
+                <p className="text-muted-foreground max-w-prose text-sm">
+                    No retention policy is stored for this service. The runtime keeps its own
+                    default number of deployments and images.
+                </p>
+            </Panel>
+        )
+    }
+    const items: { label: string; value: string; mono?: boolean }[] = []
+    if (retention.maxSuccessfulDeployments !== null) {
+        items.push({
+            label: 'Successful deployments kept',
+            value: String(retention.maxSuccessfulDeployments),
+        })
+    }
+    if (retention.maxImages !== null) {
+        items.push({ label: 'Images kept for rollback', value: String(retention.maxImages) })
+    }
+    if (retention.keepArtifacts !== null) {
+        items.push({ label: 'Keep build artifacts', value: retention.keepArtifacts ? 'Yes' : 'No' })
+    }
+    if (retention.autoCleanup !== null) {
+        items.push({ label: 'Automatic cleanup', value: retention.autoCleanup ? 'On' : 'Off' })
+    }
+    if (retention.cleanupSchedule !== null) {
+        items.push({ label: 'Cleanup schedule', value: retention.cleanupSchedule, mono: true })
+    }
+    return (
+        <Panel
+            title="Deployment retention"
+            description="What the runtime keeps after a successful release."
+            padded
+        >
+            {items.length === 0 ? (
+                <EmptyState
+                    title="Retention is stored empty"
+                    hint="The policy exists but records no limits, so the runtime default applies."
+                />
+            ) : (
+                <KeyValueList items={items} />
+            )}
+        </Panel>
+    )
+}
 
-interface NodeRow {
-    node: ClusterNode
-    matches: boolean
+interface DeclaredRow {
+    id: string
+    name: string
+    role: string
+    replicas: number | null
+    command: string
+}
+
+function DeclaredProcessesPanel({
+    processes,
+    portMappings,
+    primaryPort,
+}: {
+    processes: ServiceRuntimeOverview['processes']
+    portMappings: ServiceRuntimeOverview['portMappings']
+    primaryPort: number | null
+}) {
+    const rows: DeclaredRow[] = processes.map((process) => ({
+        id: `process:${process.name}`,
+        name: process.name,
+        role: process.role,
+        replicas: process.replicas,
+        command: process.command ?? 'Image default',
+    }))
+    const processColumns: DataTableColumn<DeclaredRow>[] = [
+        {
+            id: 'name',
+            header: 'Process',
+            primary: true,
+            cell: (row) => <span className="font-mono text-sm">{row.name}</span>,
+        },
+        { id: 'role', header: 'Role', cell: (row) => row.role },
+        {
+            id: 'replicas',
+            header: 'Replicas',
+            align: 'end',
+            cell: (row) => (row.replicas === null ? '—' : String(row.replicas)),
+        },
+        {
+            id: 'command',
+            header: 'Command',
+            hideBelow: 'sm',
+            cell: (row) => <span className="font-mono text-xs">{row.command}</span>,
+        },
+    ]
+
+    const ports = [...portMappings]
+    if (primaryPort !== null && !ports.some((mapping) => mapping.containerPort === primaryPort)) {
+        ports.unshift({
+            name: null,
+            containerPort: primaryPort,
+            hostPort: null,
+            protocol: 'tcp',
+        })
+    }
+    const portColumns: DataTableColumn<(typeof ports)[number]>[] = [
+        {
+            id: 'container',
+            header: 'Container port',
+            primary: true,
+            cell: (mapping) => (
+                <span className="font-mono text-sm">
+                    {mapping.containerPort}/{mapping.protocol}
+                </span>
+            ),
+        },
+        {
+            id: 'host',
+            header: 'Host port',
+            align: 'end',
+            cell: (mapping) => (mapping.hostPort === null ? '—' : String(mapping.hostPort)),
+        },
+        {
+            id: 'name',
+            header: 'Name',
+            hideBelow: 'sm',
+            cell: (mapping) => mapping.name ?? '—',
+        },
+    ]
+
+    return (
+        <Panel
+            title="Processes and ports"
+            description="What the service declares it runs and publishes."
+            meta={`${String(rows.length)} ${rows.length === 1 ? 'process' : 'processes'}`}
+        >
+            <div className="divide-border divide-y">
+                <DataTable
+                    caption="Declared processes"
+                    rows={rows}
+                    getRowId={(row) => row.id}
+                    columns={processColumns}
+                    maxHeight="none"
+                    empty={
+                        <EmptyState
+                            title="No separate processes declared"
+                            hint="The service runs one implicit process from its image command."
+                        />
+                    }
+                />
+                <DataTable
+                    caption="Declared ports"
+                    rows={ports}
+                    getRowId={(mapping) => `${mapping.protocol}:${String(mapping.containerPort)}`}
+                    columns={portColumns}
+                    maxHeight="none"
+                    empty={<EmptyState title="No ports declared" />}
+                />
+            </div>
+        </Panel>
+    )
+}
+
+interface PlacementRow {
+    node: ServiceRuntimePlacementNode
+    matches: boolean | null
 }
 
 function PlacementPanel({
-    constraints,
+    placement,
     replicas,
-    nodes,
-    matching,
-    errors,
-    onChange,
 }: {
-    constraints: Constraint[]
+    placement: ServiceRuntimePlacement
     replicas: number
-    nodes: ClusterNode[]
-    matching: ClusterNode[]
-    errors: Record<string, string>
-    onChange: (constraints: Constraint[]) => void
 }) {
-    const patch = (id: string, change: Partial<Constraint>) => {
-        onChange(constraints.map((entry) => (entry.id === id ? { ...entry, ...change } : entry)))
-    }
-    const rows: NodeRow[] = nodes.map((node) => ({
+    const rows: PlacementRow[] = placement.nodes.map((node) => ({
         node,
-        matches: matching.some((entry) => entry.name === node.name),
+        matches: node.eligible,
     }))
-    const columns: DataTableColumn<NodeRow>[] = [
+    const schedulable = placement.nodes.filter((node) => node.schedulable).length
+    const columns: DataTableColumn<PlacementRow>[] = [
         {
             id: 'node',
             header: 'Node',
             primary: true,
             cell: (row) => <span className="font-mono text-sm">{row.node.name}</span>,
+        },
+        {
+            id: 'role',
+            header: 'Role',
+            cell: (row) => row.node.role,
         },
         {
             id: 'labels',
@@ -782,246 +743,61 @@ function PlacementPanel({
             ),
         },
         {
-            id: 'match',
+            id: 'placement',
             header: 'Placement',
             cell: (row) =>
-                row.matches ? (
+                row.matches === null ? (
+                    <StatusMark tone="idle" word="Not reported" />
+                ) : row.matches ? (
                     <StatusMark tone="live" word="Eligible" />
                 ) : (
                     <StatusMark tone="idle" word="Excluded" />
                 ),
         },
     ]
+
     return (
         <Panel
             title="Placement"
-            description="Restrict which nodes may run this service, by node label."
-            meta={`${String(matching.length)} of ${String(nodes.length)} nodes eligible`}
-            actions={
-                <>
-                    <PreviewBadge />
-                    <Button
-                        size="sm"
-                        iconStart={<Plus />}
-                        onClick={() => {
-                            onChange([
-                                ...constraints,
-                                { id: nextId('constraint'), key: '', op: 'equals', value: '' },
-                            ])
-                        }}
-                    >
-                        Add constraint
-                    </Button>
-                </>
-            }
+            description="The fleet nodes the scheduler may put this service's tasks on."
+            meta={`${String(schedulable)} of ${String(placement.nodes.length)} nodes schedulable`}
         >
             <div className="space-y-4 p-4">
-                {constraints.length === 0 ? (
-                    <p className="text-muted-foreground text-sm">
-                        No constraints: any node may run this service.
-                    </p>
-                ) : (
-                    <ul className="space-y-3">
-                        {constraints.map((constraint, index) => (
-                            <li
-                                key={constraint.id}
-                                className="grid items-start gap-2 sm:grid-cols-[1fr_8rem_1fr_auto]"
-                            >
-                                <Field
-                                    label={`Label of constraint ${String(index + 1)}`}
-                                    hideLabel
-                                    error={errors[constraint.id]}
-                                >
-                                    <TextInput
-                                        mono
-                                        autoComplete="off"
-                                        placeholder="zone"
-                                        value={constraint.key}
-                                        onChange={(event) => {
-                                            patch(constraint.id, { key: event.target.value })
-                                        }}
-                                    />
-                                </Field>
-                                <Select
-                                    aria-label={`Condition of constraint ${String(index + 1)}`}
-                                    value={constraint.op}
-                                    options={OP_OPTIONS}
-                                    onValueChange={(next) => {
-                                        patch(constraint.id, {
-                                            op: next === 'not-equals' ? 'not-equals' : 'equals',
-                                        })
-                                    }}
-                                />
-                                <Field label={`Value of constraint ${String(index + 1)}`} hideLabel>
-                                    <TextInput
-                                        mono
-                                        autoComplete="off"
-                                        placeholder="eu-west"
-                                        value={constraint.value}
-                                        onChange={(event) => {
-                                            patch(constraint.id, { value: event.target.value })
-                                        }}
-                                    />
-                                </Field>
-                                <IconButton
-                                    aria-label={`Remove constraint ${constraint.key || String(index + 1)}`}
-                                    onClick={() => {
-                                        onChange(constraints.filter((entry) => entry.id !== constraint.id))
-                                    }}
-                                >
-                                    <Trash2 />
-                                </IconButton>
-                            </li>
-                        ))}
-                    </ul>
-                )}
-                {matching.length === 0 && nodes.length > 0 && replicas > 0 ? (
-                    <InlineAlert tone="danger" title="No node matches these constraints">
-                        The service could not be scheduled. Relax a constraint or add the label to a
-                        node.
+                <p className="text-muted-foreground text-sm">
+                    The project service does not store placement constraints yet, so no node is
+                    filtered and eligibility is not reported. The list is the fleet&apos;s own
+                    node inventory.
+                </p>
+                {placement.notChecked.includes('nodes') ? (
+                    <InlineAlert tone="danger" title="The node inventory could not be read">
+                        Try again; the fleet did not answer this read.
                     </InlineAlert>
+                ) : null}
+                {placement.denied.includes('nodes') ? (
+                    <InlineAlert tone="danger" title="This account may not read the fleet">
+                        Ask an administrator for node read access.
+                    </InlineAlert>
+                ) : null}
+                {replicas === 0 ? (
+                    <p className="text-muted-foreground text-sm">
+                        No replicas are requested, so nothing is placed even where nodes are
+                        schedulable.
+                    </p>
                 ) : null}
             </div>
             <DataTable
                 caption="Nodes and whether they can run this service"
                 rows={rows}
-                getRowId={(row) => row.node.name}
+                getRowId={(row) => row.node.id}
                 columns={columns}
                 maxHeight="none"
-                empty={<EmptyState title="No nodes registered" hint="Add a node under Fleet to place services on it." />}
+                empty={
+                    <EmptyState
+                        title="No nodes registered"
+                        hint="Add a node under Fleet to place services on it."
+                    />
+                }
             />
         </Panel>
-    )
-}
-
-// ── volumes ──────────────────────────────────────────────────────────────────
-
-function VolumesTable({
-    volumes,
-    onRemove,
-}: {
-    volumes: VolumeConfig[]
-    onRemove: (volume: VolumeConfig) => void
-}) {
-    const columns: DataTableColumn<VolumeConfig>[] = [
-        {
-            id: 'mount',
-            header: 'Mount path',
-            primary: true,
-            cell: (volume) => <span className="font-mono text-sm">{volume.mountPath}</span>,
-        },
-        {
-            id: 'size',
-            header: 'Size',
-            align: 'end',
-            cell: (volume) => <span className="tabular-nums">{volume.sizeGiB} GiB</span>,
-        },
-        {
-            id: 'node',
-            header: 'Pinned to',
-            hideBelow: 'sm',
-            cell: (volume) => volume.node ?? 'Any node',
-        },
-    ]
-    return (
-        <DataTable
-            caption="Persistent volumes"
-            rows={volumes}
-            getRowId={(volume) => volume.id}
-            columns={columns}
-            maxHeight="none"
-            empty={
-                <EmptyState
-                    title="No persistent volumes"
-                    hint="Files written inside the container are lost on restart. Add a volume to keep uploads or a local database."
-                />
-            }
-            rowActions={(volume) => [
-                {
-                    label: 'Remove volume',
-                    tone: 'danger',
-                    onSelect: () => {
-                        onRemove(volume)
-                    },
-                },
-            ]}
-            rowActionsLabel={(volume) => `Actions for the volume at ${volume.mountPath}`}
-        />
-    )
-}
-
-function AddVolumeSheet({
-    open,
-    onOpenChange,
-    nodes,
-    onAdd,
-}: {
-    open: boolean
-    onOpenChange: (open: boolean) => void
-    nodes: ClusterNode[]
-    onAdd: (volume: VolumeConfig) => void
-}) {
-    const form = useFormState({
-        initial: { mountPath: '', size: '10', node: 'any' },
-        rules: {
-            mountPath: [
-                rules.required('Enter the path inside the container'),
-                (value: string) =>
-                    value.trim().startsWith('/') ? undefined : 'Start the path with /, like /data',
-            ],
-            size: [
-                (value: string) =>
-                    /^\d+$/.test(value.trim()) && Number(value) >= 1
-                        ? undefined
-                        : 'Enter a whole number of GiB, at least 1',
-            ],
-        },
-    })
-    const options = [
-        { value: 'any', label: 'Any node' },
-        ...nodes.map((node) => ({ value: node.name, label: node.name })),
-    ]
-    return (
-        <FormSheet
-            open={open}
-            onOpenChange={(next) => {
-                if (!next) form.reset()
-                onOpenChange(next)
-            }}
-            title="Add a volume"
-            description="The volume is created when you save the runtime settings."
-            submitLabel="Add volume"
-            onSubmit={form.submit((values) => {
-                onAdd({
-                    id: nextId('vol'),
-                    mountPath: values.mountPath.trim(),
-                    sizeGiB: Number(values.size),
-                    node: values.node === 'any' ? null : values.node,
-                })
-                form.reset()
-                onOpenChange(false)
-            })}
-        >
-            <div className="space-y-4">
-                <Field label="Mount path" error={form.error('mountPath')} required>
-                    <TextInput {...form.bind('mountPath')} mono autoComplete="off" placeholder="/var/lib/data" />
-                </Field>
-                <Field label="Size in GiB" error={form.error('size')} required>
-                    <TextInput {...form.bind('size')} inputMode="numeric" autoComplete="off" />
-                </Field>
-                <Field
-                    label="Pin to a node"
-                    hint="A volume lives on one node. Pin it to keep the service on that node; leave it on any node to let the scheduler choose."
-                >
-                    <Select
-                        value={form.values.node}
-                        options={options}
-                        onValueChange={(next) => {
-                            form.set('node', next)
-                        }}
-                    />
-                </Field>
-            </div>
-        </FormSheet>
     )
 }

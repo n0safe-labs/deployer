@@ -3,23 +3,21 @@
 import { useMemo } from 'react'
 
 import { MetricChart } from '@/components/charts/metric-chart'
-import { configFor, type ContainerSubject } from '@/domains/containers/mock-data'
 import { useContainerMetrics } from '@/domains/containers/hooks'
 import { containerMark } from '@/domains/fleet/labels'
-import { PreviewNote } from '@/mocks/preview-note'
 
 import {
     EmptyState,
+    InlineAlert,
     KeyValueList,
     MonoId,
     Panel,
-    SkeletonCard,
     StatusMark,
     Time,
     type KeyValueItem,
 } from '@deployer/ui/dashboard'
 
-import type { FleetContainer } from '@deployer/bff-contracts'
+import type { ContainerConfig, FleetContainer } from '@deployer/bff-contracts'
 
 function MonoList({ items, empty }: { items: string[]; empty: string }) {
     if (items.length === 0) return <span className="text-muted-foreground">{empty}</span>
@@ -32,37 +30,49 @@ function MonoList({ items, empty }: { items: string[]; empty: string }) {
     )
 }
 
-function Metrics({ container, subject }: { container: FleetContainer; subject: ContainerSubject }) {
+function Metrics({ container }: { container: FleetContainer }) {
     const running = container.status === 'running'
-    const metrics = useContainerMetrics(subject, running)
-    const data = metrics.data
-    const memoryFormat = useMemo(() => (value: number) => `${String(Math.round(value))} MiB`, [])
+    const { samples, error } = useContainerMetrics(container.id, running)
+    const series = useMemo(
+        () => ({
+            times: samples.map((sample) => sample.at),
+            cpu: samples.map((sample) => sample.cpu),
+            memory: samples.map((sample) => sample.memory),
+        }),
+        [samples]
+    )
     return (
-        <Panel title="Resource use" meta="Last hour" padded>
+        <Panel title="Resource use" meta="Live, since this tab opened" padded>
             <div className="space-y-4">
-                <PreviewNote what="The CPU and memory curves" />
-                {!running ? (
+                {error !== null ? (
+                    <InlineAlert tone="warn" title="Live metrics are unavailable">
+                        <p>{error}</p>
+                    </InlineAlert>
+                ) : !running ? (
                     <EmptyState
                         title="No samples while the container is stopped"
                         hint="Start the container to see its CPU and memory use."
                     />
-                ) : data === undefined ? (
-                    <SkeletonCard lines={4} />
+                ) : samples.length < 2 ? (
+                    <EmptyState
+                        title="Waiting for a sample"
+                        hint="The engine samples running containers about twice a second."
+                    />
                 ) : (
                     <div className="grid gap-6 lg:grid-cols-2">
                         <MetricChart
                             title="CPU use"
-                            series={[{ id: 'cpu', label: 'CPU', values: data.cpu, tone: 'live' }]}
-                            times={data.times}
+                            series={[{ id: 'cpu', label: 'CPU', values: series.cpu, tone: 'live' }]}
+                            times={series.times}
                             format={(value) => `${String(Math.round(value))}%`}
                             max={100}
                         />
                         <MetricChart
                             title="Memory use"
-                            series={[{ id: 'mem', label: 'Memory', values: data.memory, tone: 'idle' }]}
-                            times={data.times}
-                            format={memoryFormat}
-                            max={data.memoryLimit}
+                            series={[{ id: 'mem', label: 'Memory', values: series.memory, tone: 'idle' }]}
+                            times={series.times}
+                            format={(value) => `${String(Math.round(value))}%`}
+                            max={100}
                         />
                     </div>
                 )}
@@ -71,10 +81,89 @@ function Metrics({ container, subject }: { container: FleetContainer; subject: C
     )
 }
 
-export function OverviewTab({ container }: { container: FleetContainer }) {
-    const subject: ContainerSubject = { id: container.id, name: container.name, image: container.image }
-    const config = useMemo(() => configFor(subject), [container.id, container.name, container.image]) // eslint-disable-line react-hooks/exhaustive-deps
+function Configuration({
+    config,
+    configRead,
+    configDenied,
+}: {
+    config: ContainerConfig | null
+    configRead: boolean
+    configDenied: boolean
+}) {
+    if (configDenied) {
+        return (
+            <InlineAlert tone="warn" title="Configuration is not available to you">
+                <p>The runtime refused the inspect read for this caller.</p>
+            </InlineAlert>
+        )
+    }
+    if (!configRead) {
+        return (
+            <InlineAlert tone="warn" title="Configuration not checked">
+                <p>The engine did not answer the inspect read. Nothing is shown in its place.</p>
+            </InlineAlert>
+        )
+    }
+    if (config === null) {
+        return (
+            <EmptyState
+                title="No configuration to show"
+                hint="The engine returned no inspect detail for this container."
+            />
+        )
+    }
+    const command = config.command.join(' ') || config.entrypoint.join(' ') || '—'
+    const settings: KeyValueItem[] = [
+        { label: 'Command', value: command, mono: true },
+        { label: 'Working directory', value: config.workingDir, mono: true },
+        { label: 'User', value: config.user, mono: true },
+        { label: 'Restart policy', value: config.restartPolicy },
+        {
+            label: 'Networks',
+            value: (
+                <MonoList
+                    items={config.networks.map(
+                        (network) => `${network.name}  ${network.ipv4 ?? network.ipv6 ?? 'no address'}`
+                    )}
+                    empty="No networks"
+                />
+            ),
+        },
+        {
+            label: 'Mounts',
+            value: (
+                <MonoList
+                    items={config.mounts.map(
+                        (mount) => `${mount.source} -> ${mount.target} (${mount.mode ?? (mount.readOnly ? 'ro' : 'rw')})`
+                    )}
+                    empty="No mounts"
+                />
+            ),
+        },
+        {
+            label: 'Labels',
+            value: (
+                <MonoList
+                    items={Object.entries(config.labels).map(([key, value]) => `${key}=${value}`)}
+                    empty="No labels"
+                />
+            ),
+        },
+    ]
+    return <KeyValueList items={settings} />
+}
 
+export function OverviewTab({
+    container,
+    config,
+    configRead,
+    configDenied,
+}: {
+    container: FleetContainer
+    config: ContainerConfig | null
+    configRead: boolean
+    configDenied: boolean
+}) {
     const facts: KeyValueItem[] = [
         {
             label: 'State',
@@ -100,38 +189,6 @@ export function OverviewTab({ container }: { container: FleetContainer }) {
         },
     ]
 
-    const settings: KeyValueItem[] = [
-        { label: 'Command', value: config.command, mono: true },
-        { label: 'Restart policy', value: config.restartPolicy },
-        {
-            label: 'Networks',
-            value: (
-                <MonoList
-                    items={config.networks.map((network) => `${network.name}  ${network.ip}`)}
-                    empty="No networks"
-                />
-            ),
-        },
-        {
-            label: 'Mounts',
-            value: (
-                <MonoList
-                    items={config.mounts.map((mount) => `${mount.source} -> ${mount.target} (${mount.mode})`)}
-                    empty="No mounts"
-                />
-            ),
-        },
-        {
-            label: 'Labels',
-            value: (
-                <MonoList
-                    items={Object.entries(config.labels).map(([key, value]) => `${key}=${value}`)}
-                    empty="No labels"
-                />
-            ),
-        },
-    ]
-
     return (
         <div className="space-y-6">
             <div className="grid gap-6 lg:grid-cols-2">
@@ -139,13 +196,10 @@ export function OverviewTab({ container }: { container: FleetContainer }) {
                     <KeyValueList items={facts} />
                 </Panel>
                 <Panel title="Configuration" padded>
-                    <div className="space-y-4">
-                        <PreviewNote what="The command, restart policy, networks, mounts and labels" />
-                        <KeyValueList items={settings} />
-                    </div>
+                    <Configuration config={config} configRead={configRead} configDenied={configDenied} />
                 </Panel>
             </div>
-            <Metrics container={container} subject={subject} />
+            <Metrics container={container} />
         </div>
     )
 }

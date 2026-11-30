@@ -2,8 +2,7 @@
 
 import { useId, useMemo } from 'react'
 
-import type { NetworkRow } from '@/domains/swarm/hooks'
-import type { NetworkAttachment } from '@/domains/swarm/mock-data'
+import type { FleetNetwork } from '@/domains/fleet/swarm-hooks'
 
 const WIDTH = 760
 const LEFT = 170
@@ -12,19 +11,17 @@ const BAND = 40
 const RIGHT = 24
 
 /**
- * Networks as horizontal bands, services as dots on them, a line through every network a service
- * is attached to. It is a picture of what the table beside it lists, so it is not itself a control:
- * the table is the keyboard path (select a network there and its band is highlighted here), and a
- * pointer can click a band as a shortcut. The summary below the title is what a screen reader gets.
+ * Networks as horizontal bands, their attached containers as dots on them, a line through every
+ * network a container is attached to. It is a picture of what the table beside it lists, so it is
+ * not itself a control: the table is the keyboard path (select a network there and its band is
+ * highlighted here), and a pointer can click a band as a shortcut.
  */
 export function NetworkTopology({
     networks,
-    attachments,
     selected,
     onSelect,
 }: {
-    networks: readonly NetworkRow[]
-    attachments: readonly NetworkAttachment[]
+    networks: readonly FleetNetwork[]
     selected: string | null
     onSelect: (name: string) => void
 }) {
@@ -32,23 +29,26 @@ export function NetworkTopology({
     const descId = useId()
     const drawn = useMemo(() => networks.filter((network) => network.driver !== 'host'), [networks])
     const members = useMemo(() => {
-        const names = [...new Set(attachments.filter((a) => a.kind === 'service').map((a) => a.name))].sort()
-        return names
-    }, [attachments])
+        const names = new Set<string>()
+        for (const network of networks) {
+            for (const attachment of network.attachments) names.add(attachment.name)
+        }
+        return [...names].sort()
+    }, [networks])
 
     const step = members.length === 0 ? 0 : (WIDTH - LEFT - RIGHT) / members.length
     const xOf = (index: number) => LEFT + step * index + step / 2
     const yOf = (index: number) => TOP + index * BAND + BAND / 2
     const height = TOP + Math.max(1, drawn.length) * BAND + 16
 
-    const summary = `${String(members.length)} services across ${String(drawn.length)} networks. ${drawn
-        .map((network) => `${network.name}: ${String(network.attached)} attached`)
+    const summary = `${String(members.length)} containers across ${String(drawn.length)} networks. ${drawn
+        .map((network) => `${network.name}: ${String(network.attachmentCount)} attached`)
         .join('; ')}.`
 
     if (drawn.length === 0 || members.length === 0) {
         return (
             <p className="text-muted-foreground px-4 py-6 text-sm">
-                Nothing to draw yet. Services appear here once they attach to a network.
+                Nothing to draw yet. Containers appear here once they attach to a network.
             </p>
         )
     }
@@ -99,9 +99,7 @@ export function NetworkTopology({
                 {members.map((member, column) => {
                     const rows = drawn
                         .map((network, row) =>
-                            attachments.some(
-                                (a) => a.kind === 'service' && a.name === member && a.network === network.name
-                            )
+                            network.attachments.some((attachment) => attachment.name === member)
                                 ? row
                                 : -1
                         )

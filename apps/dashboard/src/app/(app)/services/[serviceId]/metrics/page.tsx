@@ -1,26 +1,26 @@
 'use client'
 
 import { useServiceRoute } from '../_components/params'
-import { useMemo, useState } from 'react'
+import { useMemo } from 'react'
 
 import { MetricChart } from '@/components/charts/metric-chart'
-import { useRestartReplica, useServiceMetrics } from '@/domains/service-runtime/hooks'
 import {
-    METRIC_RANGES,
-    stats,
-    type MetricsRange,
-    type ReplicaRow,
-} from '@/domains/service-runtime/metrics-mock'
-import { PreviewBadge, PreviewNote } from '@/mocks/preview-note'
+    latestSamplesByContainer,
+    useServiceMetrics,
+} from '@/domains/service-config/observability-hooks'
+
+import type {
+    ServiceObservabilityContainerMetrics,
+    ServiceObservabilitySample,
+} from '@deployer/bff-contracts'
 
 import {
-    ConfirmDialog,
+    Button,
     DataTable,
     EmptyState,
     KeyValueList,
     Panel,
     ReadError,
-    SegmentedControl,
     SkeletonCard,
     StatusMark,
     Time,
@@ -30,126 +30,177 @@ import {
 import { ServiceFrame } from '../_components/service-frame'
 
 const pct = (value: number) => `${(Math.round(value * 10) / 10).toLocaleString('en-US')}%`
-const mib = (value: number) => `${Math.round(value).toLocaleString('en-US')} MiB`
-const kibps = (value: number) => `${Math.round(value).toLocaleString('en-US')} KiB/s`
-const rps = (value: number) => `${(Math.round(value * 10) / 10).toLocaleString('en-US')} req/s`
-const ms = (value: number) => `${Math.round(value).toLocaleString('en-US')} ms`
+const kib = (value: number) => `${Math.round(value).toLocaleString('en-US')} KiB`
+
+type ContainerRow = ServiceObservabilityContainerMetrics & {
+    live: ServiceObservabilitySample | null
+}
+
+function statusMark(status: ContainerRow['status']) {
+    if (status === 'running') return <StatusMark tone="live" word="Running" />
+    if (status === 'paused') return <StatusMark tone="idle" word="Paused" />
+    if (status === 'restarting') return <StatusMark tone="motion" word="Restarting" />
+    if (status === 'exited' || status === 'dead')
+        return <StatusMark tone="fault" word={status === 'exited' ? 'Exited' : 'Dead'} />
+    return <StatusMark tone="idle" word="Created" />
+}
 
 function MetricsView({ serviceId }: { serviceId: string }) {
-    const [range, setRange] = useState<MetricsRange>('1h')
-    const [restarting, setRestarting] = useState<ReplicaRow | null>(null)
-    const query = useServiceMetrics(serviceId, range)
-    const restart = useRestartReplica(serviceId)
-    const data = query.data
+    const metrics = useServiceMetrics(serviceId)
+    const snapshot = metrics.snapshot
 
-    const limitLine = useMemo(
-        () => (data ? data.memory.map(() => data.memoryLimitMiB) : []),
-        [data]
+    const latestByContainer = useMemo(
+        () => latestSamplesByContainer(metrics.samples),
+        [metrics.samples]
     )
 
-    const columns: DataTableColumn<ReplicaRow>[] = [
+    const rows = useMemo<ContainerRow[]>(
+        () =>
+            (snapshot?.containers ?? []).map((container) => ({
+                ...container,
+                live: latestByContainer.get(container.id) ?? container.sample,
+            })),
+        [snapshot, latestByContainer]
+    )
+
+    const columns: DataTableColumn<ContainerRow>[] = [
         {
             id: 'name',
-            header: 'Instance',
+            header: 'Container',
             primary: true,
             cell: (row) => <span className="font-mono text-sm">{row.name}</span>,
         },
-        { id: 'node', header: 'Node', cell: (row) => row.node },
         {
             id: 'state',
             header: 'State',
-            cell: (row) =>
-                row.state === 'running' ? (
-                    <StatusMark tone="live" word="Running" />
-                ) : (
-                    <StatusMark tone="motion" word="Starting" />
-                ),
+            cell: (row) => statusMark(row.status),
         },
         {
             id: 'cpu',
             header: 'CPU',
             align: 'end',
-            cell: (row) => <span className="tabular-nums">{pct(row.cpu)}</span>,
+            cell: (row) => (
+                <span className="tabular-nums">
+                    {row.live === null ? '—' : pct(row.live.cpu)}
+                </span>
+            ),
         },
         {
             id: 'mem',
             header: 'Memory',
             align: 'end',
             hideBelow: 'sm',
-            cell: (row) => <span className="tabular-nums">{mib(row.memoryMiB)}</span>,
+            cell: (row) => (
+                <span className="tabular-nums">
+                    {row.live === null ? '—' : pct(row.live.memory)}
+                </span>
+            ),
         },
         {
             id: 'restarts',
             header: 'Restarts',
             align: 'end',
             hideBelow: 'md',
-            cell: (row) => <span className="tabular-nums">{row.restarts}</span>,
+            cell: (row) => <span className="tabular-nums">{row.restartCount}</span>,
         },
         {
             id: 'started',
             header: 'Started',
             align: 'end',
             hideBelow: 'md',
-            cell: (row) => <Time value={row.startedAt} />,
+            cell: (row) =>
+                row.startedAt === null ? (
+                    <span className="text-muted-foreground">—</span>
+                ) : (
+                    <Time value={row.startedAt} />
+                ),
         },
     ]
 
-    if (!data) {
-        return query.isPending ? (
+    if (snapshot === undefined) {
+        return metrics.loading ? (
             <SkeletonCard lines={8} />
         ) : (
-            <ReadError what="the metrics" onRetry={() => void query.refetch()} />
+            <ReadError what="the live container metrics" onRetry={metrics.refetch} />
         )
     }
 
-    const cpu = stats(data.cpu)
-    const memory = stats(data.memory)
-    const requests = stats(data.requests)
-    const latency = stats(data.latencyP95)
-    const netIn = stats(data.networkIn)
-    const netOut = stats(data.networkOut)
+    const history = metrics.history
+    const lastIndex = history.times.length - 1
+    const live = lastIndex >= 0
+        ? {
+              at: history.times[lastIndex] ?? '',
+              cpu: history.cpu[lastIndex] ?? 0,
+              memory: history.memory[lastIndex] ?? 0,
+              networkRxKb: history.networkIn[lastIndex] ?? 0,
+              networkTxKb: history.networkOut[lastIndex] ?? 0,
+              ioReadKb: history.ioRead[lastIndex] ?? 0,
+              ioWriteKb: history.ioWrite[lastIndex] ?? 0,
+          }
+        : null
+    const aggregate = live ?? snapshot.aggregate
+    const unavailable = [...snapshot.notChecked, ...snapshot.denied]
 
     return (
         <>
             <div className="flex flex-wrap items-center justify-between gap-3">
-                <SegmentedControl
-                    aria-label="Time range"
-                    value={range}
-                    onValueChange={(next) => {
-                        setRange(next as MetricsRange)
-                    }}
-                    options={METRIC_RANGES.map((entry) => ({
-                        value: entry.value,
-                        label: entry.value,
-                    }))}
-                />
-                <span className="text-muted-foreground text-xs">
-                    Showing the {data.rangeLabel}
-                </span>
+                <p className="text-muted-foreground text-xs">
+                    Live window since this view opened. Samples before that are not stored.
+                    {unavailable.length > 0
+                        ? ` Not read: ${unavailable.join(', ')}.`
+                        : ''}
+                </p>
+                <div className="flex items-center gap-2">
+                    {metrics.streaming ? (
+                        <StatusMark tone="live" word="Streaming" />
+                    ) : (
+                        <StatusMark tone="idle" word="Not streaming" />
+                    )}
+                    <Button onClick={metrics.refetch}>Refresh</Button>
+                </div>
             </div>
 
-            <Panel title="Summary" meta={`Over the ${data.rangeLabel}`} actions={<PreviewBadge />} padded>
+            {metrics.error !== null ? (
+                <p className="text-fault text-sm" role="alert">
+                    The live stream stopped: {metrics.error}
+                </p>
+            ) : null}
+
+            <Panel
+                title="Now"
+                meta="Latest sample in the live window"
+                actions={<span className="text-muted-foreground text-xs">Since this read</span>}
+                padded
+            >
                 <KeyValueList
                     items={[
                         {
                             label: 'CPU',
-                            value: `${pct(cpu.latest)} now, ${pct(cpu.average)} average, ${pct(cpu.peak)} peak`,
+                            value:
+                                aggregate === null
+                                    ? 'No sample yet'
+                                    : `${pct(aggregate.cpu)} across ${String(rows.length)} container${rows.length === 1 ? '' : 's'}`,
                         },
                         {
                             label: 'Memory',
-                            value: `${mib(memory.latest)} of ${mib(data.memoryLimitMiB)}, ${mib(memory.peak)} peak`,
-                        },
-                        {
-                            label: 'Traffic',
-                            value: `${rps(requests.latest)} now, ${rps(requests.peak)} peak`,
-                        },
-                        {
-                            label: 'Latency p95',
-                            value: `${ms(latency.latest)} now, ${ms(latency.average)} average, ${ms(latency.peak)} worst`,
+                            value:
+                                aggregate === null
+                                    ? 'No sample yet'
+                                    : `${pct(aggregate.memory)} average share of each container's limit`,
                         },
                         {
                             label: 'Network',
-                            value: `${kibps(netIn.average)} in, ${kibps(netOut.average)} out on average`,
+                            value:
+                                aggregate === null
+                                    ? 'No sample yet'
+                                    : `${kib(aggregate.networkRxKb)} received, ${kib(aggregate.networkTxKb)} sent`,
+                        },
+                        {
+                            label: 'Block IO',
+                            value:
+                                aggregate === null
+                                    ? 'No sample yet'
+                                    : `${kib(aggregate.ioReadKb)} read, ${kib(aggregate.ioWriteKb)} written`,
                         },
                     ]}
                 />
@@ -158,97 +209,63 @@ function MetricsView({ serviceId }: { serviceId: string }) {
             <div className="grid gap-6 xl:grid-cols-2">
                 <Panel title="CPU" padded>
                     <MetricChart
-                        title={`CPU use, ${data.rangeLabel}`}
-                        times={data.times}
-                        series={[{ id: 'cpu', label: 'CPU', values: data.cpu, tone: 'live' }]}
+                        title="CPU use since this view opened"
+                        times={history.times}
+                        series={[{ id: 'cpu', label: 'CPU', values: history.cpu, tone: 'live' }]}
                         format={pct}
-                        max={100}
                     />
                 </Panel>
                 <Panel title="Memory" padded>
                     <MetricChart
-                        title={`Memory, ${data.rangeLabel}`}
-                        times={data.times}
-                        series={[
-                            { id: 'memory', label: 'Memory', values: data.memory, tone: 'live' },
-                            { id: 'limit', label: 'Limit', values: limitLine, tone: 'fault' },
-                        ]}
-                        format={mib}
-                        max={data.memoryLimitMiB}
+                        title="Memory share since this view opened"
+                        times={history.times}
+                        series={[{ id: 'memory', label: 'Memory', values: history.memory, tone: 'live' }]}
+                        format={pct}
+                        max={100}
                         filled={false}
                     />
                 </Panel>
                 <Panel title="Network" padded>
                     <MetricChart
-                        title={`Network traffic, ${data.rangeLabel}`}
-                        times={data.times}
+                        title="Network since this view opened"
+                        times={history.times}
                         series={[
-                            { id: 'in', label: 'In', values: data.networkIn, tone: 'live' },
-                            { id: 'out', label: 'Out', values: data.networkOut, tone: 'idle' },
+                            { id: 'in', label: 'Received', values: history.networkIn, tone: 'live' },
+                            { id: 'out', label: 'Sent', values: history.networkOut, tone: 'idle' },
                         ]}
-                        format={kibps}
+                        format={kib}
                         filled={false}
                     />
                 </Panel>
-                <Panel title="Requests" padded>
+                <Panel title="Block IO" padded>
                     <MetricChart
-                        title={`Request rate, ${data.rangeLabel}`}
-                        times={data.times}
-                        series={[{ id: 'rps', label: 'Requests', values: data.requests, tone: 'live' }]}
-                        format={rps}
-                    />
-                </Panel>
-                <Panel title="Latency" description="95th percentile response time." padded className="xl:col-span-2">
-                    <MetricChart
-                        title={`Latency p95, ${data.rangeLabel}`}
-                        times={data.times}
-                        series={[{ id: 'p95', label: 'p95', values: data.latencyP95, tone: 'live' }]}
-                        format={ms}
+                        title="Block IO since this view opened"
+                        times={history.times}
+                        series={[
+                            { id: 'read', label: 'Read', values: history.ioRead, tone: 'live' },
+                            { id: 'write', label: 'Written', values: history.ioWrite, tone: 'idle' },
+                        ]}
+                        format={kib}
+                        filled={false}
                     />
                 </Panel>
             </div>
 
-            <Panel title="Replicas" meta={String(data.replicas.length)}>
+            <Panel title="Containers" meta={String(rows.length)}>
                 <DataTable
-                    caption="Replicas"
-                    rows={data.replicas}
+                    caption="Containers of this service"
+                    rows={rows}
                     getRowId={(row) => row.id}
                     columns={columns}
                     maxHeight="none"
                     empty={
                         <EmptyState
-                            title="No replica is running"
-                            hint="Resume the service or deploy it to start an instance."
+                            title="No container is known for this service"
+                            hint="Deploy the service, or check that it is running on this node."
                         />
                     }
-                    rowActions={(row) => [
-                        {
-                            label: 'Restart replica',
-                            tone: 'danger',
-                            onSelect: () => {
-                                setRestarting(row)
-                            },
-                        },
-                    ]}
-                    rowActionsLabel={(row) => `Actions for replica ${row.name}`}
                 />
             </Panel>
-
-            <ConfirmDialog
-                open={restarting !== null}
-                onOpenChange={(open) => {
-                    if (!open) setRestarting(null)
-                }}
-                title={`Restart replica ${restarting?.name ?? ''}?`}
-                consequence="The instance stops and starts again. Requests it was serving move to the other replicas meanwhile."
-                confirmLabel="Restart replica"
-                pending={restart.pending}
-                onConfirm={() =>
-                    restarting
-                        ? restart.mutateAsync({ replicaId: restarting.id, name: restarting.name })
-                        : undefined
-                }
-            />
         </>
     )
 }
@@ -257,12 +274,7 @@ export default function ServiceMetricsPage() {
     const { serviceId } = useServiceRoute()
     return (
         <ServiceFrame>
-            {() => (
-                <>
-                    <PreviewNote what="The metrics and replicas" />
-                    <MetricsView serviceId={serviceId} />
-                </>
-            )}
+            {() => <MetricsView serviceId={serviceId} />}
         </ServiceFrame>
     )
 }

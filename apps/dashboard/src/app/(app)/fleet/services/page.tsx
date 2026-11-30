@@ -2,14 +2,16 @@
 
 import { useMemo, useState } from 'react'
 
+import {
+    useFleetPlacementNodes,
+    useFleetSwarmServices,
+    type FleetSwarmService,
+} from '@/domains/fleet/swarm-hooks'
 import { ServiceActionHost, serviceMenu, type ServiceActionTarget } from '@/domains/swarm/components/service-actions'
-import { useSwarmServices } from '@/domains/swarm/hooks'
-import type { SwarmService } from '@/domains/swarm/mock-data'
 import { replicaPercent, replicaTone, updateMark } from '@/domains/swarm/model'
 import { AppLink } from '@/lib/app-link'
 import { param } from '@/lib/url-state'
 import { useUrlState } from '@/lib/use-url-state'
-import { PreviewBadge, PreviewNote } from '@/mocks/preview-note'
 
 import {
     Badge,
@@ -38,13 +40,17 @@ const LIST = {
     sort: param.sort({ id: 'name', direction: 'asc' }),
 }
 
-function sortServices(rows: SwarmService[], sort: SortState | null): SwarmService[] {
+function sortServices(rows: FleetSwarmService[], sort: SortState | null): FleetSwarmService[] {
     if (!sort) return rows
     const sign = sort.direction === 'asc' ? 1 : -1
     return [...rows].sort((a, b) => {
         switch (sort.id) {
             case 'replicas':
-                return sign * (a.running / Math.max(1, a.desired) - b.running / Math.max(1, b.desired))
+                return (
+                    sign *
+                    (a.runningTasks / Math.max(1, a.desiredTasks) -
+                        b.runningTasks / Math.max(1, b.desiredTasks))
+                )
             case 'updated':
                 return sign * a.updatedAt.localeCompare(b.updatedAt)
             default:
@@ -55,8 +61,9 @@ function sortServices(rows: SwarmService[], sort: SortState | null): SwarmServic
 
 export default function FleetServicesPage() {
     const { state, set, reset } = useUrlState(LIST)
-    const { query, nodes, containersUnread } = useSwarmServices()
-    const data = query.data
+    const query = useFleetSwarmServices()
+    const { nodes } = useFleetPlacementNodes()
+    const data = query.data?.items
     const [target, setTarget] = useState<ServiceActionTarget | null>(null)
 
     const rows = useMemo(() => {
@@ -71,24 +78,16 @@ export default function FleetServicesPage() {
         return sortServices(filtered, state.sort)
     }, [data, state.q, state.mode, state.sort])
 
+    const notChecked = query.data?.notChecked ?? []
+    const tasksUnread = notChecked.includes('tasks')
+
     return (
         <PageFrame>
             <PageHeader
                 title="Services"
                 description="Swarm services across the fleet: what should run, what does, and where."
-                meta={<PreviewBadge />}
             />
             <FleetTabs />
-            <PreviewNote what="Services and their tasks">
-                <p className="mt-2">
-                    Names, images and ports come from the containers on this node; replica counts,
-                    update state and placement are simulated until the BFF serves the cluster
-                    services.
-                </p>
-            </PreviewNote>
-            {containersUnread ? (
-                <NotChecked sources={['the containers on this node']} />
-            ) : null}
             <DataTable
                 caption="Swarm services"
                 rows={rows}
@@ -127,16 +126,16 @@ export default function FleetServicesPage() {
                         cell: (service) => (
                             <div className="flex min-w-40 items-center gap-3">
                                 <span className="w-10 shrink-0 text-right tabular-nums">
-                                    {service.running}/{service.desired}
+                                    {service.runningTasks}/{service.desiredTasks}
                                 </span>
                                 <ProgressBar
                                     className="flex-1"
-                                    label={`${service.name}: ${String(service.running)} of ${String(service.desired)} replicas running`}
-                                    value={replicaPercent(service.running, service.desired)}
+                                    label={`${service.name}: ${String(service.runningTasks)} of ${String(service.desiredTasks)} replicas running`}
+                                    value={replicaPercent(service.runningTasks, service.desiredTasks)}
                                     tone={replicaTone(
-                                        service.running,
-                                        service.desired,
-                                        service.moving ? 'updating' : service.update
+                                        service.runningTasks,
+                                        service.desiredTasks,
+                                        service.updateState
                                     )}
                                 />
                             </div>
@@ -146,9 +145,9 @@ export default function FleetServicesPage() {
                         id: 'update',
                         header: 'Update',
                         cell: (service) => {
-                            const mark = updateMark(service.update)
+                            const mark = updateMark(service.updateState)
                             return (
-                                <Tooltip content={service.updateMessage}>
+                                <Tooltip content={service.updateMessage ?? mark.word}>
                                     <span tabIndex={0} className="inline-block rounded-md">
                                         <StatusMark {...mark} />
                                     </span>
@@ -157,25 +156,14 @@ export default function FleetServicesPage() {
                         },
                     },
                     {
-                        id: 'ports',
-                        header: 'Ports',
-                        hideBelow: 'md',
-                        cell: (service) =>
-                            service.ports.length === 0 ? (
-                                '—'
-                            ) : (
-                                <span className="font-mono text-xs">{service.ports.join(', ')}</span>
-                            ),
-                    },
-                    {
                         id: 'nodes',
                         header: 'Nodes',
                         hideBelow: 'lg',
                         cell: (service) =>
-                            service.nodes.length === 0 ? (
-                                <Badge>None eligible</Badge>
-                            ) : (
+                            service.nodes.length > 0 ? (
                                 service.nodes.join(', ')
+                            ) : (
+                                <Badge>{tasksUnread ? 'Unknown' : 'None eligible'}</Badge>
                             ),
                     },
                     {
@@ -212,6 +200,11 @@ export default function FleetServicesPage() {
                     </div>
                 }
                 loading={query.isPending}
+                notChecked={
+                    notChecked.includes('services') ? (
+                        <NotChecked sources={['the swarm services']} />
+                    ) : undefined
+                }
                 error={
                     query.isError && !data ? (
                         <ReadError what="the services" onRetry={() => void query.refetch()} />
@@ -227,6 +220,13 @@ export default function FleetServicesPage() {
                             </Button>
                         }
                     />
+                }
+                footer={
+                    tasksUnread ? (
+                        <p className="text-muted-foreground px-4 py-3 text-sm">
+                            The tasks could not be read, so failed counts and the node lists are unknown.
+                        </p>
+                    ) : undefined
                 }
                 rowActions={(service) => serviceMenu(service, setTarget)}
                 rowActionsLabel={(service) => `Actions for ${service.name}`}

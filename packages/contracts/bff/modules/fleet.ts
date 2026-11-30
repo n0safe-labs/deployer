@@ -404,6 +404,200 @@ export const fleetActivitySchema = z.object({
 })
 export type FleetActivity = z.output<typeof fleetActivitySchema>
 
+// ─── Swarm workload: services, tasks, networks, events ───────────────────────
+//
+// The four Fleet screens that used to run on samples. Each is composed here from what the
+// fleet service (swarm services/tasks) and the runtime service (this node's engine networks,
+// activity and container logs) already answer. A field no contract can produce is absent
+// rather than invented: the screens say "not served" for it.
+
+/** The engine's update lifecycle, flattened to the five states the screens render. */
+export const fleetSwarmUpdateStateSchema = z.enum([
+    'updating',
+    'rolling_back',
+    'completed',
+    'paused',
+    'none',
+])
+export type FleetSwarmUpdateState = z.output<
+    typeof fleetSwarmUpdateStateSchema
+>
+
+export const fleetSwarmTaskSchema = z.object({
+    id: z.string(),
+    /** The replica slot; null on a global service's task. */
+    slot: z.number().nullable(),
+    /** The engine node id; null until the scheduler assigns the task. */
+    nodeId: z.string().nullable(),
+    /** The node's name, or its short id when the inventory had no row for it. */
+    nodeName: z.string().nullable(),
+    image: z.string(),
+    state: z.string(),
+    desiredState: z.string(),
+    error: z.string().nullable(),
+    updatedAt: z.string().nullable(),
+})
+export type FleetSwarmTask = z.output<typeof fleetSwarmTaskSchema>
+
+export const fleetSwarmServiceSchema = z.object({
+    id: z.string(),
+    name: z.string(),
+    image: z.string(),
+    mode: z.enum(['global', 'replicated']),
+    desiredTasks: z.number(),
+    runningTasks: z.number(),
+    /** Tasks the engine reports failed or rejected; null when the tasks could not be read. */
+    failedTasks: z.number().nullable(),
+    networks: z.array(z.string()),
+    /** Distinct nodes running a task of this service. */
+    nodes: z.array(z.string()),
+    updateState: fleetSwarmUpdateStateSchema,
+    updateMessage: z.string().nullable(),
+    updateStartedAt: z.string().nullable(),
+    createdAt: z.string(),
+    updatedAt: z.string(),
+})
+export type FleetSwarmService = z.output<typeof fleetSwarmServiceSchema>
+
+export const fleetSwarmServicesSchema = z.object({
+    items: z.array(fleetSwarmServiceSchema),
+    notChecked: z.array(z.enum(['services', 'tasks', 'nodes'])),
+    generatedAt: z.string(),
+})
+export type FleetSwarmServices = z.output<typeof fleetSwarmServicesSchema>
+
+export const fleetSwarmLogLineSchema = z.object({
+    id: z.string(),
+    at: z.string(),
+    stream: z.enum(['stdout', 'stderr']),
+    level: z.enum(['info', 'warn', 'error']),
+    text: z.string(),
+})
+export type FleetSwarmLogLine = z.output<typeof fleetSwarmLogLineSchema>
+
+export const fleetSwarmServiceDetailSchema = z.object({
+    /** Null when the services were read and none has this name. */
+    service: fleetSwarmServiceSchema.nullable(),
+    /** Every task of the service the engine still keeps, current and past. */
+    tasks: z.array(fleetSwarmTaskSchema),
+    /** The last lines of each running task's container; empty with `logs` in `notChecked`. */
+    logs: z.array(fleetSwarmLogLineSchema),
+    notChecked: z.array(z.enum(['services', 'tasks', 'logs', 'nodes'])),
+    generatedAt: z.string(),
+})
+export type FleetSwarmServiceDetail = z.output<
+    typeof fleetSwarmServiceDetailSchema
+>
+
+export const fleetNetworkAttachmentSchema = z.object({
+    id: z.string(),
+    name: z.string(),
+    /** Null when the attachment is not a container this node's engine describes. */
+    containerId: z.string().nullable(),
+})
+export type FleetNetworkAttachment = z.output<
+    typeof fleetNetworkAttachmentSchema
+>
+
+export const fleetNetworkSchema = z.object({
+    id: z.string(),
+    name: z.string(),
+    driver: z.string(),
+    scope: z.string(),
+    attachable: z.boolean(),
+    internal: z.boolean(),
+    subnet: z.string().nullable(),
+    gateway: z.string().nullable(),
+    /** The engine's own `bridge`, `host`, `none` and `ingress`. */
+    builtin: z.boolean(),
+    createdAt: z.string(),
+    attachmentCount: z.number(),
+    attachments: z.array(fleetNetworkAttachmentSchema),
+})
+export type FleetNetwork = z.output<typeof fleetNetworkSchema>
+
+export const fleetNetworksSchema = z.object({
+    items: z.array(fleetNetworkSchema),
+    total: z.number().nullable(),
+    notChecked: z.array(z.enum(['networks', 'containers'])),
+    generatedAt: z.string(),
+})
+export type FleetNetworks = z.output<typeof fleetNetworksSchema>
+
+export const fleetEngineEventSourceSchema = z.enum([
+    'container',
+    'image',
+    'network',
+    'volume',
+    'daemon',
+    'service',
+    'node',
+    'task',
+    'secret',
+    'config',
+    'builder',
+    'unknown',
+])
+export type FleetEngineEventSource = z.output<
+    typeof fleetEngineEventSourceSchema
+>
+
+/**
+ * One engine activity row as the Events screen shows it. The engine answers for THIS node:
+ * there is no fleet-wide, node-tagged stream yet (docs/dashboard-backend-gaps.md §15).
+ */
+export const fleetEngineEventSchema = z.object({
+    id: z.string(),
+    at: z.string(),
+    source: fleetEngineEventSourceSchema,
+    action: z.string(),
+    actorId: z.string().nullable(),
+    actorName: z.string().nullable(),
+    status: z.string(),
+    severity: z.enum(['info', 'warning', 'error']),
+    message: z.string().nullable(),
+    attributes: z.record(z.string(), z.string()),
+})
+export type FleetEngineEvent = z.output<typeof fleetEngineEventSchema>
+
+export const fleetEngineEventsSchema = z.object({
+    items: z.array(fleetEngineEventSchema),
+    total: z.number().nullable(),
+    notChecked: z.array(z.enum(['events'])),
+    generatedAt: z.string(),
+})
+export type FleetEngineEvents = z.output<typeof fleetEngineEventsSchema>
+
+export const fleetScaleSwarmServiceInputSchema = z.object({
+    serviceId: z.string().min(1),
+    /** 0 stops the service without removing it. */
+    replicas: z.number().int().min(0).max(1000),
+})
+
+export const fleetScaleSwarmServiceResultSchema = z.object({
+    serviceId: z.string(),
+    replicas: z.number(),
+})
+export type FleetScaleSwarmServiceResult = z.output<
+    typeof fleetScaleSwarmServiceResultSchema
+>
+
+export const fleetRemoveSwarmServiceResultSchema = z.object({
+    serviceId: z.string(),
+    removed: z.boolean(),
+})
+export type FleetRemoveSwarmServiceResult = z.output<
+    typeof fleetRemoveSwarmServiceResultSchema
+>
+
+export const fleetRollbackSwarmServiceResultSchema = z.object({
+    serviceId: z.string(),
+    rolledBack: z.boolean(),
+})
+export type FleetRollbackSwarmServiceResult = z.output<
+    typeof fleetRollbackSwarmServiceResultSchema
+>
+
 // ─── Mutation inputs and answers ────────────────────────────────────────────
 
 export const fleetChangeNodeInputSchema = z.object({
@@ -607,6 +801,62 @@ export const fleetActivityContract = standard
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+export const fleetSwarmServicesContract = standard
+    .zod(fleetSwarmServicesSchema, 'fleetSwarmServices')
+    .list()
+    .path('/fleet/swarm/services')
+    .input(z.object({}).optional())
+    .output(fleetSwarmServicesSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const fleetSwarmServiceContract = standard
+    .zod(fleetSwarmServiceDetailSchema, 'fleetSwarmServiceDetail')
+    .list()
+    .path('/fleet/swarm/service')
+    .input((b) => b.query(z.object({ serviceName: z.string().min(1) })))
+    .output(fleetSwarmServiceDetailSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const fleetSwarmNetworksContract = standard
+    .zod(fleetNetworksSchema, 'fleetNetworks')
+    .list()
+    .path('/fleet/swarm/networks')
+    .input((b) =>
+        b.query(
+            z.object({
+                limit: pageQuery.limit,
+                offset: pageQuery.offset,
+            })
+        )
+    )
+    .output(fleetNetworksSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const fleetSwarmEventsContract = standard
+    .zod(fleetEngineEventsSchema, 'fleetEngineEvents')
+    .list()
+    .path('/fleet/swarm/events')
+    .input((b) =>
+        b.query(
+            z.object({
+                // `q` is matched against the event's action, the only free-text field the
+                // activity read filters on.
+                ...pageQuery,
+                /** One or more engine sources; omitted for all. */
+                sources: z
+                    .array(fleetEngineEventSourceSchema)
+                    .max(12)
+                    .optional(),
+            })
+        )
+    )
+    .output(fleetEngineEventsSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 // ─── Procedures: mutations ──────────────────────────────────────────────────
 
 export const fleetChangeNodeContract = standard
@@ -749,6 +999,33 @@ export const fleetPruneImagesContract = standard
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+export const fleetScaleSwarmServiceContract = standard
+    .zod(fleetScaleSwarmServiceResultSchema, 'fleetScaleSwarmService')
+    .create()
+    .path('/fleet/swarm/services/scale')
+    .input((b) => b.body(fleetScaleSwarmServiceInputSchema))
+    .output(fleetScaleSwarmServiceResultSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const fleetRemoveSwarmServiceContract = standard
+    .zod(fleetRemoveSwarmServiceResultSchema, 'fleetRemoveSwarmService')
+    .create()
+    .path('/fleet/swarm/services/remove')
+    .input((b) => b.body(z.object({ serviceId: z.string().min(1) })))
+    .output(fleetRemoveSwarmServiceResultSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const fleetRollbackSwarmServiceContract = standard
+    .zod(fleetRollbackSwarmServiceResultSchema, 'fleetRollbackSwarmService')
+    .create()
+    .path('/fleet/swarm/services/rollback')
+    .input((b) => b.body(z.object({ serviceId: z.string().min(1) })))
+    .output(fleetRollbackSwarmServiceResultSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 // ─── The platform's own services (owned by the orchestrator) ────────────────
 
 export const fleetPlatformProcessSchema = z.object({
@@ -837,4 +1114,11 @@ export const fleetContract = oc.router({
     pullImage: fleetPullImageContract,
     removeVolume: fleetRemoveVolumeContract,
     pruneImages: fleetPruneImagesContract,
+    swarmServices: fleetSwarmServicesContract,
+    swarmService: fleetSwarmServiceContract,
+    swarmNetworks: fleetSwarmNetworksContract,
+    swarmEvents: fleetSwarmEventsContract,
+    scaleSwarmService: fleetScaleSwarmServiceContract,
+    removeSwarmService: fleetRemoveSwarmServiceContract,
+    rollbackSwarmService: fleetRollbackSwarmServiceContract,
 })

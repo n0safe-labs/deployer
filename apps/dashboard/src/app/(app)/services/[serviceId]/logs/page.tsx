@@ -4,14 +4,10 @@ import { Download, Pause, Play } from 'lucide-react'
 import { useServiceRoute } from '../_components/params'
 import { useMemo, useState } from 'react'
 
-import { useServiceLogStream } from '@/domains/service-runtime/hooks'
 import {
-    formatLogClock,
-    logsToText,
-    type RuntimeLogLevel,
-    type RuntimeLogSource,
-} from '@/domains/service-runtime/logs-mock'
-import { PreviewBadge, PreviewNote } from '@/mocks/preview-note'
+    useServiceLogStream,
+    type ServiceLogWindow,
+} from '@/domains/service-config/observability-hooks'
 
 import {
     Button,
@@ -25,8 +21,23 @@ import {
 
 import { ServiceFrame } from '../_components/service-frame'
 
-type LevelFilter = 'all' | RuntimeLogLevel
-type SourceFilter = 'all' | RuntimeLogSource
+type LevelFilter = 'all' | 'info' | 'warn' | 'error'
+type SourceFilter = 'all' | 'stdout' | 'stderr'
+
+function clock(at: string): string {
+    const date = new Date(at)
+    const pad = (value: number, size = 2) => String(value).padStart(size, '0')
+    return `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}.${pad(date.getMilliseconds(), 3)}`
+}
+
+function linesToText(lines: ServiceLogWindow['lines']): string {
+    return `${lines
+        .map(
+            (line) =>
+                `${line.at} ${line.level.toUpperCase().padEnd(5)} ${line.containerName} ${line.stream} ${line.text}`
+        )
+        .join('\n')}\n`
+}
 
 function download(name: string, text: string) {
     const url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }))
@@ -40,39 +51,43 @@ function download(name: string, text: string) {
 }
 
 function LogsPanel({ serviceId, serviceName }: { serviceId: string; serviceName: string }) {
-    const { entries, paused, setPaused } = useServiceLogStream(serviceId)
+    const logs = useServiceLogStream(serviceId)
     const [level, setLevel] = useState<LevelFilter>('all')
     const [source, setSource] = useState<SourceFilter>('all')
     const [query, setQuery] = useState('')
 
     const filtered = useMemo(() => {
         const needle = query.trim().toLowerCase()
-        return entries.filter(
-            (entry) =>
-                (level === 'all' || entry.level === level) &&
-                (source === 'all' || entry.source === source) &&
-                (needle === '' || entry.text.toLowerCase().includes(needle))
+        return logs.lines.filter(
+            (line) =>
+                (level === 'all' || line.level === level) &&
+                (source === 'all' || line.stream === source) &&
+                (needle === '' || line.text.toLowerCase().includes(needle))
         )
-    }, [entries, level, source, query])
+    }, [logs.lines, level, source, query])
 
     const lines = useMemo<LogLine[]>(
         () =>
-            filtered.map((entry) => ({
-                id: entry.id,
-                at: formatLogClock(entry.at),
-                level: entry.level,
-                text: entry.source === 'stderr' ? `[stderr] ${entry.text}` : entry.text,
+            filtered.map((line) => ({
+                id: line.id,
+                at: clock(line.at),
+                level: line.level,
+                text:
+                    logs.containers.length > 1
+                        ? `[${line.containerName}] ${line.text}`
+                        : line.text,
             })),
-        [filtered]
+        [filtered, logs.containers.length]
     )
 
     const filtering = level !== 'all' || source !== 'all' || query.trim() !== ''
+    const unavailable = [...logs.notChecked, ...logs.denied]
 
     return (
         <Panel
             title="Live output"
             meta={
-                paused ? (
+                logs.paused ? (
                     <StatusMark tone="idle" word="Paused" />
                 ) : (
                     <StatusMark tone="live" word="Streaming" />
@@ -80,14 +95,13 @@ function LogsPanel({ serviceId, serviceName }: { serviceId: string; serviceName:
             }
             actions={
                 <div className="flex flex-wrap items-center gap-2">
-                    <PreviewBadge />
                     <Button
-                        iconStart={paused ? <Play aria-hidden /> : <Pause aria-hidden />}
+                        iconStart={logs.paused ? <Play aria-hidden /> : <Pause aria-hidden />}
                         onClick={() => {
-                            setPaused(!paused)
+                            logs.setPaused(!logs.paused)
                         }}
                     >
-                        {paused ? 'Resume' : 'Pause'}
+                        {logs.paused ? 'Resume' : 'Pause'}
                     </Button>
                     <Button
                         iconStart={<Download aria-hidden />}
@@ -95,7 +109,7 @@ function LogsPanel({ serviceId, serviceName }: { serviceId: string; serviceName:
                         onClick={() => {
                             download(
                                 `${serviceName}-logs-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.txt`,
-                                logsToText(filtered)
+                                linesToText(filtered)
                             )
                         }}
                     >
@@ -141,6 +155,14 @@ function LogsPanel({ serviceId, serviceName }: { serviceId: string; serviceName:
                     ]}
                 />
             </div>
+            <p className="text-muted-foreground border-border border-b px-4 py-2 text-xs">
+                This is what the engine can tail now plus every line written since the tab opened.
+                Output before that is not stored.
+                {unavailable.length > 0
+                    ? ` Not read: ${unavailable.join(', ')}.`
+                    : ''}
+                {logs.error !== null ? ` Stream error: ${logs.error}` : ''}
+            </p>
             <LogViewer
                 label={`Logs of ${serviceName}`}
                 lines={lines}
@@ -148,9 +170,11 @@ function LogsPanel({ serviceId, serviceName }: { serviceId: string; serviceName:
                 lineNumbers
                 className="rounded-none border-0"
                 emptyLabel={
-                    filtering
-                        ? 'No line matches these filters. Widen the level or stream, or clear the search.'
-                        : 'No output yet. New lines appear here as the service writes them.'
+                    logs.loading
+                        ? 'Reading the containers’ recent output…'
+                        : filtering
+                          ? 'No line matches these filters. Widen the level or stream, or clear the search.'
+                          : 'No output in this window. New lines appear here as the service writes them.'
                 }
             />
         </Panel>
@@ -161,12 +185,7 @@ export default function ServiceLogsPage() {
     const { serviceId } = useServiceRoute()
     return (
         <ServiceFrame>
-            {(service) => (
-                <>
-                    <PreviewNote what="The log lines" />
-                    <LogsPanel serviceId={serviceId} serviceName={service.name} />
-                </>
-            )}
+            {(service) => <LogsPanel serviceId={serviceId} serviceName={service.name} />}
         </ServiceFrame>
     )
 }

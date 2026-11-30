@@ -1,0 +1,76 @@
+import { Controller } from '@nestjs/common'
+import { Implement } from '@orpc/nest'
+
+import { bffContract } from '@deployer/bff-contracts'
+import { accessDelegated, procedure } from '@deployer/nest-effect'
+
+import { requireAuth } from '@/core/modules/auth/orpc/middlewares'
+
+import { ServiceObservabilityService } from '../services/service-observability.service'
+
+const DELEGATED =
+    'the project service decides what this caller may see and the runtime service decides what it may read on the containers; the BFF forwards the credentials'
+
+/**
+ * The service log and metric tabs.
+ *
+ * Every procedure delegates access: the project read behind the service and the runtime reads
+ * on each container apply the caller's own tenancy rules. The BFF composes the two and
+ * re-implements none of them.
+ */
+@Controller()
+export class ServiceObservabilityController {
+    @Implement(bffContract.serviceObservability.logs)
+    logs() {
+        return procedure(bffContract.serviceObservability.logs)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const observability = yield* ServiceObservabilityService
+                return yield* observability.logs({
+                    serviceId: input.params.serviceId,
+                    containers: input.query.containers,
+                    since: input.query.since,
+                    limit: input.query.limit,
+                })
+            })
+    }
+
+    @Implement(bffContract.serviceObservability.logsStream)
+    logsStream() {
+        return procedure(bffContract.serviceObservability.logsStream)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const observability = yield* ServiceObservabilityService
+                return yield* observability.logsStream(
+                    input.params.serviceId,
+                    input.query?.containers
+                )
+            })
+    }
+
+    @Implement(bffContract.serviceObservability.metrics)
+    metrics() {
+        return procedure(bffContract.serviceObservability.metrics)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const observability = yield* ServiceObservabilityService
+                return yield* observability.metrics(input.params.serviceId)
+            })
+    }
+
+    @Implement(bffContract.serviceObservability.metricsStream)
+    metricsStream() {
+        return procedure(bffContract.serviceObservability.metricsStream)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const observability = yield* ServiceObservabilityService
+                return yield* observability.metricsStream(
+                    input.params.serviceId
+                )
+            })
+    }
+}

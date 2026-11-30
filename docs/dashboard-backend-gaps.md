@@ -85,12 +85,12 @@ The dashboard keeps the component model in a per-top-level-group store in the br
 | 11 | Config history and manifest (`/history`) | Expose | Config-repo and manifest procedures exist in `svc-project`. Deploy-hook exists. |
 | 12 | Databases (`/databases`) | Expose | Runtime manages databases, backups, schedules, connection string. Metrics, restore, resize, password rotation are missing. |
 | 13 | Templates (`/projects/templates`) | Expose | Template CRUD/install contracts exist; not routed in `bffContract`. |
-| 14 | Container detail: logs, processes, files, terminal | Expose | All four exist in `svc-runtime`; bff exposes only list, logs, action. Security review needed. |
+| 14 | Container detail: logs, processes, files, terminal | Expose | Detail, live stats, processes, files and terminal are exposed; signal, resize, binary upload and stats history are missing. Security review needed. |
 | 15 | Fleet services, tasks, networks, events, image scan | Expose + Extend | Cluster scale/rollback/promote/drain and engine events exist; networks are read-only. |
-| 16 | Certificates and TLS (`/ssl`, `/network/certificates`) | Extend | Inventory + refresh exist; upload, auto-renew setting, TLS policy, ACME config do not. |
+| 16 | Certificates and TLS (`/ssl`, `/network/certificates`) | Extend | Inventory + refresh are exposed as `network.certificates` / `refreshCertificates`; upload, auto-renew setting, TLS policy, ACME config do not exist. |
 | 17 | Jobs and release queue (`/jobs`, `/releases/queue`) | Expose + Build | Runtime has a queue, dead letter, retry policies. Scheduled service jobs do not exist (only DB backups). |
 | 18 | Alerts, health checks, status page | Build | No trace of alert rules, health-check jobs or a status page. |
-| 19 | Registries (`/settings/registries`) | Expose | Fleet has registries CRUD + check; bff has none. |
+| 19 | Registries (`/settings/registries`) | Expose (done) | Fleet's CRUD + check are composed by `bff` as `registriesContract`. |
 | 20 | Usage and reports (`/settings/usage`) | Expose | Identity has analytics usage and reporting; bff has none. |
 | 21 | Access: audit names/filters, key scopes, review, sessions | Extend | Audit filters by exact target only; API keys have expiry and last-used but no scopes. |
 | 22 | Notifications centre and preferences | Build | No server-side read state or preferences. |
@@ -213,16 +213,22 @@ variables and activity; extend, redeploy, destroy, promote.
 
 ## 6. Service logs
 
-Covered by 3.2. Procedure to add: `services.logs({ serviceId, from, to, level, stream, replica,
-q, cursor })` and `services.logStream(...)`. The dashboard "Download" builds a file from loaded lines;
-a server-side export for large ranges would be better.
+Covered by 3.2. Implemented as the BFF's `serviceObservability.logs({ serviceId, containers?, since?, limit })`
+and `serviceObservability.logsStream({ serviceId, containers? })`: the runtime tails each of the service's
+containers and the stream merges their lines. There is still no historical store — the read is the engine's
+current tail and the stream starts at subscription — and no server-side export; the dashboard Download builds
+a file from the loaded window. Per-level/stream filtering stays client-side over that window.
 
 ## 7. Service and project metrics, monitoring
 
-Covered by 3.1. Procedures to add: `services.metrics({ serviceId, range })` (CPU, memory with limit,
-network in/out, request rate, p95 latency), `services.replicas({ serviceId })` (per replica state, node,
-restarts, started), `projects.monitoring({ projectId })` (rollup and per-service health), plus
-`replicas.restart`. Resource limits come from the service config (section 10).
+Covered by 3.1. Implemented as `serviceObservability.metrics({ serviceId })` and
+`serviceObservability.metricsStream({ serviceId })`: per-container and aggregate CPU, memory, network and
+block IO from the live Docker metrics feed, with container status. The runtime keeps no time series, so the
+window is explicitly "since this read" (the read waits briefly on the live feed) and "since subscription" for
+the stream; there is no range parameter and none is faked. Still missing: historical ranges, request rate,
+p95 latency, and `replicas.restart` — those need a runtime/store change first. Resource limits come from the
+service config (section 10).
+
 
 ## 8. Variables, environments, promotion, references, groups
 
@@ -261,16 +267,24 @@ watch paths for monorepos, auto-deploy on push, timeout, build resources, a reso
 build history.
 
 **Exists:** the runtime has a builder registry ("2/5 available: dockerfile, docker_compose" in the
-boot log), a plan compiler (`compiler.ts`, `plan-snapshot.ts`) and provider schemas.
+boot log), a plan compiler (`compiler.ts`, `plan-snapshot.ts`) and provider schemas. The service row
+stores `providerConfig` (`rootPath`, `dockerfilePath`, `watchPaths`, `autoSyncEnabled`),
+`builderConfig` (`buildArgs`, `startCommand`, `gracefulShutdownSeconds`) and `builderId`;
+`serviceBuild.overview`/`save` edit that row, `serviceBuild.runs` derives build/release history from
+the runtime deployment ledger, and `serviceBuild.overview` lists the project's deployment rules.
 
 **Missing (Build):**
-- A **service build settings model** and contract (the v2 comparison notes "no build contracts").
+- A **service build settings model** for the fields the row does not store: build timeout, build
+  CPU and build memory. They read `null` and the screen says "Not reported".
 - Three of five builders are unavailable at runtime; Nixpacks, Buildpacks and Static must be
-  implemented or removed from the choice.
-- **Build cache** management (per service) and an API to clear it.
-- **Build history** with duration, cache hit and commit (deployment records may hold some of this;
-  check `deployment` schema), and **monorepo watch paths** applied by the webhook handler.
-- Build arguments with secret handling (3.5).
+  implemented or removed from the choice. The Build tab shows the stored runner instead of offering
+  a builder the runtime cannot run.
+- **Build cache** management (per service) and an API to clear it. The runtime seeds a cache from
+  earlier images but exposes no reading and no clear procedure, so the screen disables the action.
+- **Build history** duration is derived from `buildStartedAt`/`buildCompletedAt` (falling back to
+  the deploy timestamps); there is no separate cache-hit flag on a deployment row.
+- Build arguments with secret handling (3.5). The tab edits `buildArgs`; the stored runner schema
+  also names `buildSecrets`, which the form does not yet write.
 
 ## 10. Service runtime configuration
 
@@ -282,6 +296,33 @@ placement constraints, persistent volumes.
 **Exists:** project config sections (`general`, `environment`, `deployment`, `security`, `resource`,
 `notification`); cluster `scaleService`; the entity contracts mention `autoscaleEnabled` and an
 `autoscaling` object, but only as fields (no controller or loop found).
+
+**Exposed for the Ports tab (2026-11-30):** `bff.services.servicePorts` returns the ports a service
+*declares* (`port`, `portMappings` on the service row) beside the ports its running containers
+*report* (`docker.containers.list`, each row tied to the container), with `notChecked`/`denied` when
+the runtime did not answer. `bff.services.servicePortProcesses` returns the processes of the
+containers that report one port; the runtime has no per-listener attribution, so the payload says
+`association: 'container'` rather than pretending a pid owns the port. Still missing: per-process
+port attribution, writes for ports/processes, and who-can-reach rows (no project or runtime contract
+answers service-to-service reachability; boundary enforcement is still unbuilt, section 0).
+
+**Exposed for the Runtime tab (2026-11-30):** `bff.serviceRuntime` serves the tab. `overview({ serviceId })`
+returns the stored `replicas`, limits and reservations, restart policy, start command and shutdown grace,
+the full health-check probe, `deploymentRetention`, the declared `processes` and `portMappings`, with
+`notChecked`/`denied`. `placement({ serviceId })` returns the fleet's real nodes; the project contract
+stores no placement constraints, so it says `constraintsServed: false` and leaves `eligible` null rather
+than inventing a filter. `save` forwards the service PATCH (including the port), and `scale` forwards
+`deployment.scale`, the only service-level scale procedure that exists. Still missing: a per-service
+update strategy (only the deployment planner's `update*` options exist), per-service volume claims
+(fleet's `volumes` is the node's engine inventory), and a service-level restart (container restart is
+per container).
+
+**Exposed for the Components tab (2026-11-30):** `bff.serviceHealth.components` returns the
+service's declared `processes` (name, role, command, replicas, resource limits), `portMappings`,
+primary port and desired replicas beside the containers `docker.containers.list` reports (status,
+Docker health, restarts, startedAt, bindings), with `notChecked`/`denied`. A container is
+attributed to the service (`association: 'service'`): the runtime records no per-declared-process
+container, so no row claims one.
 
 **Missing:**
 - **Expose** resource and deployment config to the bff.
@@ -302,12 +343,20 @@ placement constraints, persistent volumes.
 `history`, `revisions`, `diff`, `restore`, `managed`, `sync`), manifest (`plan`, `apply`, `generate`,
 `drift`), deploy-hook (POST, GET, DELETE).
 
+**Exposed by the BFF (`bff.services.*`, service scoped):** `historyRevisions`, `revisionDiff`,
+`restoreRevision`, `historyDrift`, `manifest`, `applyManifest`, `deployHook`,
+`createDeployHook`, `revokeDeployHook`. The History tab (`/services/[serviceId]/history`) reads
+these; the config-repo revision ledger is addressed as `resourceType: 'service'` and the BFF
+resolves the project behind the service.
+
 **Missing:**
-- **Expose** all of these in the bff, scoped to a service (config-repo is project scoped today).
-- **Per-service revision history** with actor and a structured diff. If revisions store only whole
-  files, add a diff endpoint (it exists as `/config-repo/diff`; confirm the granularity).
-- **Drift reconcile** action (`drift` reads; applying a fix needs a procedure).
-- **Deploy hook:** rotate and revoke exist as create/delete; add a "last used" and a delivery log.
+- **Drift reconcile** action (`drift` reads; applying a fix needs a procedure). The History tab's
+  Drift view is read-only until one exists.
+- **Deploy hook:** create/rotate and revoke exist; still no "last used" and no delivery log, so the
+  panel does not show either.
+- **Deploy-hook entry URL:** the runtime endpoint is `POST /deployments/hooks/{serviceId}`, but the
+  BFF proxies only `/webhooks/*`. The panel's URL is only correct once the edge routes that path to
+  the runtime service.
 
 ## 12. Databases
 
@@ -341,18 +390,25 @@ resolver, validation) but it is **not mounted** in `bffContract`.
 
 ## 14. Container detail: logs, processes, files, terminal
 
-**Exists in `svc-runtime`:** `/docker/containers/processes` (+stream), `/files` (read, write, delete,
-rename, mkdir), `/terminal` (open, stream, input, close), `/logs`, `/inspect`.
+**Exposed by the BFF** (`packages/contracts/bff/modules/containers.ts`, served by
+`apps/api/tier/bff/src/modules/containers/`): `containers.detail` composes the engine's entity
+and inspect reads into one container with its configuration; `containers.metrics` is the live
+`container/metrics` event stream; `containers.processes`, `containers.files` /
+`fileRead` / `fileWrite` / `fileDelete` / `fileCreateDirectory`, and `containers.terminalOpen` /
+`terminalStream` / `terminalInput` / `terminalClose` compose the matching runtime procedures.
+The dashboard's container detail page reads and writes through them; its preview data is gone.
 
-**Missing:**
-- **Expose** processes, files, terminal and inspect in the bff, node-scoped (a container lives on one
-  node; the call must route through the mesh to the owning node).
-- **Authorization and audit:** file write and terminal are remote code execution. They need
-  step-up authentication, a dedicated role/permission, an audit entry per session and per file
-  change, session recording (optional) and idle timeout.
-- **Process kill** (send signal) is not in the contract list seen: add it.
-- **Container stats** (CPU/memory) via 3.1.
-- **Upload** with size limits and a download endpoint (the file view shows text only).
+**Still missing (the runtime contract has no procedure for them):**
+- **Process signal/kill.** Only the process list exists; the screen says signals are unavailable.
+- **Terminal resize.** The terminal has open/stream/input/close but no resize.
+- **File upload.** The runtime writes a UTF-8 string (`filesystem.write`); there is no multipart
+  endpoint, so the page uploads text files through write and refuses binary files.
+- **Container stats history.** Metrics are live events only; there is no per-container time-series
+  store (section 3.1). The chart starts when the tab subscribes.
+- **Authorization and audit hardening.** File write and terminal are remote code execution. The
+  runtime already gates `files:write` / `exec` and consumes an approval for a shell, but step-up
+  authentication, a dedicated role, per-session audit and an idle timeout still need review.
+
 
 ## 15. Fleet: services, tasks, networks, events, image scanning
 
@@ -361,27 +417,41 @@ rename, mkdir), `/terminal` (open, stream, input, close), `/logs`, `/inspect`.
 stream (`/docker/runtime/events/stream`); runtime `docker/networks` (list only); `docker/security/scanning`
 (stream); `docker/swarm`.
 
+**Status 2026-11-30:** the four Fleet screens no longer run on samples. The BFF exposes
+`fleet.swarmServices`, `fleet.swarmService` (tasks, update state, and the logs of the tasks whose
+container runs on this node),
+`fleet.swarmNetworks` (this node's engine, with container attachments) and `fleet.swarmEvents`
+(this node's engine activity, filtered and paged), plus `scaleSwarmService`, `removeSwarmService`
+and `rollbackSwarmService`. Still missing behind those screens: network writes (create, remove,
+connect, disconnect, encrypted overlay), force-update, per-service update history, mounts and
+update configuration in the service payload, and a fleet-wide node-tagged event collection.
+
 **Missing:**
-- **Expose** swarm services, tasks and node resources to the bff (the bff offers containers, images,
-  volumes only).
-- **Networks:** create, remove, connect, disconnect, inspect attachments, encrypted overlay option.
-  Only listing exists. (There is also a type error in `docker-networks.repository.ts`, section 26.)
+- **Expose** swarm node resources to the bff (services and tasks are exposed now; the node detail
+  reads tasks per node).
+- **Networks:** create, remove, connect, disconnect, encrypted overlay option. Listing and
+  attachments are exposed; the writes are not. (There is also a type error in
+  `docker-networks.repository.ts`, section 26.)
 - **Events:** a fleet-wide, node-tagged, filterable, bounded-replay stream (the runtime stream is one
   engine). Needs aggregation across nodes via the mesh.
 - **Image scanning:** the stream exists; store results (CVE list, severities, fixed versions), trigger
   scans on pull, expose last result per image and an "ignore" list.
-- **Service update status** (updating, paused, rollback) and force-update, remove with guards.
+- **Force-update, remove with guards, per-service update history.** The current update state is
+  exposed; the history and the guarded force-update are not.
 - **Image detail** route needs a stable image identifier in the images list.
 
 ## 16. Certificates and TLS
 
 **Exists:** fleet reachability contract has a **certificate inventory** (NET-032) with `missing` +
 `lastError`, and `/reachability/certificates/refresh`; domain gate, public-IP and ingress routes.
+The BFF now exposes both as `network.certificates` (read) and `network.refreshCertificates` (probe
+every verified domain now, then answer the fresh inventory). `/network/certificates` renders those
+rows and names the inventory in `notChecked` (or `denied` when the caller may not read it) when the
+fleet does not answer.
 
 **Missing:**
-- **Expose** the inventory per project and per node in the bff.
 - **Upload custom certificate** (PEM and key, validation, storage encrypted per 3.5) and switch back
-  to automatic.
+  to automatic. No fleet contract on either side of the BFF.
 - **ACME configuration:** account email, CA directory (production or staging), default challenge,
   rate-limit awareness.
 - **Auto-renew control** per domain and renewal attempt history; **expiry alerting** (needs 3.4).
@@ -394,10 +464,10 @@ stream (`/docker/runtime/events/stream`); runtime `docker/networks` (list only);
 ## 17. Jobs and the release queue
 
 **Exists:** runtime deployment `queue.ts` (enqueue, claim, heartbeat, complete, fail, get, list,
-dead letter list/get/replay) and `retry-policy.ts` (list, resolve).
+dead letter list/get/replay) and `retry-policy.ts` (list, resolve). The BFF composes them as
+`releases.queueSnapshot`, `releases.queueDeadLetters` and `releases.queueReplayDeadLetter`.
 
 **Missing:**
-- **Expose** queue, dead letter and retry policies to the bff.
 - **Concurrency limits:** global and per project, enforced by the queue (gap catalogue D-5); a
   settings entity and a way to edit it.
 - **Retry policy editing** (only list and resolve exist).
@@ -412,6 +482,13 @@ dead letter list/get/replay) and `retry-policy.ts` (list, resolve).
 **Nothing found** in code for alert rules, health-check jobs, uptime history or a status page.
 The gap catalogue records `health_check_jobs` unused and alert columns (`alertOnFailure`,
 `alertWebhookUrl`, `alertEmail`) inert.
+
+**Exposed for the Health tab (2026-11-30):** `bff.serviceHealth.health` returns the check the
+service row declares (path, method, scheme, host, port, interval, timeout, retries, start period,
+expected status/text, command), each container's current Docker status/health/restarts/startedAt,
+and the service's recent deployment outcomes, with `notChecked`/`denied`. `historyStored` is
+`false`: no per-check result, latency or uptime series exists. Fleet node health is not attached
+because a container row carries no node id.
 
 **Build:**
 - **Alert rules:** entity (metric, operator, threshold, duration, scope, severity, channels,
@@ -431,11 +508,15 @@ The gap catalogue records `health_check_jobs` unused and alert columns (`alertOn
 
 ## 19. Registries
 
-**Exists:** fleet registries controller (list, create, update, delete, check).
+**Exists:** fleet registries controller (list, create, update, delete, check), composed by the BFF as
+`registriesContract` (`packages/contracts/bff/modules/registries.ts`) and routed at
+`/settings/registries`.
 
 **Missing:**
-- **Expose** to the bff.
-- **Credential test result** shape (reachable, unauthorized, not checked) and last-used tracking.
+- **Stored probe history:** fleet records neither `lastUsedAt` nor a last-checked verdict. The
+  screen renders "not reported" for the former and keeps a live probe's answer for the visit only.
+- **Pre-save probe:** `check` takes a saved registry id, so credentials cannot be tested before
+  they are saved (the sheet no longer offers that button).
 - **Image count per registry** (the dashboard infers it from local image names).
 - **Pull-secret distribution:** credentials must reach every node that pulls (Swarm
   `--with-registry-auth` or per-node login) and be rotated safely.

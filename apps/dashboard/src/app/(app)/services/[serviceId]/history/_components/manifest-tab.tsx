@@ -11,9 +11,7 @@ import {
     checkManifest,
     diffStats,
     lineDiff,
-    type ServiceIdentity,
 } from '@/domains/service-config/model'
-import { PreviewBadge } from '@/mocks/preview-note'
 
 import {
     Button,
@@ -44,14 +42,12 @@ function download(filename: string, text: string) {
 export function ManifestTab({
     serviceId,
     serviceName,
-    identity,
 }: {
     serviceId: string
     serviceName: string
-    identity: ServiceIdentity
 }) {
-    const manifest = useDeclaredManifest(serviceId, identity)
-    const apply = useApplyManifest(serviceId, identity)
+    const manifest = useDeclaredManifest(serviceId)
+    const apply = useApplyManifest(serviceId)
     const [draft, setDraft] = useState<string | null>(null)
     const [full, setFull] = useState(false)
 
@@ -74,21 +70,18 @@ export function ManifestTab({
         <div className="space-y-6">
             <Panel
                 title="Declared manifest"
-                description="The configuration of this service as code, generated from its Build and Runtime settings. Secret values are never written."
-                meta={<MonoId value={manifest.data.revisionId} />}
+                description="The project manifest as code, generated from live state. Secret values are never written."
+                meta={<MonoId value={manifest.data.manifestHash} />}
                 actions={
-                    <>
-                        <PreviewBadge />
-                        <Button
-                            size="sm"
-                            iconStart={<Download />}
-                            onClick={() => {
-                                download(`${serviceName}.deployer.yaml`, declared)
-                            }}
-                        >
-                            Download
-                        </Button>
-                    </>
+                    <Button
+                        size="sm"
+                        iconStart={<Download />}
+                        onClick={() => {
+                            download(`${serviceName}.deployer.yaml`, declared)
+                        }}
+                    >
+                        Download
+                    </Button>
                 }
                 padded
             >
@@ -99,7 +92,6 @@ export function ManifestTab({
                 title="Plan a change"
                 description="Edit the manifest and see what applying it would change before anything happens."
                 meta={changed ? diffSummary(plan) : undefined}
-                actions={<PreviewBadge />}
                 padded
             >
                 <div className="space-y-4">
@@ -166,8 +158,8 @@ export function ManifestTab({
                         </Button>
                     </div>
                     <p className="text-muted-foreground text-sm">
-                        Applying records a new revision. The Build and Runtime forms do not read an
-                        edited manifest back yet.
+                        Applying updates the project from this file. The Build and Runtime forms do
+                        not read an edited manifest back yet.
                     </p>
                 </div>
             </Panel>

@@ -1,26 +1,40 @@
 'use client'
 
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
+
 import { useFleetImages } from '@/domains/fleet/hooks'
+import { orpc, orpcClient } from '@/lib/orpc'
 import { useMutationToast } from '@/lib/use-mutation-toast'
-import { nextId, wait } from '@/mocks/store'
-import { useMockQuery } from '@/mocks/use-mock'
 
-import { countImages, hostOf, normalizeUrl, probe, type ProbeResult, type Registry, type RegistryType } from './mock-data'
-import { registriesStore } from './store'
+import {
+    countImages,
+    type Registry,
+    type RegistryProbe,
+    type RegistryValues,
+} from './model'
 
-const KEY = ['registries'] as const
-/** The `useMockQuery` key, after its `mock` namespace. */
-const QUERY_KEY = ['mock', ...KEY] as const
+const REGISTRIES_SCOPE = [orpc.registries.key()] as const
 
+/**
+ * Data hooks for Settings → Registries. Reads keep their rows while they refetch, and every
+ * mutation refreshes the one registries scope: the list is the only read on the screen.
+ */
+
+/** The saved credentials, as fleet holds them. */
 export function useRegistries() {
-    return useMockQuery([...KEY], () => registriesStore.get())
+    return useQuery({
+        ...orpc.registries.list.queryOptions(),
+        placeholderData: keepPreviousData,
+    })
 }
 
 /**
- * Images per registry, counted from the node's real image list (the first 200 names), so the
- * number is true even though the registries themselves are sample data. `null` while unread.
+ * Images per registry, counted from the node's real image list (the first 200 names). `null`
+ * while the list is unread: an unknown count is not zero.
  */
-export function useRegistryImageCounts(registries: readonly Registry[]): Record<string, number | null> {
+export function useRegistryImageCounts(
+    registries: readonly Registry[]
+): Record<string, number | null> {
     const images = useFleetImages({ q: '', limit: 200, offset: 0 })
     const data = images.data
     const counts: Record<string, number | null> = {}
@@ -36,130 +50,67 @@ export function useRegistryImageCounts(registries: readonly Registry[]): Record<
     return counts
 }
 
-/**
- * The preview mutations save to the browser, not to a server, so their toasts say that once
- * instead of the generic "resets on reload" (which would now be false).
- */
-function useRegistryMutation<TVariables, TData>(options: {
-    label: string
-    success: string | ((data: TData, variables: TVariables) => string)
-    run: (variables: TVariables) => TData
-    latency?: number
-}) {
-    return useMutationToast<TData, Error, TVariables>({
-        label: options.label,
-        success: (data, variables) => {
-            const message =
-                typeof options.success === 'function' ? options.success(data, variables) : options.success
-            return `${message} · saved in this browser`
-        },
-        mutationFn: async (variables) => {
-            await wait(options.latency ?? 420)
-            return options.run(variables)
-        },
-        invalidate: [QUERY_KEY],
-    })
-}
-
-/** Test a saved registry from its row. Updates the row's status. */
-export function useTestRegistry() {
-    return useRegistryMutation<string, ProbeResult & { host: string }>({
+/** Test a saved credential against the registry. The answer is a probe, not a stored status. */
+export function useTestRegistry(
+    onResult?: (id: string, probe: RegistryProbe) => void
+) {
+    return useMutationToast({
+        ...orpc.registries.check.mutationOptions(),
         label: 'Test connection',
-        success: (data) => (data.ok ? `${data.host} is reachable` : `${data.host} refused the credentials`),
-        latency: 900,
-        run: (id) => {
-            const registry = registriesStore.get().find((entry) => entry.id === id)
-            if (registry === undefined) throw new Error('This registry was deleted. Reload the list.')
-            const result = probe({
-                url: registry.url,
-                username: registry.username,
-                token: '',
-                saved: registry.credential,
-            })
-            registriesStore.update((all) =>
-                all.map((entry) =>
-                    entry.id === id
-                        ? {
-                              ...entry,
-                              status: result.ok ? 'reachable' : 'unauthorized',
-                              lastCheckedAt: new Date().toISOString(),
-                          }
-                        : entry
-                )
-            )
-            return { ...result, host: hostOf(registry.url) }
+        success: (probe) =>
+            probe.reachable
+                ? 'The registry answered'
+                : 'The registry refused the credential',
+        onSuccess: (probe, variables) => {
+            onResult?.(variables.params.id, probe)
         },
     })
 }
 
-export interface RegistryValues {
-    type: RegistryType
-    name: string
-    url: string
-    username: string
-    token: string
-}
-
-/** Test the credentials typed in the sheet, before saving. Writes nothing. */
-export function useProbeRegistry(saved: Registry | null) {
-    return useRegistryMutation<RegistryValues, ProbeResult>({
-        label: 'Test connection',
-        success: (data) => data.detail,
-        latency: 900,
-        run: (values) =>
-            probe({
-                url: normalizeUrl(values.url),
-                username: values.username,
-                token: values.token,
-                saved: saved?.credential ?? 'none',
-            }),
-    })
-}
-
-export function useSaveRegistry(editing: Registry | null) {
-    return useRegistryMutation<RegistryValues & { skipTest: boolean }, Registry>({
+/** Add a registry, or save the one being edited. */
+export function useSaveRegistry(
+    editing: Registry | null,
+    onSaved?: () => void
+) {
+    return useMutationToast<Registry, Error, RegistryValues>({
         label: editing ? 'Save registry' : 'Add registry',
-        success: (data) => (editing ? `${data.name} saved` : `${data.name} added`),
-        latency: 700,
-        run: (values) => {
-            // A bare host is what ECR, GAR and ACR accounts are usually pasted as.
-            const url = normalizeUrl(values.url)
-            const result = probe({
-                url,
-                username: values.username,
-                token: values.token,
-                saved: editing?.credential ?? 'none',
-            })
-            if (!result.ok && !values.skipTest) {
-                throw new Error(`${result.detail} Fix it and save again, or choose to save without a passing test.`)
-            }
-            const next: Registry = {
-                id: editing?.id ?? nextId('reg'),
-                type: values.type,
+        success: (saved) =>
+            editing ? `${saved.name} saved` : `${saved.name} added`,
+        mutationFn: (values) => {
+            const base = {
                 name: values.name,
-                url,
+                host: values.host,
                 username: values.username,
-                credential: values.token === '' ? (editing?.credential ?? 'none') : result.credential,
-                status: result.ok ? 'reachable' : 'unauthorized',
-                lastCheckedAt: new Date().toISOString(),
-                lastUsedAt: editing?.lastUsedAt ?? null,
             }
-            registriesStore.update((all) =>
-                editing ? all.map((entry) => (entry.id === editing.id ? next : entry)) : [...all, next]
-            )
-            return next
+            if (editing === null) {
+                return orpcClient.registries.create({
+                    ...base,
+                    password: values.password,
+                })
+            }
+            return orpcClient.registries.update({
+                params: { id: editing.id },
+                body: {
+                    ...base,
+                    // An empty field keeps the stored token; only a typed one rotates it.
+                    ...(values.password === ''
+                        ? {}
+                        : { password: values.password }),
+                },
+            })
+        },
+        invalidate: REGISTRIES_SCOPE,
+        onSuccess: () => {
+            onSaved?.()
         },
     })
 }
 
 export function useDeleteRegistry() {
-    return useRegistryMutation<Registry, Registry>({
+    return useMutationToast({
+        ...orpc.registries.remove.mutationOptions(),
         label: 'Delete registry',
-        success: (data) => `${data.name} deleted`,
-        latency: 400,
-        run: (registry) => {
-            registriesStore.update((all) => all.filter((entry) => entry.id !== registry.id))
-            return registry
-        },
+        success: 'Registry deleted',
+        invalidate: REGISTRIES_SCOPE,
     })
 }

@@ -1,6 +1,7 @@
 import { Context, Effect } from 'effect'
 
 import type {
+    NetworkCertificates,
     NetworkDnsProviders,
     NetworkDnsRecordCheck,
     NetworkDnsRecords,
@@ -31,6 +32,7 @@ import {
     toNetworkTunnel,
     unreadOverview,
 } from '../network-mappers'
+import { readCertificateInventory } from '../network-certificates'
 import { NetworkClientsPort } from '../network.ports'
 
 type ZonesQuery = { providerId: string }
@@ -58,7 +60,7 @@ function firstFailure(sections: readonly Section[]): string | null {
 }
 
 /**
- * The Network's reads: the lanes, tunnels, DNS accounts, zones and records.
+ * The Network's reads: the lanes, tunnels, DNS accounts, zones, records and the certificate inventory.
  *
  * ── WHY EVERY SOURCE IS OPTIONAL ────────────────────────────────────────────
  * The ingress, the DNS accounts and each account's tunnels are separate answers from separate
@@ -374,6 +376,25 @@ class NetworkReadServiceImpl {
             return answer === null
                 ? { ip: null, notChecked: ['publicIp' as const] }
                 : { ip: answer.ip, notChecked: [] }
+        })
+    }
+
+    /** The last certificate each verified domain presented, as the fleet probed it. */
+    certificates(): Effect.Effect<
+        NetworkCertificates,
+        never,
+        NetworkClientsPort
+    > {
+        return Effect.gen(function* () {
+            const clients = yield* NetworkClientsPort
+            const reachability = clients.effectFor(
+                'fleet',
+                reachabilityContract
+            )
+            return yield* readCertificateInventory(
+                reachability.listCertificates({}),
+                new Date()
+            )
         })
     }
 }

@@ -1,0 +1,304 @@
+import { oc } from '@orpc/contract'
+import z from 'zod/v4'
+
+import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
+
+import { projectAckSchema } from './service-schemas'
+import { serviceIdSchema } from './services'
+
+/**
+ * Service runtime — the dashboard's `/services/[serviceId]/runtime` tab.
+ *
+ * ── WHAT THE SERVICE ROW ACTUALLY STORES ────────────────────────────────────
+ * `replicas`, `resourceLimits` (limits and reservations), `restartPolicy`,
+ * `builderConfig.startCommand` / `builderConfig.gracefulShutdownSeconds`, the full
+ * `healthCheck*` probe definition, `deploymentRetention`, `processes` and `portMappings`.
+ * `overview` reads those from the project service; nothing here is synthesised.
+ *
+ * ── WHAT IS DELIBERATELY ABSENT ─────────────────────────────────────────────
+ * The project contract stores no placement constraints or update strategy, and neither
+ * it nor the runtime contract has a per-service volume procedure. This module therefore
+ * has no `volumes` procedure, and `placement` returns the real fleet nodes with `constraints: []` and
+ * `constraintsServed: false` rather than pretending a filter exists. The screen says
+ * "not reported" for eligibility instead of inventing it.
+ *
+ * ── WHY SCALE EXISTS BUT RESTART DOES NOT ───────────────────────────────────
+ * The runtime contract has `deployment.scale` (service id + replica count), so that
+ * one is forwarded. It has no service-level restart procedure: container restart is
+ * per container, which is a different object, so a service restart would have to be
+ * invented here. It is reported as a gap, not exposed.
+ *
+ * Every exported symbol is prefixed `serviceRuntime…` so `index.ts` can `export *`
+ * without collisions.
+ */
+
+// ─── Sources ────────────────────────────────────────────────────────────────
+
+export const serviceRuntimeOverviewSourceSchema = z.enum(['service'])
+export type ServiceRuntimeOverviewSource = z.output<
+    typeof serviceRuntimeOverviewSourceSchema
+>
+
+export const serviceRuntimePlacementSourceSchema = z.enum(['nodes'])
+export type ServiceRuntimePlacementSource = z.output<
+    typeof serviceRuntimePlacementSourceSchema
+>
+
+// ─── Overview ───────────────────────────────────────────────────────────────
+
+export const serviceRuntimeResourcesSchema = z.object({
+    /** Cores. Null means no limit. */
+    cpuLimit: z.number().nullable(),
+    /** MiB. Null means no limit. */
+    memoryLimitMiB: z.number().nullable(),
+    /** Cores. Null means nothing is reserved. */
+    cpuReservation: z.number().nullable(),
+    /** MiB. Null means nothing is reserved. */
+    memoryReservationMiB: z.number().nullable(),
+})
+export type ServiceRuntimeResources = z.output<
+    typeof serviceRuntimeResourcesSchema
+>
+
+export const serviceRuntimeRestartSchema = z.object({
+    /** Null means the runner's own default. */
+    condition: z.enum(['none', 'on-failure', 'any']).nullable(),
+    maxAttempts: z.number().int().nonnegative().nullable(),
+    delaySeconds: z.number().nonnegative().nullable(),
+})
+export type ServiceRuntimeRestart = z.output<
+    typeof serviceRuntimeRestartSchema
+>
+
+export const serviceRuntimeProcessSchema = z.object({
+    /** Replaces the image command; null keeps it. */
+    startCommand: z.string().nullable(),
+    /** Seconds a stopping task gets before the engine kills it. */
+    gracefulShutdownSeconds: z.number().int().nonnegative().nullable(),
+})
+export type ServiceRuntimeProcess = z.output<
+    typeof serviceRuntimeProcessSchema
+>
+
+export const serviceRuntimeHealthCheckSchema = z.object({
+    path: z.string().nullable(),
+    intervalSeconds: z.number().int().nullable(),
+    timeoutSeconds: z.number().int().nullable(),
+    retries: z.number().int().nullable(),
+    method: z.enum(['GET', 'HEAD', 'POST']).nullable(),
+    scheme: z.enum(['http', 'https']).nullable(),
+    host: z.string().nullable(),
+    /** Probe port; null means the service's own `port`. */
+    port: z.number().int().nullable(),
+    startPeriodSeconds: z.number().int().nullable(),
+    /** Required HTTP status; null means "any 2xx". */
+    expectedStatus: z.number().int().nullable(),
+    /** Required substring of the response body. */
+    expectedText: z.string().nullable(),
+    /** A shell command run inside the container instead of an HTTP probe. */
+    command: z.string().nullable(),
+})
+export type ServiceRuntimeHealthCheck = z.output<
+    typeof serviceRuntimeHealthCheckSchema
+>
+
+export const serviceRuntimeRetentionSchema = z.object({
+    maxSuccessfulDeployments: z.number().nullable(),
+    maxImages: z.number().nullable(),
+    keepArtifacts: z.boolean().nullable(),
+    autoCleanup: z.boolean().nullable(),
+    cleanupSchedule: z.string().nullable(),
+})
+export type ServiceRuntimeRetention = z.output<
+    typeof serviceRuntimeRetentionSchema
+>
+
+export const serviceRuntimeDeclaredProcessSchema = z.object({
+    name: z.string(),
+    role: z.enum(['web', 'worker']),
+    command: z.string().nullable(),
+    replicas: z.number().int(),
+})
+export type ServiceRuntimeDeclaredProcess = z.output<
+    typeof serviceRuntimeDeclaredProcessSchema
+>
+
+export const serviceRuntimePortMappingSchema = z.object({
+    name: z.string().nullable(),
+    containerPort: z.number().int(),
+    hostPort: z.number().int().nullable(),
+    protocol: z.enum(['tcp', 'udp']),
+})
+export type ServiceRuntimePortMapping = z.output<
+    typeof serviceRuntimePortMappingSchema
+>
+
+export const serviceRuntimeOverviewSchema = z.object({
+    service: z.object({
+        id: z.string(),
+        name: z.string(),
+        type: z.string(),
+        port: z.number().int().nullable(),
+    }),
+    replicas: z.number().int(),
+    resources: serviceRuntimeResourcesSchema,
+    restartPolicy: serviceRuntimeRestartSchema,
+    process: serviceRuntimeProcessSchema,
+    healthCheck: serviceRuntimeHealthCheckSchema,
+    /** Null when no retention policy is stored. */
+    retention: serviceRuntimeRetentionSchema.nullable(),
+    /** Empty when the service records no multi-process list. */
+    processes: z.array(serviceRuntimeDeclaredProcessSchema),
+    /** Empty when the service declares only its primary port. */
+    portMappings: z.array(serviceRuntimePortMappingSchema),
+    notChecked: z.array(serviceRuntimeOverviewSourceSchema),
+    denied: z.array(serviceRuntimeOverviewSourceSchema),
+    generatedAt: z.string(),
+})
+export type ServiceRuntimeOverview = z.output<
+    typeof serviceRuntimeOverviewSchema
+>
+
+const serviceRuntimeOverviewOps = standard.zod(
+    serviceRuntimeOverviewSchema,
+    'serviceRuntimeOverview'
+)
+
+export const serviceRuntimeOverviewContract = serviceRuntimeOverviewOps
+    .read({ idFieldName: 'serviceId', idSchema: serviceIdSchema })
+    .input((b) =>
+        b.params((p) => p`/services/${p('serviceId', serviceIdSchema)}/runtime`)
+    )
+    .output(serviceRuntimeOverviewSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+// ─── Placement ──────────────────────────────────────────────────────────────
+
+export const serviceRuntimePlacementNodeSchema = z.object({
+    id: z.string(),
+    /** Display name: hostname, or the engine id when the hostname is blank. */
+    name: z.string(),
+    role: z.enum(['manager', 'worker', 'none']),
+    labels: z.record(z.string(), z.string()),
+    /** Drained, paused and down nodes take no new tasks. */
+    schedulable: z.boolean(),
+    /**
+     * Null by design: the project contract stores no per-service placement
+     * constraints, so this read cannot decide eligibility. The screen renders
+     * "not reported" instead of inventing a verdict.
+     */
+    eligible: z.boolean().nullable(),
+})
+export type ServiceRuntimePlacementNode = z.output<
+    typeof serviceRuntimePlacementNodeSchema
+>
+
+export const serviceRuntimePlacementSchema = z.object({
+    serviceId: z.string(),
+    nodes: z.array(serviceRuntimePlacementNodeSchema),
+    /** Always empty until the project contract stores constraints. */
+    constraints: z.array(z.string()),
+    /** False: the project contract exposes no placement constraints. */
+    constraintsServed: z.boolean(),
+    notChecked: z.array(serviceRuntimePlacementSourceSchema),
+    denied: z.array(serviceRuntimePlacementSourceSchema),
+    generatedAt: z.string(),
+})
+export type ServiceRuntimePlacement = z.output<
+    typeof serviceRuntimePlacementSchema
+>
+
+const serviceRuntimePlacementOps = standard.zod(
+    serviceRuntimePlacementSchema,
+    'serviceRuntimePlacement'
+)
+
+export const serviceRuntimePlacementContract = serviceRuntimePlacementOps
+    .read({ idFieldName: 'serviceId', idSchema: serviceIdSchema })
+    .input((b) =>
+        b.params(
+            (p) =>
+                p`/services/${p('serviceId', serviceIdSchema)}/runtime/placement`
+        )
+    )
+    .output(serviceRuntimePlacementSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+// ─── Save ───────────────────────────────────────────────────────────────────
+
+/**
+ * The editable subset of the service row. Configs are forwarded as a PATCH: a key
+ * left out keeps its stored value, so an untouched field is never wiped.
+ */
+export const serviceRuntimeSaveBodySchema = z.object({
+    replicas: z.number().int().min(0).max(100).optional(),
+    port: z.number().int().min(1).max(65535).nullable().optional(),
+    /** Numbers for the screen; the BFF writes the service's string quantities. */
+    resources: serviceRuntimeResourcesSchema.partial().optional(),
+    restartPolicy: serviceRuntimeRestartSchema.partial().optional(),
+    builderConfig: z
+        .object({
+            startCommand: z.string().optional(),
+            gracefulShutdownSeconds: z.number().int().min(0).max(600).optional(),
+        })
+        .optional(),
+})
+export type ServiceRuntimeSaveBody = z.input<
+    typeof serviceRuntimeSaveBodySchema
+>
+
+const serviceRuntimeSaveOps = standard.zod(projectAckSchema, 'serviceRuntimeSave')
+
+export const serviceRuntimeSaveContract = serviceRuntimeSaveOps
+    .patch({ idFieldName: 'serviceId', idSchema: serviceIdSchema })
+    .input((b) =>
+        b
+            .params((p) => p`/services/${p('serviceId', serviceIdSchema)}/runtime`)
+            .body(serviceRuntimeSaveBodySchema)
+    )
+    .output(projectAckSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+// ─── Scale ──────────────────────────────────────────────────────────────────
+
+export const serviceRuntimeScaleResultSchema = z.object({
+    serviceId: z.string(),
+    serviceName: z.string(),
+    /** Requested replica count (the swarm service's desired state). */
+    replicas: z.number().int().min(0),
+    /** Tasks the engine reports as running right after the scale call. */
+    runningReplicas: z.number().int().min(0),
+    message: z.string(),
+})
+export type ServiceRuntimeScaleResult = z.output<
+    typeof serviceRuntimeScaleResultSchema
+>
+
+const serviceRuntimeScaleOps = standard.zod(
+    serviceRuntimeScaleResultSchema,
+    'serviceRuntimeScale'
+)
+
+export const serviceRuntimeScaleContract = serviceRuntimeScaleOps
+    .create()
+    .input((b) =>
+        b
+            .params(
+                (p) =>
+                    p`/services/${p('serviceId', serviceIdSchema)}/runtime/scale`
+            )
+            .body(z.object({ replicas: z.number().int().min(0).max(100) }))
+    )
+    .output(serviceRuntimeScaleResultSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const serviceRuntimeContract = oc.router({
+    overview: serviceRuntimeOverviewContract,
+    placement: serviceRuntimePlacementContract,
+    save: serviceRuntimeSaveContract,
+    scale: serviceRuntimeScaleContract,
+})

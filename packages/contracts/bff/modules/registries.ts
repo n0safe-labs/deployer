@@ -1,0 +1,150 @@
+import { oc } from '@orpc/contract'
+import z from 'zod/v4'
+
+import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
+
+/**
+ * Registries — screen-shaped procedures for the dashboard's `/settings/registries` screen.
+ *
+ * ── WHAT THE SCREEN READS ───────────────────────────────────────────────────
+ * Fleet's registry credential inventory: the accounts deployments pull from and push to.
+ * The credential itself is write-only (fleet's read model has no password field), so nothing
+ * here can carry a secret.
+ *
+ * ── WHY `kind` IS DERIVED HERE AND NOT STORED ───────────────────────────────
+ * Fleet stores one fact: the image host a credential serves (`ghcr.io`, `registry.example:5000`,
+ * `docker.io`). The screen groups the well-known hosts into a type for its picker and its Type
+ * column; mapping the host once here keeps the browser from restating the taxonomy.
+ *
+ * ── WHAT THE SCREEN DOES NOT GET ────────────────────────────────────────────
+ * There is no stored "last used" and no persisted connectivity verdict: fleet records neither.
+ * The screen says "not reported" for those and asks `check` for a live probe of one saved
+ * credential, which is the only connectivity answer the API can actually give.
+ *
+ * Every exported symbol is prefixed `registry…` so `index.ts` can `export *` without collisions.
+ */
+
+/** The well-known hosts the picker offers, plus `custom` for any other image host. */
+export const registryKindSchema = z.enum([
+    'dockerhub',
+    'ghcr',
+    'gitlab',
+    'quay',
+    'custom',
+])
+export type RegistryKind = z.output<typeof registryKindSchema>
+
+/** One saved credential as the screen renders it. Never the token. */
+export const registryRowSchema = z.object({
+    id: z.string().min(1),
+    name: z.string().min(1),
+    /** The image host the credential serves, already normalized (`docker.io`, `ghcr.io`). */
+    host: z.string().min(1),
+    username: z.string(),
+    isActive: z.boolean(),
+    /** Derived from `host`; see the module note. */
+    kind: registryKindSchema,
+    createdAt: z.string(),
+    updatedAt: z.string(),
+})
+export type RegistryRow = z.output<typeof registryRowSchema>
+
+export const registryListSchema = z.object({
+    registries: z.array(registryRowSchema),
+})
+export type RegistryList = z.output<typeof registryListSchema>
+
+export const registryCreateBodySchema = z.object({
+    name: z.string().min(1, 'Name is required'),
+    /** A host or an address; fleet normalizes it before storing. */
+    host: z.string().min(1, 'Registry host is required'),
+    username: z.string().min(1, 'Username is required'),
+    /** Token or password. Encrypted at rest; never returned. */
+    password: z.string().min(1, 'Password or token is required'),
+    isActive: z.boolean().optional(),
+})
+export type RegistryCreateBody = z.input<typeof registryCreateBodySchema>
+
+/** Omitting `password` keeps the stored credential; sending one rotates it. */
+export const registryUpdateBodySchema = registryCreateBodySchema.partial()
+export type RegistryUpdateBody = z.input<typeof registryUpdateBodySchema>
+
+/** One live `GET /v2/` probe with the stored credential, stamped when it ran. */
+export const registryCheckSchema = z.object({
+    reachable: z.boolean(),
+    /** The registry's HTTP status; null when the request itself did not complete. */
+    status: z.number().int().nullable(),
+    detail: z.string().nullable(),
+    checkedAt: z.string(),
+})
+export type RegistryCheck = z.output<typeof registryCheckSchema>
+
+export const registryRemovedSchema = z.object({ removed: z.literal(true) })
+export type RegistryRemoved = z.output<typeof registryRemovedSchema>
+
+const registryEntityOps = standard.zod(registryRowSchema, 'registry')
+const registryIdOps = standard.zod(
+    z.object({ id: z.string().min(1) }),
+    'registryRow'
+)
+const registryListOps = standard.zod(registryListSchema, 'registryList')
+const registryCheckOps = standard.zod(registryCheckSchema, 'registryCheck')
+const registryRemoveOps = standard.zod(
+    registryRemovedSchema,
+    'registryRemove'
+)
+
+const idParams = z.object({ id: z.string().min(1) })
+
+/** Every saved credential, with the type derived from its host. */
+export const registryListContract = registryListOps
+    .list()
+    .path('/settings/registries')
+    .input(z.object({}).optional())
+    .output(registryListSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/** Save a new credential. A host that already has one is refused by fleet. */
+export const registryCreateContract = registryEntityOps
+    .create()
+    .path('/settings/registries')
+    .input((b) => b.body(registryCreateBodySchema))
+    .output(registryRowSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/** Patch a saved credential. The row comes back so the table can redraw without a refetch. */
+export const registryUpdateContract = registryIdOps
+    .patch()
+    .path('/settings/registries/{id}')
+    .input((b) => b.params(idParams).body(registryUpdateBodySchema))
+    .output(registryRowSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/** Delete a credential. Fleet refuses nothing here; a removal is immediate. */
+export const registryRemoveContract = registryRemoveOps
+    .delete()
+    .path('/settings/registries/{id}')
+    .input((b) => b.params(idParams))
+    .output(registryRemovedSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/** Probe one saved credential against the registry's API. Reports, never raises an upstream failure. */
+export const registryCheckContract = registryCheckOps
+    .read()
+    .path('/settings/registries/{id}/check')
+    .input((b) => b.params(idParams))
+    .output(registryCheckSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const registriesContract = oc.router({
+    list: registryListContract,
+    create: registryCreateContract,
+    update: registryUpdateContract,
+    remove: registryRemoveContract,
+    check: registryCheckContract,
+})

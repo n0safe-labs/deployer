@@ -1,7 +1,7 @@
 import { EXPOSURE_LABEL, EXPOSURES } from '../types'
 
 import type { SelectOption } from '@deployer/ui/dashboard'
-import type { Exposure, PortProtocol, ProcessType } from '../types'
+import type { Exposure } from '../types'
 
 /** Small option lists and guards the topology forms share. */
 
@@ -18,18 +18,6 @@ export const EXPOSURE_OPTIONS: readonly SelectOption[] = EXPOSURES.map((value) =
     label: EXPOSURE_LABEL[value],
     description: EXPOSURE_HELP[value],
 }))
-
-export const PROTOCOLS: readonly PortProtocol[] = ['http', 'https', 'grpc', 'tcp', 'udp']
-export const PROTOCOL_OPTIONS: readonly SelectOption[] = PROTOCOLS.map((value) => ({ value, label: value }))
-
-export const PROCESS_TYPES: readonly ProcessType[] = ['web', 'worker', 'release', 'cron', 'sidecar']
-export const PROCESS_TYPE_OPTIONS: readonly SelectOption[] = [
-    { value: 'web', label: 'Web', description: 'Answers requests.' },
-    { value: 'worker', label: 'Worker', description: 'Takes work from a queue.' },
-    { value: 'release', label: 'Release', description: 'Runs once before a release goes live.' },
-    { value: 'cron', label: 'Scheduled', description: 'Runs on a schedule.' },
-    { value: 'sidecar', label: 'Sidecar', description: 'Runs beside another process.' },
-]
 
 /** Narrows a string from a control back to one of a closed list. */
 export function pick<T extends string>(list: readonly T[], value: string, fallback: T): T {

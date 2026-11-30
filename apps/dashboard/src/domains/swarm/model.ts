@@ -272,7 +272,20 @@ export function parseReplicas(text: string, max = 100): number | null {
 
 // ─── Events ─────────────────────────────────────────────────────────────────
 
-export const EVENT_TYPES = ['container', 'image', 'network', 'volume', 'service', 'node'] as const
+export const EVENT_TYPES = [
+    'container',
+    'image',
+    'network',
+    'volume',
+    'daemon',
+    'service',
+    'node',
+    'task',
+    'secret',
+    'config',
+    'builder',
+    'unknown',
+] as const
 export type EventType = (typeof EVENT_TYPES)[number]
 
 export interface EngineEventLike {

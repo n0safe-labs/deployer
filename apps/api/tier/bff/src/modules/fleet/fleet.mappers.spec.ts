@@ -2,14 +2,20 @@ import { describe, expect, it } from 'vitest'
 
 import {
     buildFleetNodes,
+    buildFleetSwarmServices,
     containerActionsFor,
     countMovingTasks,
     nodeActions,
     quorumMajority,
     summarizeCluster,
+    swarmUpdateState,
     toFleetContainer,
+    toFleetEngineEvent,
+    toFleetNetwork,
     type EngineNode,
     type RegistryServer,
+    type SwarmServiceSource,
+    type SwarmTaskSource,
 } from './fleet.mappers'
 
 const NOW = Date.parse('2026-01-01T12:00:00.000Z')
@@ -236,6 +242,131 @@ describe('buildFleetNodes', () => {
             now: NOW,
         })
         expect(gone[0]?.presence).toBe('offline')
+    })
+})
+
+function swarmService(over: Partial<SwarmServiceSource> = {}): SwarmServiceSource {
+    return {
+        id: 'svc-1',
+        name: 'api',
+        image: 'repo/api:1',
+        mode: 'replicated',
+        replicas: 2,
+        desiredTasks: 2,
+        runningTasks: 1,
+        networks: ['edge'],
+        updateStatus: null,
+        createdAt: '2026-01-01T00:00:00.000Z',
+        updatedAt: '2026-01-01T00:00:00.000Z',
+        ...over,
+    }
+}
+
+function swarmTask(over: Partial<SwarmTaskSource> = {}): SwarmTaskSource {
+    return {
+        id: 'task-1',
+        serviceId: 'svc-1',
+        nodeId: 'sw-1',
+        slot: 1,
+        state: 'running',
+        desiredState: 'running',
+        error: null,
+        updatedAt: '2026-01-01T00:00:00.000Z',
+        image: 'repo/api:1',
+        containerId: 'c1',
+        ...over,
+    }
+}
+
+describe('swarmUpdateState', () => {
+    it('flattens Docker rollback states into the five the screens render', () => {
+        expect(
+            swarmUpdateState({
+                state: 'rollback_started',
+                startedAt: null,
+                message: 'r',
+            }).state
+        ).toBe('rolling_back')
+        expect(
+            swarmUpdateState({
+                state: 'rollback_paused',
+                startedAt: null,
+                message: null,
+            }).state
+        ).toBe('paused')
+        expect(swarmUpdateState(null).state).toBe('none')
+        expect(
+            swarmUpdateState({ state: 'completed', startedAt: null, message: '' })
+                .message
+        ).toBeNull()
+    })
+})
+
+describe('buildFleetSwarmServices', () => {
+    it('counts failed tasks, names their nodes, and leaves counts at zero when unread', () => {
+        const [service] = buildFleetSwarmServices({
+            services: [swarmService()],
+            tasks: [
+                swarmTask(),
+                swarmTask({ id: 'task-2', state: 'failed' }),
+                swarmTask({ id: 'task-3', state: 'shutdown', desiredState: 'shutdown' }),
+            ],
+            nodes: [{ nodeId: 'sw-1', hostname: 'alpha' }],
+        })
+        expect(service?.failedTasks).toBe(1)
+        expect(service?.nodes).toEqual(['alpha'])
+        expect(service?.desiredTasks).toBe(2)
+
+        const [unread] = buildFleetSwarmServices({
+            services: [swarmService()],
+            tasks: null,
+            nodes: null,
+        })
+        expect(unread?.failedTasks).toBeNull()
+        expect(unread?.nodes).toEqual([])
+    })
+})
+
+describe('toFleetNetwork', () => {
+    it('names attachments and marks the engine networks', () => {
+        const network = toFleetNetwork(
+            {
+                id: 'n1',
+                name: 'ingress',
+                driver: 'overlay',
+                scope: 'swarm',
+                attachable: false,
+                internal: false,
+                subnet: '10.0.0.0/24',
+                gateway: '10.0.0.1',
+                containerIds: ['c1', 'gone'],
+                createdAt: '2026-01-01T00:00:00.000Z',
+            },
+            new Map([['c1', 'api.1']])
+        )
+        expect(network.builtin).toBe(true)
+        expect(network.attachmentCount).toBe(2)
+        expect(network.attachments[0]?.name).toBe('api.1')
+        expect(network.attachments[1]?.name).toBe('gone')
+    })
+})
+
+describe('toFleetEngineEvent', () => {
+    it('names the actor and keeps the attributes', () => {
+        const event = toFleetEngineEvent({
+            id: 'e1',
+            source: 'container',
+            action: 'die',
+            actorId: 'id1',
+            status: 'completed',
+            severity: 'info',
+            message: null,
+            actorAttributes: { name: 'api.1', exitCode: '0' },
+            occurredAt: '2026-01-01T00:00:00.000Z',
+        })
+        expect(event.actorName).toBe('api.1')
+        expect(event.attributes['exitCode']).toBe('0')
+        expect(event.at).toBe('2026-01-01T00:00:00.000Z')
     })
 })
 

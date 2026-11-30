@@ -1,13 +1,12 @@
+import { oc } from '@orpc/contract'
 import z from 'zod/v4'
 
-import { oc } from '@orpc/contract'
+import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 import {
     serviceSettingsExplainSchema,
     serviceSettingsImpactSchema,
     serviceSettingsViewSchema,
 } from '@deployer/project-contracts'
-
-import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 
 import { serviceSchedulesContract } from './schedules'
 import {
@@ -239,6 +238,400 @@ export const serviceSettingsImpactBffContract = standard
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+// ── ports: what the service declares, and what its containers report ────────
+//
+// Two sources answer this screen, and neither can answer alone:
+//
+//   - the service row declares a primary `port` and extra `portMappings`
+//     (`@deployer/project-contracts`);
+//   - the runtime reports, per running container, the port bindings the engine
+//     has for it (`docker.containers.list`).
+//
+// The runtime's process list has no port column, so a row is `detected` only
+// when a CONTAINER reports it. Calling that "the process listening on the port"
+// would invent an attribution the platform does not record.
+
+export const servicePortProvenanceSchema = z.enum(['declared', 'detected'])
+export type ServicePortProvenance = z.output<typeof servicePortProvenanceSchema>
+
+export const servicePortProtocolSchema = z.enum(['tcp', 'udp'])
+export type ServicePortProtocol = z.output<typeof servicePortProtocolSchema>
+
+export const servicePortRowSchema = z.object({
+    /** Stable within the answer: declared rows by number/protocol, detected rows by container. */
+    id: z.string().min(1),
+    containerPort: z.number().int().min(1).max(65535),
+    /** The node port a mapping publishes; null when the port stays on the container network. */
+    hostPort: z.number().int().min(1).max(65535).nullable(),
+    protocol: servicePortProtocolSchema,
+    provenance: servicePortProvenanceSchema,
+    /** Where the row came from, in the screen's words. */
+    source: z.string().min(1),
+    /** The name recorded on a declared mapping; null otherwise. */
+    name: z.string().nullable(),
+    /** Set only on a `detected` row: the container that reports the port. */
+    containerId: z.string().nullable(),
+    containerName: z.string().nullable(),
+})
+export type ServicePortRow = z.output<typeof servicePortRowSchema>
+
+export const serviceDeclaredProcessSchema = z.object({
+    name: z.string().min(1),
+    role: z.enum(['web', 'worker']),
+    command: z.string().nullable(),
+    replicas: z.number().int().positive(),
+})
+export type ServiceDeclaredProcess = z.output<
+    typeof serviceDeclaredProcessSchema
+>
+
+export const serviceContainerRowSchema = z.object({
+    id: z.string().min(1),
+    name: z.string().min(1),
+    status: z.string().min(1),
+})
+export type ServiceContainerRow = z.output<typeof serviceContainerRowSchema>
+
+export const servicePortsViewSchema = z.object({
+    serviceId: z.uuid(),
+    ports: z.array(servicePortRowSchema),
+    /** The `processes` list the service row records; empty when it records none. */
+    declaredProcesses: z.array(serviceDeclaredProcessSchema),
+    /**
+     * False when the row records no process list: the runner starts the image's
+     * own command as one implicit process, so there is no name to show.
+     */
+    processesDeclared: z.boolean(),
+    /** Containers of this service that the runtime reported. */
+    containers: z.array(serviceContainerRowSchema),
+    /** `containers` did not answer: the answer holds the declared rows only. */
+    notChecked: z.array(z.enum(['containers'])),
+    /** The caller may not read this service's containers. */
+    denied: z.array(z.enum(['containers'])),
+    generatedAt: z.string(),
+})
+export type ServicePortsView = z.output<typeof servicePortsViewSchema>
+
+export const servicePortProcessQuerySchema = z.object({
+    containerPort: z.coerce.number().int().min(1).max(65535),
+    protocol: servicePortProtocolSchema.default('tcp'),
+})
+
+export const servicePortProcessRowSchema = z.object({
+    containerId: z.string().min(1),
+    containerName: z.string().min(1),
+    pid: z.number().int().nonnegative(),
+    user: z.string().min(1),
+    command: z.string().min(1),
+    state: z.string().min(1),
+    cpuPercent: z.number().min(0).max(100),
+    memoryPercent: z.number().min(0).max(100),
+    startedAt: z.string(),
+})
+export type ServicePortProcessRow = z.output<
+    typeof servicePortProcessRowSchema
+>
+
+export const servicePortProcessesViewSchema = z.object({
+    serviceId: z.uuid(),
+    containerPort: z.number().int().min(1).max(65535),
+    protocol: servicePortProtocolSchema,
+    /**
+     * What the runtime can say: these are the processes of the containers that
+     * report the port, not the one process bound to it.
+     */
+    association: z.literal('container'),
+    containers: z.array(serviceContainerRowSchema),
+    processes: z.array(servicePortProcessRowSchema),
+    declaredProcesses: z.array(serviceDeclaredProcessSchema),
+    notChecked: z.array(z.enum(['containers', 'processes'])),
+    denied: z.array(z.enum(['containers', 'processes'])),
+    generatedAt: z.string(),
+})
+export type ServicePortProcessesView = z.output<
+    typeof servicePortProcessesViewSchema
+>
+
+const servicePortsOps = standard.zod(servicePortsViewSchema, 'servicePorts')
+export const servicePortsContract = servicePortsOps
+    .read({ idFieldName: 'serviceId', idSchema: serviceIdSchema })
+    .summary('Ports of a service: declared on its row, detected on its containers')
+    .input((b) => b.params((p) => p`/services/${p('serviceId', serviceIdSchema)}/ports`))
+    .output(servicePortsViewSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+const servicePortProcessesOps = standard.zod(
+    servicePortProcessesViewSchema,
+    'servicePortProcesses'
+)
+export const servicePortProcessesContract = servicePortProcessesOps
+    .read({ idFieldName: 'serviceId', idSchema: serviceIdSchema })
+    .summary('Processes of the containers that report a port')
+    .input((b) =>
+        b
+            .params((p) => p`/services/${p('serviceId', serviceIdSchema)}/ports/processes`)
+            .query(servicePortProcessQuerySchema)
+    )
+    .output(servicePortProcessesViewSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+// ── history: revisions, drift, manifest and the deploy hook ──────────────────
+//
+// The project service owns all four (config-repo revisions/diff/restore, manifest
+// plan/apply/generate and the per-service hook). These procedures are SERVICE
+// scoped because the screen is: the BFF resolves the project behind the service
+// and forwards the caller's credentials.
+
+export const serviceHistoryRevisionSchema = z.object({
+    id: z.uuid(),
+    /** ISO instant the revision was appended. */
+    at: z.string(),
+    /** The account that made the write; null for a system write. */
+    author: z.string().nullable(),
+    operation: z.enum(['apply', 'rollback']),
+    /** One sentence the screen can show without reading the diff. */
+    summary: z.string(),
+    parentRevisionId: z.uuid().nullable(),
+    rollbackOf: z.string().nullable(),
+})
+export type ServiceHistoryRevision = z.output<
+    typeof serviceHistoryRevisionSchema
+>
+
+export const serviceHistoryRevisionsSchema = z.object({
+    revisions: z.array(serviceHistoryRevisionSchema),
+})
+export type ServiceHistoryRevisions = z.output<
+    typeof serviceHistoryRevisionsSchema
+>
+
+export const serviceHistoryChangeSchema = z.object({
+    /** Dotted/indexed path inside the resource snapshot. */
+    path: z.string(),
+    kind: z.enum(['added', 'removed', 'changed']),
+    /** True for a credential: `before`/`after` are withheld on purpose. */
+    redacted: z.boolean(),
+    before: z.unknown(),
+    after: z.unknown(),
+})
+export type ServiceHistoryChange = z.output<typeof serviceHistoryChangeSchema>
+
+export const serviceHistoryDiffSchema = z.object({
+    /** Null when the revision has no parent (the first one). */
+    from: z.uuid().nullable(),
+    to: z.uuid(),
+    changes: z.array(serviceHistoryChangeSchema),
+})
+export type ServiceHistoryDiff = z.output<typeof serviceHistoryDiffSchema>
+
+export const serviceHistoryRestoreSchema = z.object({
+    /** The NEW revision the restore appended. */
+    revisionId: z.uuid(),
+    restoredRevisionId: z.uuid(),
+    /** Paths left alone because the stored value is a secret. */
+    skippedSecrets: z.array(z.string()),
+    appliedAt: z.string(),
+})
+export type ServiceHistoryRestore = z.output<
+    typeof serviceHistoryRestoreSchema
+>
+
+export const serviceHistoryDriftItemSchema = z.object({
+    id: z.string(),
+    setting: z.string(),
+    declared: z.string(),
+    running: z.string(),
+    note: z.string(),
+    detectedAt: z.string(),
+})
+export type ServiceHistoryDriftItem = z.output<
+    typeof serviceHistoryDriftItemSchema
+>
+
+export const serviceHistoryDriftSchema = z.object({
+    items: z.array(serviceHistoryDriftItemSchema),
+    /** Sources that did not answer; `items` is incomplete, not empty. */
+    notChecked: z.array(z.enum(['drift'])),
+    denied: z.array(z.enum(['drift'])),
+    generatedAt: z.string(),
+})
+export type ServiceHistoryDrift = z.output<typeof serviceHistoryDriftSchema>
+
+export const serviceHistoryManifestSchema = z.object({
+    /** The project manifest as YAML, generated from live state. */
+    text: z.string(),
+    manifestHash: z.string(),
+})
+export type ServiceHistoryManifest = z.output<
+    typeof serviceHistoryManifestSchema
+>
+
+export const serviceHistoryManifestApplySchema = z.object({
+    appliedAt: z.string(),
+    /** How many entities the apply created or updated. */
+    applied: z.number().int().nonnegative(),
+    /** Changes deliberately not performed (removal never deletes). */
+    skipped: z.number().int().nonnegative(),
+})
+export type ServiceHistoryManifestApply = z.output<
+    typeof serviceHistoryManifestApplySchema
+>
+
+export const serviceDeployHookViewSchema = z.object({
+    enabled: z.boolean(),
+    /** Leading characters of the live token, for telling hooks apart. Never the token. */
+    prefix: z.string().nullable(),
+    rotatedAt: z.string().nullable(),
+})
+export type ServiceDeployHookView = z.output<
+    typeof serviceDeployHookViewSchema
+>
+
+export const serviceDeployHookCreatedSchema = serviceDeployHookViewSchema.extend({
+    /** The raw token. Returned exactly once; creating again rotates it. */
+    token: z.string().min(1),
+})
+export type ServiceDeployHookCreated = z.output<
+    typeof serviceDeployHookCreatedSchema
+>
+
+const serviceRevisionsOps = standard.zod(
+    serviceHistoryRevisionsSchema,
+    'serviceHistoryRevisions'
+)
+export const serviceHistoryRevisionsContract = serviceRevisionsOps
+    .read({ idFieldName: 'serviceId', idSchema: serviceIdSchema })
+    .summary('Dashboard config revisions of a service (newest first)')
+    .input((b) =>
+        b
+            .params((p) => p`/services/${p('serviceId', serviceIdSchema)}/history/revisions`)
+            .query(z.object({ limit: z.number().int().min(1).max(200).default(50) }))
+    )
+    .output(serviceHistoryRevisionsSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+const serviceRevisionDiffOps = standard.zod(
+    serviceHistoryDiffSchema,
+    'serviceHistoryRevisionDiff'
+)
+export const serviceHistoryRevisionDiffContract = serviceRevisionDiffOps
+    .read({ idFieldName: 'revisionId', idSchema: z.uuid() })
+    .summary('Field-level diff between a revision and its parent')
+    .input((b) =>
+        b.params(
+            (p) =>
+                p`/services/${p('serviceId', serviceIdSchema)}/history/revisions/${p('revisionId', z.uuid())}/diff`
+        )
+    )
+    .output(serviceHistoryDiffSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+const serviceRevisionRestoreOps = standard.zod(
+    serviceHistoryRestoreSchema,
+    'serviceHistoryRestore'
+)
+export const serviceHistoryRestoreContract = serviceRevisionRestoreOps
+    .create()
+    .summary('Restore a config revision (appends a new revision)')
+    .input((b) =>
+        b
+            .params(
+                (p) =>
+                    p`/services/${p('serviceId', serviceIdSchema)}/history/revisions/${p('revisionId', z.uuid())}/restore`
+            )
+            // A restore takes no body; the explicit empty body keeps `.create()`
+            // from asking clients for the output entity.
+            .body(z.object({}))
+    )
+    .output(serviceHistoryRestoreSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+const serviceDriftOps = standard.zod(
+    serviceHistoryDriftSchema,
+    'serviceHistoryDrift'
+)
+export const serviceHistoryDriftContract = serviceDriftOps
+    .read({ idFieldName: 'serviceId', idSchema: serviceIdSchema })
+    .summary('Settings where the running service differs from its declared manifest')
+    .input((b) => b.params((p) => p`/services/${p('serviceId', serviceIdSchema)}/history/drift`))
+    .output(serviceHistoryDriftSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+const serviceManifestOps = standard.zod(
+    serviceHistoryManifestSchema,
+    'serviceHistoryManifest'
+)
+export const serviceHistoryManifestContract = serviceManifestOps
+    .read({ idFieldName: 'serviceId', idSchema: serviceIdSchema })
+    .summary('Read the project manifest as YAML')
+    .input((b) => b.params((p) => p`/services/${p('serviceId', serviceIdSchema)}/history/manifest`))
+    .output(serviceHistoryManifestSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+const serviceManifestApplyOps = standard.zod(
+    serviceHistoryManifestApplySchema,
+    'serviceHistoryManifestApply'
+)
+export const serviceHistoryManifestApplyContract = serviceManifestApplyOps
+    .create()
+    .summary('Apply an edited manifest (idempotent, ordered)')
+    .input((b) =>
+        b
+            .params((p) => p`/services/${p('serviceId', serviceIdSchema)}/history/manifest`)
+            .body(z.object({ text: z.string().min(1) }))
+    )
+    .output(serviceHistoryManifestApplySchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+const serviceDeployHookOps = standard.zod(
+    serviceDeployHookViewSchema,
+    'serviceDeployHookStatus'
+)
+export const serviceDeployHookStatusContract = serviceDeployHookOps
+    .read({ idFieldName: 'serviceId', idSchema: serviceIdSchema })
+    .summary('Read a service deploy hook (never returns the token)')
+    .input((b) => b.params((p) => p`/services/${p('serviceId', serviceIdSchema)}/deploy-hook`))
+    .output(serviceDeployHookViewSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+const serviceDeployHookCreateOps = standard.zod(
+    serviceDeployHookCreatedSchema,
+    'serviceDeployHookCreate'
+)
+export const serviceDeployHookCreateContract = serviceDeployHookCreateOps
+    .create()
+    .summary('Create or rotate a service deploy hook')
+    .input((b) =>
+        b
+            .params((p) => p`/services/${p('serviceId', serviceIdSchema)}/deploy-hook`)
+            // Creating or rotating takes no body; see the project contract.
+            .body(z.object({}))
+    )
+    .output(serviceDeployHookCreatedSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+const serviceDeployHookRevokeOps = standard.zod(
+    serviceDeployHookViewSchema,
+    'serviceDeployHookRevoke'
+)
+export const serviceDeployHookRevokeContract = serviceDeployHookRevokeOps
+    .delete({ idFieldName: 'serviceId', idSchema: serviceIdSchema })
+    .summary('Revoke a service deploy hook')
+    .input((b) => b.params((p) => p`/services/${p('serviceId', serviceIdSchema)}/deploy-hook`))
+    .output(serviceDeployHookViewSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 export const servicesContract = oc.router({
     get: serviceGetContract,
     create: serviceCreateContract,
@@ -256,6 +649,19 @@ export const servicesContract = oc.router({
     explainSetting: serviceSettingsExplainContract,
     settingsImpact: serviceSettingsImpactBffContract,
     schedules: serviceSchedulesContract,
+    // Ports: declared on the service row, detected on its running containers.
+    servicePorts: servicePortsContract,
+    servicePortProcesses: servicePortProcessesContract,
+    // History: config-repo revisions + manifest, and the deploy hook, all service scoped.
+    historyRevisions: serviceHistoryRevisionsContract,
+    revisionDiff: serviceHistoryRevisionDiffContract,
+    restoreRevision: serviceHistoryRestoreContract,
+    historyDrift: serviceHistoryDriftContract,
+    manifest: serviceHistoryManifestContract,
+    applyManifest: serviceHistoryManifestApplyContract,
+    deployHook: serviceDeployHookStatusContract,
+    createDeployHook: serviceDeployHookCreateContract,
+    revokeDeployHook: serviceDeployHookRevokeContract,
 })
 
 export type ServicesContract = typeof servicesContract

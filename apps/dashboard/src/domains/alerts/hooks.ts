@@ -1,7 +1,7 @@
 'use client'
 
 /**
- * Hooks for alerts, health checks and the status page.
+ * Hooks for alerts and the status page.
  *
  * Real: `useIncidentHistory` (the inbox incident ledger). Everything else is sample data behind
  * the same shape a procedure would have, so a screen moves to a real one by replacing the body of
@@ -10,27 +10,19 @@
  */
 
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { useMemo } from 'react'
 
-import { useService } from '@/domains/services/hooks'
-import { orpc, orpcClient } from '@/lib/orpc'
-import { useMutationToast } from '@/lib/use-mutation-toast'
+import { orpc } from '@/lib/orpc'
 import { useMockMutation, useMockQuery } from '@/mocks/use-mock'
 
 import {
     addPresets,
-    buildHealth,
     createSilence,
-    defaultHealthConfig,
     deleteRule,
     deleteStatusIncident,
     expireSilence,
-    healthConfigStore,
     historyStore,
     postStatusUpdate,
     rulesStore,
-    runCheckNow,
-    saveHealthConfig,
     saveRule,
     saveStatusPage,
     setRuleEnabled,
@@ -40,17 +32,12 @@ import {
     type AlertEvent,
     type AlertRule,
     type AlertRuleInput,
-    type CheckRun,
-    type HealthConfig,
-    type HealthRange,
-    type HealthView,
     type Silence,
     type StatusPageConfig,
 } from './mock-data'
 import {
     groupIncidents,
     type AlertScope,
-    type CheckType,
     type StatusIncident,
     type StatusPost,
 } from './model'
@@ -174,119 +161,6 @@ export function useIncidentHistory(options: { serviceId?: string; limit?: number
         }),
         refetchInterval: 30_000,
         placeholderData: keepPreviousData,
-    })
-}
-
-// ─── Health checks (sample) ─────────────────────────────────────────────────
-
-/** The saved check configuration; `realPath` is the service's real health check path. */
-/** The probe settings the service row stores, laid over the screen's defaults. */
-function persistedHealth(
-    base: HealthConfig,
-    service: {
-        healthCheckPath: string | null
-        healthCheckInterval: number | null
-        healthCheckTimeout: number | null
-        healthCheckRetries: number | null
-        healthCheckPort: number | null
-        healthCheckStartPeriod: number | null
-        healthCheckExpectedStatus: number | null
-        healthCheckCommand: string | null
-    } | null,
-    realPath: string | null
-): HealthConfig {
-    if (service === null) return { ...base, path: realPath ?? base.path }
-    const command = service.healthCheckCommand ?? ''
-    const type: CheckType = command !== '' ? 'command' : 'http'
-    return {
-        ...base,
-        type,
-        path: realPath ?? service.healthCheckPath ?? base.path,
-        port: service.healthCheckPort === null ? '' : String(service.healthCheckPort),
-        command,
-        expectedStatus:
-            service.healthCheckExpectedStatus === null
-                ? base.expectedStatus
-                : String(service.healthCheckExpectedStatus),
-        intervalSeconds: service.healthCheckInterval ?? base.intervalSeconds,
-        timeoutSeconds: service.healthCheckTimeout ?? base.timeoutSeconds,
-        retries: service.healthCheckRetries ?? base.retries,
-        gracePeriodSeconds: service.healthCheckStartPeriod ?? base.gracePeriodSeconds,
-    }
-}
-
-export function useHealthConfig(serviceId: string, realPath: string | null) {
-    const query = useService(serviceId)
-    const base = defaultHealthConfig(realPath)
-    const data = useMemo<HealthConfig>(
-        () => persistedHealth(base, query.data?.service ?? null, realPath),
-        [base, query.data?.service, realPath]
-    )
-    return {
-        data,
-        isPending: query.isPending,
-        isError: query.isError,
-        refetch: query.refetch,
-    }
-}
-
-export function useSaveHealthConfig(serviceId: string, done?: () => void) {
-    return useMutationToast({
-        label: 'Save check settings',
-        success: 'Check settings saved',
-        mutationFn: (config: HealthConfig) => {
-            const port = Number(config.port.trim())
-            const expected = config.expectedStatus.trim()
-            return orpcClient.services.update({
-                params: { serviceId },
-                body: {
-                    healthCheckPath:
-                        config.type === 'http' && config.path.trim() !== ''
-                            ? config.path.trim()
-                            : null,
-                    healthCheckPort:
-                        config.type === 'http' && Number.isInteger(port) && port > 0
-                            ? port
-                            : null,
-                    healthCheckCommand:
-                        config.type === 'command' && config.command.trim() !== ''
-                            ? config.command.trim()
-                            : null,
-                    healthCheckInterval: config.intervalSeconds,
-                    healthCheckTimeout: config.timeoutSeconds,
-                    healthCheckRetries: config.retries,
-                    healthCheckStartPeriod: config.gracePeriodSeconds,
-                    // A single status code is storable; a range ("200-299") is not, and stays local.
-                    healthCheckExpectedStatus: /^\d{3}$/.test(expected)
-                        ? Number(expected)
-                        : null,
-                },
-            })
-        },
-        invalidate: [orpc.services.key()],
-        onSuccess: () => done?.(),
-    })
-}
-
-export function useServiceHealth(serviceId: string, range: HealthRange, config: HealthConfig | undefined) {
-    return useMockQuery<HealthView>(
-        ['service-health', serviceId, range, config?.intervalSeconds ?? 0, config?.timeoutSeconds ?? 0],
-        () => buildHealth(serviceId, range, config ?? defaultHealthConfig(null)),
-        { enabled: config !== undefined }
-    )
-}
-
-/** Runs a check now. The row it produces joins the recent checks. */
-export function useRunCheck(serviceId: string, config: HealthConfig | undefined) {
-    return useMockMutation<void, CheckRun>({
-        label: 'Run check now',
-        success: (run) =>
-            run.result === 'pass'
-                ? `Check passed in ${String(run.latencyMs)} ms`
-                : 'Check failed',
-        run: () => runCheckNow(serviceId, config ?? defaultHealthConfig(null)),
-        invalidate: [['service-health', serviceId]],
-        latency: 600,
     })
 }
 

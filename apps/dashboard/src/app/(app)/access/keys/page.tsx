@@ -203,12 +203,6 @@ export default function ApiKeysPage() {
                         ),
                     },
                     {
-                        id: 'usage',
-                        header: 'Use, 14 days',
-                        hideBelow: 'lg',
-                        cell: (row) => <UsageSparkline apiKey={row} />,
-                    },
-                    {
                         id: 'used',
                         header: 'Last used',
                         align: 'end',

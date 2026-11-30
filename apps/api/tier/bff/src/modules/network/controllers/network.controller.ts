@@ -113,6 +113,17 @@ export class NetworkController {
             })
     }
 
+    @Implement(bffContract.network.certificates)
+    certificates() {
+        return procedure(bffContract.network.certificates)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* () {
+                const reads = yield* NetworkReadService
+                return yield* reads.certificates()
+            })
+    }
+
     // ─── Lane changes ─────────────────────────────────────────────────────
 
     @Implement(bffContract.network.setPrivateLane)
@@ -213,6 +224,19 @@ export class NetworkController {
             .effect(function* (_, input) {
                 const writes = yield* NetworkWriteService
                 return yield* writes.checkHostname(input)
+            })
+    }
+
+    // ─── Certificates ─────────────────────────────────────────────────────
+
+    @Implement(bffContract.network.refreshCertificates)
+    refreshCertificates() {
+        return procedure(bffContract.network.refreshCertificates)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* () {
+                const writes = yield* NetworkWriteService
+                return yield* writes.refreshCertificates()
             })
     }
 

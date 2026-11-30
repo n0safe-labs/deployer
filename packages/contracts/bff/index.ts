@@ -1,21 +1,25 @@
 import { oc } from '@orpc/contract'
 
-import { boardContract } from './modules/board'
-import { groupsContract } from './modules/groups'
-import { servicesContract } from './modules/services'
-import { releasesContract } from './modules/releases'
-import { fleetContract } from './modules/fleet'
-import { ingressContract } from './modules/ingress'
-import { networkContract } from './modules/network'
 import { accessContract } from './modules/access'
-import { settingsContract } from './modules/settings'
+import { boardContract } from './modules/board'
+import { containersContract } from './modules/containers'
+import { fleetContract } from './modules/fleet'
+import { groupsContract } from './modules/groups'
 import { inboxContract } from './modules/inbox'
+import { ingressContract } from './modules/ingress'
 import { integrationsContract } from './modules/integrations'
+import { networkContract } from './modules/network'
 import { projectsContract } from './modules/projects'
+import { registriesContract } from './modules/registries'
+import { releasesContract } from './modules/releases'
+import { serviceBuildContract } from './modules/service-build'
+import { serviceHealthContract } from './modules/service-health'
+import { serviceObservabilityContract } from './modules/service-observability'
+import { serviceRuntimeContract } from './modules/service-runtime'
+import { servicesContract } from './modules/services'
+import { settingsContract } from './modules/settings'
 import { uploadsContract } from './modules/uploads'
 import { usageContract } from './modules/usage'
-import { registriesContract } from './modules/registries'
-import { containersContract } from './modules/containers'
 
 /**
  * The API the new dashboard calls — served by `bff`.
@@ -44,6 +48,10 @@ export const bffContract = oc.router({
     usage: usageContract,
     registries: registriesContract,
     containers: containersContract,
+    serviceBuild: serviceBuildContract,
+    serviceRuntime: serviceRuntimeContract,
+    serviceObservability: serviceObservabilityContract,
+    serviceHealth: serviceHealthContract,
 })
 
 export type BffContract = typeof bffContract
@@ -71,3 +79,7 @@ export * from './modules/template'
 export * from './modules/usage'
 export * from './modules/containers'
 export * from './modules/registries'
+export * from './modules/service-build'
+export * from './modules/service-runtime'
+export * from './modules/service-observability'
+export * from './modules/service-health'

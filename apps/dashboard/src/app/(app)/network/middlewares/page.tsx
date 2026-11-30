@@ -13,17 +13,22 @@ import {
     Button,
     Checkbox,
     CodeBlock,
+    ConfirmDialog,
     EmptyState,
     Field,
     PageFrame,
     PageHeader,
     Panel,
+    ReadError,
     Select,
     Stack,
     Switch,
     TextInput,
     Textarea,
 } from '@deployer/ui/dashboard'
+
+import { param } from '@/lib/url-state'
+import { useUrlState } from '@/lib/use-url-state'
 
 import {
     useCreateIngressMiddleware,
@@ -38,6 +43,8 @@ import {
 } from '@/domains/ingress/hooks'
 import { ChainsPanel } from '@/domains/ingress/chains-panel'
 import { ConfigFields } from '@/domains/ingress/schema-form'
+
+const LIST = { sel: param.string() }
 
 const SCOPES: { value: IngressScopeKind; label: string }[] = [
     { value: 'global', label: 'Every service' },
@@ -55,9 +62,11 @@ const SCOPES: { value: IngressScopeKind; label: string }[] = [
 export default function MiddlewaresPage() {
     const kinds = useIngressKinds()
     const list = useIngressMiddlewares()
-    const [selectedId, setSelectedId] = useState<string | null>(null)
-    const [creating, setCreating] = useState(false)
+    const { state: view, set: setView } = useUrlState(LIST)
 
+    // Selection lives in the URL so a reload or a shared link keeps the open editor.
+    const creating = view.sel === 'new'
+    const selectedId = view.sel === '' || creating ? null : view.sel
     const selected = list.data?.items.find((item) => item.id === selectedId)
     const editorKey = creating ? 'new' : (selected?.id ?? 'none')
 
@@ -69,10 +78,7 @@ export default function MiddlewaresPage() {
                 actions={
                     <Button
                         variant="primary"
-                        onClick={() => {
-                            setCreating(true)
-                            setSelectedId(null)
-                        }}
+                        onClick={() => setView({ sel: 'new' })}
                     >
                         New middleware
                     </Button>
@@ -80,17 +86,14 @@ export default function MiddlewaresPage() {
             />
 
             {kinds.isError || list.isError ? (
-                <Panel title="Could not read middleware">
-                    <p className="text-muted-foreground px-4 py-6">
-                        {String(
-                            (kinds.error ?? list.error) instanceof Error
-                                ? ((kinds.error ?? list.error) as Error).message
-                                : 'The API did not answer.'
-                        )}
-                    </p>
-                </Panel>
-            ) : null}
-
+                <ReadError
+                    what="the middleware"
+                    onRetry={() => {
+                        if (kinds.isError) void kinds.refetch()
+                        if (list.isError) void list.refetch()
+                    }}
+                />
+            ) : (
             <Panel
                 title="Definitions"
                 meta={list.data?.items.length ?? undefined}
@@ -103,7 +106,7 @@ export default function MiddlewaresPage() {
                         title="No middleware yet"
                         hint="A middleware is a rate limit, a redirect, a header set — configured once, then attached by a chain."
                         action={
-                            <Button onClick={() => setCreating(true)}>
+                            <Button onClick={() => setView({ sel: 'new' })}>
                                 New middleware
                             </Button>
                         }
@@ -114,10 +117,7 @@ export default function MiddlewaresPage() {
                             <button
                                 key={item.id}
                                 type="button"
-                                onClick={() => {
-                                    setCreating(false)
-                                    setSelectedId(item.id)
-                                }}
+                                onClick={() => setView({ sel: item.id })}
                                 className={`border-border flex w-full items-center justify-between gap-3 rounded-md border px-3 py-2 text-left ${
                                     item.id === selectedId
                                         ? 'bg-muted'
@@ -148,20 +148,15 @@ export default function MiddlewaresPage() {
                     </Stack>
                 )}
             </Panel>
+            )}
 
             {creating || selected !== undefined ? (
                 <Editor
                     key={editorKey}
                     kinds={kinds.data?.kinds ?? []}
                     middleware={selected}
-                    onDone={(id) => {
-                        setCreating(false)
-                        setSelectedId(id ?? null)
-                    }}
-                    onCancel={() => {
-                        setCreating(false)
-                        setSelectedId(null)
-                    }}
+                    onDone={(id) => setView({ sel: id ?? '' })}
+                    onCancel={() => setView({ sel: '' })}
                 />
             ) : null}
 
@@ -205,6 +200,7 @@ function Editor({
         onDone: () => onDone(middleware?.id ?? null),
     })
     const remove = useDeleteIngressMiddleware({ onDone: () => onDone(null) })
+    const [doomed, setDoomed] = useState(false)
 
     const pending = create.pending || update.pending
     const validScope =
@@ -366,11 +362,20 @@ function Editor({
                             <Button
                                 variant="danger"
                                 loading={remove.pending}
-                                onClick={() => remove.mutate(middleware.id)}
+                                onClick={() => setDoomed(true)}
                             >
                                 Delete middleware
                             </Button>
                         </div>
+                        <ConfirmDialog
+                            open={doomed}
+                            onOpenChange={setDoomed}
+                            title={`Delete ${middleware.name}?`}
+                            consequence="Every chain that attaches this middleware stops applying it immediately. Routes that relied on it lose that behaviour."
+                            confirmLabel="Delete middleware"
+                            pending={remove.pending}
+                            onConfirm={() => remove.mutateAsync(middleware.id)}
+                        />
                     </>
                 )}
             </Stack>

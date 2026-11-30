@@ -8,8 +8,6 @@ import {
     useRevokeDeployHook,
     useRotateDeployHook,
 } from '@/domains/service-config/hooks'
-import type { ServiceIdentity } from '@/domains/service-config/model'
-import { PreviewBadge } from '@/mocks/preview-note'
 
 import {
     Button,
@@ -17,6 +15,7 @@ import {
     ConfirmDialog,
     CopyButton,
     EmptyState,
+    InlineAlert,
     KeyValueList,
     Panel,
     ReadError,
@@ -24,40 +23,30 @@ import {
     Time,
 } from '@deployer/ui/dashboard'
 
-const FALLBACK_ORIGIN = 'https://deployer.example.com'
+const FALLBACK_ORIGIN = 'https://deployer.example.com/api'
 
 const subscribeNever = () => () => undefined
 
-/** The page's origin on the client, empty on the server so the first render matches. */
-function useOrigin(): string {
+/** The API origin on the client, empty on the server so the first render matches. */
+function useApiOrigin(): string {
     const origin = useSyncExternalStore(
         subscribeNever,
-        () => window.location.origin,
+        () => `${window.location.origin}/api`,
         () => ''
     )
     return origin === '' ? FALLBACK_ORIGIN : origin
 }
 
-function mask(token: string): string {
-    return `dph_${'•'.repeat(24)}${token.slice(-4)}`
-}
-
-export function DeployHookPanel({
-    serviceId,
-    identity,
-}: {
-    serviceId: string
-    identity: ServiceIdentity
-}) {
-    const hook = useDeployHook(serviceId, identity)
-    const rotate = useRotateDeployHook(serviceId, identity)
-    const create = useCreateDeployHook(serviceId, identity)
-    const revoke = useRevokeDeployHook(serviceId, identity)
-    const origin = useOrigin()
-    const [revealed, setRevealed] = useState(false)
+export function DeployHookPanel({ serviceId }: { serviceId: string }) {
+    const hook = useDeployHook(serviceId)
+    const rotate = useRotateDeployHook(serviceId)
+    const create = useCreateDeployHook(serviceId)
+    const revoke = useRevokeDeployHook(serviceId)
+    const origin = useApiOrigin()
+    const [token, setToken] = useState<string | null>(null)
     const [confirm, setConfirm] = useState<'rotate' | 'revoke' | null>(null)
 
-    const url = `${origin}/api/hooks/deploy/${serviceId}`
+    const url = `${origin}/deployments/hooks/${serviceId}`
     const data = hook.data
 
     let body
@@ -69,7 +58,7 @@ export function DeployHookPanel({
         ) : (
             <ReadError what="the deploy hook" onRetry={() => void hook.refetch()} />
         )
-    } else if (data.token === null) {
+    } else if (!data.enabled && token === null) {
         body = (
             <EmptyState
                 title="No deploy hook"
@@ -79,7 +68,11 @@ export function DeployHookPanel({
                         variant="primary"
                         loading={create.pending}
                         onClick={() => {
-                            create.mutate()
+                            create.mutate(undefined, {
+                                onSuccess: (created) => {
+                                    setToken(created.token)
+                                },
+                            })
                         }}
                     >
                         Create deploy hook
@@ -88,60 +81,54 @@ export function DeployHookPanel({
             />
         )
     } else {
-        const token = data.token
-        const shownToken = revealed ? token : mask(token)
-        const command = (secret: string) =>
-            `curl -X POST "${url}" \\\n  -H "Authorization: Bearer ${secret}"`
+        const command = `curl -X POST "${url}" \\\n  -H "X-Deploy-Hook-Token: ${token ?? '<token>'}"`
         body = (
             <div className="space-y-4 p-4">
                 <KeyValueList
                     items={[
                         { label: 'URL', value: url, mono: true },
                         {
-                            label: 'Token',
-                            value: (
-                                <span className="flex flex-wrap items-center gap-2">
-                                    <span className="font-mono text-sm break-all">{shownToken}</span>
-                                    <Button
-                                        size="sm"
-                                        variant="quiet"
-                                        onClick={() => {
-                                            setRevealed((current) => !current)
-                                        }}
-                                    >
-                                        {revealed ? 'Hide token' : 'Show token'}
-                                    </Button>
-                                    <CopyButton value={token} label="deploy token" />
-                                </span>
-                            ),
+                            label: 'Token prefix',
+                            value:
+                                data.prefix === null ? (
+                                    'Not recorded'
+                                ) : (
+                                    <span className="font-mono text-sm">{data.prefix}…</span>
+                                ),
                         },
-                        { label: 'Created', value: <Time value={data.createdAt} /> },
                         {
                             label: 'Token rotated',
-                            value: data.rotatedAt ? <Time value={data.rotatedAt} /> : 'Never',
-                        },
-                        {
-                            label: 'Last used',
-                            value: data.lastTriggeredAt ? <Time value={data.lastTriggeredAt} /> : 'Never',
+                            value: data.rotatedAt ? (
+                                <Time value={data.rotatedAt} />
+                            ) : (
+                                'Never'
+                            ),
                         },
                     ]}
                 />
-                <div className="space-y-2">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                        <h3 className="text-sm font-medium">Trigger a deploy with curl</h3>
-                        <span className="text-muted-foreground inline-flex items-center gap-1 text-sm">
-                            Copy with the real token
-                            <CopyButton value={command(token)} label="curl command" />
+                {token === null ? (
+                    <InlineAlert tone="info" title="The token is not stored in readable form">
+                        Rotate the token to issue a new one; it is shown once, immediately after
+                        the rotation.
+                    </InlineAlert>
+                ) : (
+                    <div className="space-y-2">
+                        <InlineAlert tone="warn" title="Copy this token now">
+                            It is shown once and cannot be read back.
+                        </InlineAlert>
+                        <span className="flex flex-wrap items-center gap-2">
+                            <span className="font-mono text-sm break-all">{token}</span>
+                            <CopyButton value={token} label="deploy token" />
                         </span>
+                        <CodeBlock
+                            label="curl command"
+                            copy={false}
+                            wrap
+                            maxHeight="12rem"
+                            code={command}
+                        />
                     </div>
-                    <CodeBlock
-                        label="curl command"
-                        copy={false}
-                        wrap
-                        maxHeight="12rem"
-                        code={command(shownToken)}
-                    />
-                </div>
+                )}
                 <div className="flex flex-wrap items-center gap-2">
                     <Button
                         onClick={() => {
@@ -168,7 +155,6 @@ export function DeployHookPanel({
             <Panel
                 title="Deploy hook"
                 description="A URL and token that start a deploy of this service. Keep the token secret: anyone who has it can deploy."
-                actions={<PreviewBadge />}
             >
                 {body}
             </Panel>
@@ -182,8 +168,12 @@ export function DeployHookPanel({
                 confirmLabel="Rotate token"
                 pending={rotate.pending}
                 onConfirm={() => {
-                    setRevealed(false)
-                    return rotate.mutateAsync()
+                    setToken(null)
+                    return rotate.mutateAsync(undefined, {
+                        onSuccess: (rotated) => {
+                            setToken(rotated.token)
+                        },
+                    })
                 }}
             />
             <ConfirmDialog
@@ -197,7 +187,7 @@ export function DeployHookPanel({
                 destructive
                 pending={revoke.pending}
                 onConfirm={() => {
-                    setRevealed(false)
+                    setToken(null)
                     return revoke.mutateAsync()
                 }}
             />

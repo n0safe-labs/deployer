@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import type { Deployment } from '@deployer/contracts-entities'
+import type { Deployment, DeploymentQueueJob } from '@deployer/contracts-entities'
 
 import {
     buildPhases,
@@ -10,6 +10,8 @@ import {
     readVerification,
     spanMs,
     summarizeBuckets,
+    toQueueJob,
+    toQueueProjects,
     toReleaseRow,
     topFailureReasons,
 } from './release-mappers'
@@ -177,5 +179,72 @@ describe('failedSources', () => {
                 ['services', 'projects'] as const
             )
         ).toEqual(['services'])
+    })
+})
+
+const job = (overrides: Partial<DeploymentQueueJob>): DeploymentQueueJob => ({
+    id: '9a000000-0000-4000-8000-000000000001',
+    type: 'deploy',
+    status: 'queued',
+    idempotencyKey: 'deploy:1',
+    workerId: null,
+    lockToken: null,
+    payload: {
+        serviceId: 's1',
+        projectId: 'p1',
+        environment: 'production',
+        context: {},
+    },
+    attempts: 0,
+    maxAttempts: 5,
+    availableAt: '2026-11-17T09:59:00.000Z',
+    lastHeartbeatAt: null,
+    leaseExpiresAt: null,
+    connectivityStatus: null,
+    startedAt: null,
+    completedAt: null,
+    lastError: null,
+    metadata: null,
+    createdAt: '2026-11-17T09:58:00.000Z',
+    updatedAt: '2026-11-17T09:59:00.000Z',
+    ...overrides,
+})
+
+describe('toQueueJob', () => {
+    it('carries the payload ids and names, and never invents a timestamp', () => {
+        const row = toQueueJob(job({}), names)
+        expect(row.releaseId).toBeNull()
+        expect(row.serviceName).toBe('api')
+        expect(row.projectName).toBe('Shop')
+        expect(row.availableAt).toBe('2026-11-17T09:59:00.000Z')
+        expect(row.lastHeartbeatAt).toBeNull()
+        expect(row.createdAt).toBe('2026-11-17T09:58:00.000Z')
+    })
+})
+
+describe('toQueueProjects', () => {
+    it('partitions queued jobs into waiting and blocked by availableAt', () => {
+        const now = Date.parse('2026-11-17T10:00:00.000Z')
+        const projects = toQueueProjects(
+            [
+                job({}),
+                job({
+                    id: '9a000000-0000-4000-8000-000000000002',
+                    availableAt: '2026-11-17T10:05:00.000Z',
+                }),
+                job({
+                    id: '9a000000-0000-4000-8000-000000000003',
+                    status: 'claimed',
+                    workerId: 'builder-1',
+                    startedAt: '2026-11-17T09:59:30.000Z',
+                }),
+            ],
+            () => 'p1',
+            () => 'Shop',
+            now
+        )
+        expect(projects).toEqual([
+            { projectId: 'p1', name: 'Shop', running: 1, waiting: 1, blocked: 1 },
+        ])
     })
 })

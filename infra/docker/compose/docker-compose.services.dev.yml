@@ -154,7 +154,17 @@ services:
       # provided nothing, but the deployment did": with this set, the URL is
       # persisted as the node's `databaseUrl` with
       # `databaseProvisioning: "external"`.
+      #
+      # ENABLED as well as URL: this process now runs the restart-path boot
+      # pipeline (migrations, optional default admin) and its pool, which reads
+      # the managed URL from env — it used to live in the BFF.
+      MANAGED_GLOBAL_DB_ENABLED: "true"
       MANAGED_GLOBAL_DB_URL: postgresql://${MANAGED_GLOBAL_DB_USER:-deployer}:${MANAGED_GLOBAL_DB_PASSWORD:-deployer}@${MANAGED_GLOBAL_DB_HOST:-compose-global-db}:5432/${MANAGED_GLOBAL_DB_NAME:-deployer}
+      # Compose owns Redis too: without this the Redis supervisor would try to
+      # run a swarm service on a process that has no engine socket.
+      MANAGED_REDIS_ENABLED: "true"
+      MANAGED_REDIS_HOST: redis
+      MANAGED_REDIS_PORT: "6379"
       # Compose owns the ingress here (`traefik:` below publishes :80), so the
       # handover only ROUTES through it — writing the dynamic files into the
       # shared config volume — and must not start a second one.
@@ -176,6 +186,8 @@ services:
       # orchestrator writes the `web.<host>` route to `DEPLOYER_WEB_TARGET:<this port>`. The console
       # is the dashboard, so both defaults name it — one architecture, no per-profile rewrite.
       DEPLOYER_WEB_TARGET: ${DEPLOYER_WEB_TARGET:-dashboard-dev}
+      # Compose runs the dashboard; the managed-web supervisor must only route to it.
+      MANAGED_WEB_APP_EXTERNAL: "true"
       NEXT_PUBLIC_APP_PORT: ${DEPLOYER_WEB_PORT:-${NEXT_PUBLIC_APP_PORT:-3100}}
       DEPLOYER_INSTALL_IMAGE: ${DEPLOYER_INSTALL_IMAGE:-${COMPOSE_PROJECT_NAME:-nextjs-nestjs}-svc-identity:latest}
       INSTALL_JOB_NETWORK: ${INSTALL_JOB_NETWORK:-deployer-platform}
@@ -185,6 +197,12 @@ services:
       # the orchestrator writes its own container-local copy and the tier never
       # sees the node as configured.
       NODE_LOCAL_DB_PATH: /app/data/local.db
+      # Restart-path default admin (the boot pipeline moved here from the BFF).
+      # `auto` follows the provisioning policy; the credentials are required
+      # only when the policy says "ensure one".
+      DEFAULT_ADMIN_EMAIL: ${DEFAULT_ADMIN_EMAIL:-}
+      DEFAULT_ADMIN_PASSWORD: ${DEFAULT_ADMIN_PASSWORD:-}
+      ADMIN_BOOTSTRAP: ${ADMIN_BOOTSTRAP:-auto}
     volumes:
       # `api_local_db_data_dev` holds each app's local SQLite (`node_config`):
       # the orchestrator is setup's writer, the tier is the reader.

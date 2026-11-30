@@ -1,29 +1,24 @@
 /**
  * Sample data for the screens whose backend does not exist yet: alert rules, silences, alert
- * history, health check history and the public status page.
+ * history and the public status page.
  *
  * Deterministic: the same service id gives the same history on every visit. The mutable parts
  * live in small stores (see `@/mocks/store`), so a created rule or a posted update shows up in
  * the lists until the page is reloaded.
  */
 
-import { between, hash, int, pick, rng, series, timeline } from '@/mocks/random'
+import { between, hash, int, pick, rng, series } from '@/mocks/random'
 import { createStore, nextId } from '@/mocks/store'
 
 import {
     RULE_PRESETS,
-    checkResult,
     metricSpec,
-    parseStatusRange,
     type AlertMetric,
     type AlertOperator,
     type AlertScope,
     type AlertSeverity,
-    type CheckResult,
-    type CheckType,
     type ComponentStatus,
     type StatusPost,
-    type UptimeDay,
 } from './model'
 
 const DAY = 86_400_000
@@ -287,237 +282,6 @@ function seedHistory(): AlertEvent[] {
 }
 
 export const historyStore = createStore<AlertEvent[]>(seedHistory)
-
-// ─── Health checks ──────────────────────────────────────────────────────────
-
-export interface HealthConfig {
-    type: CheckType
-    path: string
-    port: string
-    command: string
-    /** `200-299`, or a single code. */
-    expectedStatus: string
-    intervalSeconds: number
-    timeoutSeconds: number
-    retries: number
-    gracePeriodSeconds: number
-    /** One `Name: value` per line. */
-    headers: string
-}
-
-export function defaultHealthConfig(path: string | null): HealthConfig {
-    return {
-        type: 'http',
-        path: path ?? '/',
-        port: '',
-        command: '',
-        expectedStatus: '200-299',
-        intervalSeconds: 30,
-        timeoutSeconds: 5,
-        retries: 2,
-        gracePeriodSeconds: 20,
-        headers: '',
-    }
-}
-
-/** Saved sample configurations by service id; absent until a save. */
-export const healthConfigStore = createStore<Record<string, HealthConfig>>(() => ({}))
-
-export function saveHealthConfig(serviceId: string, config: HealthConfig): void {
-    healthConfigStore.update((all) => ({ ...all, [serviceId]: config }))
-}
-
-export interface CheckRun {
-    id: string
-    at: string
-    statusCode: number | null
-    latencyMs: number
-    node: string
-    result: CheckResult
-    manual: boolean
-}
-
-export const checkRunsStore = createStore<Record<string, CheckRun[]>>(() => ({}))
-
-const NODES = ['yard-01', 'yard-02', 'yard-03'] as const
-
-function probe(
-    serviceId: string,
-    seed: string,
-    config: HealthConfig,
-    at: number,
-    failing: boolean,
-    manual: boolean
-): CheckRun {
-    const random = rng(`${serviceId}:${seed}`)
-    const expected = parseStatusRange(config.expectedStatus) ?? { min: 200, max: 299 }
-    const timeoutMs = config.timeoutSeconds * 1000
-    const kind = random()
-    let statusCode: number | null
-    let latencyMs: number
-    if (!failing) {
-        statusCode = config.type === 'http' ? 200 : null
-        latencyMs = Math.round(between(random, 38, 190))
-    } else if (kind < 0.5) {
-        statusCode = config.type === 'http' ? 503 : null
-        latencyMs = Math.round(between(random, 30, 140))
-    } else {
-        statusCode = null
-        latencyMs = timeoutMs
-    }
-    return {
-        id: `${seed}`,
-        at: new Date(at).toISOString(),
-        statusCode,
-        latencyMs,
-        node: pick(random, NODES),
-        result: checkResult({
-            statusCode,
-            latencyMs,
-            timeoutMs,
-            expected,
-            connected: config.type !== 'http' && !failing,
-        }),
-        manual,
-    }
-}
-
-/** Runs one check now, on sample data: it passes unless the service is in a sample outage. */
-export function runCheckNow(serviceId: string, config: HealthConfig): CheckRun {
-    const current = checkRunsStore.get()[serviceId] ?? []
-    const run = probe(serviceId, nextId('manual'), config, Date.now(), false, true)
-    checkRunsStore.set({ ...checkRunsStore.get(), [serviceId]: [run, ...current].slice(0, 50) })
-    return run
-}
-
-function dayString(ms: number): string {
-    return new Date(ms).toISOString().slice(0, 10)
-}
-
-/** `days` days of uptime, oldest first, ending today. Roughly one probe every 5 minutes. */
-export function buildUptimeDays(serviceId: string, days: number, now: number = Date.now()): UptimeDay[] {
-    const random = rng(`${serviceId}:uptime`)
-    const outageDays = new Set<number>()
-    for (let index = 0; index < 2 + (hash(serviceId) % 2); index += 1) {
-        outageDays.add(int(random, 6, days - 3))
-    }
-    const result: UptimeDay[] = []
-    const startOfToday = Math.floor(now / DAY) * DAY
-    for (let back = days - 1; back >= 0; back -= 1) {
-        const dayStart = startOfToday - back * DAY
-        const elapsed = back === 0 ? Math.max(0.04, (now - startOfToday) / DAY) : 1
-        const checks = Math.round(288 * elapsed)
-        const roll = random()
-        let failed = 0
-        if (outageDays.has(back)) failed = int(random, 24, 90)
-        else if (roll < 0.1) failed = int(random, 1, 4)
-        else if (roll < 0.16) failed = int(random, 5, 12)
-        result.push({ date: dayString(dayStart), checks, failed: Math.min(failed, checks) })
-    }
-    return result
-}
-
-export type HealthRange = '24h' | '7d' | '30d'
-
-export const HEALTH_RANGES: readonly { value: HealthRange; label: string }[] = [
-    { value: '24h', label: '24 hours' },
-    { value: '7d', label: '7 days' },
-    { value: '30d', label: '30 days' },
-]
-
-const HEALTH_SHAPE: Record<HealthRange, { points: number; stepMs: number; label: string }> = {
-    '24h': { points: 96, stepMs: 15 * 60_000, label: 'last 24 hours' },
-    '7d': { points: 84, stepMs: 2 * 3_600_000, label: 'last 7 days' },
-    '30d': { points: 90, stepMs: 8 * 3_600_000, label: 'last 30 days' },
-}
-
-export interface OutageEvent {
-    id: string
-    at: string
-    kind: 'down' | 'recovered'
-    title: string
-    detail: string
-}
-
-export interface HealthView {
-    rangeLabel: string
-    times: string[]
-    latency: number[]
-    uptimeDays: UptimeDay[]
-    checks: CheckRun[]
-    outages: OutageEvent[]
-}
-
-export function buildHealth(
-    serviceId: string,
-    range: HealthRange,
-    config: HealthConfig,
-    now: number = Date.now()
-): HealthView {
-    const shape = HEALTH_SHAPE[range]
-    const random = rng(`${serviceId}:health-profile`)
-    const base = between(random, 60, 180)
-    const latency = series(`${serviceId}:latency:${range}`, shape.points, {
-        base,
-        swing: base * 0.25,
-        jitter: base * 0.15,
-        min: 12,
-    })
-    // A couple of slow moments, so the chart has something to read.
-    const spikeRandom = rng(`${serviceId}:spikes:${range}`)
-    for (let index = 0; index < 2; index += 1) {
-        const at = int(spikeRandom, 4, shape.points - 2)
-        latency[at] = base * between(spikeRandom, 3, 5)
-    }
-
-    const uptimeDays = buildUptimeDays(serviceId, 90, now)
-
-    const outages: OutageEvent[] = []
-    for (const day of uptimeDays) {
-        if (day.failed < 12) continue
-        const r = rng(`${serviceId}:outage:${day.date}`)
-        const start = Date.parse(`${day.date}T00:00:00Z`) + int(r, 1, 20) * 3_600_000
-        if (start > now) continue
-        const minutes = day.failed * 5
-        outages.push({
-            id: `${day.date}-down`,
-            at: new Date(start).toISOString(),
-            kind: 'down',
-            title: 'Health check started failing',
-            detail: `${String(day.failed)} checks in a row failed (about ${String(minutes)} minutes).`,
-        })
-        const end = start + minutes * 60_000
-        if (end < now) {
-            outages.push({
-                id: `${day.date}-up`,
-                at: new Date(end).toISOString(),
-                kind: 'recovered',
-                title: 'Health check recovered',
-                detail: `The service answered again after about ${String(minutes)} minutes.`,
-            })
-        }
-    }
-    outages.sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
-
-    const interval = Math.max(10, config.intervalSeconds) * 1000
-    const rows: CheckRun[] = []
-    const failingEvery = 17 + (hash(serviceId) % 11)
-    for (let index = 0; index < 40; index += 1) {
-        const failing = index % failingEvery === failingEvery - 1
-        rows.push(probe(serviceId, `row-${String(index)}`, config, now - (index + 1) * interval, failing, false))
-    }
-    const manual = checkRunsStore.get()[serviceId] ?? []
-    const checks = [...manual, ...rows].sort((a, b) => Date.parse(b.at) - Date.parse(a.at)).slice(0, 60)
-
-    return {
-        rangeLabel: shape.label,
-        times: timeline(shape.points, shape.stepMs, now),
-        latency,
-        uptimeDays,
-        checks,
-        outages: outages.slice(0, 12),
-    }
-}
 
 // ─── Status page ────────────────────────────────────────────────────────────
 

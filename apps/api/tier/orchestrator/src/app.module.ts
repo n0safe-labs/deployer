@@ -6,6 +6,7 @@ import {
 } from '@deployer/nest-effect'
 import { registerSchemaCodecs } from '@deployer/shared/config/drizzle/schema-codecs'
 import { EnvModule } from '@deployer/shared/config/env/env.module'
+import { BootstrapModule } from '@deployer/shared/core/modules/bootstrap/bootstrap.module'
 import { CoreDockerModule } from '@deployer/shared/core/modules/docker/docker.module'
 import { AppLifecycleModule } from '@deployer/shared/core/modules/lifecycle/lifecycle.module'
 import { NodeStateModule } from '@deployer/shared/core/modules/node-state/node-state.module'
@@ -29,19 +30,35 @@ import { WizardModule } from './modules/setup-wizard/wizard.module'
 registerSchemaCodecs()
 
 /**
+ * Whether this process runs the platform's boot pipeline (restart-path global
+ * migrations + optional default admin) and the platform supervisors.
+ *
+ * Phase 2/3 of `docs/architecture/bff-v2-migration.md`: the BFF no longer owns
+ * either. On by default — a configured node needs its pending migrations applied
+ * before it reports ready. `ORCHESTRATOR_RUNS_PLATFORM=false` keeps the graph
+ * free of Postgres and the engine, which is what the boot spec proves.
+ */
+const RUNS_PLATFORM_BOOT = process.env.ORCHESTRATOR_RUNS_PLATFORM !== 'false'
+
+/**
  * The orchestrator host: the same taxonomy as every tier service, no special app.
  *
- * It owns the boot decision, so it must be able to answer BEFORE the thing it
- * gates exists. That rules out both the global Postgres (the orchestrator is the
- * one that releases it) and auth. Node state is the node's own SQLite, available
- * from the first millisecond, which is why `NodeStateModule` — not
- * `DatabaseModule` — is imported here.
+ * It owns the boot decision and the platform's boot side effects. The decision
+ * must answer BEFORE the thing it gates exists, so auth is never imported and
+ * the database is only touched by the boot pipeline, which returns before any
+ * query when the node is not `setup_done`. Node state is the node's own SQLite,
+ * available from the first millisecond.
  */
 export class OrchestratorServiceModule extends createModuleContext({
     imports: [
         EnvModule,
         AppLifecycleModule.forRoot(),
         NodeStateModule,
+        // ── THE BOOT PIPELINE AND THE PLATFORM SUPERVISORS ─────────────────
+        // Global migrations + optional default admin on the restart path, and
+        // the Postgres/Redis/Traefik/managed-web supervisors. Both moved here
+        // from the BFF (phases 2–3 of bff-v2-migration.md).
+        ...(RUNS_PLATFORM_BOOT ? [BootstrapModule] : []),
         // The engine the provision procedure schedules the tier onto.
         CoreDockerModule,
         PreflightModule.forRoot({ dependencies: DEPENDENCIES.none }),

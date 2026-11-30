@@ -1,108 +1,205 @@
 'use client'
 
-import { useStore } from '@/mocks/store'
-import { useMockMutation, useMockQuery } from '@/mocks/use-mock'
-import { useFleetContainers } from '@/domains/fleet/hooks'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
-import {
-    fsFor,
-    fsStore,
-    hostnameOf,
-    killedStore,
-    metricsFor,
-    sessionFor,
-    shellEnv,
-    snapshotProcesses,
-    terminalStore,
-    updateFs,
-    type ContainerSubject,
-    type Signal,
-    type TerminalSession,
-} from './mock-data'
-import { addDir, addFile, profileFor, removeTree, runCommand, type Fs } from './mock-fs'
+import { orpc, orpcClient } from '@/lib/orpc'
+import { useMutationToast } from '@/lib/use-mutation-toast'
+
+import type {
+    ContainerMetricSample,
+    ContainerTerminalSession,
+} from '@deployer/bff-contracts'
 
 /**
- * Hooks for the container detail page. The container itself comes from the real Fleet list; the
- * metrics, processes, files and shell are preview data (see `mock-data.ts`).
+ * Data hooks for the container detail page. Every read and write is real: the BFF composes the
+ * runtime's container procedures. The live metrics and the shell are event streams, consumed here
+ * as they arrive.
  */
 
-// ─── The container (real) ───────────────────────────────────────────────────
+const MAX_METRIC_SAMPLES = 180
+const MAX_TERMINAL_LINES = 500
+const TEXT_LIMIT = 200_000
 
-/**
- * There is no single-container procedure yet, so the detail page reads the engine's list (the
- * 200 newest) and picks its container out of it. Same cache as the list page's own reads.
- */
+function messageOf(error: unknown): string {
+    return error instanceof Error ? error.message : String(error)
+}
+
+/** The engine's shell allocates a TTY, so its output carries colour and cursor escapes. */
+const ANSI_ESCAPE = new RegExp('\\u001B\\[[0-?]*[ -/]*[@-~]', 'g')
+
+function stripAnsi(value: string): string {
+    return value.replace(ANSI_ESCAPE, '')
+}
+
+// ─── The container ──────────────────────────────────────────────────────────
+
 export function useContainer(containerId: string) {
-    const query = useFleetContainers({
-        q: '',
-        status: '',
-        sort: 'name',
-        direction: 'asc',
-        limit: 200,
-        offset: 0,
+    const query = useQuery({
+        ...orpc.containers.detail.queryOptions({
+            input: { query: { containerId } },
+        }),
+        refetchInterval: 15_000,
+        placeholderData: keepPreviousData,
     })
-    const container = query.data?.items.find((item) => item.id === containerId)
-    return { query, container }
+    return {
+        query,
+        detail: query.data,
+        container: query.data?.container ?? undefined,
+    }
 }
 
 // ─── Metrics ────────────────────────────────────────────────────────────────
 
-const tickOf = (ms: number) => Math.floor(Date.now() / ms)
+export type ContainerMetrics = {
+    /** Oldest first; capped, so the chart shows the window since this tab opened. */
+    samples: readonly ContainerMetricSample[]
+    error: string | null
+}
 
-export function useContainerMetrics(subject: ContainerSubject, enabled: boolean) {
-    return useMockQuery(
-        ['container', subject.id, 'metrics'],
-        () => metricsFor(subject.id, tickOf(5_000)),
-        { refetchInterval: 5_000, enabled }
-    )
+/**
+ * The engine's live container-stats stream, accumulated in the tab. There is no history store on
+ * the runtime, so the window starts when the tab subscribes; nothing is invented before that.
+ */
+export function useContainerMetrics(
+    containerId: string,
+    enabled: boolean
+): ContainerMetrics {
+    const [samples, setSamples] = useState<readonly ContainerMetricSample[]>([])
+    const [error, setError] = useState<string | null>(null)
+
+    useEffect(() => {
+        if (!enabled) {
+            setSamples([])
+            setError(null)
+            return
+        }
+        const controller = new AbortController()
+        let stop: (() => void) | null = null
+        setSamples([])
+        setError(null)
+        void (async () => {
+            try {
+                const samples = await orpcClient.containers.metrics(
+                    { query: { containerId } },
+                    { signal: controller.signal }
+                )
+                const subscription = samples.subscribe({
+                    next: (sample) => {
+                        if (controller.signal.aborted) return
+                        setSamples((current) =>
+                            [...current, sample].slice(-MAX_METRIC_SAMPLES)
+                        )
+                    },
+                    error: (cause: unknown) => {
+                        if (!controller.signal.aborted) setError(messageOf(cause))
+                    },
+                })
+                stop = () => {
+                    subscription.unsubscribe()
+                }
+            } catch (cause) {
+                if (!controller.signal.aborted) setError(messageOf(cause))
+            }
+        })()
+        return () => {
+            controller.abort()
+            stop?.()
+        }
+    }, [containerId, enabled])
+
+    return { samples, error }
 }
 
 // ─── Processes ──────────────────────────────────────────────────────────────
 
-export function useContainerProcesses(subject: ContainerSubject, enabled: boolean) {
-    const killed = useStore(killedStore)[subject.id]
-    return useMockQuery(
-        ['container', subject.id, 'processes', String(killed?.length ?? 0)],
-        () => snapshotProcesses(subject, tickOf(3_000), killedStore.get()[subject.id] ?? []),
-        { refetchInterval: 3_000, enabled, latency: 120 }
-    )
-}
-
-export function useSignalProcess(subject: ContainerSubject) {
-    return useMockMutation<{ pid: number; signal: Signal }, { pid: number; signal: Signal }>({
-        label: 'Send signal',
-        success: (data) => `Sent SIG${data.signal} to process ${String(data.pid)}`,
-        run: (input) => {
-            if (input.pid === 1) {
-                throw new Error(
-                    'Process 1 ignores signals sent from inside the container. Stop or restart the container instead.'
-                )
-            }
-            if (input.signal === 'KILL' || input.signal === 'TERM' || input.signal === 'INT') {
-                killedStore.update((all) => ({
-                    ...all,
-                    [subject.id]: [...(all[subject.id] ?? []), input.pid],
-                }))
-            }
-            return input
-        },
-        invalidate: [['container', subject.id, 'processes']],
+export function useContainerProcesses(
+    containerId: string,
+    enabled: boolean
+) {
+    return useQuery({
+        ...orpc.containers.processes.queryOptions({
+            input: { query: { containerId } },
+        }),
+        enabled,
+        refetchInterval: 3_000,
+        placeholderData: keepPreviousData,
     })
 }
 
 // ─── Files ──────────────────────────────────────────────────────────────────
 
-export function useContainerFs(subject: ContainerSubject): Fs {
-    return fsFor(useStore(fsStore), subject)
+export function useContainerFiles(
+    containerId: string,
+    path: string,
+    enabled = true
+) {
+    return useQuery({
+        ...orpc.containers.files.queryOptions({
+            input: {
+                query: {
+                    containerId,
+                    ...(path === '' ? {} : { path }),
+                },
+            },
+        }),
+        enabled,
+        refetchInterval: 10_000,
+        placeholderData: keepPreviousData,
+    })
 }
 
-const TEXT_LIMIT = 200_000
+export function useContainerFile(containerId: string, path: string) {
+    return useQuery({
+        ...orpc.containers.fileRead.queryOptions({
+            input: { query: { containerId, path } },
+        }),
+        enabled: path !== '',
+        placeholderData: keepPreviousData,
+    })
+}
 
-async function readText(file: File): Promise<string | undefined> {
+export function useContainerFileWrite(containerId: string) {
+    return useMutationToast<
+        { ok: boolean },
+        Error,
+        { path: string; content: string; createParents?: boolean }
+    >({
+        label: 'Write file',
+        success: 'File written',
+        mutationFn: (input) =>
+            orpcClient.containers.fileWrite({ containerId, ...input }),
+        invalidate: [orpc.containers.key()],
+    })
+}
+
+export function useDeleteContainerEntry(containerId: string) {
+    return useMutationToast<{ ok: boolean }, Error, string>({
+        label: 'Delete from container',
+        success: 'Deleted from the container',
+        mutationFn: (path) =>
+            orpcClient.containers.fileDelete({ containerId, path }),
+        invalidate: [orpc.containers.key()],
+    })
+}
+
+export function useCreateContainerFolder(containerId: string) {
+    return useMutationToast<{ ok: boolean }, Error, string>({
+        label: 'Create folder',
+        success: 'Folder created',
+        mutationFn: (path) =>
+            orpcClient.containers.fileCreateDirectory({ containerId, path }),
+        invalidate: [orpc.containers.key()],
+    })
+}
+
+async function readTextFile(file: File): Promise<string | undefined> {
     if (file.size > TEXT_LIMIT) return undefined
     const looksText =
         file.type.startsWith('text/') ||
-        /\.(txt|md|json|ya?ml|toml|env|conf|cfg|ini|log|js|mjs|ts|tsx|css|html|sh|sql|csv|xml)$/i.test(file.name)
+        /\.(txt|md|json|ya?ml|toml|env|conf|cfg|ini|log|js|mjs|ts|tsx|css|html|sh|sql|csv|xml)$/i.test(
+            file.name
+        )
     if (!looksText) return undefined
     try {
         return await file.text()
@@ -111,89 +208,171 @@ async function readText(file: File): Promise<string | undefined> {
     }
 }
 
-export function useUploadFiles(subject: ContainerSubject) {
-    return useMockMutation<{ dir: string; files: File[] }, number>({
+/**
+ * Uploads text files by writing them through the runtime's file-write procedure. The runtime has
+ * no upload endpoint, so a binary file is refused rather than guessed at.
+ */
+export function useUploadContainerFiles(containerId: string) {
+    return useMutationToast<number, Error, { dir: string; files: File[] }>({
         label: 'Upload files',
-        success: (count) => (count === 1 ? 'File uploaded' : `${String(count)} files uploaded`),
-        run: async ({ dir, files }) => {
-            const entries = await Promise.all(
-                files.map(async (file) => ({ name: file.name, size: file.size, content: await readText(file) }))
-            )
-            const now = new Date().toISOString()
-            updateFs(subject, (fs) =>
-                entries.reduce((next, entry) => addFile(next, dir, entry.name, entry.size, entry.content, now), fs)
-            )
-            return entries.length
+        success: (count) =>
+            count === 1 ? 'File uploaded' : `${String(count)} files uploaded`,
+        mutationFn: async ({ dir, files }) => {
+            let written = 0
+            for (const file of files) {
+                const content = await readTextFile(file)
+                if (content === undefined) {
+                    throw new Error(
+                        `${file.name} is not a text file. Only text files can be uploaded.`
+                    )
+                }
+                const path = dir.endsWith('/')
+                    ? `${dir}${file.name}`
+                    : `${dir}/${file.name}`
+                await orpcClient.containers.fileWrite({
+                    containerId,
+                    path,
+                    content,
+                    createParents: true,
+                })
+                written += 1
+            }
+            return written
         },
-    })
-}
-
-export function useMakeFolder(subject: ContainerSubject) {
-    return useMockMutation<{ dir: string; name: string }, string>({
-        label: 'Create folder',
-        success: 'Folder created',
-        latency: 240,
-        run: ({ dir, name }) => {
-            updateFs(subject, (fs) => addDir(fs, dir, name, new Date().toISOString()))
-            return name
-        },
-    })
-}
-
-export function useDeleteEntry(subject: ContainerSubject) {
-    return useMockMutation<string, string>({
-        label: 'Delete from container',
-        success: 'Deleted from the container',
-        latency: 240,
-        run: (path) => {
-            updateFs(subject, (fs) => removeTree(fs, path))
-            return path
-        },
+        invalidate: [orpc.containers.key()],
     })
 }
 
 // ─── Terminal ───────────────────────────────────────────────────────────────
 
-export function useTerminal(subject: ContainerSubject) {
-    const session = sessionFor(useStore(terminalStore), subject)
+export type TerminalLine = {
+    id: number
+    kind: 'input' | 'output' | 'error'
+    text: string
+}
 
-    function write(change: (current: TerminalSession) => TerminalSession) {
-        terminalStore.update((all) => ({ ...all, [subject.id]: change(sessionFor(all, subject)) }))
-    }
+export type TerminalState = {
+    session: ContainerTerminalSession | null
+    lines: readonly TerminalLine[]
+    history: readonly string[]
+    error: string | null
+    opening: boolean
+    sendLine: (line: string) => void
+    clear: () => void
+}
 
-    function run(line: string) {
-        const fs = fsFor(fsStore.get(), subject)
-        const killed = killedStore.get()[subject.id] ?? []
-        const profile = profileFor(subject.image, subject.name)
-        write((current) => {
-            const result = runCommand(line, {
-                fs,
-                cwd: current.cwd,
-                env: shellEnv(subject),
-                processes: snapshotProcesses(subject, tickOf(3_000), killed),
-                user: 'root',
-                hostname: hostnameOf(subject),
-                now: new Date(),
-            })
-            const input = { id: current.nextId, kind: 'input' as const, text: line, cwd: current.cwd }
-            const lines = result.clear ? [] : [...current.lines, input]
-            let nextId = current.nextId + 1
-            if (!result.clear && result.output !== '') {
-                lines.push({ id: nextId, kind: 'output', text: result.output })
-                nextId += 1
+export function useTerminal(
+    containerId: string,
+    enabled: boolean
+): TerminalState {
+    const [session, setSession] = useState<ContainerTerminalSession | null>(
+        null
+    )
+    const [lines, setLines] = useState<readonly TerminalLine[]>([])
+    const [history, setHistory] = useState<readonly string[]>([])
+    const [error, setError] = useState<string | null>(null)
+    const [opening, setOpening] = useState(false)
+    const nextId = useRef(0)
+
+    const append = useCallback((line: Omit<TerminalLine, 'id'>) => {
+        nextId.current += 1
+        const id = nextId.current
+        setLines((current) =>
+            [...current, { ...line, id }].slice(-MAX_TERMINAL_LINES)
+        )
+    }, [])
+
+    useEffect(() => {
+        if (!enabled) {
+            setSession(null)
+            setLines([])
+            setError(null)
+            setOpening(false)
+            return
+        }
+        const controller = new AbortController()
+        let opened: ContainerTerminalSession | null = null
+        let stop: (() => void) | null = null
+        setSession(null)
+        setLines([])
+        setError(null)
+        setOpening(true)
+
+        void (async () => {
+            try {
+                opened = await orpcClient.containers.terminalOpen(
+                    { containerId },
+                    { signal: controller.signal }
+                )
+                if (controller.signal.aborted) return
+                setSession(opened)
+                setOpening(false)
+                const events = await orpcClient.containers.terminalStream(
+                    { query: { sessionId: opened.sessionId } },
+                    { signal: controller.signal }
+                )
+                const subscription = events.subscribe({
+                    next: (event) => {
+                        if (controller.signal.aborted) return
+                        if (event.type === 'output')
+                            append({
+                                kind: 'output',
+                                text: stripAnsi(event.data),
+                            })
+                        else if (event.type === 'error')
+                            append({
+                                kind: 'error',
+                                text: stripAnsi(event.data),
+                            })
+                    },
+                    error: (cause: unknown) => {
+                        if (!controller.signal.aborted)
+                            append({ kind: 'error', text: messageOf(cause) })
+                    },
+                })
+                stop = () => {
+                    subscription.unsubscribe()
+                }
+            } catch (cause) {
+                if (!controller.signal.aborted) {
+                    setOpening(false)
+                    setError(messageOf(cause))
+                }
             }
-            const trimmed = line.trim()
-            const history =
-                trimmed === '' || current.history[current.history.length - 1] === trimmed
-                    ? current.history
-                    : [...current.history, trimmed].slice(-100)
-            return { lines: lines.slice(-500), history, cwd: result.cwd || profile.appDir, nextId }
-        })
-    }
+        })()
+
+        return () => {
+            controller.abort()
+            stop?.()
+            if (opened !== null) {
+                void orpcClient.containers
+                    .terminalClose({ sessionId: opened.sessionId })
+                    .catch(() => undefined)
+            }
+        }
+    }, [append, containerId, enabled])
 
     function clear() {
-        write((current) => ({ ...current, lines: [] }))
+        setLines([])
     }
 
-    return { session, run, clear }
+    function sendLine(line: string) {
+        if (session === null) return
+        const text = line.trimEnd()
+        const trimmed = line.trim()
+        if (trimmed !== '') {
+            setHistory((current) =>
+                current[current.length - 1] === trimmed
+                    ? current
+                    : [...current, trimmed].slice(-100)
+            )
+        }
+        void orpcClient.containers
+            .terminalInput({ sessionId: session.sessionId, input: `${text}\n` })
+            .catch((cause: unknown) => {
+                append({ kind: 'error', text: messageOf(cause) })
+            })
+    }
+
+    return { session, lines, history, error, opening, sendLine, clear }
 }

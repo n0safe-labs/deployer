@@ -11,9 +11,11 @@ import {
     Badge,
     Button,
     Checkbox,
+    ConfirmDialog,
     EmptyState,
     Field,
     PageFrame,
+    ReadError,
     PageHeader,
     Panel,
     Select,
@@ -22,6 +24,9 @@ import {
     TextInput,
     Textarea,
 } from '@deployer/ui/dashboard'
+
+import { param } from '@/lib/url-state'
+import { useUrlState } from '@/lib/use-url-state'
 
 import { useTree } from '@/domains/tree/store'
 import {
@@ -62,6 +67,8 @@ const VISIBILITY = [
     { value: 'private', label: 'Private' },
 ]
 
+const LIST = { sel: param.string() }
+
 const EMPTY_SPLIT: SplitBackend[] = [
     { serviceId: '', port: 80, weight: 50 },
     { serviceId: '', port: 80, weight: 50 },
@@ -76,9 +83,11 @@ const EMPTY_SPLIT: SplitBackend[] = [
 export default function RoutesPage() {
     const routes = useIngressRoutes()
     const chains = useIngressChains()
-    const [selectedId, setSelectedId] = useState<string | null>(null)
-    const [creating, setCreating] = useState(false)
+    const { state: view, set: setView } = useUrlState(LIST)
 
+    // Selection lives in the URL so a reload, a Back, or a pasted link keeps the open editor.
+    const creating = view.sel === 'new'
+    const selectedId = view.sel === '' || creating ? null : view.sel
     const selected = routes.data?.items.find((item) => item.id === selectedId)
     const editorKey = creating ? 'new' : (selected?.id ?? 'none')
 
@@ -90,10 +99,7 @@ export default function RoutesPage() {
                 actions={
                     <Button
                         variant="primary"
-                        onClick={() => {
-                            setCreating(true)
-                            setSelectedId(null)
-                        }}
+                        onClick={() => setView({ sel: 'new' })}
                     >
                         New route
                     </Button>
@@ -101,15 +107,8 @@ export default function RoutesPage() {
             />
 
             {routes.isError ? (
-                <Panel title="Could not read routes">
-                    <p className="text-muted-foreground px-4 py-6">
-                        {routes.error instanceof Error
-                            ? routes.error.message
-                            : 'The API did not answer.'}
-                    </p>
-                </Panel>
-            ) : null}
-
+                <ReadError what="the routes" onRetry={() => void routes.refetch()} />
+            ) : (
             <Panel
                 title="Routes"
                 meta={routes.data?.items.length ?? undefined}
@@ -122,7 +121,7 @@ export default function RoutesPage() {
                         title="No routes yet"
                         hint="A route names the host to serve and the service, split or chain behind it."
                         action={
-                            <Button onClick={() => setCreating(true)}>
+                            <Button onClick={() => setView({ sel: 'new' })}>
                                 New route
                             </Button>
                         }
@@ -133,10 +132,7 @@ export default function RoutesPage() {
                             <button
                                 key={route.id}
                                 type="button"
-                                onClick={() => {
-                                    setCreating(false)
-                                    setSelectedId(route.id)
-                                }}
+                                onClick={() => setView({ sel: route.id })}
                                 className={`border-border flex w-full items-center justify-between gap-3 rounded-md border px-3 py-2 text-left ${
                                     route.id === selectedId
                                         ? 'bg-muted'
@@ -172,20 +168,15 @@ export default function RoutesPage() {
                     </Stack>
                 )}
             </Panel>
+            )}
 
             {creating || selected !== undefined ? (
                 <RouteEditor
                     key={editorKey}
                     route={selected}
                     chains={chains.data?.items ?? []}
-                    onDone={(id) => {
-                        setCreating(false)
-                        setSelectedId(id ?? null)
-                    }}
-                    onCancel={() => {
-                        setCreating(false)
-                        setSelectedId(null)
-                    }}
+                    onDone={(id) => setView({ sel: id ?? '' })}
+                    onCancel={() => setView({ sel: '' })}
                 />
             ) : null}
         </PageFrame>
@@ -207,6 +198,7 @@ function RouteEditor({
     const create = useCreateIngressRoute({ onDone: () => onDone(null) })
     const update = useUpdateIngressRoute({ onDone: () => onDone(route?.id ?? null) })
     const remove = useDeleteIngressRoute({ onDone: () => onDone(null) })
+    const [doomed, setDoomed] = useState(false)
 
     const [name, setName] = useState(route?.name ?? '')
     const [serviceId, setServiceId] = useState(route?.serviceId ?? '')
@@ -727,10 +719,19 @@ function RouteEditor({
                         <Button
                             variant="danger"
                             loading={remove.pending}
-                            onClick={() => remove.mutate(route.id)}
+                            onClick={() => setDoomed(true)}
                         >
                             Delete route
                         </Button>
+                        <ConfirmDialog
+                            open={doomed}
+                            onOpenChange={setDoomed}
+                            title={`Delete route ${route.name}?`}
+                            consequence="The host stops reaching its service immediately. Traffic that matched this route falls through to any remaining route or returns 404."
+                            confirmLabel="Delete route"
+                            pending={remove.pending}
+                            onConfirm={() => remove.mutateAsync(route.id)}
+                        />
                     </div>
                 )}
             </Stack>

@@ -155,7 +155,7 @@ export default function AccessReviewPage() {
 
     return (
         <>
-            <PreviewNote what="Last-active times, multi-factor status and your review decisions are" />
+            <PreviewNote what="Last-active times, multi-factor status and review decisions" />
             {completed === null ? null : (
                 <InlineAlert tone="info" title="Review completed">
                     <p>

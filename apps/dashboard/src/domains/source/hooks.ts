@@ -5,14 +5,12 @@ import { useMemo } from 'react'
 import { useGitProviders } from '@/domains/integrations/hooks'
 import { useRegistries } from '@/domains/registries/hooks'
 
-import { hostOf, normalizeUrl } from '../registries/mock-data'
-
 import type { SourceConnection } from './model'
 
 /**
  * Every account a source can be read with, from the two places they are connected: GitHub apps,
- * tokens and GitLab accounts (real, from the integrations API) and container registries (sample
- * data until the API has them). The form asks one question, "which account?", and this answers it.
+ * tokens and GitLab accounts on one side, container registries on the other. The form asks one
+ * question, "which account?", and this answers it.
  */
 export function useSourceConnections(): { connections: SourceConnection[]; loading: boolean; unread: boolean } {
     const git = useGitProviders()
@@ -26,11 +24,10 @@ export function useSourceConnections(): { connections: SourceConnection[]; loadi
         for (const account of git.data?.gitlabAccounts ?? []) {
             out.push({ id: account.id, kind: 'gitlab', name: account.name, detail: account.url, active: account.isActive })
         }
-        for (const registry of registries.data ?? []) {
-            // A custom account (ECR, GAR, ACR, a private registry) is identified by its host:
-            // that is what `connectionsFor` matches to tell the providers apart.
-            const host = hostOf(normalizeUrl(registry.url)) || registry.name
-            out.push({ id: registry.id, kind: 'registry', name: registry.name, detail: host, registryType: registry.type, active: registry.status !== 'unauthorized' })
+        for (const registry of registries.data?.registries ?? []) {
+            // Fleet stores the normalized host: that is what `connectionsFor` matches to tell the
+            // providers apart, so it is also the label a person recognises.
+            out.push({ id: registry.id, kind: 'registry', name: registry.name, detail: registry.host, registryType: registry.kind, active: registry.isActive })
         }
         return out
     }, [git.data, registries.data])
@@ -38,6 +35,9 @@ export function useSourceConnections(): { connections: SourceConnection[]; loadi
     return {
         connections,
         loading: git.isPending || registries.isPending,
-        unread: git.data?.notChecked.includes('github') === true || git.data?.notChecked.includes('gitlab') === true,
+        unread:
+            git.data?.notChecked.includes('github') === true ||
+            git.data?.notChecked.includes('gitlab') === true ||
+            registries.isError,
     }
 }

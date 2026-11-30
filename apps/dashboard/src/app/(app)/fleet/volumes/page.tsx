@@ -159,10 +159,9 @@ export default function FleetVolumesPage() {
                 pending={remove.pending}
                 onConfirm={() => {
                     if (removing === null) return
-                    void remove
-                        .mutateAsync(removing.name)
-                        .then(() => setRemoving(null))
-                        .catch(() => setRemoving(null))
+                    // Let a refusal reach the dialog: it stays open, and the mutation toast
+                    // carries the engine's reason instead of the dialog closing silently.
+                    return remove.mutateAsync(removing.name)
                 }}
             />
         </PageFrame>

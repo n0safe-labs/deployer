@@ -47,8 +47,7 @@ export default function ContainerDetailPage() {
     const params = useParams<{ containerId: string }>()
     const containerId = decodeURIComponent(params.containerId)
     const { state, set } = useUrlState(DETAIL)
-    const { query, container } = useContainer(containerId)
-    const data = query.data
+    const { query, detail, container } = useContainer(containerId)
     const retry = () => void query.refetch()
 
     const crumbs = (
@@ -66,11 +65,11 @@ export default function ContainerDetailPage() {
         return (
             <PageFrame>
                 <PageHeader title="Container" breadcrumbs={crumbs} />
-                {query.isError && !data ? (
+                {query.isError && !detail ? (
                     <ReadError what="the container" onRetry={retry} />
-                ) : data?.notChecked.includes('containers') ? (
-                    <ReadError what="the containers on this node" onRetry={retry} />
-                ) : data ? (
+                ) : detail?.notChecked.includes('container') ? (
+                    <ReadError what="the container" onRetry={retry} />
+                ) : detail ? (
                     <EmptyState
                         title="This container is not on the node"
                         hint="It was removed, or the address is wrong. The list shows what the engine runs now."
@@ -87,7 +86,6 @@ export default function ContainerDetailPage() {
         )
     }
 
-    const subject = { id: container.id, name: container.name, image: container.image }
     const running = container.status === 'running'
 
     return (
@@ -110,19 +108,29 @@ export default function ContainerDetailPage() {
                 onValueChange={(tab) => set({ tab: tab as (typeof TABS)[number] })}
                 options={TABS.map((tab) => ({ value: tab, label: TAB_LABEL[tab] }))}
             />
-            {state.tab === 'overview' ? <OverviewTab container={container} /> : null}
+            {state.tab === 'overview' ? (
+                <OverviewTab
+                    container={container}
+                    config={detail?.config ?? null}
+                    configRead={!detail?.notChecked.includes('config')}
+                    configDenied={detail?.denied.includes('config') ?? false}
+                />
+            ) : null}
             {state.tab === 'logs' ? <LogsTab containerId={container.id} name={container.name} /> : null}
-            {state.tab === 'processes' ? <ProcessesTab subject={subject} running={running} /> : null}
+            {state.tab === 'processes' ? <ProcessesTab containerId={container.id} name={container.name} running={running} /> : null}
             {state.tab === 'files' ? (
                 <FilesTab
-                    subject={subject}
+                    containerId={container.id}
+                    name={container.name}
                     dir={state.path}
                     openPath={state.open}
                     onDirChange={(path) => set({ path, open: '' })}
                     onOpenChange={(open) => set({ open })}
                 />
             ) : null}
-            {state.tab === 'terminal' ? <TerminalTab subject={subject} running={running} /> : null}
+            {state.tab === 'terminal' ? (
+                <TerminalTab containerId={container.id} name={container.name} running={running} />
+            ) : null}
         </PageFrame>
     )
 }

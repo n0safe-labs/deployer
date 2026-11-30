@@ -1,4 +1,5 @@
 import type {
+    NetworkCertificate,
     NetworkDnsProvider,
     NetworkDnsRecord,
     NetworkDnsRecordType,
@@ -603,5 +604,36 @@ export function toLaneCheck(
         resolvedIp: result.resolvedIp ?? null,
         detail: result.error ?? null,
         checkedAt: now.toISOString(),
+    }
+}
+
+// ─── Certificates ─────────────────────────────────────────────────────────
+
+/** The fleet row fields this screen reads; the contract's row is assignable. */
+export interface CertificateRow {
+    id: string
+    projectDomainId: string
+    host: string
+    status: NetworkCertificate['status']
+    issuer: string | null
+    subject: string | null
+    notBefore: string | null
+    notAfter: string | null
+    lastError: string | null
+    lastCheckedAt: string
+}
+
+export function toNetworkCertificate(row: CertificateRow): NetworkCertificate {
+    return {
+        id: row.id,
+        projectDomainId: row.projectDomainId,
+        host: row.host,
+        status: row.status,
+        issuer: row.issuer,
+        subject: row.subject,
+        notBefore: row.notBefore,
+        notAfter: row.notAfter,
+        lastError: row.lastError,
+        lastCheckedAt: row.lastCheckedAt,
     }
 }

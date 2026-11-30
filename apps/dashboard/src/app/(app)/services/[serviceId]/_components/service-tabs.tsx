@@ -28,7 +28,9 @@ function tabItems(serviceId: string, counts: { components?: number; ports?: numb
     ]
 }
 
-/** Counts come from the topology of the service's group; until it is read the tabs show no count, never 0. */
+/** The components count comes from the topology of the service's group; until it is read the tab shows no
+ * count, never 0. Ports carry no count here: the topology's seeded ports were sample data, and the Ports
+ * tab reads the real declared/detected ports itself. */
 function CountedTabs({ projectId, serviceId }: { projectId: string; serviceId: string }) {
     const pathname = usePathname()
     const topology = useProjectTopology(projectId)
@@ -38,7 +40,7 @@ function CountedTabs({ projectId, serviceId }: { projectId: string; serviceId: s
             label="Service"
             current={pathname}
             link={AppLink}
-            items={tabItems(serviceId, service === undefined ? {} : { components: service.components.length, ports: service.ports.length })}
+            items={tabItems(serviceId, service === undefined ? {} : { components: service.components.length })}
         />
     )
 }

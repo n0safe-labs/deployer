@@ -10,6 +10,9 @@ import { requireAuth } from '@/core/modules/auth/orpc/middlewares'
 import { ProjectsReadService } from '../projects/services/projects-read.service'
 import { ProjectsWriteService } from '../projects/services/projects-write.service'
 
+import { ServiceHistoryService } from './services/service-history.service'
+import { ServicePortsService } from './services/service-ports.service'
+
 const DELEGATED =
     'the project service decides what this caller may see or change; the BFF forwards the credentials'
 
@@ -232,6 +235,147 @@ export class ServicesController {
                     input.query?.key ?? '',
                     input.query?.environmentKind
                 )
+            })
+    }
+
+    // ── ports: declared on the service row, detected on its containers ──────────
+
+    @Implement(contract.servicePorts)
+    servicePorts() {
+        return procedure(contract.servicePorts)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const ports = yield* ServicePortsService
+                return yield* ports.servicePorts(input.params.serviceId)
+            })
+    }
+
+    @Implement(contract.servicePortProcesses)
+    servicePortProcesses() {
+        return procedure(contract.servicePortProcesses)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const ports = yield* ServicePortsService
+                return yield* ports.servicePortProcesses(
+                    input.params.serviceId,
+                    input.query.containerPort,
+                    input.query.protocol
+                )
+            })
+    }
+
+    // ── history: revisions, drift, manifest and the deploy hook ─────────────────
+
+    @Implement(contract.historyRevisions)
+    historyRevisions() {
+        return procedure(contract.historyRevisions)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const history = yield* ServiceHistoryService
+                return yield* history.revisions(
+                    input.params.serviceId,
+                    input.query?.limit ?? 50
+                )
+            })
+    }
+
+    @Implement(contract.revisionDiff)
+    revisionDiff() {
+        return procedure(contract.revisionDiff)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const history = yield* ServiceHistoryService
+                return yield* history.revisionDiff(
+                    input.params.serviceId,
+                    input.params.revisionId
+                )
+            })
+    }
+
+    @Implement(contract.restoreRevision)
+    restoreRevision() {
+        return procedure(contract.restoreRevision)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const history = yield* ServiceHistoryService
+                return yield* history.restoreRevision(
+                    input.params.serviceId,
+                    input.params.revisionId
+                )
+            })
+    }
+
+    @Implement(contract.historyDrift)
+    historyDrift() {
+        return procedure(contract.historyDrift)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const history = yield* ServiceHistoryService
+                return yield* history.drift(input.params.serviceId)
+            })
+    }
+
+    @Implement(contract.manifest)
+    manifest() {
+        return procedure(contract.manifest)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const history = yield* ServiceHistoryService
+                return yield* history.manifestForService(input.params.serviceId)
+            })
+    }
+
+    @Implement(contract.applyManifest)
+    applyManifest() {
+        return procedure(contract.applyManifest)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const history = yield* ServiceHistoryService
+                return yield* history.applyManifestForService(
+                    input.params.serviceId,
+                    input.body.text
+                )
+            })
+    }
+
+    @Implement(contract.deployHook)
+    deployHook() {
+        return procedure(contract.deployHook)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const history = yield* ServiceHistoryService
+                return yield* history.deployHook(input.params.serviceId)
+            })
+    }
+
+    @Implement(contract.createDeployHook)
+    createDeployHook() {
+        return procedure(contract.createDeployHook)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const history = yield* ServiceHistoryService
+                return yield* history.createDeployHook(input.params.serviceId)
+            })
+    }
+
+    @Implement(contract.revokeDeployHook)
+    revokeDeployHook() {
+        return procedure(contract.revokeDeployHook)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const history = yield* ServiceHistoryService
+                return yield* history.revokeDeployHook(input.params.serviceId)
             })
     }
 }

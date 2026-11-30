@@ -150,6 +150,58 @@ export class FleetController {
             })
     }
 
+    @Implement(bffContract.fleet.swarmServices)
+    swarmServices() {
+        return procedure(bffContract.fleet.swarmServices)
+            .use(requireAuth())
+            .use(accessDelegated(
+                    'the fleet service decides what the caller may see or change; the BFF forwards the credentials'
+                ))
+            .effect(function* () {
+                const fleet = yield* FleetService
+                return yield* fleet.swarmServices()
+            })
+    }
+
+    @Implement(bffContract.fleet.swarmService)
+    swarmService() {
+        return procedure(bffContract.fleet.swarmService)
+            .use(requireAuth())
+            .use(accessDelegated(
+                    'the fleet and runtime services decide what the caller may see or change; the BFF forwards the credentials'
+                ))
+            .effect(function* ({ input }) {
+                const fleet = yield* FleetService
+                return yield* fleet.swarmService(input.query.serviceName)
+            })
+    }
+
+    @Implement(bffContract.fleet.swarmNetworks)
+    swarmNetworks() {
+        return procedure(bffContract.fleet.swarmNetworks)
+            .use(requireAuth())
+            .use(accessDelegated(
+                    'the runtime service decides what the caller may see on this node; the BFF forwards the credentials'
+                ))
+            .effect(function* ({ input }) {
+                const fleet = yield* FleetService
+                return yield* fleet.swarmNetworks(input.query ?? {})
+            })
+    }
+
+    @Implement(bffContract.fleet.swarmEvents)
+    swarmEvents() {
+        return procedure(bffContract.fleet.swarmEvents)
+            .use(requireAuth())
+            .use(accessDelegated(
+                    'the runtime service decides what the caller may see on this node; the BFF forwards the credentials'
+                ))
+            .effect(function* ({ input }) {
+                const fleet = yield* FleetService
+                return yield* fleet.swarmEvents(input.query ?? {})
+            })
+    }
+
     @Implement(bffContract.fleet.changeNode)
     changeNode() {
         return procedure(bffContract.fleet.changeNode)
@@ -346,6 +398,48 @@ export class FleetController {
             .effect(function* ({ input }) {
                 const fleet = yield* FleetService
                 return yield* fleet.pruneImages(input.all)
+            })
+    }
+
+    @Implement(bffContract.fleet.scaleSwarmService)
+    scaleSwarmService() {
+        return procedure(bffContract.fleet.scaleSwarmService)
+            .use(requireAuth())
+            .use(accessDelegated(
+                    'the fleet service decides whether this caller may change the service; the BFF forwards the credentials'
+                ))
+            .effect(function* ({ input }) {
+                const fleet = yield* FleetService
+                return yield* fleet.scaleSwarmService(
+                    input.serviceId,
+                    input.replicas
+                )
+            })
+    }
+
+    @Implement(bffContract.fleet.removeSwarmService)
+    removeSwarmService() {
+        return procedure(bffContract.fleet.removeSwarmService)
+            .use(requireAuth())
+            .use(accessDelegated(
+                    'the fleet service decides whether this caller may change the service; the BFF forwards the credentials'
+                ))
+            .effect(function* ({ input }) {
+                const fleet = yield* FleetService
+                return yield* fleet.removeSwarmService(input.serviceId)
+            })
+    }
+
+    @Implement(bffContract.fleet.rollbackSwarmService)
+    rollbackSwarmService() {
+        return procedure(bffContract.fleet.rollbackSwarmService)
+            .use(requireAuth())
+            .use(accessDelegated(
+                    'the fleet service decides whether this caller may change the service; the BFF forwards the credentials'
+                ))
+            .effect(function* ({ input }) {
+                const fleet = yield* FleetService
+                return yield* fleet.rollbackSwarmService(input.serviceId)
             })
     }
 }

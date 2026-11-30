@@ -7,16 +7,24 @@ import type {
     FleetContainerAction,
     FleetContainerLogs,
     FleetContainers,
+    FleetEngineEvents,
     FleetImages,
     FleetMembership,
+    FleetNetworks,
     FleetNode,
     FleetNodeAction,
     FleetNodeDetail,
     FleetOverview,
     FleetPlatformServices,
     FleetPruneImagesResult,
+    FleetRemoveSwarmServiceResult,
+    FleetRollbackSwarmServiceResult,
+    FleetScaleSwarmServiceResult,
+    FleetSwarmServiceDetail,
+    FleetSwarmServices,
     FleetVolumes,
 } from '@deployer/bff-contracts'
+import type { DockerRuntimeEventSource } from '@deployer/contracts-entities'
 import {
     clusterContract,
     meshContract,
@@ -34,11 +42,16 @@ import {
 import { FleetClientsPort } from '../fleet.ports'
 import {
     buildFleetNodes,
+    buildFleetSwarmServices,
+    buildFleetSwarmTasks,
     countMovingTasks,
     epochToIso,
     nodeActions,
     summarizeCluster,
     toFleetContainer,
+    toFleetEngineEvent,
+    toFleetNetwork,
+    type SwarmTaskSource,
 } from '../fleet.mappers'
 
 type Clients = Pick<ServiceClientRegistry, 'effectFor'>
@@ -698,6 +711,248 @@ class FleetServiceImpl {
         })
     }
 
+    // ─── Reads: swarm workload (services, tasks, networks, events) ──────────
+
+    swarmServices() {
+        return Effect.gen(function* () {
+            const clients = yield* FleetClientsPort
+            const cluster = clients.effectFor('fleet', clusterContract)
+            const sections: Section[] = []
+            const [services, tasks, nodes] = yield* Effect.all(
+                [
+                    optional(sections, 'services', cluster.listServices({})),
+                    optional(sections, 'tasks', cluster.listTasks({ query: {} })),
+                    optional(
+                        sections,
+                        'nodes',
+                        cluster.listNodes({ includeDown: true })
+                    ),
+                ] as const,
+                { concurrency: 'unbounded' }
+            )
+            const result: FleetSwarmServices = {
+                items: buildFleetSwarmServices({
+                    services: services ?? [],
+                    tasks,
+                    nodes,
+                }),
+                notChecked: unread<FleetSwarmServices['notChecked'][number]>(
+                    sections
+                ),
+                generatedAt: now(),
+            }
+            return result
+        })
+    }
+
+    swarmService(serviceName: string) {
+        return Effect.gen(function* () {
+            const clients = yield* FleetClientsPort
+            const cluster = clients.effectFor('fleet', clusterContract)
+            const docker = clients.effectFor('runtime', dockerContract)
+            const sections: Section[] = []
+            const [services, nodes] = yield* Effect.all(
+                [
+                    optional(sections, 'services', cluster.listServices({})),
+                    optional(
+                        sections,
+                        'nodes',
+                        cluster.listNodes({ includeDown: true })
+                    ),
+                ] as const,
+                { concurrency: 'unbounded' }
+            )
+            const found =
+                (services ?? []).find(
+                    (service) => service.name === serviceName
+                ) ?? null
+
+            let tasks: readonly SwarmTaskSource[] | null = null
+            if (found !== null) {
+                tasks = yield* optional(
+                    sections,
+                    'tasks',
+                    cluster.listTasks({
+                        query: { serviceId: found.id },
+                    })
+                )
+            }
+            const taskList = tasks ?? []
+
+            // A stopped task's container may be gone; only the live ones carry output worth
+            // fetching, and five of them is already more lines than one pane shows.
+            const containerIds = taskList
+                .flatMap((task) =>
+                    task.containerId != null &&
+                    task.containerId !== '' &&
+                    task.state !== 'complete' &&
+                    task.state !== 'failed' &&
+                    task.state !== 'shutdown' &&
+                    task.state !== 'rejected'
+                        ? [task.containerId]
+                        : []
+                )
+                .slice(0, 5)
+            const logPages = yield* Effect.all(
+                containerIds.map((containerId) =>
+                    optional(
+                        sections,
+                        'logs',
+                        docker.containers.logs.list({
+                            query: { containerId, tail: 200 },
+                        })
+                    )
+                ),
+                { concurrency: 3 }
+            )
+            const logs: FleetSwarmServiceDetail['logs'] = logPages
+                .flatMap((page, index) =>
+                    (page?.entries ?? []).map((entry) => ({
+                        id: `${containerIds[index] ?? ''}:${entry.id}`,
+                        at: entry.timestamp,
+                        stream: entry.stream,
+                        level: entry.level,
+                        text: entry.message,
+                    }))
+                )
+                .sort((a, b) => a.at.localeCompare(b.at))
+                .slice(-500)
+
+            const built = buildFleetSwarmServices({
+                services: found === null ? [] : [found],
+                tasks,
+                nodes,
+            })
+            const result: FleetSwarmServiceDetail = {
+                service: built[0] ?? null,
+                tasks: buildFleetSwarmTasks(taskList, nodes),
+                logs,
+                notChecked:
+                    unread<FleetSwarmServiceDetail['notChecked'][number]>(
+                        sections
+                    ),
+                generatedAt: now(),
+            }
+            return result
+        })
+    }
+
+    swarmNetworks(query: {
+        limit?: number | undefined
+        offset?: number | undefined
+    }) {
+        return Effect.gen(function* () {
+            const clients = yield* FleetClientsPort
+            const docker = clients.effectFor('runtime', dockerContract)
+            const sections: Section[] = []
+            const [page, containers] = yield* Effect.all(
+                [
+                    optional(
+                        sections,
+                        'networks',
+                        docker.networks.list({
+                            query: {
+                                limit: query.limit ?? 200,
+                                offset: query.offset ?? 0,
+                                sortBy: 'name',
+                                sortDirection: 'asc',
+                            },
+                        })
+                    ),
+                    optional(
+                        sections,
+                        'containers',
+                        docker.containers.list({
+                            query: {
+                                limit: 500,
+                                offset: 0,
+                                sortBy: 'name',
+                                sortDirection: 'asc',
+                            },
+                        })
+                    ),
+                ] as const,
+                { concurrency: 'unbounded' }
+            )
+            const names = new Map(
+                (containers?.data ?? []).map((container) => [
+                    container.id,
+                    container.name,
+                ])
+            )
+            const result: FleetNetworks = {
+                items: (page?.data ?? []).map((network) =>
+                    toFleetNetwork(network, names)
+                ),
+                total: page?.meta.total ?? null,
+                notChecked: unread<FleetNetworks['notChecked'][number]>(
+                    sections
+                ),
+                generatedAt: now(),
+            }
+            return result
+        })
+    }
+
+    swarmEvents(query: {
+        q?: string | undefined
+        limit?: number | undefined
+        offset?: number | undefined
+        sources?: readonly DockerRuntimeEventSource[] | undefined
+    }) {
+        return Effect.gen(function* () {
+            const clients = yield* FleetClientsPort
+            const docker = clients.effectFor('runtime', dockerContract)
+            const sections: Section[] = []
+            const page = yield* optional(
+                sections,
+                'events',
+                docker.runtime.activity.list({
+                    query: {
+                        limit: query.limit ?? 100,
+                        offset: query.offset ?? 0,
+                        sortBy: 'occurredAt' as const,
+                        sortDirection: 'desc' as const,
+                        filter: {
+                            // The Events screen is the engine's own activity; the image-scan
+                            // findings have their own screen and category.
+                            category: {
+                                operator: 'eq' as const,
+                                value: 'runtime-event' as const,
+                            },
+                            ...(query.sources !== undefined &&
+                            query.sources.length > 0
+                                ? {
+                                      source: {
+                                          operator: 'in' as const,
+                                          value: [...query.sources],
+                                      },
+                                  }
+                                : {}),
+                            ...(query.q !== undefined && query.q !== ''
+                                ? {
+                                      action: {
+                                          operator: 'ilike' as const,
+                                          value: query.q,
+                                      },
+                                  }
+                                : {}),
+                        },
+                    },
+                })
+            )
+            const result: FleetEngineEvents = {
+                items: (page?.data ?? []).map(toFleetEngineEvent),
+                total: page?.meta.total ?? null,
+                notChecked: unread<FleetEngineEvents['notChecked'][number]>(
+                    sections
+                ),
+                generatedAt: now(),
+            }
+            return result
+        })
+    }
+
     // ─── Mutations: the fleet service validates and enforces ────────────────
 
     changeNode(nodeId: string, action: FleetNodeAction) {
@@ -944,6 +1199,45 @@ class FleetServiceImpl {
                 reclaimedBytes: pruned.reclaimedBytes,
                 deleted: pruned.deleted.length,
             }
+            return result
+        })
+    }
+
+    scaleSwarmService(serviceId: string, replicas: number) {
+        return Effect.gen(function* () {
+            const clients = yield* FleetClientsPort
+            const cluster = clients.effectFor('fleet', clusterContract)
+            const scaled = yield* cluster.scaleService({
+                params: { serviceId },
+                body: { replicas },
+            })
+            const result: FleetScaleSwarmServiceResult = scaled
+            return result
+        })
+    }
+
+    removeSwarmService(serviceId: string) {
+        return Effect.gen(function* () {
+            const clients = yield* FleetClientsPort
+            const cluster = clients.effectFor('fleet', clusterContract)
+            const removed = yield* cluster.removeService({
+                // `id` is the entity param the standard `.delete()` builder
+                // adds; the route is keyed by `serviceId`.
+                params: { id: serviceId, serviceId },
+            })
+            const result: FleetRemoveSwarmServiceResult = removed
+            return result
+        })
+    }
+
+    rollbackSwarmService(serviceId: string) {
+        return Effect.gen(function* () {
+            const clients = yield* FleetClientsPort
+            const cluster = clients.effectFor('fleet', clusterContract)
+            const rolledBack = yield* cluster.rollbackService({
+                params: { serviceId },
+            })
+            const result: FleetRollbackSwarmServiceResult = rolledBack
             return result
         })
     }

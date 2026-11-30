@@ -5,18 +5,17 @@ import { useMemo, useState } from 'react'
 import {
     useDrift,
     useRestoreRevision,
+    useRevisionDiff,
     useRevisions,
     useServiceIdentity,
 } from '@/domains/service-config/hooks'
 import {
     diffStats,
-    lineDiff,
+    revisionDiffLines,
     type Revision,
-    type ServiceIdentity,
 } from '@/domains/service-config/model'
 import { param } from '@/lib/url-state'
 import { useUrlState } from '@/lib/use-url-state'
-import { PreviewBadge } from '@/mocks/preview-note'
 
 import {
     Badge,
@@ -44,30 +43,28 @@ const HISTORY = {
     rev: param.string(),
 }
 
-export function HistoryView({ projectId, serviceId }: { projectId: string; serviceId: string }) {
-    const { query, service, identity } = useServiceIdentity(serviceId)
-    if (!service || !identity) {
+export function HistoryView({ serviceId }: { serviceId: string }) {
+    const { query, service } = useServiceIdentity(serviceId)
+    if (!service) {
         return query.isPending ? (
             <SkeletonCard lines={8} />
         ) : (
             <ReadError what="this service" onRetry={() => void query.refetch()} />
         )
     }
-    return <HistoryTabs serviceId={serviceId} serviceName={service.name} identity={identity} />
+    return <HistoryTabs serviceId={serviceId} serviceName={service.name} />
 }
 
 function HistoryTabs({
     serviceId,
     serviceName,
-    identity,
 }: {
     serviceId: string
     serviceName: string
-    identity: ServiceIdentity
 }) {
     const { state, set } = useUrlState(HISTORY)
-    const drift = useDrift(serviceId, identity)
-    const driftCount = drift.data?.length
+    const drift = useDrift(serviceId)
+    const driftCount = drift.data?.items.length
 
     return (
         <>
@@ -90,7 +87,6 @@ function HistoryTabs({
             {state.view === 'revisions' ? (
                 <RevisionsTab
                     serviceId={serviceId}
-                    identity={identity}
                     selectedId={state.rev}
                     onSelect={(rev) => {
                         set({ rev })
@@ -98,11 +94,11 @@ function HistoryTabs({
                 />
             ) : null}
             {state.view === 'manifest' ? (
-                <ManifestTab serviceId={serviceId} serviceName={serviceName} identity={identity} />
+                <ManifestTab serviceId={serviceId} serviceName={serviceName} />
             ) : null}
-            {state.view === 'drift' ? <DriftTab serviceId={serviceId} identity={identity} /> : null}
+            {state.view === 'drift' ? <DriftTab serviceId={serviceId} /> : null}
 
-            <DeployHookPanel serviceId={serviceId} identity={identity} />
+            <DeployHookPanel serviceId={serviceId} />
         </>
     )
 }
@@ -111,29 +107,25 @@ function HistoryTabs({
 
 function RevisionsTab({
     serviceId,
-    identity,
     selectedId,
     onSelect,
 }: {
     serviceId: string
-    identity: ServiceIdentity
     /** Empty: show the newest on a wide screen and the list on a phone. */
     selectedId: string
     onSelect: (id: string) => void
 }) {
-    const revisions = useRevisions(serviceId, identity)
-    const restore = useRestoreRevision(serviceId, identity)
+    const revisions = useRevisions(serviceId)
+    const restore = useRestoreRevision(serviceId)
     const [restoring, setRestoring] = useState<Revision | null>(null)
     const [full, setFull] = useState(false)
-    const list = useMemo(() => revisions.data ?? [], [revisions.data])
+    const list = revisions.data?.revisions ?? []
 
     const index = selectedId === '' ? 0 : list.findIndex((revision) => revision.id === selectedId)
     const selected = index >= 0 ? list[index] : undefined
-    const previous = index >= 0 ? list[index + 1] : undefined
-    const diff = useMemo(
-        () => (selected ? lineDiff(previous?.manifest ?? '', selected.manifest) : []),
-        [selected, previous]
-    )
+    const diff = useRevisionDiff(serviceId, selected?.id ?? null)
+    const changes = useMemo(() => diff.data?.changes ?? [], [diff.data])
+    const lines = useMemo(() => revisionDiffLines(changes), [changes])
 
     if (!revisions.data) {
         return revisions.isPending ? (
@@ -152,7 +144,7 @@ function RevisionsTab({
         )
     }
 
-    const stats = diffStats(diff)
+    const stats = diffStats(lines)
     const isHead = index === 0
 
     return (
@@ -165,7 +157,7 @@ function RevisionsTab({
                 }}
                 backLabel="Back to revisions"
                 list={
-                    <Panel title="Revisions" meta={String(list.length)} actions={<PreviewBadge />}>
+                    <Panel title="Revisions" meta={String(list.length)}>
                         <ol className="divide-border divide-y">
                             {list.map((revision, position) => {
                                 const active = position === index
@@ -180,12 +172,24 @@ function RevisionsTab({
                                             className="hover:bg-muted aria-[current=true]:bg-muted flex w-full flex-col gap-1 px-4 py-3 text-left"
                                         >
                                             <span className="flex items-center gap-2">
-                                                <span className="font-mono text-sm">{revision.id}</span>
+                                                <span className="text-sm font-medium">
+                                                    {revision.summary}
+                                                </span>
                                                 {position === 0 ? <Badge>Current</Badge> : null}
                                             </span>
-                                            <span className="text-sm">{revision.summary}</span>
-                                            <span className="text-muted-foreground text-xs">
-                                                {revision.author} · <Time value={revision.at} />
+                                            <span className="text-muted-foreground flex min-w-0 items-center gap-1.5 text-xs">
+                                                <span
+                                                    className="truncate font-mono"
+                                                    title={revision.id}
+                                                >
+                                                    {revision.id.slice(0, 8)}
+                                                </span>
+                                                <span aria-hidden>·</span>
+                                                <Time value={revision.at} />
+                                                <span aria-hidden>·</span>
+                                                <span className="truncate">
+                                                    {revision.author ?? 'System'}
+                                                </span>
                                             </span>
                                         </button>
                                     </li>
@@ -214,17 +218,18 @@ function RevisionsTab({
                         >
                             <div className="space-y-4">
                                 <p className="text-muted-foreground text-sm">
-                                    {selected.author} · <Time value={selected.at} mode="absolute" />
+                                    {selected.author ?? 'System'} ·{' '}
+                                    <Time value={selected.at} mode="absolute" />
                                     {isHead ? ' · This is the current revision' : ''}
                                 </p>
                                 <div className="flex flex-wrap items-center justify-between gap-3">
                                     <h3 className="text-sm font-medium">
-                                        {previous
-                                            ? `Changes since ${previous.id}`
-                                            : 'First revision: everything is new'}
+                                        {diff.data?.from
+                                            ? `Changes since ${diff.data.from}`
+                                            : 'First revision'}
                                         <span className="text-muted-foreground font-normal">
                                             {' '}
-                                            · {diffSummary(diff)}
+                                            · {diffSummary(lines)}
                                         </span>
                                     </h3>
                                     <Switch
@@ -233,13 +238,22 @@ function RevisionsTab({
                                         onCheckedChange={setFull}
                                     />
                                 </div>
-                                {stats.added + stats.removed === 0 ? (
+                                {diff.isPending ? (
+                                    <SkeletonCard lines={4} />
+                                ) : diff.isError ? (
+                                    <ReadError
+                                        what="the changes in this revision"
+                                        onRetry={() => void diff.refetch()}
+                                    />
+                                ) : stats.added + stats.removed === 0 ? (
                                     <p className="text-muted-foreground text-sm">
-                                        This revision did not change the manifest.
+                                        {diff.data?.from === null
+                                            ? 'This is the first revision; there is no earlier state to compare.'
+                                            : 'This revision did not change the configuration.'}
                                     </p>
                                 ) : (
                                     <DiffView
-                                        lines={diff}
+                                        lines={lines}
                                         label={`Changes in revision ${selected.id}`}
                                         full={full}
                                     />

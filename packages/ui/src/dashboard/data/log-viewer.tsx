@@ -1,5 +1,6 @@
 'use client'
 
+import { useVirtualizer } from '@tanstack/react-virtual'
 import { useEffect, useRef, useState } from 'react'
 
 import { Switch } from '../input/switch'
@@ -20,6 +21,8 @@ const LEVEL_CLASS: Record<LogLevel, string> = {
     error: 'text-fault',
 }
 
+const ROW_HEIGHT = 20
+
 /**
  * Streaming or tailed output: monospace, one line per entry, scrolls inside itself.
  *
@@ -28,6 +31,7 @@ const LEVEL_CLASS: Record<LogLevel, string> = {
  * - **Wrap lines** trades horizontal scrolling for wrapped text.
  * - `query` highlights matches (case-insensitive, literal); filtering is the caller's job.
  * - At most `maxLines` (default 5,000) are rendered, newest kept; it says so.
+ * - Rows are virtualized with TanStack Virtual, so a 5,000-line build log keeps a flat DOM.
  *
  * ```tsx
  * <LogViewer label="Build log" lines={parseLogText(text)} lineNumbers query={q} />
@@ -63,10 +67,18 @@ export function LogViewer({
     const scroller = useRef<HTMLDivElement>(null)
     const { visible, cut } = tail(lines, maxLines)
 
+    const virtualizer = useVirtualizer({
+        count: visible.length,
+        getScrollElement: () => scroller.current,
+        estimateSize: () => (wrap ? ROW_HEIGHT * 2 : ROW_HEIGHT),
+        overscan: 12,
+        getItemKey: (index) => visible[index]?.id ?? cut + index,
+    })
+
     useEffect(() => {
         const element = scroller.current
         if (follow && element) element.scrollTop = element.scrollHeight
-    }, [follow, visible.length])
+    }, [follow, visible.length, virtualizer])
 
     return (
         <div
@@ -98,17 +110,32 @@ export function LogViewer({
                         element.scrollHeight - element.scrollTop - element.clientHeight < 24
                     if (!atBottom && follow) setFollow(false)
                 }}
-                className="overflow-auto py-2 font-mono text-sm leading-5"
+                className="overflow-auto font-mono text-sm leading-5"
             >
                 {visible.length === 0 ? (
-                    <p className="text-muted-foreground px-3 font-sans">{emptyLabel}</p>
+                    <p className="text-muted-foreground px-3 py-4 font-sans">{emptyLabel}</p>
                 ) : (
-                    <ol className={wrap ? undefined : 'min-w-max'}>
-                        {visible.map((line, index) => {
-                            const number = cut + index + 1
+                    <ol
+                        className="relative py-2"
+                        style={{ height: `${String(virtualizer.getTotalSize())}px` }}
+                    >
+                        {virtualizer.getVirtualItems().map((item) => {
+                            const line = visible[item.index]
+                            if (line === undefined) return null
+                            const number = cut + item.index + 1
                             return (
                                 <li
-                                    key={line.id ?? number}
+                                    key={item.key}
+                                    ref={wrap ? virtualizer.measureElement : undefined}
+                                    data-index={item.index}
+                                    style={{
+                                        position: 'absolute',
+                                        top: 0,
+                                        left: 0,
+                                        transform: `translateY(${String(item.start)}px)`,
+                                        width: wrap ? '100%' : 'max-content',
+                                        minWidth: '100%',
+                                    }}
                                     className="hover:bg-muted/60 flex gap-3 px-3"
                                 >
                                     {lineNumbers ? (
@@ -127,7 +154,9 @@ export function LogViewer({
                                     <span
                                         className={cn(
                                             'min-w-0 flex-1',
-                                            wrap ? 'break-words whitespace-pre-wrap' : 'whitespace-pre',
+                                            wrap
+                                                ? 'break-words whitespace-pre-wrap'
+                                                : 'whitespace-pre',
                                             line.level ? LEVEL_CLASS[line.level] : undefined
                                         )}
                                     >

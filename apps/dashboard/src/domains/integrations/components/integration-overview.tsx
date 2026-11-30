@@ -36,7 +36,11 @@ import type {
     IntegrationGitlabAccount,
 } from '@deployer/bff-contracts'
 import { useFleetImages } from '@/domains/fleet/hooks'
-import { hostOf } from '@/domains/registries/mock-data'
+import {
+    typeLabel,
+    type Registry,
+    type RegistryProbe,
+} from '@/domains/registries/model'
 
 /**
  * The detail panel of one integration: what it is, what it can do, and the facts behind each
@@ -152,9 +156,8 @@ function RepositoriesBlock({
 }
 
 /** The images this node holds for a registry, so the count in the table has a list behind it. */
-function ImagesBlock({ registry }: { registry: { url: string } }) {
+function ImagesBlock({ host }: { host: string }) {
     const images = useFleetImages({ q: '', limit: 200, offset: 0 })
-    const host = hostOf(registry.url)
     const rows = useMemo(() => {
         const items = images.data?.items ?? []
         const dockerHub = host === 'registry-1.docker.io' || host === 'docker.io'
@@ -460,64 +463,64 @@ export function ChannelIntegration({ channel }: { channel: IntegrationChannel })
     return <ChannelOverview channel={channel} />
 }
 
-/** The registry row is browser-local; the panel says so instead of implying a server record. */
+/** The saved credential's facts, a live probe when one ran, and the images on this node. */
 export function RegistryIntegrationPanel({
     registry,
+    probe,
 }: {
-    registry: {
-        name: string
-        url: string
-        type: string
-        username: string
-        credential: 'valid' | 'rejected' | 'none'
-        status: 'reachable' | 'unauthorized' | 'unchecked'
-        lastCheckedAt: string | null
-        lastUsedAt: string | null
-    }
+    registry: Registry
+    /** The answer of the last probe in this session; `null` when none has run. */
+    probe: RegistryProbe | null
 }) {
     return (
         <Stack gap={6}>
-            <Panel title="Integration" meta={<Badge>{registry.type}</Badge>} padded>
+            <Panel
+                title="Integration"
+                meta={<Badge>{typeLabel(registry.kind)}</Badge>}
+                padded
+            >
                 <KeyValueList
                     items={[
-                        { label: 'Address', value: registry.url, mono: true },
-                        { label: 'User', value: registry.username === '' ? '—' : registry.username, mono: true },
-                        { label: 'Status', value: registry.status },
+                        { label: 'Address', value: registry.host, mono: true },
                         {
-                            label: 'Last checked',
+                            label: 'User',
                             value:
-                                registry.lastCheckedAt === null ? (
-                                    'Never'
-                                ) : (
-                                    <Time value={registry.lastCheckedAt} />
-                                ),
+                                registry.username === ''
+                                    ? '—'
+                                    : registry.username,
+                            mono: true,
                         },
                         {
-                            label: 'Last used',
+                            label: 'State',
+                            value: registry.isActive ? 'Enabled' : 'Disabled',
+                        },
+                        {
+                            label: 'Last probe',
                             value:
-                                registry.lastUsedAt === null ? (
-                                    'Never'
+                                probe === null ? (
+                                    'Not checked'
                                 ) : (
-                                    <Time value={registry.lastUsedAt} />
+                                    <Time value={probe.checkedAt} />
                                 ),
                         },
+                        { label: 'Added', value: <Time value={registry.createdAt} /> },
+                        { label: 'Last used', value: 'Not reported' },
                     ]}
                 />
             </Panel>
             <CapabilitiesBlock
                 what="What this registry does for the platform."
                 capabilities={registryCapabilities({
-                    credential: registry.credential,
-                    status: registry.status,
+                    active: registry.isActive,
+                    reachable: probe?.reachable ?? null,
                 })}
             />
 
-            <ImagesBlock registry={registry} />
-            <Panel title="Stored in this browser" padded>
+            <ImagesBlock host={registry.host} />
+            <Panel title="Stored on the platform" padded>
                 <p className="text-muted-foreground text-sm">
-                    Registry credentials live in this browser, not on the server: a registry added
-                    here is not shared with another person or another machine. The image is still
-                    pulled with these credentials at build time.
+                    The token is encrypted at rest and never returned by the API. Every
+                    deployment that pulls an image from this host authenticates with it.
                 </p>
             </Panel>
         </Stack>

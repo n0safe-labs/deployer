@@ -76,29 +76,8 @@ export function generateLogEntry(seed: string, sequence: number, at: number): Ru
     return { id: sequence, at, level, source, text }
 }
 
-/** The last `count` lines before `now`, about a second apart, oldest first. */
-export function seedLogEntries(seed: string, count: number, now: number): RuntimeLogEntry[] {
-    const entries: RuntimeLogEntry[] = []
-    for (let index = 0; index < count; index += 1) {
-        const sequence = index - count
-        const at = now - (count - index) * 1100
-        entries.push(generateLogEntry(seed, sequence, at))
-    }
-    return entries
-}
-
 export function formatLogClock(at: number): string {
     const date = new Date(at)
     const pad = (value: number, size = 2) => String(value).padStart(size, '0')
     return `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}.${pad(date.getMilliseconds(), 3)}`
-}
-
-/** The text of a download: ISO time, level, source, message. */
-export function logsToText(entries: readonly RuntimeLogEntry[]): string {
-    return `${entries
-        .map(
-            (entry) =>
-                `${new Date(entry.at).toISOString()} ${entry.level.toUpperCase().padEnd(5)} ${entry.source} ${entry.text}`
-        )
-        .join('\n')}\n`
 }

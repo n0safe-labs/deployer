@@ -61,7 +61,7 @@ export default function SharedServicesPage() {
     )
     const opened = all.find((service) => service.id === state.open)
     const grantTarget = all.find((service) => service.id === granting)
-    const projectsUnread = false
+    const projectsUnread = all.length > 0 && projectRows.length === 0
 
     const columns: DataTableColumn<SharedService>[] = [
         {
@@ -139,7 +139,7 @@ export default function SharedServicesPage() {
             <PageHeader
                 title="Shared services"
                 description="Tools and databases that one project runs and other projects consume, under grants."
-                breadcrumbs={<Breadcrumbs link={AppLink} items={[{ label: 'Infrastructure' }, { label: 'Shared services' }]} />}
+                breadcrumbs={<Breadcrumbs link={AppLink} items={[{ label: 'Infrastructure', href: '/infrastructure' }, { label: 'Shared services' }]} />}
                 actions={
                     <Button
                         variant="primary"
@@ -154,8 +154,7 @@ export default function SharedServicesPage() {
             />
             <PreviewNote what="Shared services, grants and consumers">
                 <p>
-                    Shared services, grants and consumers on this screen are sample data kept in this tab; the backend for
-                    global services is not built yet. Owner groups are the groups backed by a real project.
+                    These rows are sample data kept in this tab; the global-services backend is not built yet.
                 </p>
             </PreviewNote>
             {projectsUnread ? (

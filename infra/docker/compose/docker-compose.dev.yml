@@ -57,18 +57,17 @@ services:
       # WITHOUT `Allow-Credentials` and the browser refuses the sign-in request
       # (`PreflightInvalidAllowCredential`).
       TRUSTED_ORIGINS: ${DASHBOARD_TRUSTED_ORIGINS:-http://web.deployer.localhost,http://localhost:${DASHBOARD_PORT:-3100},http://127.0.0.1:${DASHBOARD_PORT:-3100}}
-      # ── THE DUTIES bff TOOK FROM THE OLD BFF ──────────────────────────────
-      # This stack does not run the old `bff`, so bff is the process that runs the global
-      # migrations on a restart, creates the default admin when asked, and serves the wizard's
-      # heavy calls (`/setup/trigger`, the database probe, the progress stream) that the
-      # orchestrator forwards to `SETUP_API_URL`. The same seed expressions the old BFF read.
+      # ── THE DUTIES bff STILL OWNS ─────────────────────────────────────────
+      # The boot pipeline (global migrations, default admin) and the platform supervisors
+      # now run in `svc-orchestrator` (phases 2–3 of bff-v2-migration.md). This process
+      # keeps the wizard's heavy calls (`/setup/trigger`, the database probe, the progress
+      # stream) that the orchestrator forwards to `SETUP_API_URL` — phase 5 removes them.
       # MANAGED mode, like every other service in this compose stack: compose, not the swarm, owns the node's agent
       # (swarm is the default everywhere else). Without this bff would register the swarm agent supervisor and
       # contend with the host container the launcher creates.
       NODE_AGENT_SWARM_MODE: ${NODE_AGENT_SWARM_MODE:-false}
       DEFAULT_ADMIN_EMAIL: ${DEFAULT_ADMIN_EMAIL:-}
       DEFAULT_ADMIN_PASSWORD: ${DEFAULT_ADMIN_PASSWORD:-}
-      ADMIN_BOOTSTRAP: ${ADMIN_BOOTSTRAP:-auto}
       # Where `/setup/done` sends the operator once the node is configured.
       DASHBOARD_URL: ${DASHBOARD_URL:-http://web.deployer.localhost}
     # The same prerequisites as the old BFF: Redis, the package builder and the orchestrator

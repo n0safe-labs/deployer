@@ -223,7 +223,7 @@ export const integrationGithubDetectionHintSchema = z
             )
             .optional(),
     })
-    .passthrough()
+    .loose()
 export type IntegrationGithubDetectionHint = z.output<
     typeof integrationGithubDetectionHintSchema
 >

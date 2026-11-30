@@ -82,7 +82,7 @@ O1.**
 "is this node configured" is the exact class of bug the old design had.
 
 **Resolution.** `node_config` has **one writer: the CLI**. Everything else reads
-it. The BFF's bootstrap module runs migrations and creates the admin, but it is
+it. The orchestrator's bootstrap module runs migrations and creates the admin, but it is
 **invoked** by the CLI's provisioning step and never decides setup state.
 The rule is now in doc 04's exception table.
 

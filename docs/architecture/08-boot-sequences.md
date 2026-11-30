@@ -86,7 +86,7 @@ Platform converged in 41.6s.
 | "Tunnel connected" | an **outbound** WSS; the node accepts no inbound connection ([03](./03-configurator-protocol.md)) |
 | "resolving cluster" | the CLI asked the operator "create or join"; it persists `node_config.swarmConfig` |
 | "creating swarm" | `SwarmParticipationService.converge()` → `docker swarm init` ([07](./07-swarm-runtime.md)) |
-| "provisioning database" | the BFF's bootstrap module runs migrations + admin (it owns the Drizzle schema) |
+| "provisioning database" | the orchestrator runs migrations + admin (through its one-shot install job and restart-path boot pipeline) |
 | "Services / BFF / Web" | the CLI creates swarm services from the shared spec builder |
 | "converged in 41.6s" | time until every service healthcheck went green |
 

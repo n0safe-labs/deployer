@@ -29,7 +29,7 @@ Differences from the copy in `tier/bff`:
 The orchestrator's `wizard.controller.ts` forwards these calls to `SETUP_API_URL` and, after handover, points
 `setup.<host>` at `${SETUP_API_URL}/setup/done`. Provisioning needs the Drizzle schema, the migrations and the auth
 stack, which only a process with the platform graph has. With the old BFF gone, bff is that process.
-`BootstrapModule` (restart-path migrations + optional default admin) is imported beside it for the same reason.
+`BootstrapModule` (restart-path migrations + optional default admin) now lives in the orchestrator, not here.
 
 The routes keep the **old contract** (`@deployer/bff-contracts`, a temporary workspace dependency of bff) so the
 orchestrator's forwards and the wizard client stay byte-compatible. They are listed in `NON_CONTRACT_ROUTES` in

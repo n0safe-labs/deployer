@@ -26,21 +26,24 @@ The root module is the standard list: `EnvModule`, `AppLifecycleModule`,
 bind the contract with `@Implement` and return
 `procedure(contract.<op>).effect(...)`, like every other tier service.
 
-## 14.2 Why it imports neither Postgres nor auth
+## 14.2 Why it imports no auth, and touches Postgres only after the decision
 
-The orchestrator **releases** Postgres, so its own boot must not require it:
+The orchestrator **releases** Postgres, so the boot decision itself must not
+depend on it:
 
-| Module | Concrete failure |
+| Module | Why |
 |---|---|
-| `AuthModule` | its factory builds Better Auth from the node's platform secret and throws `Cannot start Better Auth: this node has no platform secret (its node_config is not set up yet)` before the gate can answer |
-| `DatabaseModule` / `BootstrapModule` | `BootstrapOrchestratorService.onApplicationBootstrap` converges the global Postgres supervisor, probes the database, applies migrations and upserts the default admin — on a node not yet configured |
+| `AuthModule` | its factory builds Better Auth from the node's platform secret and throws `Cannot start Better Auth: this node has no platform secret (its node_config is not set up yet)` before the gate can answer. Never imported. |
+| `BootstrapModule` | now imported (phases 2–3 of `docs/architecture/bff-v2-migration.md`): it owns restart-path global migrations, the optional default admin and the platform supervisors. It is safe because `BootstrapOrchestratorService` returns before any query when `node_config.setupState` is not `setup_done`, and the shared pool is created lazily (no URL, no connection). |
 
-`NodeStateModule` is the one state module it does import: `node_config` is the
-node's local SQLite, readable from the first millisecond, so the boot decision
-needs nothing it is supposed to release. `DEPENDENCIES.none` follows from the
-same rule: preflight must not wait for a database that has not been released.
-Its compose healthcheck is therefore **liveness** (`/health`), not readiness —
-readiness of the orchestrator is the gate for everyone else.
+`NodeStateModule` is still the state module the decision reads: `node_config` is
+the node's local SQLite, readable from the first millisecond. `DEPENDENCIES.none`
+follows from the same rule: preflight must not wait for a database that has not
+been released. The boot pipeline is gated by `ORCHESTRATOR_RUNS_PLATFORM`
+(default on); `false` yields a graph with neither Postgres nor the engine, which
+`src/app.module.spec.ts` proves. The compose healthcheck remains **liveness**
+(`/health`), not readiness — readiness of the orchestrator is the gate for
+everyone else.
 
 ## 14.3 Ownership
 

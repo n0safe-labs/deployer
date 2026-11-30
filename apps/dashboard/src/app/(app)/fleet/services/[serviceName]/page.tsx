@@ -5,17 +5,21 @@ import { useParams, useRouter } from 'next/navigation'
 import { useMemo, useState } from 'react'
 
 import {
+    useFleetPlacementNodes,
+    useFleetSwarmService,
+    type FleetSwarmLogLine,
+    type FleetSwarmService,
+    type FleetSwarmTask,
+} from '@/domains/fleet/swarm-hooks'
+import {
     ServiceActionHost,
     type ServiceActionKind,
     type ServiceActionTarget,
 } from '@/domains/swarm/components/service-actions'
-import { useServiceLogs, useSwarmService } from '@/domains/swarm/hooks'
-import type { HistoryEntry, SwarmService, SwarmTask } from '@/domains/swarm/mock-data'
 import { replicaPercent, replicaTone, taskMark, updateMark } from '@/domains/swarm/model'
 import { AppLink } from '@/lib/app-link'
 import { param } from '@/lib/url-state'
 import { useUrlState } from '@/lib/use-url-state'
-import { PreviewBadge, PreviewNote } from '@/mocks/preview-note'
 
 import {
     Badge,
@@ -23,12 +27,11 @@ import {
     Button,
     CountBadge,
     DataTable,
-    Duration,
     EmptyState,
     InlineAlert,
-    KeyValueList,
     LogViewer,
     MonoId,
+    NotChecked,
     PageFrame,
     PageHeader,
     Panel,
@@ -39,6 +42,7 @@ import {
     Skeleton,
     StatusMark,
     Time,
+    Tooltip,
     type LogLine,
 } from '@deployer/ui/dashboard'
 
@@ -58,27 +62,15 @@ function safeDecode(value: string): string {
     }
 }
 
-const FAILURE_ACTION = {
-    pause: 'Pause the update',
-    continue: 'Continue with the next batch',
-    rollback: 'Roll back automatically',
-} as const
-
-const KIND_LABEL: Record<HistoryEntry['kind'], string> = {
-    update: 'Update',
-    rollback: 'Rollback',
-    scale: 'Scale',
-    force: 'Forced update',
-}
-
-function outcomeMark(outcome: HistoryEntry['outcome']) {
-    if (outcome === 'completed') return { tone: 'live' as const, word: 'Completed' }
-    if (outcome === 'paused') return { tone: 'fault' as const, word: 'Paused' }
-    return { tone: 'idle' as const, word: 'Rolled back' }
-}
-
 function clock(iso: string): string {
     return iso.slice(11, 19)
+}
+
+const TERMINAL = new Set(['complete', 'failed', 'shutdown', 'rejected', 'remove', 'orphaned'])
+
+/** Past tasks are the ones the engine no longer wants running. */
+function isHistoricTask(task: FleetSwarmTask): boolean {
+    return task.desiredState === 'shutdown' || TERMINAL.has(task.state)
 }
 
 // ─── Tabs ───────────────────────────────────────────────────────────────────
@@ -87,12 +79,14 @@ function TasksTab({
     tasks,
     past,
     onPastChange,
+    unread,
 }: {
-    tasks: SwarmTask[]
+    tasks: FleetSwarmTask[]
     past: boolean
     onPastChange: (past: boolean) => void
+    unread: boolean
 }) {
-    const rows = past ? tasks : tasks.filter((task) => !task.historic)
+    const rows = past ? tasks : tasks.filter((task) => !isHistoricTask(task))
     return (
         <DataTable
             caption="Tasks of this service"
@@ -106,11 +100,13 @@ function TasksTab({
                     cell: (task) => (
                         <span className="flex flex-wrap items-center gap-2">
                             <MonoId value={task.id} short={12} label="task id" />
-                            <span className="text-muted-foreground text-xs">slot {task.slot}</span>
+                            <span className="text-muted-foreground text-xs">
+                                slot {task.slot === null ? '—' : String(task.slot)}
+                            </span>
                         </span>
                     ),
                 },
-                { id: 'node', header: 'Node', cell: (task) => task.node },
+                { id: 'node', header: 'Node', cell: (task) => task.nodeName ?? '—' },
                 {
                     id: 'image',
                     header: 'Image',
@@ -146,10 +142,10 @@ function TasksTab({
                 },
                 {
                     id: 'age',
-                    header: 'Age',
+                    header: 'Updated',
                     align: 'end',
                     hideBelow: 'sm',
-                    cell: (task) => <Time value={task.createdAt} />,
+                    cell: (task) => (task.updatedAt === null ? '—' : <Time value={task.updatedAt} />),
                 },
             ]}
             toolbar={
@@ -164,6 +160,9 @@ function TasksTab({
                     ]}
                 />
             }
+            notChecked={
+                unread ? <NotChecked sources={['the tasks']} /> : undefined
+            }
             empty={
                 <EmptyState
                     title="No tasks yet"
@@ -174,152 +173,83 @@ function TasksTab({
     )
 }
 
-function ConfigurationTab({ service }: { service: SwarmService }) {
-    const config = service.updateConfig
+function ConfigurationTab({ service }: { service: FleetSwarmService }) {
     return (
-        <div className="grid gap-6 lg:grid-cols-2">
-            <Panel title="Update configuration" padded>
-                <KeyValueList
-                    items={[
-                        {
-                            label: 'Parallelism',
-                            value:
-                                config.parallelism === 0
-                                    ? 'All tasks at once'
-                                    : `${String(config.parallelism)} ${config.parallelism === 1 ? 'task' : 'tasks'} at a time`,
-                        },
-                        { label: 'Delay between batches', value: <Duration ms={config.delayMs} /> },
-                        { label: 'Monitor period', value: <Duration ms={config.monitorMs} /> },
-                        { label: 'On failure', value: FAILURE_ACTION[config.failureAction] },
-                        {
-                            label: 'Order',
-                            value:
-                                config.order === 'start-first'
-                                    ? 'Start the new task, then stop the old one'
-                                    : 'Stop the old task, then start the new one',
-                        },
-                    ]}
-                />
-            </Panel>
-            <Panel title="Placement" padded>
-                <KeyValueList
-                    items={[
-                        {
-                            label: 'Mode',
-                            value:
-                                service.mode === 'global'
-                                    ? 'Global: one task on every eligible node'
-                                    : `Replicated: ${String(service.desired)} tasks`,
-                        },
-                        {
-                            label: 'Constraints',
-                            value:
-                                service.constraints.length === 0 ? (
-                                    'None: tasks go to any schedulable node'
-                                ) : (
-                                    <span className="flex flex-wrap gap-2">
-                                        {service.constraints.map((constraint) => (
-                                            <Badge key={constraint} className="font-mono text-xs">
-                                                {constraint}
-                                            </Badge>
-                                        ))}
-                                    </span>
-                                ),
-                        },
-                        {
-                            label: 'Eligible nodes',
-                            value: service.nodes.length === 0 ? 'None' : service.nodes.join(', '),
-                        },
-                        {
-                            label: 'Published ports',
-                            value:
-                                service.ports.length === 0 ? (
-                                    'None'
-                                ) : (
-                                    <span className="font-mono text-xs">{service.ports.join(', ')}</span>
-                                ),
-                        },
-                    ]}
-                />
-            </Panel>
-            <Panel title="Mounts" meta={<CountBadge count={service.mounts.length} />}>
-                <DataTable
-                    caption="Mounts of this service"
-                    rows={service.mounts}
-                    getRowId={(mount) => `${mount.source}:${mount.target}`}
-                    minWidth={420}
-                    maxHeight="none"
-                    columns={[
-                        {
-                            id: 'source',
-                            header: 'Source',
-                            primary: true,
-                            cell: (mount) => <span className="font-mono text-xs">{mount.source}</span>,
-                        },
-                        {
-                            id: 'target',
-                            header: 'Target',
-                            cell: (mount) => <span className="font-mono text-xs">{mount.target}</span>,
-                        },
-                        { id: 'type', header: 'Type', cell: (mount) => mount.type === 'volume' ? 'Volume' : 'Bind' },
-                        { id: 'mode', header: 'Access', cell: (mount) => (mount.mode === 'ro' ? 'Read only' : 'Read and write') },
-                    ]}
-                    empty={<EmptyState title="No mounts" hint="This service writes only to its container filesystem." />}
-                />
-            </Panel>
+        <div className="space-y-6">
             <Panel title="Networks" meta={<CountBadge count={service.networks.length} />}>
-                <ul className="divide-border divide-y text-sm">
-                    {service.networks.map((network) => (
-                        <li key={network} className="flex items-center justify-between gap-3 px-4 py-3">
-                            <span>{network}</span>
-                            <AppLink
-                                href={`/fleet/networks?network=${encodeURIComponent(network)}`}
-                                className="text-primary hover:underline"
-                            >
-                                Inspect network
-                            </AppLink>
-                        </li>
-                    ))}
-                </ul>
+                {service.networks.length === 0 ? (
+                    <EmptyState
+                        title="No network"
+                        hint="The service is not attached to a network the engine reports."
+                    />
+                ) : (
+                    <ul className="divide-border divide-y text-sm">
+                        {service.networks.map((network) => (
+                            <li key={network} className="flex items-center justify-between gap-3 px-4 py-3">
+                                <span>{network}</span>
+                                <AppLink
+                                    href={`/fleet/networks?network=${encodeURIComponent(network)}`}
+                                    className="text-primary hover:underline"
+                                >
+                                    Inspect network
+                                </AppLink>
+                            </li>
+                        ))}
+                    </ul>
+                )}
             </Panel>
         </div>
     )
 }
 
-function LogsTab({ service }: { service: SwarmService }) {
-    const [paused, setPaused] = useState(false)
+function LogsTab({
+    serviceName,
+    logs,
+    pending,
+    isError,
+    unread,
+    onRetry,
+    paused,
+    onPausedChange,
+}: {
+    serviceName: string
+    logs: FleetSwarmLogLine[]
+    pending: boolean
+    isError: boolean
+    unread: boolean
+    onRetry: () => void
+    paused: boolean
+    onPausedChange: (paused: boolean) => void
+}) {
     const [q, setQ] = useState('')
-    const logs = useServiceLogs(service, paused)
     const lines = useMemo<LogLine[]>(
         () =>
-            (logs.data ?? []).map((line) => ({
+            logs.map((line) => ({
                 id: line.id,
                 at: clock(line.at),
                 level: line.level,
                 text: line.text,
             })),
-        [logs.data]
+        [logs]
     )
     return (
         <Panel
-            title="Live output of every task"
+            title="Output of every running task"
+            description="The last lines of each running task's container, merged by time. The API keeps no log history."
             meta={
                 paused ? (
                     <StatusMark tone="idle" word="Paused" />
                 ) : (
-                    <StatusMark tone="live" word="Streaming" />
+                    <StatusMark tone="live" word="Reading" />
                 )
             }
             actions={
-                <div className="flex flex-wrap items-center gap-2">
-                    <PreviewBadge />
-                    <Button
-                        iconStart={paused ? <Play aria-hidden /> : <Pause aria-hidden />}
-                        onClick={() => setPaused(!paused)}
-                    >
-                        {paused ? 'Resume' : 'Pause'}
-                    </Button>
-                </div>
+                <Button
+                    iconStart={paused ? <Play aria-hidden /> : <Pause aria-hidden />}
+                    onClick={() => onPausedChange(!paused)}
+                >
+                    {paused ? 'Resume' : 'Pause'}
+                </Button>
             }
         >
             <div className="border-border border-b px-4 py-3">
@@ -332,19 +262,21 @@ function LogsTab({ service }: { service: SwarmService }) {
                     debounceMs={200}
                 />
             </div>
-            {logs.isError && lines.length === 0 ? (
-                <ReadError what="the logs" onRetry={() => void logs.refetch()} />
+            {unread && lines.length === 0 ? (
+                <NotChecked sources={['the output of the running tasks']} />
+            ) : isError && lines.length === 0 ? (
+                <ReadError what="the logs" onRetry={onRetry} />
             ) : (
                 <LogViewer
-                    label={`Logs of ${service.name}`}
+                    label={`Logs of ${serviceName}`}
                     lines={lines}
                     query={q.trim()}
                     lineNumbers
                     className="rounded-none border-0"
                     emptyLabel={
-                        logs.isPending
+                        pending
                             ? 'Reading the logs'
-                            : 'No task is running, so there is no output. Logs appear when a task starts.'
+                            : 'No task is running, or the engine kept no output for it.'
                     }
                 />
             )}
@@ -352,52 +284,10 @@ function LogsTab({ service }: { service: SwarmService }) {
     )
 }
 
-function HistoryTab({ service, tasks }: { service: SwarmService; tasks: SwarmTask[] }) {
-    const past = tasks.filter((task) => task.historic)
+function HistoryTab({ tasks }: { tasks: FleetSwarmTask[] }) {
+    const past = tasks.filter(isHistoricTask)
     return (
         <div className="space-y-6">
-            <Panel title="Updates and rollbacks" meta={<CountBadge count={service.history.length} />}>
-                <DataTable
-                    caption="Update history of this service"
-                    rows={service.history}
-                    getRowId={(entry) => entry.id}
-                    maxHeight="none"
-                    columns={[
-                        {
-                            id: 'at',
-                            header: 'When',
-                            primary: true,
-                            cell: (entry) => <Time value={entry.at} />,
-                        },
-                        { id: 'kind', header: 'Change', cell: (entry) => KIND_LABEL[entry.kind] },
-                        {
-                            id: 'spec',
-                            header: 'From and to',
-                            hideBelow: 'md',
-                            cell: (entry) =>
-                                entry.from === entry.to ? (
-                                    <span className="font-mono text-xs">{entry.to}</span>
-                                ) : (
-                                    <span className="font-mono text-xs">
-                                        {entry.from} → {entry.to}
-                                    </span>
-                                ),
-                        },
-                        {
-                            id: 'outcome',
-                            header: 'Outcome',
-                            cell: (entry) => <StatusMark {...outcomeMark(entry.outcome)} />,
-                        },
-                        {
-                            id: 'note',
-                            header: 'Note',
-                            hideBelow: 'lg',
-                            cell: (entry) => entry.note,
-                        },
-                    ]}
-                    empty={<EmptyState title="No updates yet" hint="Updates and rollbacks of this service are listed here." />}
-                />
-            </Panel>
             <Panel title="Past tasks" meta={<CountBadge count={past.length} />} description="The engine keeps the last tasks of each slot so you can see why one stopped.">
                 <DataTable
                     caption="Past tasks of this service"
@@ -411,7 +301,7 @@ function HistoryTab({ service, tasks }: { service: SwarmService; tasks: SwarmTas
                             primary: true,
                             cell: (task) => <MonoId value={task.id} short={12} label="task id" />,
                         },
-                        { id: 'node', header: 'Node', cell: (task) => task.node },
+                        { id: 'node', header: 'Node', cell: (task) => task.nodeName ?? '—' },
                         {
                             id: 'state',
                             header: 'Ended as',
@@ -426,10 +316,10 @@ function HistoryTab({ service, tasks }: { service: SwarmService; tasks: SwarmTas
                         },
                         {
                             id: 'age',
-                            header: 'Started',
+                            header: 'Updated',
                             align: 'end',
                             hideBelow: 'sm',
-                            cell: (task) => <Time value={task.createdAt} />,
+                            cell: (task) => (task.updatedAt === null ? '—' : <Time value={task.updatedAt} />),
                         },
                     ]}
                     empty={<EmptyState title="No past tasks" hint="Tasks that were replaced or stopped appear here." />}
@@ -446,8 +336,14 @@ export default function FleetServiceDetailPage() {
     const name = safeDecode(params.serviceName)
     const router = useRouter()
     const { state, set } = useUrlState(VIEW)
-    const { query, service, tasks, nodes } = useSwarmService(name)
+    const [paused, setPaused] = useState(false)
+    const query = useFleetSwarmService(name, paused ? false : 5_000)
+    const { nodes } = useFleetPlacementNodes()
     const [target, setTarget] = useState<ServiceActionTarget | null>(null)
+    const detail = query.data
+    const service = detail?.service ?? null
+    const tasks = detail?.tasks ?? []
+    const logs = detail?.logs ?? []
     const request = (action: ServiceActionKind) => {
         if (service) setTarget({ service, action })
     }
@@ -475,6 +371,11 @@ export default function FleetServiceDetailPage() {
                         <Skeleton className="h-24 w-full" />
                         <Skeleton className="h-48 w-full" />
                     </div>
+                ) : detail?.notChecked.includes('services') ? (
+                    <ReadError
+                        what="the services"
+                        onRetry={() => void query.refetch()}
+                    />
                 ) : (
                     <EmptyState
                         title={`No service named ${name}`}
@@ -490,10 +391,13 @@ export default function FleetServiceDetailPage() {
         )
     }
 
-    const mark = updateMark(service.update)
-    const percent = replicaPercent(service.running, service.desired)
-    const failedTasks = tasks.filter((task) => !task.historic && task.error !== null)
-    const currentCount = tasks.filter((task) => !task.historic).length
+    const mark = updateMark(service.updateState)
+    const percent = replicaPercent(service.runningTasks, service.desiredTasks)
+    // A paused update is the engine saying a task failed; the first error explains it. The
+    // contract keeps no failure history, so this is the only current-failure signal available.
+    const failingTask =
+        service.updateState === 'paused' ? tasks.find((task) => task.error !== null) : undefined
+    const currentCount = tasks.filter((task) => !isHistoricTask(task)).length
 
     return (
         <PageFrame>
@@ -504,7 +408,6 @@ export default function FleetServiceDetailPage() {
                     <div className="flex flex-wrap items-center gap-3">
                         <StatusMark {...mark} />
                         <Badge>{service.mode === 'global' ? 'Global' : 'Replicated'}</Badge>
-                        <PreviewBadge />
                     </div>
                 }
                 actions={
@@ -516,14 +419,14 @@ export default function FleetServiceDetailPage() {
                         >
                             Scale
                         </Button>
-                        <Button variant="secondary" onClick={() => request('force')}>
-                            Force update
-                        </Button>
-                        <Button
-                            variant="secondary"
-                            disabled={service.previousImage === null}
-                            onClick={() => request('rollback')}
-                        >
+                        <Tooltip content="The fleet contract has no force-update procedure yet.">
+                            <span tabIndex={0} className="inline-block rounded-md">
+                                <Button variant="secondary" disabled>
+                                    Force update
+                                </Button>
+                            </span>
+                        </Tooltip>
+                        <Button variant="secondary" onClick={() => request('rollback')}>
                             Roll back
                         </Button>
                         <Button variant="danger" onClick={() => request('remove')}>
@@ -533,45 +436,42 @@ export default function FleetServiceDetailPage() {
                 }
             />
             <FleetTabs />
-            <PreviewNote what="Tasks, update state and logs" />
 
             <Panel padded>
                 <div className="space-y-4">
                     <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
                         <span className="text-lg tabular-nums">
-                            {service.running} of {service.desired}{' '}
-                            {service.desired === 1 ? 'replica' : 'replicas'} running
+                            {service.runningTasks} of {service.desiredTasks}{' '}
+                            {service.desiredTasks === 1 ? 'replica' : 'replicas'} running
                         </span>
                         <span className="text-muted-foreground text-sm">
                             on <span className="text-foreground">{service.image}</span>
                         </span>
                     </div>
                     <ProgressBar
-                        label={`${service.name}: ${String(service.running)} of ${String(service.desired)} replicas running`}
+                        label={`${service.name}: ${String(service.runningTasks)} of ${String(service.desiredTasks)} replicas running`}
                         value={percent}
                         tone={replicaTone(
-                            service.running,
-                            service.desired,
-                            service.moving ? 'updating' : service.update
+                            service.runningTasks,
+                            service.desiredTasks,
+                            service.updateState
                         )}
                     />
-                    <p className="text-muted-foreground text-sm">{service.updateMessage}</p>
-                    {failedTasks.length > 0 && !service.moving ? (
+                    <p className="text-muted-foreground text-sm">
+                        {service.updateMessage ?? mark.word}
+                    </p>
+                    {failingTask ? (
                         <InlineAlert
                             tone="danger"
-                            title={`${String(failedTasks.length)} ${failedTasks.length === 1 ? 'task is' : 'tasks are'} failing`}
-                            {...(service.previousImage === null
-                                ? {}
-                                : {
-                                      action: (
-                                          <Button size="sm" variant="secondary" onClick={() => request('rollback')}>
-                                              Roll back
-                                          </Button>
-                                      ),
-                                  })}
+                            title="The update is paused because a task failed"
+                            action={
+                                <Button size="sm" variant="secondary" onClick={() => request('rollback')}>
+                                    Roll back
+                                </Button>
+                            }
                         >
-                            {failedTasks[0]?.error ?? 'A task failed.'} Open the logs to see why, then roll
-                            back or force an update once it is fixed.
+                            {failingTask.error ?? 'A task failed.'} Open the logs to see why, then roll
+                            back once it is fixed.
                         </InlineAlert>
                     ) : null}
                 </div>
@@ -590,13 +490,31 @@ export default function FleetServiceDetailPage() {
             />
 
             {state.tab === 'tasks' ? (
-                <TasksTab tasks={tasks} past={state.past} onPastChange={(past) => set({ past })} />
+                <TasksTab
+                    tasks={tasks}
+                    past={state.past}
+                    onPastChange={(past) => set({ past })}
+                    unread={detail?.notChecked.includes('tasks') ?? false}
+                />
             ) : state.tab === 'configuration' ? (
                 <ConfigurationTab service={service} />
             ) : state.tab === 'logs' ? (
-                <LogsTab service={service} />
+                <LogsTab
+                    serviceName={service.name}
+                    logs={logs}
+                    pending={query.isPending}
+                    isError={query.isError}
+                    unread={
+                        (detail?.notChecked.includes('logs') ??
+                            false) ||
+                        (detail?.notChecked.includes('tasks') ?? false)
+                    }
+                    onRetry={() => void query.refetch()}
+                    paused={paused}
+                    onPausedChange={setPaused}
+                />
             ) : (
-                <HistoryTab service={service} tasks={tasks} />
+                <HistoryTab tasks={tasks} />
             )}
 
             <ServiceActionHost

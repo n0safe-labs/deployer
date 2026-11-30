@@ -3,19 +3,22 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 
 import { useTerminal } from '@/domains/containers/hooks'
-import type { ContainerSubject } from '@/domains/containers/mock-data'
-import { PreviewNote } from '@/mocks/preview-note'
 
-import { Button, copyText, EmptyState, notify, Panel } from '@deployer/ui/dashboard'
+import { Button, copyText, EmptyState, InlineAlert, notify, Panel } from '@deployer/ui/dashboard'
 
 export function TerminalTab({
-    subject,
+    containerId,
+    name,
     running,
 }: {
-    subject: ContainerSubject
+    containerId: string
+    name: string
     running: boolean
 }) {
-    const { session, run, clear } = useTerminal(subject)
+    const { session, lines, history, error, opening, sendLine, clear } = useTerminal(
+        containerId,
+        running
+    )
     const [value, setValue] = useState('')
     // Position in the history while pressing up/down; null means "typing a new line".
     const [cursor, setCursor] = useState<number | null>(null)
@@ -26,31 +29,27 @@ export function TerminalTab({
     useEffect(() => {
         const node = scrollRef.current
         if (node) node.scrollTop = node.scrollHeight
-    }, [session.lines])
+    }, [lines])
 
     if (!running) {
         return (
-            <div className="space-y-4">
-                <PreviewNote what="The terminal" />
-                <EmptyState
-                    title="No shell while the container is stopped"
-                    hint="Start the container to open a terminal in it."
-                />
-            </div>
+            <EmptyState
+                title="No shell while the container is stopped"
+                hint="Start the container to open a terminal in it."
+            />
         )
     }
 
-    const promptFor = (cwd: string) => `root@${subject.name}:${cwd}#`
+    const prompt = `${session?.user ?? 'root'}@${name}:${session?.workingDir ?? '/'}#`
 
     function submit() {
-        run(value)
+        sendLine(value)
         setValue('')
         setCursor(null)
         setDraft('')
     }
 
     function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
-        const history = session.history
         if (event.key === 'ArrowUp') {
             event.preventDefault()
             if (history.length === 0) return
@@ -75,8 +74,8 @@ export function TerminalTab({
     }
 
     async function copyOutput() {
-        const text = session.lines
-            .map((line) => (line.kind === 'input' ? `${promptFor(line.cwd ?? '/')} ${line.text}` : line.text))
+        const text = lines
+            .map((line) => (line.kind === 'input' ? `${prompt} ${line.text}` : line.text))
             .join('\n')
         const ok = await copyText(text)
         if (ok) notify.success('Terminal output copied')
@@ -85,21 +84,23 @@ export function TerminalTab({
 
     return (
         <div className="space-y-4">
-            <PreviewNote what="The shell and its output">
-                <p className="mt-1">Commands run against a sample filesystem, the same one the Files tab shows.</p>
-            </PreviewNote>
+            {error !== null ? (
+                <InlineAlert tone="warn" title="Could not open a shell">
+                    <p>{error}</p>
+                </InlineAlert>
+            ) : null}
             <Panel
                 title="Terminal"
-                meta={subject.name}
+                meta={name}
                 actions={
                     <div className="flex items-center gap-2">
-                        <Button size="sm" variant="secondary" onClick={clear}>
+                        <Button size="sm" variant="secondary" onClick={clear} disabled={lines.length === 0}>
                             Clear
                         </Button>
                         <Button
                             size="sm"
                             variant="secondary"
-                            disabled={session.lines.length === 0}
+                            disabled={lines.length === 0}
                             onClick={() => void copyOutput()}
                         >
                             Copy output
@@ -115,18 +116,25 @@ export function TerminalTab({
                         if (window.getSelection()?.toString() === '') inputRef.current?.focus()
                     }}
                 >
-                    <div role="log" aria-label={`Terminal output for ${subject.name}`} aria-live="polite">
-                        {session.lines.map((line) =>
+                    <div role="log" aria-label={`Terminal output for ${name}`} aria-live="polite">
+                        {lines.map((line) =>
                             line.kind === 'input' ? (
                                 <div key={line.id} className="break-all whitespace-pre-wrap">
-                                    <span className="text-live">{promptFor(line.cwd ?? '/')}</span> {line.text}
+                                    <span className="text-live">{prompt}</span> {line.text}
                                 </div>
+                            ) : line.kind === 'error' ? (
+                                <pre key={line.id} className="text-fault font-mono break-all whitespace-pre-wrap">
+                                    {line.text}
+                                </pre>
                             ) : (
                                 <pre key={line.id} className="font-mono break-all whitespace-pre-wrap">
                                     {line.text}
                                 </pre>
                             )
                         )}
+                        {opening ? (
+                            <p className="text-muted-foreground">Opening a shell in the container…</p>
+                        ) : null}
                     </div>
                     <form
                         className="flex items-baseline gap-2"
@@ -136,12 +144,13 @@ export function TerminalTab({
                         }}
                     >
                         <span aria-hidden className="text-live shrink-0">
-                            {promptFor(session.cwd)}
+                            {prompt}
                         </span>
                         <input
                             ref={inputRef}
-                            aria-label={`Shell command in ${session.cwd}`}
+                            aria-label={`Shell command in ${session?.workingDir ?? '/'}`}
                             value={value}
+                            disabled={session === null}
                             onChange={(event) => {
                                 setValue(event.target.value)
                                 setCursor(null)
@@ -151,12 +160,13 @@ export function TerminalTab({
                             autoCapitalize="none"
                             autoCorrect="off"
                             spellCheck={false}
-                            className="text-foreground min-w-0 flex-1 bg-transparent font-mono outline-none"
+                            className="text-foreground min-w-0 flex-1 bg-transparent font-mono outline-none disabled:opacity-50"
                         />
                     </form>
                 </div>
                 <p className="text-muted-foreground border-border border-t px-4 py-2 text-xs">
-                    Up and down arrows walk through earlier commands. Ctrl+L clears the screen. Type help for the list of commands.
+                    Each line is sent to the container&apos;s shell. Up and down arrows walk through earlier commands. Ctrl+L clears
+                    this view.
                 </p>
             </Panel>
         </div>

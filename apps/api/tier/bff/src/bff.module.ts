@@ -18,6 +18,7 @@ import {
     ServiceHealthModule,
 } from '@deployer/shared/server'
 
+import { registerSchemaCodecs } from '@/config/drizzle/schema-codecs'
 import { EnvModule } from '@/config/env/env.module'
 import { AuthModule } from '@/core/modules/auth/auth.module'
 import { DatabaseModule } from '@/core/modules/database/database.module'
@@ -35,11 +36,24 @@ import { IngressModule } from './modules/ingress/ingress.module'
 import { NetworkModule } from './modules/network/network.module'
 import { AccessModule } from './modules/access/access.module'
 import { SettingsModule } from './modules/settings/settings.module'
+import { UsageModule } from './modules/usage/usage.module'
+import { RegistriesModule } from './modules/registries/registries.module'
+import { ContainersModule } from './modules/containers/containers.module'
+import { ServiceBuildModule } from './modules/service-build/service-build.module'
+import { ServiceRuntimeModule } from './modules/service-runtime/service-runtime.module'
+import { ServiceObservabilityModule } from './modules/service-observability/service-observability.module'
+import { ServiceHealthTabsModule } from './modules/service-health/service-health.module'
 import { InboxModule } from './modules/inbox/inbox.module'
 import { IntegrationsModule } from './modules/integrations/integrations.module'
 import { DocsModule } from './modules/docs/docs.module'
-import { BootstrapModule } from './modules/bootstrap/bootstrap.module'
 import { SetupModule } from './modules/setup/setup.module'
+
+// The setup wizard's backend reads and writes sealed columns through this
+// process, and its `onModuleInit` queries run before any later hook could
+// register the codecs. Registering at MODULE LOAD is what makes the first read
+// work. (It used to live in `modules/bootstrap`, which moved to the
+// orchestrator.)
+registerSchemaCodecs()
 
 /**
  * bff — the edge, and nothing else.
@@ -55,11 +69,11 @@ import { SetupModule } from './modules/setup/setup.module'
  *
  * ── WHAT IT DELIBERATELY DOES NOT DO ────────────────────────────────────────
  * The old BFF also ran the platform's boot sequence (migrations, the Postgres/Redis/Traefik
- * supervisors), served Traefik's route table, hosted the setup wizard's backend and 29
- * generated delegation controllers. None of that is here, and none of it will be: each duty
- * moves to the service that owns it (docs/architecture/bff-migration.md). Until they have
- * moved, the old BFF keeps doing them, so this process can be started and stopped without
- * touching the platform.
+ * supervisors), hosted the setup wizard's backend and 29 generated delegation controllers.
+ * The boot pipeline and the supervisors now live in the orchestrator (phases 2–3 of
+ * `docs/architecture/bff-v2-migration.md`); the delegation controllers are gone. Two
+ * temporary tenants remain, each with its cutover phase: the wizard backend below (phase 5)
+ * and the ingress route-table endpoint (phase 4, `TraefikCoreModule`).
  *
  * ── WHY IT STILL DECLARES THE PLATFORM DEPENDENCY SET ───────────────────────
  * `PreflightModule.forRoot(DEPENDENCIES.platform)` is what turns "the graph assembled" into
@@ -107,12 +121,14 @@ export class BffModule extends createModuleContext({
         // The published API document: `/openapi.json` and `/reference`.
         DocsModule,
 
-        // ── THE BOOT PIPELINE AND THE WIZARD'S BACKEND ──────────────────────
-        // Needed so a stack WITHOUT the old BFF still boots migrated (global migrations + default
-        // admin, under an advisory lock) and still answers what the orchestrator forwards to
-        // `SETUP_API_URL` (`/setup/*`, `/setup/done`). Both are temporary tenants: see
-        // `modules/setup/README.md` for the cutover plan.
-        BootstrapModule,
+        // ── THE WIZARD'S BACKEND ────────────────────────────────────────────
+        // Still here because the orchestrator forwards `/setup/*` and
+        // `/setup/done` to `SETUP_API_URL`, and provisioning needs the platform
+        // graph (Drizzle schema, migrations, auth). A temporary tenant: phase 5
+        // of `docs/architecture/bff-v2-migration.md` moves it to the
+        // orchestrator / setup app. The boot pipeline is NOT here any more —
+        // pending global migrations and the platform supervisors live in the
+        // orchestrator.
         SetupModule,
 
         // ── THE INGRESS ROUTE TABLE ─────────────────────────────────────────
@@ -134,6 +150,10 @@ export class BffModule extends createModuleContext({
         BoardModule,
         GroupsModule,
         ServicesModule,
+        ServiceBuildModule,
+        ServiceRuntimeModule,
+        ServiceObservabilityModule,
+        ServiceHealthTabsModule,
         SchedulesModule,
         ProjectsModule,
         UploadsModule,
@@ -143,6 +163,9 @@ export class BffModule extends createModuleContext({
         IngressModule,
         AccessModule,
         SettingsModule,
+        UsageModule,
+        RegistriesModule,
+        ContainersModule,
         InboxModule,
         IntegrationsModule,
     ],

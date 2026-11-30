@@ -24,6 +24,7 @@ import {
     BootstrapAdvisoryLockService,
     type BootstrapAdvisoryLockServiceShape,
 } from '../database/services/bootstrap-advisory-lock.service'
+import { ControlPlaneLeaderService } from '../database/services/control-plane-leader.service'
 import {
     DatabaseStartupGuard,
     type DatabaseStartupGuardShape,
@@ -72,7 +73,10 @@ export const BootstrapModule = createGlobalModule({
         // On a swarm-managed profile that supervisor is what creates the Postgres
         // service, so waiting without converging first waits for something nothing
         // has made.
-        SupervisorsModule.forRoot(),
+        // One replica converges the platform services: the lease is taken
+        // here, next to the pool it lives on, so two orchestrators never
+        // schedule the same swarm service twice.
+        SupervisorsModule.forRoot({ leader: ControlPlaneLeaderService }),
     ],
     providers: [
         effectHostProvider(),
