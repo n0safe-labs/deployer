@@ -35,7 +35,7 @@ ENV BUN_INSTALL_GLOBAL_STORE=0
 
 # The union of what the production images need: `nodejs` for Turbo's wrapper script, `jq` to read package exports, `wget`
 # for healthchecks, `dumb-init` for the Next runners.
-RUN apk add --no-cache libc6-compat tar jq nodejs wget dumb-init
+RUN apk add --no-cache libc6-compat tar jq nodejs wget dumb-init docker-cli docker-cli-compose
 
 # ONE cache `id` for the whole directory (it otherwise defaults to the mount target, i.e. a second download cache per
 # Dockerfile), mounted on the cache SUBDIR (mounting `/root/.bun` masks the global bin dir the install just wrote), and
