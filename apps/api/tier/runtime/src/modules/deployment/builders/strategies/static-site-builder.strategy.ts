@@ -56,16 +56,56 @@ export function renderStaticSiteDockerfile(input: {
     ].join('\n')
 }
 
+function assertNginxToken(value: string, field: string): void {
+    if (/[\r\n;{}]/.test(value)) {
+        throw new RuntimeInvalid({
+            reason: `Static ${field} '${value}' contains characters nginx cannot take literally`,
+        })
+    }
+}
+
+function quoteHeaderValue(value: string): string {
+    return value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')
+}
+
 export function renderStaticSiteNginxConfig(input: {
     indexFile?: string | undefined
+    headers?: Readonly<Record<string, string>> | undefined
+    redirects?:
+        | readonly {
+              readonly from: string
+              readonly to: string
+              readonly status: 301 | 302 | 307 | 308
+          }[]
+        | undefined
 }): string {
     const indexFile = (input.indexFile ?? 'index.html').replace(/^\/+/, '')
+    const headerLines = Object.entries(input.headers ?? {}).map(
+        ([name, value]) => {
+            assertNginxToken(name, 'header')
+            return `    add_header ${name} "${quoteHeaderValue(value)}" always;`
+        }
+    )
+    const redirectLines = (input.redirects ?? []).map((redirect) => {
+        assertNginxToken(redirect.from, 'redirect source')
+        assertNginxToken(redirect.to, 'redirect target')
+        const from = redirect.from.startsWith('/')
+            ? redirect.from
+            : `/${redirect.from}`
+        return `    location = ${from} { return ${String(redirect.status)} ${redirect.to}; }`
+    })
     return [
         'server {',
         '    listen 80;',
         '    root /usr/share/nginx/html;',
         `    index ${indexFile};`,
         '',
+        ...(headerLines.length > 0
+            ? ['    # Saved static response headers.', ...headerLines, '']
+            : []),
+        ...(redirectLines.length > 0
+            ? ['    # Exact-path redirects, before the SPA fallback.', ...redirectLines, '']
+            : []),
         '    # Hashed assets never change under the same name.',
         '    location /assets/ {',
         '        try_files $uri =404;',
@@ -120,6 +160,8 @@ export class StaticSiteBuilderStrategy implements BuilderStrategy {
             })
             const nginxConfig = renderStaticSiteNginxConfig({
                 indexFile: staticSite.indexFile,
+                headers: staticSite.headers,
+                redirects: staticSite.redirects,
             })
             yield* Effect.tryPromise({
                 try: async () => {

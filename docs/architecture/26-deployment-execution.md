@@ -104,8 +104,17 @@ cache headers for `/assets/`. The static runner reuses the docker runner over
 that image, so ports, health checks, strategies and lanes work unchanged.
 
 The saved fields live in `builderConfig`: `buildCommand`, `outputDir`,
-`indexFile`, `buildImage`. A static service defaults to port `80` when the create
-call does not name a port.
+`indexFile`, `buildImage`, plus two response-shaping knobs:
+
+- `headers` — a name → value map emitted as `add_header … always` on every
+  response (for example `X-Frame-Options: DENY`);
+- `redirects` — exact-path redirects (`{ from, to, status }`, status 301/302/307/308)
+  emitted before the SPA fallback. Values containing nginx delimiters are refused
+  rather than injected into the generated config.
+
+A static service defaults to port `80` when the create call does not name a port.
+Verified live: a deploy with `X-Static-Test: yes` and `/old → /new (301)` returned
+the header, the redirect, and 200 on `/new`.
 
 ## Local compose and pods on an engine without swarm
 

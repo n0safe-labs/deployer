@@ -148,6 +148,16 @@ export type StaticSiteBuildInput = {
     readonly indexFile?: string | undefined
     /** Toolchain image the build command runs in. Defaults to `node:22-alpine`. */
     readonly buildImage?: string | undefined
+    /** Global response headers. */
+    readonly headers?: Readonly<Record<string, string>> | undefined
+    /** Exact-path redirects served before the SPA fallback. */
+    readonly redirects?:
+        | readonly {
+              readonly from: string
+              readonly to: string
+              readonly status: 301 | 302 | 307 | 308
+          }[]
+        | undefined
 }
 
 /**

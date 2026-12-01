@@ -216,6 +216,28 @@ const staticSiteAdvancedSchema = z
         indexFile: z.string().min(1).optional(),
         /** Toolchain image the build command runs in. Defaults to `node:22-alpine`. */
         buildImage: z.string().min(1).optional(),
+        /** Global response headers, e.g. `{ "X-Frame-Options": "DENY" }`. */
+        headers: z.record(z.string().min(1), z.string()).optional(),
+        /** Exact-path redirects served before the SPA fallback. */
+        redirects: z
+            .array(
+                z
+                    .object({
+                        from: z.string().min(1),
+                        to: z.string().min(1),
+                        status: z
+                            .union([
+                                z.literal(301),
+                                z.literal(302),
+                                z.literal(307),
+                                z.literal(308),
+                            ])
+                            .default(301),
+                    })
+                    .strict()
+            )
+            .max(50)
+            .optional(),
     })
     .strict()
 

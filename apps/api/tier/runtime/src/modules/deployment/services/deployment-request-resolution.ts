@@ -583,17 +583,56 @@ function resolveStaticSite(
     outputDir?: string
     indexFile?: string
     buildImage?: string
+    headers?: Record<string, string>
+    redirects?: {
+        from: string
+        to: string
+        status: 301 | 302 | 307 | 308
+    }[]
 } | null {
     if (builder !== 'static') return null
     const buildCommand = stringField(builderConfig, 'buildCommand')
     const outputDir = stringField(builderConfig, 'outputDir')
     const indexFile = stringField(builderConfig, 'indexFile')
     const buildImage = stringField(builderConfig, 'buildImage')
+    const rawHeaders = isRecord(builderConfig?.headers)
+        ? builderConfig.headers
+        : null
+    const headers =
+        rawHeaders === null
+            ? null
+            : Object.fromEntries(
+                  Object.entries(rawHeaders).filter(
+                      (entry): entry is [string, string] =>
+                          typeof entry[1] === 'string'
+                  )
+              )
+    const rawRedirects = Array.isArray(builderConfig?.redirects)
+        ? builderConfig.redirects
+        : []
+    const redirects: {
+        from: string
+        to: string
+        status: 301 | 302 | 307 | 308
+    }[] = rawRedirects.flatMap((candidate) => {
+        if (!isRecord(candidate)) return []
+        const from = typeof candidate.from === 'string' ? candidate.from : null
+        const to = typeof candidate.to === 'string' ? candidate.to : null
+        const status =
+            candidate.status === 302 ||
+            candidate.status === 307 ||
+            candidate.status === 308
+                ? candidate.status
+                : 301
+        return from === null || to === null ? [] : [{ from, to, status }]
+    })
     if (
         buildCommand === null &&
         outputDir === null &&
         indexFile === null &&
-        buildImage === null
+        buildImage === null &&
+        (headers === null || Object.keys(headers).length === 0) &&
+        redirects.length === 0
     ) {
         return null
     }
@@ -602,6 +641,10 @@ function resolveStaticSite(
         ...(outputDir === null ? {} : { outputDir }),
         ...(indexFile === null ? {} : { indexFile }),
         ...(buildImage === null ? {} : { buildImage }),
+        ...(headers === null || Object.keys(headers).length === 0
+            ? {}
+            : { headers }),
+        ...(redirects.length === 0 ? {} : { redirects }),
     }
 }
 
