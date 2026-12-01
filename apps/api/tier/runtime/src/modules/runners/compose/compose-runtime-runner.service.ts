@@ -177,9 +177,35 @@ export class ComposeRuntimeRunner extends Context.Service<
                         catch: (cause) => cause,
                     })
                 } else {
-                    const composeFile = COMPOSE_CANDIDATES.find((candidate) =>
-                        existsSync(path.join(buildContextPath, candidate))
-                    )
+                    const composeOptions =
+                        input.runtimeRunnerOptions?.runner === 'docker_compose'
+                            ? input.runtimeRunnerOptions.dockerCompose
+                            : undefined
+                    const configured = (
+                        composeOptions?.composeFile ?? ''
+                    ).trim()
+                    if (configured !== '') {
+                        const normalized = path.posix.normalize(
+                            configured.replace(/\\/g, '/')
+                        )
+                        if (
+                            normalized.startsWith('/') ||
+                            normalized === '..' ||
+                            normalized.startsWith('../')
+                        ) {
+                            return yield* new RuntimeInvalid({
+                                reason: `Compose file '${configured}' must be a relative path inside the repository`,
+                            })
+                        }
+                    }
+                    const composeFile =
+                        configured !== ''
+                            ? configured
+                            : COMPOSE_CANDIDATES.find((candidate) =>
+                                  existsSync(
+                                      path.join(buildContextPath, candidate)
+                                  )
+                              )
                     if (composeFile === undefined) {
                         return yield* new RuntimeInvalid({
                             reason: `Compose file not found in ${buildContextPath}: the 'docker_compose' runner realizes the project the builder built, and no docker-compose.yml/compose.yaml is there`,
@@ -204,38 +230,35 @@ export class ComposeRuntimeRunner extends Context.Service<
                             service.image ?? `${projectName}-${service.name}`,
                     })),
                 }
-                // A POD is platform-controlled: a sidecar may name a registry image the
-                // host has never pulled. Pull it before the existence check instead of
-                // failing the deploy for an image the runner was about to fetch.
-                if (podMode) {
-                    yield* Effect.forEach(
-                        resolved.services,
-                        (service) =>
-                            (service as { build?: unknown }).build !== undefined
-                                ? Effect.void
-                                : docker.images
-                                      .exists(service.image ?? '')
-                                      .pipe(
-                                          Effect.flatMap((present) =>
-                                              present
-                                                  ? Effect.void
-                                                  : docker.images
-                                                        .pull(
-                                                            service.image ?? ''
-                                                        )
-                                                        .pipe(
-                                                            Effect.catch(
-                                                                (error) =>
-                                                                    Effect.logWarning(
-                                                                        `Could not pull ${service.image ?? ''}: ${String(error)}`
-                                                                    )
+                // A compose service or a pod sidecar may name a registry image
+                // the host has never pulled. Pull it before the existence check
+                // instead of failing the deploy for an image the runner was
+                // about to fetch. A build-only service is not pulled: the
+                // builder is responsible for producing its tag.
+                yield* Effect.forEach(
+                    resolved.services,
+                    (service) =>
+                        (service as { build?: unknown }).build !== undefined
+                            ? Effect.void
+                            : docker.images
+                                  .exists(service.image ?? '')
+                                  .pipe(
+                                      Effect.flatMap((present) =>
+                                          present
+                                              ? Effect.void
+                                              : docker.images
+                                                    .pull(service.image ?? '')
+                                                    .pipe(
+                                                        Effect.catch((error) =>
+                                                            Effect.logWarning(
+                                                                `Could not pull ${service.image ?? ''}: ${String(error)}`
                                                             )
                                                         )
-                                          )
-                                      ),
-                        { concurrency: 'unbounded', discard: true }
-                    )
-                }
+                                                    )
+                                      )
+                                  ),
+                    { concurrency: 'unbounded', discard: true }
+                )
                 yield* Effect.forEach(
                     resolved.services,
                     (service) =>

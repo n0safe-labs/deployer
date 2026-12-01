@@ -176,6 +176,12 @@ const dockerComposeAdvancedSchema = z
     .object({
         containerName: z.string().min(1).optional(),
         networkMode: runnerNetworkModeSchema.optional(),
+        /**
+         * The compose file inside the checkout. Absent keeps Docker's candidate
+         * order (`docker-compose.yml`, `compose.yml`, …).
+         */
+        composeFile: z.string().min(1).optional(),
+        /** Compose profiles activated for the build and the realized stack. */
         profiles: z.array(z.string().min(1)).min(1).optional(),
     })
     .strict()

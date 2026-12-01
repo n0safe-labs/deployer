@@ -57,12 +57,35 @@ export class DockerComposeBuilderStrategy implements BuilderStrategy {
                 })
             }
 
-            const composeFile = COMPOSE_CANDIDATES.find((candidate) =>
-                existsSync(path.join(context.buildContextPath, candidate))
-            )
+            const configured = (context.composeFile ?? '').trim()
+            if (configured !== '') {
+                const normalized = path.posix.normalize(
+                    configured.replace(/\\/g, '/')
+                )
+                if (
+                    normalized.startsWith('/') ||
+                    normalized === '..' ||
+                    normalized.startsWith('../')
+                ) {
+                    return yield* new RuntimeInvalid({
+                        reason: `Compose file '${configured}' must be a relative path inside the repository`,
+                    })
+                }
+            }
+            const composeFile =
+                configured !== ''
+                    ? configured
+                    : COMPOSE_CANDIDATES.find((candidate) =>
+                          existsSync(path.join(context.buildContextPath, candidate))
+                      )
             if (composeFile === undefined) {
                 return yield* new RuntimeInvalid({
                     reason: "Builder 'docker_compose' requires a compose file in the source context",
+                })
+            }
+            if (!existsSync(path.join(context.buildContextPath, composeFile))) {
+                return yield* new RuntimeInvalid({
+                    reason: `Compose file '${composeFile}' was not found in the source context`,
                 })
             }
 

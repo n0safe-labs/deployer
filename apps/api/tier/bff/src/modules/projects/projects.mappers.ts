@@ -206,8 +206,11 @@ export interface ServiceCreateFields {
     portMappings?: ServicePortMapping[] | undefined
     /** How a release replaces the running workload. */
     deploymentStrategy?: ProjectDeploymentStrategyInput | undefined
-    /** `static` builds the repository and serves the publish dir through nginx. */
-    builder?: 'auto' | 'dockerfile' | 'static' | undefined
+    /** `static` serves a publish dir; `compose` realizes the repository's compose file. */
+    builder?: 'auto' | 'dockerfile' | 'static' | 'compose' | undefined
+    /** Compose builder: the file inside the repository and its profiles. */
+    composeFile?: string | undefined
+    composeProfiles?: string[] | undefined
     buildCommand?: string | undefined
     outputDir?: string | undefined
     indexFile?: string | undefined
@@ -260,8 +263,10 @@ export function buildServiceCreate(
     // image is the provider's image; the runner derives the project name and
     // renders the pod instead of reading a compose file.
     const isStatic = fields.builder === 'static'
+    const isCompose = fields.builder === 'compose'
     const pod =
         !isStatic &&
+        !isCompose &&
         ((fields.sidecars?.length ?? 0) > 0 ||
             (fields.configFiles?.length ?? 0) > 0)
     const strategy = fields.deploymentStrategy
@@ -338,7 +343,21 @@ export function buildServiceCreate(
                   : {}),
           }
         : null
+    const composeConfig: Record<string, unknown> | null = isCompose
+        ? {
+              ...strategyConfig,
+              networkMode: 'bridge',
+              gracefulShutdownSeconds: 30,
+              profiles: [...(fields.composeProfiles ?? [])],
+              environment: {},
+              declaredServices: [],
+              ...(fields.composeFile?.trim()
+                  ? { composeFile: fields.composeFile.trim() }
+                  : {}),
+          }
+        : null
     const builderConfig: Record<string, unknown> =
+        composeConfig ??
         staticConfig ??
         (pod
             ? {
@@ -382,7 +401,13 @@ export function buildServiceCreate(
         providerId: isGit ? 'github' : 'container-registry',
         providerConfig:
             providerConfig as ServiceCreateInputInput['providerConfig'],
-        builderId: isStatic ? 'static' : pod ? 'compose' : 'manual',
+        builderId: isCompose
+            ? 'compose'
+            : isStatic
+              ? 'static'
+              : pod
+                ? 'compose'
+                : 'manual',
         builderConfig:
             builderConfig as ServiceCreateInputInput['builderConfig'],
         ...(fields.sidecars === undefined ? {} : { sidecars: fields.sidecars }),
@@ -408,7 +433,7 @@ export function buildServiceCreate(
             ? {}
             : { restartPolicy: { condition: fields.restartPolicy } }),
         ...(fields.port === undefined
-            ? isStatic
+            ? isStatic || isCompose
                 ? { port: 80 }
                 : {}
             : { port: fields.port }),

@@ -144,3 +144,27 @@ environment-wide row through it is refused (`ProjectVariableScopeError`) rather
 than silently changing every sibling. The resolver (`resolveForService`) loads
 only rows where `service_id IS NULL OR service_id = <the workload's service>`,
 so a scoped row cannot reach another service's release manifest.
+
+## Compose-file deployments (git source)
+
+A git service can be created with `builder: 'compose'` and `composeFile` (a path
+inside the checkout; `composeProfiles` is stored for a later selector). The BFF
+maps it to `builderId: 'compose'` and a compose runner config, defaulting the
+service port to 80 when none is given.
+
+The configured file is honored end to end:
+
+- the artifact builder runs `docker compose build` against that exact file (not
+  only Docker's candidate names);
+- the compose runner parses the same file, pulls every image it names when the
+  host does not have it, and realizes the stack as plain containers when the
+  engine has no swarm;
+- every container joins the platform network with its compose service name and
+  container name as **create-time aliases**, so `web` can reach `api` by service
+  name;
+- `strategy` applies at the stack level, and the primary service (the first in
+  the file) owns the lane.
+
+Verified: `N0SAFE/deployer-demo-compose` (nginx `web` + `hashicorp/http-echo`
+`api`) deploys successfully, `web` resolves `http://api:5678`, and the lane
+answers 200.

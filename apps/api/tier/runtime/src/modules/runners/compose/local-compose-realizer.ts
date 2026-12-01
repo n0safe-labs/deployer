@@ -354,6 +354,23 @@ export function executeLocalCompose(
                             : {}),
                         ...(binds.length > 0 ? { Binds: binds } : {}),
                     },
+                    // Aliases must be set when the container joins the network:
+                    // connecting an already-attached container later is a no-op,
+                    // which left compose siblings unable to resolve each other.
+                    ...(input.network !== ''
+                        ? {
+                              NetworkingConfig: {
+                                  EndpointsConfig: {
+                                      [input.network]: {
+                                          Aliases: [
+                                              service.name,
+                                              containerName,
+                                          ],
+                                      },
+                                  },
+                              },
+                          }
+                        : {}),
                 })
                 created.push(createdContainer.id)
                 createdNames.push(service.name)

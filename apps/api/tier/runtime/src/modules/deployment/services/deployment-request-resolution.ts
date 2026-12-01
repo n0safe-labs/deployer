@@ -619,6 +619,8 @@ function resolveRuntimeRunnerOptions(input: {
     healthCheckRetries: number | null
     deploymentStrategy: DeploymentStrategyOptions
     staticSite: ReturnType<typeof resolveStaticSite>
+    composeFile: string | null
+    composeProfiles: readonly string[]
     processes: ServiceProcess[]
     portMappings: ServicePortMapping[]
     sidecars: ServiceSidecar[]
@@ -665,6 +667,19 @@ function resolveRuntimeRunnerOptions(input: {
             : {}),
         deploymentStrategy: input.deploymentStrategy,
         ...(input.staticSite === null ? {} : { staticSite: input.staticSite }),
+        ...(runner !== 'docker_compose' ||
+        (input.composeFile === null && input.composeProfiles.length === 0)
+            ? {}
+            : {
+                  dockerCompose: {
+                      ...(input.composeFile === null
+                          ? {}
+                          : { composeFile: input.composeFile }),
+                      ...(input.composeProfiles.length === 0
+                          ? {}
+                          : { profiles: [...input.composeProfiles] }),
+                  },
+              }),
         ...(input.processes.length > 0 ? { processes: input.processes } : {}),
         ...(input.portMappings.length > 0
             ? { portMappings: input.portMappings }
@@ -928,6 +943,8 @@ export function resolveDeploymentRequest(input: {
         input.environment
     )
     const staticSite = resolveStaticSite(builder, builderConfig)
+    const composeFile = stringField(builderConfig, 'composeFile')
+    const composeProfiles = stringArrayField(builderConfig, 'profiles')
     const cpuShares =
         parseCpuCount(resourceLimits?.cpu ?? null) ??
         numberField(declaredResources, 'cpus')
@@ -971,6 +988,8 @@ export function resolveDeploymentRequest(input: {
             ),
             deploymentStrategy,
             staticSite,
+            composeFile,
+            composeProfiles,
             healthCheckRetries: input.service.healthCheckRetries,
             processes: parseProcesses(input.service.processes),
             portMappings: parsePortMappings(input.service.portMappings),

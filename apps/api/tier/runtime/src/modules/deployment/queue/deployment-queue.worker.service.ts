@@ -740,6 +740,12 @@ function resolveContainerImageWithPolicy(
                     ? (input.executionPlan.runtimeRunnerOptions.staticSite ??
                       null)
                     : null,
+            composeFile:
+                input.executionPlan?.runtimeRunnerOptions?.runner ===
+                'docker_compose'
+                    ? (input.executionPlan.runtimeRunnerOptions.dockerCompose
+                          ?.composeFile ?? null)
+                    : null,
             buildArgs: input.executionPlan?.buildArgs ?? null,
             buildSecrets: input.executionPlan?.buildSecrets ?? null,
             onProgressLine: input.onProgressLine,

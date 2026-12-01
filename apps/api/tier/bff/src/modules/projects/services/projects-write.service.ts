@@ -643,6 +643,16 @@ class ProjectsWriteServiceImpl {
                     ? {}
                     : { buildImage: input.buildImage }),
             }
+            const composeFieldPatch: Record<string, unknown> = {
+                ...(input.composeFile === undefined ||
+                input.composeFile === null
+                    ? {}
+                    : { composeFile: input.composeFile }),
+                ...(input.composeProfiles === undefined ||
+                input.composeProfiles === null
+                    ? {}
+                    : { profiles: [...input.composeProfiles] }),
+            }
             const providerPatch =
                 input.builder === 'dockerfile'
                     ? { ...builderFieldPatch, ...(input.providerConfig ?? {}) }
@@ -651,30 +661,70 @@ class ProjectsWriteServiceImpl {
                 current?.providerConfig,
                 providerPatch
             )
+            const builderSwitch = input.builder !== undefined
+            // Switching builders starts from a fresh config for the target
+            // runner: a manual key left behind (buildArgs, composeFile, …) is
+            // rejected by the target schema.
+            const builderDefaults: Record<string, unknown> = builderSwitch
+                ? {
+                      ...(strategyConfig ?? { strategy: 'rolling' }),
+                      networkMode: 'bridge',
+                      gracefulShutdownSeconds: 30,
+                      ...(input.builder === 'static' ||
+                      input.builder === 'auto' ||
+                      input.builder === 'dockerfile'
+                          ? {
+                                args: [],
+                                ports: [],
+                                volumeMounts: [],
+                                secretRefs: [],
+                            }
+                          : {}),
+                      ...(input.builder === 'compose'
+                          ? {
+                                profiles: [],
+                                environment: {},
+                                declaredServices: [],
+                            }
+                          : {}),
+                  }
+                : {}
             const builderPatch = {
                 ...(input.builderConfig ?? {}),
                 ...(strategyConfig ?? {}),
                 ...staticFieldPatch,
+                ...composeFieldPatch,
             }
             const hasBuilderPatch =
+                builderSwitch ||
                 input.builderConfig !== undefined ||
                 strategyConfig !== undefined ||
-                Object.keys(staticFieldPatch).length > 0
+                Object.keys(staticFieldPatch).length > 0 ||
+                Object.keys(composeFieldPatch).length > 0
             // A PATCH that touches none of the builder config leaves it absent,
             // so the owner keeps the stored object instead of replacing it with {}.
             const builderConfig = hasBuilderPatch
-                ? merged<'builderConfig'>(current?.builderConfig, builderPatch)
+                ? merged<'builderConfig'>(
+                      builderSwitch
+                          ? builderDefaults
+                          : current?.builderConfig,
+                      builderPatch
+                  )
                 : undefined
-            // A `null` clears a static field; a shallow JSON merge cannot delete
-            // a key, so remove it from the merged object explicitly.
+            // A `null` clears a field; a shallow JSON merge cannot delete a key,
+            // so remove it from the merged object explicitly.
             if (builderConfig !== undefined && isRecord(builderConfig)) {
                 for (const key of [
                     'buildCommand',
                     'outputDir',
                     'indexFile',
                     'buildImage',
+                    'composeFile',
                 ] as const) {
                     if (input[key] === null) delete builderConfig[key]
+                }
+                if (input.composeProfiles === null) {
+                    delete (builderConfig as Record<string, unknown>).profiles
                 }
             }
             yield* projects.effect.service.crud.update({
@@ -747,7 +797,11 @@ class ProjectsWriteServiceImpl {
                     ? {}
                     : {
                           builderId:
-                              input.builder === 'static' ? 'static' : 'manual',
+                              input.builder === 'static'
+                                  ? 'static'
+                                  : input.builder === 'compose'
+                                    ? 'compose'
+                                    : 'manual',
                       }),
             })
             return ACK

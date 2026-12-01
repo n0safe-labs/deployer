@@ -75,6 +75,8 @@ export type BuildArtifactInput = {
      * strategy turns them into an nginx image instead of running the repository.
      */
     staticSite?: StaticSiteBuildInput | null
+    /** The compose file the service named, relative to the checkout. */
+    composeFile?: string | null
     /**
      * Build-time variables (`ARG`) saved on the service. They are visible in the image history,
      * so this must never carry a secret: `buildSecrets` exists for that.
@@ -529,6 +531,10 @@ export class DeploymentArtifactBuilder extends Context.Service<
                                 input.staticSite === undefined
                                     ? {}
                                     : { staticSite: input.staticSite }),
+                                ...(input.composeFile === null ||
+                                input.composeFile === undefined
+                                    ? {}
+                                    : { composeFile: input.composeFile }),
                                 onProgressLine: input.onProgressLine,
                                 signal: input.signal,
                             })

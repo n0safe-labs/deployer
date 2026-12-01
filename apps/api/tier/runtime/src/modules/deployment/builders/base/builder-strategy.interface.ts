@@ -135,6 +135,8 @@ export type BuilderStrategyContext = {
      * image instead of running the repository's code.
      */
     readonly staticSite?: StaticSiteBuildInput | undefined
+    /** The compose file the service named (`deploy/docker-compose.yml`). */
+    readonly composeFile?: string | undefined
 }
 
 export type StaticSiteBuildInput = {

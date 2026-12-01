@@ -486,7 +486,14 @@ export const projectServiceCreateInputSchema = z.object({
      * builds the repository with a command and serves the publish directory
      * through nginx.
      */
-    builder: z.enum(['auto', 'dockerfile', 'static']).optional(),
+    builder: z.enum(['auto', 'dockerfile', 'static', 'compose']).optional(),
+    /** Compose builder: the compose file inside the repository. */
+    composeFile: z.string().trim().min(1).max(300).optional(),
+    /** Compose builder: profiles activated for the stack. */
+    composeProfiles: z
+        .array(z.string().trim().min(1).max(100))
+        .max(20)
+        .optional(),
     /** Static builder: shell command that produces the publish directory. */
     buildCommand: z.string().trim().min(1).max(2000).optional(),
     /** Static builder: directory the build writes (defaults to `dist`). */
@@ -554,8 +561,15 @@ export const projectServiceUpdateInputSchema = z.object({
     portMappings: z.array(servicePortMappingSchema).nullable().optional(),
     /** Replace the rollout strategy; `null` restores the default (`rolling`). */
     deploymentStrategy: projectDeploymentStrategyInputSchema.nullable().optional(),
-    /** `auto`/`dockerfile`/`static`; absent keeps the saved builder. */
-    builder: z.enum(['auto', 'dockerfile', 'static']).optional(),
+    /** `auto`/`dockerfile`/`static`/`compose`; absent keeps the saved builder. */
+    builder: z.enum(['auto', 'dockerfile', 'static', 'compose']).optional(),
+    /** Compose builder fields; `null` clears one. */
+    composeFile: z.string().trim().min(1).max(300).nullable().optional(),
+    composeProfiles: z
+        .array(z.string().trim().min(1).max(100))
+        .max(20)
+        .nullable()
+        .optional(),
     /** Static builder fields; `null` clears one. */
     buildCommand: z.string().trim().min(1).max(2000).nullable().optional(),
     outputDir: z.string().trim().min(1).max(300).nullable().optional(),
