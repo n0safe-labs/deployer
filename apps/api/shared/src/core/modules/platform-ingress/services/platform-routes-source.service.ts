@@ -298,7 +298,9 @@ export class PlatformRoutesSource extends Context.Service<
                     // verified service-domain mapping (`serviceDomainRoutes`), so binding a domain needs no deploy.
                     // The service id, not its name: a name is not unique, and two
                     // services sharing one label silently overwrote each other's lane.
-                    const label = dnsLabel(service.id)
+                    // The environment is part of it too: production and staging of one
+                    // service are two live releases and each needs its own lane.
+                    const label = dnsLabel(service.id, deployment.environment)
                     routes.push({
                         name: routeNameFromHost(label),
                         label,

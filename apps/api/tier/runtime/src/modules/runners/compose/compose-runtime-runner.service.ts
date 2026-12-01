@@ -189,6 +189,38 @@ export class ComposeRuntimeRunner extends Context.Service<
                             service.image ?? `${projectName}-${service.name}`,
                     })),
                 }
+                // A POD is platform-controlled: a sidecar may name a registry image the
+                // host has never pulled. Pull it before the existence check instead of
+                // failing the deploy for an image the runner was about to fetch.
+                if (podMode) {
+                    yield* Effect.forEach(
+                        resolved.services,
+                        (service) =>
+                            (service as { build?: unknown }).build !== undefined
+                                ? Effect.void
+                                : docker.images
+                                      .exists(service.image ?? '')
+                                      .pipe(
+                                          Effect.flatMap((present) =>
+                                              present
+                                                  ? Effect.void
+                                                  : docker.images
+                                                        .pull(
+                                                            service.image ?? ''
+                                                        )
+                                                        .pipe(
+                                                            Effect.catch(
+                                                                (error) =>
+                                                                    Effect.logWarning(
+                                                                        `Could not pull ${service.image ?? ''}: ${String(error)}`
+                                                                    )
+                                                            )
+                                                        )
+                                          )
+                                      ),
+                        { concurrency: 'unbounded', discard: true }
+                    )
+                }
                 yield* Effect.forEach(
                     resolved.services,
                     (service) =>
@@ -352,10 +384,19 @@ function attachPlatformOverlay(
         if (plan.services.length === 0) {
             return plan
         }
-        const platformOverlay = platformOverlayForPrefix(
-            process.env.DEPLOYER_PREFIX
-        )
-        yield* docker.networks.ensureOverlay({
+        // A compose stack names the network its ingress joined (`DEPLOYER_RUNTIME_NETWORK`),
+        // which is a bridge here; creating an overlay would fail on an engine that only
+        // supports bridge networks (Docker Desktop's Kiri), and even a swarm overlay is not
+        // the network the compose Traefik sits on.
+        const configuredNetwork = (
+            process.env.DEPLOYER_RUNTIME_NETWORK ?? ''
+        ).trim()
+        const platformOverlay =
+            configuredNetwork !== ''
+                ? configuredNetwork
+                : platformOverlayForPrefix(process.env.DEPLOYER_PREFIX)
+        if (configuredNetwork === '') {
+            yield* docker.networks.ensureOverlay({
             name: platformOverlay,
             driver: 'overlay',
             attachable: true,
@@ -365,7 +406,8 @@ function attachPlatformOverlay(
                 'deployer.platform': 'true',
             },
             enableIpv6: false,
-        })
+            })
+        }
         return {
             ...plan,
             services: plan.services.map(({ serviceName, spec }) => ({

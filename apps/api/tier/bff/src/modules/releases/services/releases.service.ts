@@ -559,7 +559,7 @@ class ReleasesServiceImpl {
             const source = triggerSourceOf(
                 service.providerId,
                 service.providerConfig?.sourceUrl,
-                input.branch,
+                input.tag ?? input.branch,
                 input.commitSha
             )
             // The runtime's trigger is a BODY-ONLY contract, so its input IS the body (no `{ body }` wrapper).
@@ -1097,9 +1097,10 @@ class ReleasesServiceImpl {
 function triggerSourceOf(
     providerId: string,
     repositoryUrl: string | undefined,
-    branch: string | undefined,
+    branchOrTag: string | undefined,
     commitSha: string | undefined
 ): DeploymentTriggerSource | null {
+    const branch = branchOrTag
     if (branch === undefined && commitSha === undefined) return null
     if (repositoryUrl === undefined || repositoryUrl.trim() === '') return null
     if (

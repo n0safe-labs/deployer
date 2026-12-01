@@ -397,7 +397,7 @@ async function insertChildrenRecursive(
                 resourceLimits: child.resourceLimits ?? null,
                 replicas: child.replicas ?? 1,
                 restartPolicy: child.restartPolicy ?? null,
-                healthCheckPath: child.healthCheckPath ?? '/health',
+                healthCheckPath: child.healthCheckPath ?? null,
                 healthCheckInterval: child.healthCheckInterval ?? 30,
                 healthCheckTimeout: child.healthCheckTimeout ?? 10,
                 healthCheckRetries: child.healthCheckRetries ?? 3,
@@ -751,7 +751,7 @@ export class ServiceStoreImpl {
                                     replicas: input.replicas ?? 1,
                                     restartPolicy: input.restartPolicy ?? null,
                                     healthCheckPath:
-                                        input.healthCheckPath ?? '/health',
+                                        input.healthCheckPath ?? null,
                                     healthCheckInterval:
                                         input.healthCheckInterval ?? 30,
                                     healthCheckTimeout:

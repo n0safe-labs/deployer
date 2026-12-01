@@ -283,26 +283,37 @@ export class GitService extends Context.Service<GitService, GitServiceShape>()(
                             ]),
                         credential
                     )
-                    yield* commitRef === undefined
-                        ? fetchRef
-                        : fetchRef.pipe(
-                              // A remote may refuse a sha by id (allowReachableSHA1InWant=false);
-                              // its history must be local before the checkout can find the commit.
-                              Effect.catch(() =>
-                                  this.git(
-                                      'fetch',
-                                      () => session.raw(['fetch', 'origin']),
-                                      credential
-                                  )
-                              )
-                          )
+                    // FETCH_HEAD is what the ref fetch installed. A tag only exists as
+                    // FETCH_HEAD in a bare init (`git checkout --detach v1.1.0` treats it
+                    // as a path and fails), so the checkout targets the fetched ref, never
+                    // the name. A sha the remote refuses by id needs a full fetch first,
+                    // after which the sha itself is local.
+                    let checkoutRef = 'FETCH_HEAD'
+                    if (commitRef === undefined) {
+                        yield* fetchRef
+                    } else {
+                        const fetchedByRef = yield* fetchRef.pipe(
+                            Effect.as(true as const),
+                            Effect.catch(() =>
+                                Effect.succeed(false as const)
+                            )
+                        )
+                        if (!fetchedByRef) {
+                            yield* this.git(
+                                'fetch',
+                                () => session.raw(['fetch', 'origin']),
+                                credential
+                            )
+                            checkoutRef = commitRef
+                        }
+                    }
                     yield* this.git(
                         'checkout',
                         () =>
                             session.raw([
                                 'checkout',
                                 '--detach',
-                                commitRef ?? 'FETCH_HEAD',
+                                checkoutRef,
                             ]),
                         credential
                     )

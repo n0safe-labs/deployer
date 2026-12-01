@@ -212,6 +212,23 @@ export class DeploymentArtifactBuilder extends Context.Service<
                     return input.fallbackContainerImage
                 }
 
+                // A POD is a prebuilt primary image plus sidecars: `docker_compose`
+                // is its RUNNER, not a build. There is no repository to check out.
+                if (
+                    effectiveBuilder === 'docker_compose' &&
+                    input.fallbackContainerImage?.trim()
+                ) {
+                    yield* reportBuilderSelection(
+                        input,
+                        selection ?? {
+                            builder: 'docker_compose',
+                            reason: 'The primary image is prebuilt and the sidecars run beside it, so no build runs',
+                            source: 'plan',
+                        }
+                    )
+                    return input.fallbackContainerImage
+                }
+
                 const sourceCheckout = input.sourceCheckout
 
                 // Resolve build context from source provider

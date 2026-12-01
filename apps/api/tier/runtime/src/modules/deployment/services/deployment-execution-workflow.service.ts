@@ -2115,9 +2115,12 @@ export function makeDeploymentExecutionWorkflow(
             ? effectiveConfig.healthCheck
             : null
         const declaredPath = getResultString(saved, 'path')
+        // No saved path means NO HTTP probe. The old default ('/') turned every TCP
+        // service — redis, a database — into an HTTP probe of its own port, which can
+        // only fail. A service that wants a probe saves the path.
         const path =
             declaredPath === null
-                ? DEFAULT_HEALTH_CHECK_PATH
+                ? ''
                 : declaredPath.startsWith('/')
                   ? declaredPath
                   : `/${declaredPath}`

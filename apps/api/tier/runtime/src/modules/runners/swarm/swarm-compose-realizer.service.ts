@@ -794,8 +794,19 @@ function executeComposePlan(
             networks.push(network.name)
         }
 
+        // No secrets in the plan means the list is not needed at all; and an engine
+        // that cannot list secrets (Docker Desktop's Kiri answers 404) must not fail
+        // a stack that declares none.
         const existingSecrets = new Set(
-            (yield* swarmSecrets.list()).map((secret) => secret.Spec.Name)
+            plan.secrets.length === 0
+                ? []
+                : (yield* swarmSecrets.list().pipe(
+                      Effect.catch((error) =>
+                          Effect.logWarning(
+                              `Could not list Swarm secrets: ${String(error)}`
+                          ).pipe(Effect.as([]))
+                      )
+                  )).map((secret) => secret.Spec.Name)
         )
         for (const secret of plan.secrets) {
             if (!existingSecrets.has(secret.name)) {
@@ -808,8 +819,18 @@ function executeComposePlan(
             secrets.push(secret.name)
         }
 
+        // Same rule as secrets: no configs means no list, and an engine that cannot
+        // list configs must not fail a stack that declares none.
         const existingConfigs = new Set(
-            (yield* swarmConfigs.list()).map((config) => config.Spec.Name)
+            plan.configs.length === 0
+                ? []
+                : (yield* swarmConfigs.list().pipe(
+                      Effect.catch((error) =>
+                          Effect.logWarning(
+                              `Could not list Swarm configs: ${String(error)}`
+                          ).pipe(Effect.as([]))
+                      )
+                  )).map((config) => config.Spec.Name)
         )
         for (const config of plan.configs) {
             if (!existingConfigs.has(config.name)) {

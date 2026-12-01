@@ -289,7 +289,13 @@ class DeploymentStateMachineImpl {
             if (
                 policy.deployment.customProvider.forceExternalBuilder &&
                 parsedInput.builder &&
-                parsedInput.builder !== 'external'
+                parsedInput.builder !== 'external' &&
+                // A POD is a prebuilt primary plus sidecars: `compose` is its RUNNER,
+                // not a build step, and the primary image is already there.
+                !(
+                    parsedInput.builder === 'docker_compose' &&
+                    parsedInput.hasContainerImage
+                )
             ) {
                 violations.push({
                     code: 'CUSTOM_PROVIDER_BUILDER_MUST_BE_EXTERNAL',

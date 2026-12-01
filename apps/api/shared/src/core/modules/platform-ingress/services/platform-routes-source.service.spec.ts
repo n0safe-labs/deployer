@@ -100,6 +100,7 @@ describe('PlatformRoutesSource', () => {
                         containerName: 'myapp-web-abc',
                         domainUrl: 'https://app.example.com',
                         status: 'success',
+                        environment: 'production',
                         createdAt: new Date(),
                     },
                     service: {
@@ -120,7 +121,7 @@ describe('PlatformRoutesSource', () => {
 
         expect(routes).toHaveLength(1)
         expect(routes[0]).toMatchObject({
-            label: '5f1b7f4e-2a6f-4b0e-9a2e-7c1d0a3b5c6d',
+            label: '5f1b7f4e-2a6f-4b0e-9a2e-7c1d0a3b5c6d-production',
             hosts: [],
             visibility: 'private',
             source: 'deployment',
@@ -133,7 +134,11 @@ describe('PlatformRoutesSource', () => {
             [],
             [
                 {
-                    deployment: { containerName: 'api-1', domainUrl: null },
+                    deployment: {
+                        containerName: 'api-1',
+                        domainUrl: null,
+                        environment: 'production',
+                    },
                     service: {
                         id: '0b6a1e9c-7d34-4f52-8c11-2e9d4a6b8c01',
                         name: 'api',
@@ -150,7 +155,7 @@ describe('PlatformRoutesSource', () => {
             new PlatformRoutesSource.live({ db }).listSupervisedRoutes()
         )
         expect(routes[0]).toMatchObject({
-            label: '0b6a1e9c-7d34-4f52-8c11-2e9d4a6b8c01',
+            label: '0b6a1e9c-7d34-4f52-8c11-2e9d4a6b8c01-production',
             hosts: [],
             visibility: 'public',
         })

@@ -312,6 +312,11 @@ export const releaseTriggerInputSchema = z.object({
     branch: z.string().trim().min(1).max(255).optional(),
     /** Git services only: release this commit (full or short sha) instead of the branch head. */
     commitSha: z.string().trim().min(4).max(64).optional(),
+    /**
+     * Git services only: release this tag. The checkout fetches the ref by name, so no
+     * commit lookup is needed; a tag deploy is the same path as a branch deploy.
+     */
+    tag: z.string().trim().min(1).max(255).optional(),
 })
 export type ReleaseTriggerInput = z.input<typeof releaseTriggerInputSchema>
 

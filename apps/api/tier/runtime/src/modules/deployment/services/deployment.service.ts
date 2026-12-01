@@ -4568,9 +4568,30 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
                 serviceRecord: seed.service,
             })
         )
+        // The environment's OWN variables are part of what the job runs with. They
+        // live in `environment_variables`, encrypted, and were never read here: the
+        // release manifest recorded `env:<KEY>` refs the executor could not complete,
+        // so a value saved on the Variables screen never entered the container.
+        const environmentRow = await deploymentRepository.resolveEnvironment(
+            serviceId,
+            payload.environment ?? 'production'
+        )
+        const scopedEnvironment =
+            environmentRow === null
+                ? {}
+                : await deploymentRepository.getEnvironmentVariables(
+                      environmentRow.id
+                  )
+        const withScoped =
+            Object.keys(scopedEnvironment).length === 0
+                ? resolved.effective.environment
+                : {
+                      ...scopedEnvironment,
+                      ...resolved.effective.environment,
+                  }
         const environment = await resolvePreviewLinkValues(
             payload,
-            resolved.effective.environment
+            withScoped
         )
         // PROJ-025: the store still holds build-only values (the builder needs
         // them), so the runtime env is split out here too — the workload never

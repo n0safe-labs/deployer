@@ -653,9 +653,17 @@ export class DockerRuntimeRunner extends Context.Service<
                         resolvedConvergenceConfig.traefikSyncMaxAttempts,
                         resolvedConvergenceConfig.retryBaseDelayMs
                     )
+                    // An HTTP probe only makes sense for a service that SAVED a path.
+                    // A TCP service (redis, a database) has no path and does not speak
+                    // HTTP; probing it was a guaranteed 67-retry failure.
+                    const savedHealthPath = (
+                        healthCheck?.path ?? ''
+                    ).trim()
                     const healthGate = yield* this.enforceReadinessHealthGate(
                         containerId,
-                        deployment.healthCheckUrl,
+                        savedHealthPath === ''
+                            ? null
+                            : deployment.healthCheckUrl,
                         healthGateConfig,
                         {
                             awaitHealthcheck: workloadHealthcheck !== null,
