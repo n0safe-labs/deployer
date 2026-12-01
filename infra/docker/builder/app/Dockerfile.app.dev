@@ -81,7 +81,7 @@ FROM oven/bun:${BUN_VERSION}-alpine AS shared-dev-base
 ENV BUN_INSTALL_GLOBAL_STORE=0
 
 # The union of what the dev applications and the dependency builder need.
-RUN apk add --no-cache bash curl wget git tar jq python3 make g++ gcc musl-dev libc6-compat
+RUN apk add --no-cache bash curl wget git tar jq python3 make g++ gcc musl-dev libc6-compat docker-cli docker-cli-compose
 
 # Node 22 in the shared base (not per application) so its ~120MB layer is stored once for every dev image.
 COPY --from=node:22-alpine /usr/local /usr/local
