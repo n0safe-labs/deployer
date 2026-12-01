@@ -27,6 +27,26 @@ export const serviceProcessSchema = z
         role: serviceProcessRoleSchema,
         /** Overrides the runner's start command for this process only. */
         command: z.string().min(1).optional(),
+        /**
+         * Extra environment for THIS process. A duplicate key overrides the
+         * service map for this process only, so a worker can receive a queue
+         * name or a role flag without changing what web sees.
+         */
+        environmentVariables: z.record(z.string(), z.string()).optional(),
+        /**
+         * A Docker healthcheck for this process (workers included). The primary
+         * web process keeps the service-level probe when it declares none.
+         */
+        healthCheck: z
+            .object({
+                command: z.string().min(1),
+                intervalSeconds: z.int().positive().optional(),
+                timeoutSeconds: z.int().positive().optional(),
+                retries: z.int().nonnegative().optional(),
+                startPeriodSeconds: z.int().nonnegative().optional(),
+            })
+            .strict()
+            .optional(),
         replicas: z.int().positive().default(1),
         resourceLimits: z
             .object({

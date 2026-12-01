@@ -1,6 +1,7 @@
 'use client'
 
 import { Minus, Plus } from 'lucide-react'
+import { useRouter } from 'next/navigation'
 import { useState } from 'react'
 
 import {
@@ -13,6 +14,7 @@ import {
     countRuntimeDraftErrors,
     draftFromOverview,
     draftToSaveBody,
+    useRestartService,
     useRuntimeOverview,
     useRuntimePlacement,
     useSaveRuntime,
@@ -24,6 +26,7 @@ import { AppLink } from '@/lib/app-link'
 
 import {
     Button,
+    ConfirmDialog,
     DataTable,
     EmptyState,
     errorMessage,
@@ -49,6 +52,34 @@ import type {
     ServiceRuntimePlacement,
     ServiceRuntimePlacementNode,
 } from '@deployer/bff-contracts'
+
+const STRATEGY_OPTIONS = [
+    {
+        value: 'rolling',
+        label: 'Rolling (start-first)',
+        description: 'Start the new version, verify it, then retire the old one.',
+    },
+    {
+        value: 'recreate',
+        label: 'Recreate (stop-first)',
+        description: 'Stop the old version first. Downtime, fastest convergence.',
+    },
+    {
+        value: 'blue-green',
+        label: 'Blue-green',
+        description: 'Run both versions, verify the new one, drain the old one.',
+    },
+    {
+        value: 'canary',
+        label: 'Canary',
+        description: 'Run both versions for an observation window before retiring the old one.',
+    },
+]
+
+const STRATEGY_OVERRIDE_OPTIONS = [
+    { value: '', label: 'Use service default', description: 'No environment-specific override.' },
+    ...STRATEGY_OPTIONS,
+]
 
 const RESTART_OPTIONS = [
     {
@@ -105,7 +136,14 @@ function RuntimeEditor({
     const { value: runtime, update, dirty, discard } = useDraft(draftFromOverview(saved))
     const save = useSaveRuntime(serviceId)
     const scale = useScaleRuntime(serviceId)
+    const router = useRouter()
+    const restart = useRestartService(serviceId, {
+        onStarted: (releaseId) => {
+            router.push(`/releases/${releaseId}`)
+        },
+    })
     const [portOpen, setPortOpen] = useState(false)
+    const [restartOpen, setRestartOpen] = useState(false)
 
     const set = <K extends keyof RuntimeDraft>(key: K, next: RuntimeDraft[K]) => {
         update((current) => ({ ...current, [key]: next }))
@@ -180,6 +218,37 @@ function RuntimeEditor({
                         desired state the next rollout applies.
                     </p>
                 </div>
+            </Panel>
+
+            <Panel
+                title="Restart"
+                description="Deploy the service's last successful release again, without rebuilding it."
+                padded
+            >
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                    <p className="text-muted-foreground max-w-prose text-sm">
+                        A restart starts a new release from the image the last successful
+                        release recorded. Saved runtime and variable changes take effect when
+                        that release starts.
+                    </p>
+                    <Button
+                        onClick={() => {
+                            setRestartOpen(true)
+                        }}
+                    >
+                        Restart service
+                    </Button>
+                </div>
+                <ConfirmDialog
+                    open={restartOpen}
+                    onOpenChange={setRestartOpen}
+                    title="Restart the service?"
+                    consequence="The runtime deploys the last successful release again from its recorded image; nothing is rebuilt. If the service has no successful release, nothing is queued."
+                    confirmLabel="Restart service"
+                    destructive={false}
+                    pending={restart.pending}
+                    onConfirm={() => restart.mutateAsync()}
+                />
             </Panel>
 
             <Panel
@@ -305,12 +374,127 @@ function RuntimeEditor({
                 primaryPort={saved.service.port}
             />
 
-            <Panel title="Update strategy" padded>
-                <p className="text-muted-foreground max-w-prose text-sm">
-                    The service row does not store an update strategy, and no project or
-                    runtime contract exposes one per service. A release uses the runtime&apos;s
-                    own start-first replacement; there is nothing to read or edit here yet.
-                </p>
+            <Panel
+                title="Update strategy"
+                description="How the next release replaces the running version."
+                padded
+            >
+                <div className="grid gap-4 sm:grid-cols-2">
+                    <Field
+                        label="Sequence"
+                        hint="The strategy saved here is the service default; an environment override wins at deploy time."
+                    >
+                        <Select
+                            value={runtime.strategy}
+                            options={STRATEGY_OPTIONS}
+                            onValueChange={(next) => {
+                                set(
+                                    'strategy',
+                                    next as RuntimeDraft['strategy']
+                                )
+                            }}
+                        />
+                    </Field>
+                    <Field
+                        label="Progress deadline"
+                        hint="Seconds the whole replacement may take before the release fails and rolls back."
+                        error={errors.progressDeadline}
+                    >
+                        <NumberField
+                            integer
+                            value={runtime.progressDeadlineSeconds}
+                            onValueChange={(next) => {
+                                set('progressDeadlineSeconds', next)
+                            }}
+                        />
+                    </Field>
+                    <Field
+                        label="Drain window"
+                        hint="Seconds both versions stay live after the new one is healthy (blue-green)."
+                        error={errors.drain}
+                    >
+                        <NumberField
+                            integer
+                            value={runtime.drainSeconds}
+                            onValueChange={(next) => {
+                                set('drainSeconds', next)
+                            }}
+                        />
+                    </Field>
+                    <Field
+                        label="Canary observation"
+                        hint="Seconds both versions stay live before the old one is retired (canary)."
+                        error={errors.canaryPause}
+                    >
+                        <NumberField
+                            integer
+                            value={runtime.canaryPauseSeconds}
+                            onValueChange={(next) => {
+                                set('canaryPauseSeconds', next)
+                            }}
+                        />
+                    </Field>
+                    <Field
+                        label="Max unavailable"
+                        hint="Scheduler-backed runners may stop this many old instances at once."
+                        error={errors.surge}
+                    >
+                        <NumberField
+                            integer
+                            value={runtime.maxUnavailable}
+                            onValueChange={(next) => {
+                                set('maxUnavailable', next)
+                            }}
+                        />
+                    </Field>
+                    <Field
+                        label="Max surge"
+                        hint="Scheduler-backed runners may start this many extra instances. 0 with max unavailable > 0 means stop-first."
+                        error={errors.surge}
+                    >
+                        <NumberField
+                            integer
+                            value={runtime.maxSurge}
+                            onValueChange={(next) => {
+                                set('maxSurge', next)
+                            }}
+                        />
+                    </Field>
+                </div>
+                <div className="mt-6 space-y-3">
+                    <p className="text-muted-foreground text-sm">
+                        Per-environment overrides. The deploy uses the target
+                        environment&apos;s mode, falling back to the service default.
+                    </p>
+                    <div className="grid gap-4 sm:grid-cols-2">
+                        {['production', 'staging', 'preview', 'development'].map(
+                            (environment) => (
+                                <Field
+                                    key={environment}
+                                    label={
+                                        environment.charAt(0).toUpperCase() +
+                                        environment.slice(1)
+                                    }
+                                >
+                                    <Select
+                                        value={
+                                            runtime.environmentStrategies[
+                                                environment
+                                            ] ?? ''
+                                        }
+                                        options={STRATEGY_OVERRIDE_OPTIONS}
+                                        onValueChange={(next) => {
+                                            set('environmentStrategies', {
+                                                ...runtime.environmentStrategies,
+                                                [environment]: next,
+                                            })
+                                        }}
+                                    />
+                                </Field>
+                            )
+                        )}
+                    </div>
+                </div>
             </Panel>
 
             <PlacementPanel placement={placement} replicas={runtime.replicas} />

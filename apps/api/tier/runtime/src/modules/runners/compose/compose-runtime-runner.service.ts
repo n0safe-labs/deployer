@@ -312,6 +312,13 @@ export class ComposeRuntimeRunner extends Context.Service<
                                 ? 'primary'
                                 : (resolved.services[0]?.name ?? null),
                             healthGate: { maxRetries, retryIntervalMs },
+                            ...(input.runtimeRunnerOptions?.deploymentStrategy ===
+                            undefined
+                                ? {}
+                                : {
+                                      strategy: input.runtimeRunnerOptions
+                                          .deploymentStrategy,
+                                  }),
                         }
                     )
                     serviceNames = local.services.map(

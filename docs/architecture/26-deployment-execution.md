@@ -49,10 +49,17 @@ Knobs:
   single-container runner reads `maxUnavailable > 0 && maxSurge === 0` as a
   stop-first rolling update.
 
-The compose/pod path follows `strategy` at the stack level: the local realizer
-creates the new containers first and replaces the previous set only after every
-container passes its own health check. `recreate` removes the previous stack
-first. A per-stack observation window is not applied to sidecars.
+The compose/pod path follows `strategy` at the stack level too: the local
+realizer creates the new containers first and replaces the previous set only
+after every container passes its own health check. `recreate` removes the
+previous stack first; blue-green/canary hold both stacks for the configured
+observation window before retiring the old one.
+
+The service Runtime tab exposes the strategy (mode, deadline, drain and canary
+windows, max unavailable/surge) and a per-environment override for production,
+staging, preview and development. The overview/save procedures read and write
+`builderConfig` through the same service row, so the screen and the deploy plan
+cannot drift.
 
 ## Multi-process services (PROJ-048)
 
@@ -68,7 +75,21 @@ gets its own container, command override and replica count:
   for replacement;
 - a worker that exits immediately fails the release instead of being reported as
   started;
+- a process may carry its own `environmentVariables` (a duplicate key wins for
+  that process only) and its own Docker `healthCheck` (workers included); a
+  worker with a healthcheck is held to it before the release continues;
+- per-process `resourceLimits` (`memory`/`cpu`) override the service limits for
+  that container;
 - the total container count is capped at 20 per release.
+
+### Replicas on the plain-Docker runner
+
+A service with NEITHER a process list NOR a swarm gets the same treatment from
+its `replicas` count: the runner creates that many identical containers. Every
+web container joins the service-id network alias, and the deployment records the
+alias as its route target, so Docker DNS and the ingress reach the whole set
+instead of the first container. `replicas: 0` is refused by this runner (pause
+the service instead); a swarm runner keeps its native scale-to-zero.
 
 The BFF accepts the list on create and update (`processes`) and exposes it on the
 service view. The project service validates unique names and exactly one `web`
@@ -99,9 +120,12 @@ The local realizer in `runners/compose/local-compose-realizer.ts`:
   healthy, and removes everything it created when any step fails;
 - refuses secret/config references and build-only services with a named failure.
 
-Pod config files are still materialized inside the platform runtime container;
-they are not yet bind-mounted from a host path in local mode. Sidecars and the
-primary container are fully supported.
+Pod config files are written inside the platform runtime container and copied
+into each CREATED container with `docker cp` before it starts. That avoids a
+host path the daemon cannot see. A sidecar image without the target's parent
+directory (a redis image receiving an nginx conf, for instance) is skipped with
+a warning: the file's consumer gets it, the unrelated sidecar does not fail the
+pod.
 
 ## Service-scoped environment variables
 

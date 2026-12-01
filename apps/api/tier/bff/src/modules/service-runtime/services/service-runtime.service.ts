@@ -8,6 +8,7 @@ import type {
     ServiceRuntimePlacement,
     ServiceRuntimePlacementNode,
     ServiceRuntimeResources,
+    ServiceRuntimeRestartResult,
     ServiceRuntimeSaveBody,
     ServiceRuntimeScaleResult,
 } from '@deployer/bff-contracts'
@@ -19,6 +20,7 @@ import {
 } from '../../projects/services/projects-write.service'
 import { attempt, newOutcomes } from '../../settings/read-outcome'
 import { ScreenReadService } from '../../shared/services/screen-read.service'
+import { ServiceRuntimeNoSuccessfulReleaseError } from '../service-runtime.errors'
 import { ServiceRuntimeClientsPort } from '../service-runtime.ports'
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -171,6 +173,18 @@ function toServicePatch(
                       gracefulShutdownSeconds:
                           body.builderConfig.gracefulShutdownSeconds,
                   }),
+            ...(body.builderConfig.strategy === undefined
+                ? {}
+                : { strategy: body.builderConfig.strategy }),
+            ...(body.builderConfig.strategyOptions === undefined
+                ? {}
+                : { strategyOptions: body.builderConfig.strategyOptions }),
+            ...(body.builderConfig.environmentStrategies === undefined
+                ? {}
+                : {
+                      environmentStrategies:
+                          body.builderConfig.environmentStrategies,
+                  }),
         }
     }
     return patch
@@ -178,7 +192,8 @@ function toServicePatch(
 
 /**
  * The service Runtime tab: desired runtime config read from the service row, live
- * placement read from the fleet, and the two writes the contracts actually serve.
+ * placement read from the fleet, and the three writes the contracts actually serve
+ * (save, scale and restart).
  *
  * ── WHY THERE IS NO VOLUMES READ ────────────────────────────────────────────
  * Neither the project nor the runtime contract has a per-service volume
@@ -203,6 +218,20 @@ class ServiceRuntimeServiceImpl {
                 : {}
             const retention = service.deploymentRetention
             const restart = service.restartPolicy
+            const strategyOptions = isRecord(runner.strategyOptions)
+                ? runner.strategyOptions
+                : {}
+            const strategyMode =
+                runner.strategy === 'recreate' ||
+                runner.strategy === 'blue-green' ||
+                runner.strategy === 'canary'
+                    ? runner.strategy
+                    : 'rolling'
+            const perEnvironment: Record<string, unknown> = isRecord(
+                runner.environmentStrategies
+            )
+                ? runner.environmentStrategies
+                : {}
 
             return {
                 service: {
@@ -217,6 +246,42 @@ class ServiceRuntimeServiceImpl {
                     condition: restart?.condition ?? null,
                     maxAttempts: restart?.maxAttempts ?? null,
                     delaySeconds: restart?.delaySeconds ?? null,
+                },
+                deploymentStrategy: {
+                    mode: strategyMode,
+                    options: {
+                        progressDeadlineSeconds:
+                            typeof strategyOptions.progressDeadlineSeconds ===
+                            'number'
+                                ? strategyOptions.progressDeadlineSeconds
+                                : null,
+                        drainSeconds:
+                            typeof strategyOptions.drainSeconds === 'number'
+                                ? strategyOptions.drainSeconds
+                                : null,
+                        canaryPauseSeconds:
+                            typeof strategyOptions.canaryPauseSeconds ===
+                            'number'
+                                ? strategyOptions.canaryPauseSeconds
+                                : null,
+                        maxUnavailable:
+                            typeof strategyOptions.maxUnavailable === 'number'
+                                ? strategyOptions.maxUnavailable
+                                : null,
+                        maxSurge:
+                            typeof strategyOptions.maxSurge === 'number'
+                                ? strategyOptions.maxSurge
+                                : null,
+                    },
+                    perEnvironment: Object.fromEntries(
+                        Object.entries(perEnvironment).filter(
+                            (entry): entry is [string, 'rolling' | 'recreate' | 'blue-green' | 'canary'] =>
+                                entry[1] === 'rolling' ||
+                                entry[1] === 'recreate' ||
+                                entry[1] === 'blue-green' ||
+                                entry[1] === 'canary'
+                        )
+                    ),
                 },
                 process: {
                     startCommand:
@@ -326,6 +391,73 @@ class ServiceRuntimeServiceImpl {
                 body: { replicas },
             })
             return result satisfies ServiceRuntimeScaleResult
+        })
+    }
+
+    /**
+     * Deploy the service's last successful release again, without rebuilding.
+     *
+     * The runtime has no service-level restart, and `retry` refuses anything that is
+     * not failed or cancelled. `rollback` is the same-artifact path: it validates the
+     * target's sealed manifest and recorded image and replays them. Naming the same
+     * successful deployment as both ends therefore redeploys that release instead
+     * of rebuilding the source. The runtime keeps the access check and every
+     * refusal (a pruned image, a blocked environment); this method adds no bypass.
+     */
+    restart(serviceId: string) {
+        return Effect.gen(function* () {
+            const clients = yield* ServiceRuntimeClientsPort
+            const deployments = clients.effectFor(
+                'runtime',
+                deploymentContract
+            )
+
+            const latest = yield* deployments.list({
+                query: {
+                    limit: 1,
+                    offset: 0,
+                    sortBy: 'createdAt',
+                    sortDirection: 'desc',
+                    filter: {
+                        serviceId: {
+                            operator: 'eq' as const,
+                            value: serviceId,
+                        },
+                        status: {
+                            operator: 'eq' as const,
+                            value: 'success' as const,
+                        },
+                    },
+                },
+            })
+            const source = latest.data[0]
+            if (source === undefined) {
+                return yield* new ServiceRuntimeNoSuccessfulReleaseError({
+                    serviceId,
+                })
+            }
+
+            const restarted = yield* deployments.rollback({
+                params: { id: source.id },
+                body: {
+                    targetDeploymentId: source.id,
+                    reason: 'Restart requested from the service Runtime tab',
+                },
+            })
+
+            // The rollback acknowledgement carries the id but not the status. The
+            // runtime creates the row as `queued` (a rollback has no approval gate),
+            // so a null read means the row is already gone; the id is still real and
+            // the release page will say what happened.
+            const started = yield* deployments.findById({
+                params: { id: restarted.rollbackDeploymentId },
+            })
+
+            return {
+                releaseId: restarted.rollbackDeploymentId,
+                status: started?.status ?? 'queued',
+                message: `Redeployed the last successful release (${source.id}); no build ran.`,
+            } satisfies ServiceRuntimeRestartResult
         })
     }
 }

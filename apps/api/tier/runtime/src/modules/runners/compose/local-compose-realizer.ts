@@ -16,6 +16,8 @@
  *    primary by name;
  *  - a failed start removes everything this call created.
  */
+import { execFile } from 'node:child_process'
+
 import { Effect } from 'effect'
 
 import type { ComposeModel } from '@deployer/contracts-entities'
@@ -33,6 +35,16 @@ export type LocalComposeInput = {
     /** The service name that owns the route (the pod's `primary`). */
     readonly primaryName: string | null
     readonly healthGate: { readonly maxRetries: number; readonly retryIntervalMs: number }
+    /**
+     * The same rollout sequence the docker runner honours. `recreate` removes
+     * the previous stack before the new one starts; blue-green/canary keep both
+     * live for the observation window before the previous set is removed.
+     */
+    readonly strategy?: {
+        readonly mode: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+        readonly drainSeconds?: number | undefined
+        readonly canaryPauseSeconds?: number | undefined
+    } | undefined
 }
 
 export type LocalComposeService = {
@@ -49,6 +61,57 @@ export type LocalComposeResult = {
 }
 
 const env = (key: string): string => (process.env[key] ?? '').trim()
+
+/** The directory `writePodConfigFiles` writes into; a bind source there is a pod file. */
+const POD_CONFIG_MARKER = '.deployer-pod-config'
+
+/** True when a mount source is a pod config file this runner wrote, not a host path. */
+function isPodConfigMount(mount: {
+    readonly type: string
+    readonly source: string
+}): boolean {
+    return mount.type === 'bind' && mount.source.includes(POD_CONFIG_MARKER)
+}
+
+/**
+ * Copy one pod config file into a CREATED (not yet started) container.
+ *
+ * A bind mount would point at a path on the HOST, but the file was written in
+ * this runtime container. `docker cp` streams it through the socket to the
+ * daemon, so the container gets the bytes without a shared host path.
+ */
+function copyPodConfigFile(
+    containerId: string,
+    source: string,
+    target: string
+): Effect.Effect<void, RuntimeInvalid> {
+    return Effect.tryPromise({
+        try: () =>
+            new Promise<void>((resolve, reject) => {
+                execFile(
+                    'docker',
+                    ['cp', source, `${containerId}:${target}`],
+                    (error, _stdout, stderr) => {
+                        if (error === null) {
+                            resolve()
+                            return
+                        }
+                        reject(
+                            new RuntimeInvalid({
+                                reason: `Local compose: could not copy pod config '${target}' into ${containerId}: ${stderr.trim() || error.message}`,
+                            })
+                        )
+                    }
+                )
+            }),
+        catch: (cause) =>
+            cause instanceof RuntimeInvalid
+                ? cause
+                : new RuntimeInvalid({
+                      reason: `Local compose: could not copy a pod config file: ${String(cause)}`,
+                  }),
+    })
+}
 
 /** `a-b-C` → `a-b-c`: a Docker container name. */
 const containerNameFor = (
@@ -150,6 +213,24 @@ export function executeLocalCompose(
         // The platform network already exists on every stack; creating it here
         // would race the ingress. A missing one surfaces at create with the
         // network name, not as a silent bridge fallback (the route would 502).
+        // Stop-first: the previous stack is retired before the new one is
+        // created. Every other mode keeps it serving until the new stack is
+        // healthy below.
+        if (input.strategy?.mode === 'recreate') {
+            const previous = yield* docker.containers.list({
+                all: true,
+                filters: {
+                    label: [
+                        `deployer.service_id=${input.serviceId}`,
+                        `deployer.environment=${input.environment}`,
+                    ],
+                },
+            })
+            for (const row of previous) {
+                yield* docker.containers.remove(row.Id).pipe(Effect.ignore)
+            }
+        }
+
         const byName = new Map(model.services.map((service) => [service.name, service]))
         const createdNames: string[] = []
         try {
@@ -216,11 +297,16 @@ export function executeLocalCompose(
                     }
                 }
 
-                const binds = service.mounts.map((mount) =>
-                    mount.type === 'tmpfs'
-                        ? `${mount.target}:${mount.target}:ro`
-                        : `${mount.source}:${mount.target}${mount.readOnly ? ':ro' : ''}`
+                const podConfigMounts = service.mounts.filter(
+                    isPodConfigMount
                 )
+                const binds = service.mounts
+                    .filter((mount) => !isPodConfigMount(mount))
+                    .map((mount) =>
+                        mount.type === 'tmpfs'
+                            ? `${mount.target}:${mount.target}:ro`
+                            : `${mount.source}:${mount.target}${mount.readOnly ? ':ro' : ''}`
+                    )
 
                 const createdContainer = yield* docker.containers.create({
                     Image: image,
@@ -271,6 +357,25 @@ export function executeLocalCompose(
                 })
                 created.push(createdContainer.id)
                 createdNames.push(service.name)
+                for (const mount of podConfigMounts) {
+                    yield* copyPodConfigFile(
+                        createdContainer.id,
+                        mount.source,
+                        mount.target
+                    ).pipe(
+                        // A pod config target is usually image-specific (an nginx
+                        // conf, a redis conf). A sidecar whose image has no such
+                        // parent directory is not the file's consumer; skip it
+                        // with a warning instead of failing the whole pod.
+                        Effect.catch((error) =>
+                            error.reason.includes('Could not find the file')
+                                ? Effect.logWarning(
+                                      `Local compose: skipped pod config '${mount.target}' for ${service.name}; the image has no such directory`
+                                  )
+                                : Effect.fail(error)
+                        )
+                    )
+                }
                 services.push({
                     serviceName: service.name,
                     containerName,
@@ -303,6 +408,27 @@ export function executeLocalCompose(
                 services.find((service) => service.serviceName === 'web') ??
                 services[0] ??
                 null
+
+            // Blue-green/canary: both stacks serve for the observation window
+            // after every new container is healthy. The route already targets the
+            // new primary; the old stack drains instead of being cut at once.
+            const observationMs =
+                input.strategy?.mode === 'blue-green'
+                    ? Math.max(0, input.strategy.drainSeconds ?? 10) * 1000
+                    : input.strategy?.mode === 'canary'
+                      ? Math.max(
+                            0,
+                            input.strategy.canaryPauseSeconds ??
+                                input.strategy.drainSeconds ??
+                                15
+                        ) * 1000
+                      : 0
+            if (observationMs > 0) {
+                yield* Effect.logInfo(
+                    `Local compose strategy '${input.strategy?.mode ?? 'rolling'}': holding the previous stack for ${String(Math.trunc(observationMs / 1000))}s`
+                )
+                yield* Effect.sleep(observationMs)
+            }
 
             // Replace the previous deployment's containers only once the new stack
             // is healthy. A container already gone counts as replaced.

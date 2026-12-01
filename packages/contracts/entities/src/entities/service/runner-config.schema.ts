@@ -20,6 +20,17 @@ import { mockServiceConfigSchema } from './mock-config.schema'
 export const composeStackRunnerConfigSchema = z
     .object({
         strategy: serviceRunnerStrategySchema,
+        strategyOptions: z
+            .object({
+                progressDeadlineSeconds: z.int().positive().optional(),
+                drainSeconds: z.int().nonnegative().optional(),
+                canaryPauseSeconds: z.int().nonnegative().optional(),
+                maxUnavailable: z.int().nonnegative().optional(),
+                maxSurge: z.int().nonnegative().optional(),
+            })
+            .strict()
+            .optional(),
+        environmentStrategies: perEnvironmentStrategySchema.optional(),
         networkMode: runnerNetworkModeSchema,
         gracefulShutdownSeconds: z.int().min(0),
         /** Compose project name (docker compose -p). */

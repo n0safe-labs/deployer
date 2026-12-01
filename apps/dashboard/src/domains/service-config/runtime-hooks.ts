@@ -5,11 +5,13 @@
  *
  * Real: the service row (replicas, limits and reservations, restart policy, start command,
  * shutdown grace, the health check, retention, declared processes and port mappings), the
- * fleet's live nodes, the save, and scale through the runtime.
+ * fleet's live nodes, the save, scale through the runtime, and the restart — which queues a
+ * new release from the service's last successful one instead of rebuilding it.
  *
- * There is no update-strategy or per-service-volume procedure in the contracts, so the screen
- * says "not served" for those instead of running on samples. Placement constraints are not
- * stored either, which is why `eligible` is null in the payload.
+ * The update strategy is served through the same overview/save procedures
+ * (`deploymentStrategy` + `builderConfig.strategy*`). There is still no per-service-volume
+ * procedure, so that panel says "not served" instead of running on samples. Placement
+ * constraints are not stored either, which is why `eligible` is null in the payload.
  */
 
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -27,12 +29,13 @@ import type {
 
 const runtimeKey = (serviceId: string) => [['service-runtime', serviceId]] as const
 
-export function useRuntimeOverview(serviceId: string) {
+export function useRuntimeOverview(serviceId: string, options: { enabled?: boolean } = {}) {
     return useQuery({
         ...orpc.serviceRuntime.overview.queryOptions({
             input: { params: { serviceId } },
         }),
         placeholderData: keepPreviousData,
+        enabled: options.enabled ?? serviceId !== '',
     })
 }
 
@@ -78,6 +81,33 @@ export function useScaleRuntime(serviceId: string) {
     })
 }
 
+/**
+ * Queue a new release from the service's last successful one. The server replays the recorded
+ * artifact, so this restarts the release that already worked instead of rebuilding the source.
+ */
+export function useRestartService(
+    serviceId: string,
+    options: { onStarted?: (releaseId: string) => void } = {}
+) {
+    const queryClient = useQueryClient()
+    return useMutationToast({
+        label: 'Restart service',
+        success: (data) => data.message,
+        mutationFn: () =>
+            orpcClient.serviceRuntime.restart({ params: { serviceId } }),
+        invalidate: [
+            orpc.serviceRuntime.key(),
+            orpc.services.key(),
+            orpc.releases.key(),
+            orpc.board.key(),
+        ],
+        onSuccess: (data) => {
+            void queryClient.invalidateQueries({ queryKey: runtimeKey(serviceId) })
+            options.onStarted?.(data.releaseId)
+        },
+    })
+}
+
 export type { ServiceRuntimeOverview, ServiceRuntimePlacement }
 
 // ── draft ────────────────────────────────────────────────────────────────────
@@ -93,6 +123,15 @@ export interface RuntimeDraft {
     maxAttempts: number
     startCommand: string
     gracefulShutdownSeconds: number
+    /** Rollout sequence the next release uses. */
+    strategy: 'rolling' | 'recreate' | 'blue-green' | 'canary'
+    progressDeadlineSeconds: number
+    drainSeconds: number
+    canaryPauseSeconds: number
+    maxUnavailable: number
+    maxSurge: number
+    /** Environment name → mode, or '' to inherit the service default. */
+    environmentStrategies: Record<string, string>
 }
 
 export interface RuntimeDraftErrors {
@@ -101,6 +140,10 @@ export interface RuntimeDraftErrors {
     memory?: string
     maxRetries?: string
     gracefulShutdown?: string
+    progressDeadline?: string
+    drain?: string
+    canaryPause?: string
+    surge?: string
 }
 
 /** The stored config, with the two unset values filled by the runner's documented defaults. */
@@ -115,6 +158,23 @@ export function draftFromOverview(overview: ServiceRuntimeOverview): RuntimeDraf
         maxAttempts: overview.restartPolicy.maxAttempts ?? 0,
         startCommand: overview.process.startCommand ?? '',
         gracefulShutdownSeconds: overview.process.gracefulShutdownSeconds ?? 30,
+        strategy: overview.deploymentStrategy.mode,
+        progressDeadlineSeconds:
+            overview.deploymentStrategy.options.progressDeadlineSeconds ?? 900,
+        drainSeconds: overview.deploymentStrategy.options.drainSeconds ?? 10,
+        canaryPauseSeconds:
+            overview.deploymentStrategy.options.canaryPauseSeconds ?? 15,
+        maxUnavailable:
+            overview.deploymentStrategy.options.maxUnavailable ?? 0,
+        maxSurge: overview.deploymentStrategy.options.maxSurge ?? 1,
+        environmentStrategies: Object.fromEntries(
+            ['production', 'staging', 'preview', 'development'].map(
+                (environment) => [
+                    environment,
+                    overview.deploymentStrategy.perEnvironment[environment] ?? '',
+                ]
+            )
+        ),
     }
 }
 
@@ -129,6 +189,16 @@ export function validateRuntimeDraft(draft: RuntimeDraft): RuntimeDraftErrors {
     }
     if (draft.gracefulShutdownSeconds < 0 || draft.gracefulShutdownSeconds > 600) {
         errors.gracefulShutdown = 'Enter a delay between 0 and 600 seconds'
+    }
+    if (draft.progressDeadlineSeconds < 1) {
+        errors.progressDeadline = 'Enter at least 1 second'
+    }
+    if (draft.drainSeconds < 0) errors.drain = 'Enter 0 or more seconds'
+    if (draft.canaryPauseSeconds < 0) {
+        errors.canaryPause = 'Enter 0 or more seconds'
+    }
+    if (draft.maxUnavailable < 0 || draft.maxSurge < 0) {
+        errors.surge = 'Enter 0 or more'
     }
     return errors
 }
@@ -154,6 +224,23 @@ export function draftToSaveBody(draft: RuntimeDraft): ServiceRuntimeSaveBody {
         builderConfig: {
             startCommand: draft.startCommand,
             gracefulShutdownSeconds: draft.gracefulShutdownSeconds,
+            strategy: draft.strategy,
+            strategyOptions: {
+                progressDeadlineSeconds: draft.progressDeadlineSeconds,
+                drainSeconds: draft.drainSeconds,
+                canaryPauseSeconds: draft.canaryPauseSeconds,
+                maxUnavailable: draft.maxUnavailable,
+                maxSurge: draft.maxSurge,
+            },
+            environmentStrategies: Object.fromEntries(
+                Object.entries(draft.environmentStrategies).filter(
+                    (entry): entry is [string, 'rolling' | 'recreate' | 'blue-green' | 'canary'] =>
+                        entry[1] === 'rolling' ||
+                        entry[1] === 'recreate' ||
+                        entry[1] === 'blue-green' ||
+                        entry[1] === 'canary'
+                )
+            ),
         },
     }
 }

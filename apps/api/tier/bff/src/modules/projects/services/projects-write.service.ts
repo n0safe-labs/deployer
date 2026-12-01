@@ -651,14 +651,20 @@ class ProjectsWriteServiceImpl {
                 current?.providerConfig,
                 providerPatch
             )
-            const builderConfig = merged<'builderConfig'>(
-                current?.builderConfig,
-                {
-                    ...(input.builderConfig ?? {}),
-                    ...(strategyConfig ?? {}),
-                    ...staticFieldPatch,
-                }
-            )
+            const builderPatch = {
+                ...(input.builderConfig ?? {}),
+                ...(strategyConfig ?? {}),
+                ...staticFieldPatch,
+            }
+            const hasBuilderPatch =
+                input.builderConfig !== undefined ||
+                strategyConfig !== undefined ||
+                Object.keys(staticFieldPatch).length > 0
+            // A PATCH that touches none of the builder config leaves it absent,
+            // so the owner keeps the stored object instead of replacing it with {}.
+            const builderConfig = hasBuilderPatch
+                ? merged<'builderConfig'>(current?.builderConfig, builderPatch)
+                : undefined
             // A `null` clears a static field; a shallow JSON merge cannot delete
             // a key, so remove it from the merged object explicitly.
             if (builderConfig !== undefined && isRecord(builderConfig)) {

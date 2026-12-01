@@ -51,8 +51,145 @@ const RUNNER_TYPE = 'docker' as const
 type ProcessContainerPlan = {
     readonly name: string
     readonly command: string | null
+    /** Owns the published ports and the readiness gate. */
     readonly isPrimary: boolean
+    /** Joins the service-id alias, so the ingress reaches every web replica. */
+    readonly sharesServiceAlias: boolean
     readonly processName: string
+    /** Per-process overrides; absent falls back to the service-level limits. */
+    readonly cpuShares?: number | undefined
+    readonly memoryLimitBytes?: number | undefined
+    /** Extra environment for this process; overrides the service map per key. */
+    readonly environmentVariables?:
+        | Readonly<Record<string, string>>
+        | undefined
+    /** The process's own Docker healthcheck, workers included. */
+    readonly healthCheck?:
+        | {
+              readonly command: string
+              readonly intervalSeconds?: number | undefined
+              readonly timeoutSeconds?: number | undefined
+              readonly retries?: number | undefined
+              readonly startPeriodSeconds?: number | undefined
+          }
+        | undefined
+}
+
+/** `512m`, `1g`, or a bare byte count — the same grammar the service limits use. */
+function parseMemoryBytes(value: string | undefined): number | undefined {
+    if (value === undefined) return undefined
+    const match = /^(\d+(?:\.\d+)?)\s*([kmg])?b?$/i.exec(value.trim())
+    if (match === null) return undefined
+    const amount = Number(match[1])
+    if (!Number.isFinite(amount)) return undefined
+    const unit = (match[2] ?? '').toLowerCase()
+    const factor = unit === 'g' ? 1_073_741_824 : unit === 'm' ? 1_048_576 : unit === 'k' ? 1_024 : 1
+    return Math.trunc(amount * factor)
+}
+
+/** A CPU count in cores; `0.5` becomes half a core. */
+function parseCpuCores(value: string | undefined): number | undefined {
+    if (value === undefined) return undefined
+    const amount = Number(value.trim())
+    return Number.isFinite(amount) && amount > 0 ? amount : undefined
+}
+
+function processOverrides(process: ServiceProcess | undefined): {
+    cpuShares?: number
+    memoryLimitBytes?: number
+    environmentVariables?: Readonly<Record<string, string>>
+    healthCheck?: {
+        readonly command: string
+        readonly intervalSeconds?: number | undefined
+        readonly timeoutSeconds?: number | undefined
+        readonly retries?: number | undefined
+        readonly startPeriodSeconds?: number | undefined
+    }
+} {
+    if (process === undefined) return {}
+    const limits = process.resourceLimits
+    const cpuShares = parseCpuCores(limits?.cpu)
+    const memoryLimitBytes = parseMemoryBytes(limits?.memory)
+    return {
+        ...(cpuShares === undefined ? {} : { cpuShares }),
+        ...(memoryLimitBytes === undefined ? {} : { memoryLimitBytes }),
+        ...(process.environmentVariables === undefined ||
+        Object.keys(process.environmentVariables).length === 0
+            ? {}
+            : { environmentVariables: process.environmentVariables }),
+        ...(process.healthCheck === undefined
+            ? {}
+            : {
+                  healthCheck: {
+                      command: process.healthCheck.command,
+                      ...(process.healthCheck.intervalSeconds === undefined
+                          ? {}
+                          : {
+                                intervalSeconds:
+                                    process.healthCheck.intervalSeconds,
+                            }),
+                      ...(process.healthCheck.timeoutSeconds === undefined
+                          ? {}
+                          : {
+                                timeoutSeconds:
+                                    process.healthCheck.timeoutSeconds,
+                            }),
+                      ...(process.healthCheck.retries === undefined
+                          ? {}
+                          : { retries: process.healthCheck.retries }),
+                      ...(process.healthCheck.startPeriodSeconds === undefined
+                          ? {}
+                          : {
+                                startPeriodSeconds:
+                                    process.healthCheck.startPeriodSeconds,
+                            }),
+                  },
+              }),
+    }
+}
+
+/** A process healthcheck in the engine's nanosecond shape. */
+function processHealthcheckConfig(
+    healthCheck: NonNullable<ProcessContainerPlan['healthCheck']>
+): {
+    Test: string[]
+    Interval: number
+    Timeout: number
+    Retries: number
+    StartPeriod?: number
+} {
+    return {
+        Test: ['CMD-SHELL', healthCheck.command],
+        Interval: (healthCheck.intervalSeconds ?? 30) * 1_000_000,
+        Timeout: (healthCheck.timeoutSeconds ?? 10) * 1_000_000,
+        Retries: healthCheck.retries ?? 3,
+        ...(healthCheck.startPeriodSeconds === undefined ||
+        healthCheck.startPeriodSeconds <= 0
+            ? {}
+            : { StartPeriod: healthCheck.startPeriodSeconds * 1_000_000 }),
+    }
+}
+
+/** Service env first, then the process map, so a process key wins. */
+function processEnvironment(
+    base: readonly string[],
+    overrides: Readonly<Record<string, string>> | undefined
+): string[] {
+    if (overrides === undefined || Object.keys(overrides).length === 0) {
+        return [...base]
+    }
+    const byKey = new Map<string, string>()
+    for (const entry of base) {
+        const separator = entry.indexOf('=')
+        byKey.set(
+            separator === -1 ? entry : entry.slice(0, separator),
+            entry
+        )
+    }
+    for (const [key, value] of Object.entries(overrides)) {
+        byKey.set(key, `${key}=${value}`)
+    }
+    return [...byKey.values()]
 }
 
 /** Hard ceiling so a bad saved replica count cannot exhaust the host. */
@@ -67,28 +204,66 @@ const MAX_PROCESS_CONTAINERS = 20
 function buildProcessContainerPlans(
     baseName: string,
     processes: readonly ServiceProcess[],
-    startupCommand: string | null
+    startupCommand: string | null,
+    serviceReplicas: number | null
 ): ProcessContainerPlan[] {
-    if (processes.length <= 1) {
-        return [
-            {
-                name: baseName,
-                command: startupCommand,
-                isPrimary: true,
-                processName: processes[0]?.name ?? 'web',
-            },
-        ]
+    const guard = (total: number): void => {
+        if (total > MAX_PROCESS_CONTAINERS) {
+            throw new RuntimeInvalid({
+                reason: `The deployment starts ${String(total)} containers; the limit is ${String(MAX_PROCESS_CONTAINERS)}`,
+            })
+        }
+    }
+    // No declared process list: the service's replica count is the number of
+    // identical web containers. They all share the service alias, so the ingress
+    // reaches the set instead of the first container only.
+    if (processes.length === 0) {
+        if (serviceReplicas === 0) {
+            throw new RuntimeInvalid({
+                reason: 'Scaling a docker-runner service to zero is not supported; pause the service instead',
+            })
+        }
+        const replicas = Math.max(
+            1,
+            Math.min(serviceReplicas ?? 1, MAX_PROCESS_CONTAINERS)
+        )
+        guard(replicas)
+        return Array.from({ length: replicas }, (_, index) => ({
+            name: replicas === 1 ? baseName : `${baseName}-${String(index + 1)}`,
+            command: startupCommand,
+            isPrimary: index === 0,
+            sharesServiceAlias: true,
+            processName: 'web',
+        }))
+    }
+    // One declared process keeps the historic single-container name, so every
+    // existing route and log link stays valid. Its own replica count still
+    // expands to several containers.
+    if (processes.length === 1) {
+        const process = processes[0]
+        if (process === undefined) return []
+        const replicas = Math.max(1, Math.trunc(process.replicas ?? 1))
+        guard(replicas)
+        return Array.from({ length: replicas }, (_, index) => ({
+            name:
+                replicas === 1
+                    ? baseName
+                    : `${baseName}-${process.name}-${String(index + 1)}`,
+            command:
+                process.command ??
+                (process.role === 'web' ? startupCommand : null),
+            isPrimary: index === 0,
+            sharesServiceAlias: process.role === 'web',
+            processName: process.name,
+            ...processOverrides(process),
+        }))
     }
     const plans: ProcessContainerPlan[] = []
     let total = 0
     for (const process of processes) {
         const replicas = Math.max(1, Math.trunc(process.replicas ?? 1))
         total += replicas
-        if (total > MAX_PROCESS_CONTAINERS) {
-            throw new RuntimeInvalid({
-                reason: `Multi-process service declares ${String(total)} containers; the limit is ${String(MAX_PROCESS_CONTAINERS)}`,
-            })
-        }
+        guard(total)
         for (let index = 0; index < replicas; index++) {
             const suffix =
                 replicas === 1
@@ -100,7 +275,9 @@ function buildProcessContainerPlans(
                     process.command ??
                     (process.role === 'web' ? startupCommand : null),
                 isPrimary: process.role === 'web' && index === 0,
+                sharesServiceAlias: process.role === 'web',
                 processName: process.name,
+                ...processOverrides(process),
             })
         }
     }
@@ -514,7 +691,8 @@ export class DockerRuntimeRunner extends Context.Service<
                         buildProcessContainerPlans(
                             containerName,
                             input.runtimeRunnerOptions?.processes ?? [],
-                            sanitizedStartupCommand
+                            sanitizedStartupCommand,
+                            deployment.replicas ?? null
                         ),
                     catch: (cause) => cause,
                 })
@@ -704,6 +882,14 @@ export class DockerRuntimeRunner extends Context.Service<
                         }
 
                         for (const plan of processPlans) {
+                            const planHealthcheck =
+                                plan.healthCheck === undefined
+                                    ? undefined
+                                    : processHealthcheckConfig(plan.healthCheck)
+                            const planEnvironment = processEnvironment(
+                                sanitizedEnvironmentVariables,
+                                plan.environmentVariables
+                            )
                             const created = yield* docker.containers.create({
                                 Image: containerImage,
                                 name: plan.name,
@@ -719,7 +905,7 @@ export class DockerRuntimeRunner extends Context.Service<
                                               'deployer.process_name':
                                                   plan.processName,
                                               'deployer.process_role':
-                                                  plan.isPrimary
+                                                  plan.sharesServiceAlias
                                                       ? 'web'
                                                       : 'worker',
                                           }
@@ -734,8 +920,8 @@ export class DockerRuntimeRunner extends Context.Service<
                                           ],
                                       }
                                     : {}),
-                                ...(sanitizedEnvironmentVariables.length > 0
-                                    ? { Env: sanitizedEnvironmentVariables }
+                                ...(planEnvironment.length > 0
+                                    ? { Env: planEnvironment }
                                     : {}),
                                 ...(plan.isPrimary &&
                                 (deployment.portMappings ?? []).length > 0
@@ -750,11 +936,38 @@ export class DockerRuntimeRunner extends Context.Service<
                                           ),
                                       }
                                     : {}),
-                                ...(plan.isPrimary && containerHealthcheck
-                                    ? { Healthcheck: containerHealthcheck }
-                                    : {}),
+                                ...(plan.isPrimary
+                                    ? planHealthcheck === undefined
+                                        ? containerHealthcheck === null
+                                            ? {}
+                                            : {
+                                                  Healthcheck:
+                                                      containerHealthcheck,
+                                              }
+                                        : { Healthcheck: planHealthcheck }
+                                    : planHealthcheck === undefined
+                                      ? {}
+                                      : { Healthcheck: planHealthcheck }),
                                 HostConfig: {
                                     ...hostConfig,
+                                    // Per-process limits override the service's;
+                                    // the process schema owns them so a worker can
+                                    // be sized independently of web.
+                                    ...(plan.cpuShares === undefined
+                                        ? {}
+                                        : {
+                                              NanoCpus: Math.trunc(
+                                                  plan.cpuShares *
+                                                      1_000_000_000
+                                              ),
+                                          }),
+                                    ...(plan.memoryLimitBytes === undefined
+                                        ? {}
+                                        : {
+                                              Memory: Math.trunc(
+                                                  plan.memoryLimitBytes
+                                              ),
+                                          }),
                                     // Only the primary publishes host ports; a
                                     // worker binding them would fail the deploy on
                                     // a port the primary already owns.
@@ -768,7 +981,7 @@ export class DockerRuntimeRunner extends Context.Service<
                                 // worker joins the network under its own name only.
                                 ...(networkMode !== 'host' &&
                                 networkMode !== 'none' &&
-                                plan.isPrimary
+                                plan.sharesServiceAlias
                                     ? {
                                           NetworkingConfig: {
                                               EndpointsConfig: {
@@ -788,18 +1001,33 @@ export class DockerRuntimeRunner extends Context.Service<
                                 primaryContainerName = plan.name
                             }
                             yield* docker.containers.start(created.id)
-                            // A worker has no health gate of its own; catching an
-                            // immediate exit here is what stops a release that only
-                            // runs its web process.
-                            if (
-                                !plan.isPrimary &&
-                                !(yield* docker.containers.isHealthy(created.id))
-                            ) {
-                                return yield* Effect.fail(
-                                    new RuntimeInvalid({
-                                        reason: `Process '${plan.processName}' (${plan.name}) exited immediately after start`,
-                                    })
-                                )
+                            // A worker/replica with its own healthcheck is held
+                            // to it; one without is only checked for an immediate
+                            // exit. That is what stops a release whose worker
+                            // crashed at boot without inventing a probe.
+                            if (!plan.isPrimary) {
+                                const healthy =
+                                    planHealthcheck === undefined
+                                        ? yield* docker.containers.isHealthy(
+                                              created.id
+                                          )
+                                        : yield* this.waitForContainerHealthcheck(
+                                              docker,
+                                              created.id,
+                                              {
+                                                  maxRetries:
+                                                      healthGateConfig.maxRetries,
+                                                  retryIntervalMs:
+                                                      healthGateConfig.retryIntervalMs,
+                                              }
+                                          )
+                                if (!healthy) {
+                                    return yield* Effect.fail(
+                                        new RuntimeInvalid({
+                                            reason: `Replica '${plan.name}' (process '${plan.processName}') failed its startup check`,
+                                        })
+                                    )
+                                }
                             }
                         }
                     }
@@ -842,7 +1070,13 @@ export class DockerRuntimeRunner extends Context.Service<
                             : deployment.healthCheckUrl,
                         healthGateConfig,
                         {
-                            awaitHealthcheck: workloadHealthcheck !== null,
+                            awaitHealthcheck:
+                                workloadHealthcheck !== null ||
+                                processPlans.some(
+                                    (plan) =>
+                                        plan.isPrimary &&
+                                        plan.healthCheck !== undefined
+                                ),
                             healthCheckPath,
                         }
                     )
@@ -881,9 +1115,19 @@ export class DockerRuntimeRunner extends Context.Service<
                             .pipe(Effect.ignore)
                     }
 
+                    const webContainers = processPlans.filter(
+                        (plan) => plan.sharesServiceAlias
+                    )
+                    // More than one web container means the route targets the
+                    // service alias, which Docker DNS resolves across all of
+                    // them; one container keeps its concrete name.
+                    const routeContainerName =
+                        webContainers.length > 1
+                            ? deployment.serviceId
+                            : primaryContainerName
                     return {
                         containerId,
-                        containerName: primaryContainerName,
+                        containerName: routeContainerName,
                         containerImage,
                         imageDigest,
                         routeVerification,

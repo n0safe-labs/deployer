@@ -3,6 +3,7 @@ import z from 'zod/v4'
 
 import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 
+import { releaseStatusSchema } from './board'
 import { projectAckSchema } from './service-schemas'
 import { serviceIdSchema } from './services'
 
@@ -16,17 +17,22 @@ import { serviceIdSchema } from './services'
  * `overview` reads those from the project service; nothing here is synthesised.
  *
  * ── WHAT IS DELIBERATELY ABSENT ─────────────────────────────────────────────
- * The project contract stores no placement constraints or update strategy, and neither
- * it nor the runtime contract has a per-service volume procedure. This module therefore
- * has no `volumes` procedure, and `placement` returns the real fleet nodes with `constraints: []` and
- * `constraintsServed: false` rather than pretending a filter exists. The screen says
- * "not reported" for eligibility instead of inventing it.
+ * The project contract stores no placement constraints, and neither it nor the
+ * runtime contract has a per-service volume procedure. This module therefore has no
+ * `volumes` procedure, and `placement` returns the real fleet nodes with
+ * `constraints: []` and `constraintsServed: false` rather than pretending a filter
+ * exists. The update strategy IS stored (`builderConfig.strategy`,
+ * `strategyOptions`, `environmentStrategies`) and is exposed by `overview`/`save`.
  *
- * ── WHY SCALE EXISTS BUT RESTART DOES NOT ───────────────────────────────────
+ * ── SCALE IS FORWARDED, RESTART IS COMPOSED ─────────────────────────────────
  * The runtime contract has `deployment.scale` (service id + replica count), so that
- * one is forwarded. It has no service-level restart procedure: container restart is
- * per container, which is a different object, so a service restart would have to be
- * invented here. It is reported as a gap, not exposed.
+ * one is forwarded. It has no service-level restart procedure, and `deployment.retry`
+ * only re-runs a FAILED or CANCELLED deployment, so it cannot restart the last
+ * successful one. `deployment.rollback` does replay a sealed release without
+ * rebuilding, so `restart` lists this service's latest successful deployment and
+ * asks the runtime to roll back to it. The runtime still owns the access check and
+ * the refusal; when there is no successful release the BFF answers a conflict
+ * instead of queueing a build that would not be the release the operator restarted.
  *
  * Every exported symbol is prefixed `serviceRuntime…` so `index.ts` can `export *`
  * without collisions.
@@ -78,6 +84,30 @@ export const serviceRuntimeProcessSchema = z.object({
 })
 export type ServiceRuntimeProcess = z.output<
     typeof serviceRuntimeProcessSchema
+>
+
+export const serviceRuntimeStrategyModeSchema = z.enum([
+    'rolling',
+    'recreate',
+    'blue-green',
+    'canary',
+])
+
+export const serviceRuntimeStrategySchema = z.object({
+    /** The service default; an environment override below wins at deploy time. */
+    mode: serviceRuntimeStrategyModeSchema,
+    options: z.object({
+        progressDeadlineSeconds: z.number().int().nullable(),
+        drainSeconds: z.number().int().nullable(),
+        canaryPauseSeconds: z.number().int().nullable(),
+        maxUnavailable: z.number().int().nullable(),
+        maxSurge: z.number().int().nullable(),
+    }),
+    /** Environment name → mode. Empty when no environment differs. */
+    perEnvironment: z.record(z.string(), serviceRuntimeStrategyModeSchema),
+})
+export type ServiceRuntimeStrategy = z.output<
+    typeof serviceRuntimeStrategySchema
 >
 
 export const serviceRuntimeHealthCheckSchema = z.object({
@@ -143,6 +173,8 @@ export const serviceRuntimeOverviewSchema = z.object({
     replicas: z.number().int(),
     resources: serviceRuntimeResourcesSchema,
     restartPolicy: serviceRuntimeRestartSchema,
+    /** The rollout sequence the next release uses (environment overrides applied later). */
+    deploymentStrategy: serviceRuntimeStrategySchema,
     process: serviceRuntimeProcessSchema,
     healthCheck: serviceRuntimeHealthCheckSchema,
     /** Null when no retention policy is stored. */
@@ -242,6 +274,28 @@ export const serviceRuntimeSaveBodySchema = z.object({
         .object({
             startCommand: z.string().optional(),
             gracefulShutdownSeconds: z.number().int().min(0).max(600).optional(),
+            /** The service-level rollout sequence. */
+            strategy: serviceRuntimeStrategyModeSchema.optional(),
+            strategyOptions: z
+                .object({
+                    progressDeadlineSeconds: z
+                        .number()
+                        .int()
+                        .positive()
+                        .optional(),
+                    drainSeconds: z.number().int().nonnegative().optional(),
+                    canaryPauseSeconds: z
+                        .number()
+                        .int()
+                        .nonnegative()
+                        .optional(),
+                    maxUnavailable: z.number().int().nonnegative().optional(),
+                    maxSurge: z.number().int().nonnegative().optional(),
+                })
+                .optional(),
+            environmentStrategies: z
+                .record(z.string(), serviceRuntimeStrategyModeSchema)
+                .optional(),
         })
         .optional(),
 })
@@ -296,9 +350,54 @@ export const serviceRuntimeScaleContract = serviceRuntimeScaleOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+// ─── Restart ────────────────────────────────────────────────────────────────
+
+/**
+ * A restart queues a NEW release from the service's last successful one. It does not
+ * rebuild: the runtime replays the release's sealed manifest and recorded image, which
+ * is what makes the restarted service the same artifact the operator saw succeed.
+ */
+export const serviceRuntimeRestartResultSchema = z.object({
+    /** The release this restart queued; the screen opens it next. */
+    releaseId: z.string(),
+    /** The new release's status right after the runtime accepted it. */
+    status: releaseStatusSchema,
+    message: z.string(),
+})
+export type ServiceRuntimeRestartResult = z.output<
+    typeof serviceRuntimeRestartResultSchema
+>
+
+const serviceRuntimeRestartOps = standard.zod(
+    serviceRuntimeRestartResultSchema,
+    'serviceRuntimeRestart'
+)
+
+export const serviceRuntimeRestartContract = serviceRuntimeRestartOps
+    .create()
+    .input((b) =>
+        b
+            .params(
+                (p) =>
+                    p`/services/${p('serviceId', serviceIdSchema)}/runtime/restart`
+            )
+            // The service id is the whole input. Declaring the empty body keeps the
+            // input from being seeded by the output schema (the runtime retry
+            // contract documents the same trap).
+            .body(z.object({}))
+    )
+    .output(serviceRuntimeRestartResultSchema)
+    .errors((e) => [
+        // 409 when the service has no successful release to redeploy; a runtime
+        // refusal (403, 409 from the state machine, a pruned image) passes through.
+        ...standardDomainErrorContracts(e),
+    ])
+    .build()
+
 export const serviceRuntimeContract = oc.router({
     overview: serviceRuntimeOverviewContract,
     placement: serviceRuntimePlacementContract,
     save: serviceRuntimeSaveContract,
     scale: serviceRuntimeScaleContract,
+    restart: serviceRuntimeRestartContract,
 })
