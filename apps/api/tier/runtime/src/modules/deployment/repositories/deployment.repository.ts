@@ -1001,6 +1001,26 @@ export class DeploymentRepository {
     }
 
     /**
+     * Every service of a project, by name: the `services.<name>` builtins reach a sibling
+     * whether or not a dependency edge was declared. The deploy still reads only the
+     * project's own services (a cross-project reference would leak another tenant).
+     */
+    async getProjectServices(projectId: string): Promise<
+        { id: string; name: string; port: number | null }[]
+    > {
+        const db = this.databaseService.db
+        const rows = await db
+            .select({
+                id: services.id,
+                name: services.name,
+                port: services.port,
+            })
+            .from(services)
+            .where(eq(services.projectId, projectId))
+        return rows
+    }
+
+    /**
      * Resolve the environment a deployment request targets (DEPLOY-007).
      *
      * `reference` is free-form: a project environment's id, slug or name. The

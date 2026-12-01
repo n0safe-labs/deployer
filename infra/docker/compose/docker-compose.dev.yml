@@ -49,7 +49,10 @@ services:
       # Session/auth: the SAME values as the old BFF, so a session is valid on both.
       AUTH_SECRET: ${AUTH_SECRET:-}
       BETTER_AUTH_SECRET: ${AUTH_SECRET:-}
-      DEV_AUTH_KEY: ${DEV_AUTH_KEY:-}
+      # Dev-only API door for scripted runs: `Authorization: Bearer <key>` authenticates
+      # as DEFAULT_ADMIN_EMAIL. The doors are never registered when NODE_ENV=production.
+      DEV_AUTH_KEY: ${DEV_AUTH_KEY:-local-test-door}
+      ENABLE_MASTER_TOKEN: "true"
       AUTH_BASE_DOMAIN: ${AUTH_BASE_DOMAIN:-.deployer.localhost}
       # The console's origins. It answers as `web`, so that is the first-party origin;
       # `AUTH_BASE_DOMAIN` already derives `web.<domain>` too, and the direct ports stay

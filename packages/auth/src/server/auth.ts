@@ -244,7 +244,13 @@ function buildAuthConfig<TSchema extends AnyRelations>(
                   }),
               ]
             : []),
-        ...(doors.loginAs ? [loginAsPlugin({ devAuthKey })] : []),
+        ...(doors.loginAs ? [loginAsPlugin({
+                        devAuthKey,
+                        // The door decision, not `process.env` in a bundled file: the
+                        // plugin's default reads NODE_ENV at module load, which a build
+                        // can freeze.
+                        enabled: doors.loginAs,
+                    })] : []),
     ]
 
     return {

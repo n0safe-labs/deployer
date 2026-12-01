@@ -35,12 +35,15 @@ const headerRecord = z.record(
 
 /** The request's headers as web standard `Headers`, whichever shape the transport handed over. */
 function headersOf(context: unknown): Headers | null {
-    const request: unknown =
-        context !== null && typeof context === 'object'
-            ? Reflect.get(context, 'request')
-            : undefined
-    if (request === null || typeof request !== 'object') return null
-    const headers: unknown = Reflect.get(request, 'headers')
+    if (context === null || typeof context !== 'object') return null
+    // The context carries the request headers directly (`headers`), and older hosts
+    // nested them under `request`. Reading only the latter made every oRPC call
+    // anonymous — including the dev master token, which is resolved from these headers.
+    const request: unknown = Reflect.get(context, 'request')
+    const headers: unknown =
+        request !== null && typeof request === 'object'
+            ? Reflect.get(request, 'headers')
+            : Reflect.get(context, 'headers')
     if (headers instanceof Headers) return headers
     const parsed = headerRecord.safeParse(headers)
     return parsed.success ? fromNodeHeaders(parsed.data) : null

@@ -1527,19 +1527,41 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
         // `declaredEnvironment` keeps the full map: the manifest records a ref + hash of every
         // declared key (never a value), including build inputs, so changing one flips the
         // redeploy-needed badge and a restore replays exactly what was declared.
+        // The environment's own variables (the Variables tab) are part of the map.
+        // Only the service-level column was read before, so a value saved for an
+        // environment never reached the workload it was saved for. The service-level
+        // map still wins a key, which is the documented precedence.
+        const environmentScopedVariables =
+            await deploymentRepository.getEnvironmentVariables(environment.id)
+        if (Object.keys(environmentScopedVariables).length > 0) {
+            resolvedRuntimeConfiguration = {
+                ...resolvedRuntimeConfiguration,
+                effective: {
+                    ...resolvedRuntimeConfiguration.effective,
+                    environment: {
+                        ...environmentScopedVariables,
+                        ...resolvedRuntimeConfiguration.effective.environment,
+                    },
+                },
+            }
+        }
         // Builtin variables are completed here for a stable deploy: the deployment's own
         // public URL, its address on the platform network, its identity, and the same
         // for every sibling service. A preview keeps its references for the preview
         // link resolver, which points them at the preview instance, not at production.
         if (environment.kind !== 'preview') {
+            // Siblings are the project's services, not only declared dependencies: a
+            // `services.<name>.INTERNAL_URL` must reach the API sitting next to the web.
+            const projectServices =
+                await deploymentRepository.getProjectServices(
+                    runtimeConfigurationSeed.projectId
+                )
             const siblingUrls = new Map<string, string | null>()
-            for (const dependency of serviceDependencies) {
+            for (const sibling of projectServices) {
                 siblingUrls.set(
-                    dependency.dependsOnServiceId,
+                    sibling.id,
                     await host.runUnwrapped(
-                        domainRoutingService.resolvePrimaryUrl(
-                            dependency.dependsOnServiceId
-                        )
+                        domainRoutingService.resolvePrimaryUrl(sibling.id)
                     )
                 )
             }
@@ -1596,16 +1618,14 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
                             },
                         },
                         siblings: new Map(
-                            serviceDependencies.map((dependency) => [
-                                dependency.dependsOnServiceName,
+                            projectServices.map((sibling) => [
+                                sibling.name,
                                 {
-                                    name: dependency.dependsOnServiceName,
-                                    serviceId: dependency.dependsOnServiceId,
-                                    port: dependency.dependsOnPort,
+                                    name: sibling.name,
+                                    serviceId: sibling.id,
+                                    port: sibling.port,
                                     publicUrl:
-                                        siblingUrls.get(
-                                            dependency.dependsOnServiceId
-                                        ) ?? null,
+                                        siblingUrls.get(sibling.id) ?? null,
                                 },
                             ])
                         ),
