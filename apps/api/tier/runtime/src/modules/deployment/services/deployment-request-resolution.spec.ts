@@ -896,7 +896,6 @@ describe('saved runner/provider vocabulary (PROJ-041)', () => {
             'kubernetes',
             'nomad',
             'worker-runtime',
-            'static',
             'mock',
         ] as const) {
             expect(
@@ -909,12 +908,27 @@ describe('saved runner/provider vocabulary (PROJ-041)', () => {
         }
     })
 
-    it('names the missing static builder rather than failing inside the runner', () => {
-        expect(() =>
-            resolveDeploymentRequest({
-                service: { ...savedService(), builderId: 'static' },
-            })
-        ).toThrow(/DEPLOY-039/)
+    it('resolves the static builder to the static runner', () => {
+        const resolved = resolveDeploymentRequest({
+            service: {
+                ...savedService(),
+                builderId: 'static',
+                builderConfig: {
+                    strategy: 'rolling',
+                    buildCommand: 'mkdir -p dist && cp index.html dist/index.html',
+                    outputDir: 'dist',
+                },
+            },
+        })
+        expect(resolved.builder).toBe('static')
+        expect(resolved.runner).toBe('static')
+        expect(resolved.runtimeRunnerOptions).toMatchObject({
+            runner: 'static',
+            staticSite: {
+                buildCommand: 'mkdir -p dist && cp index.html dist/index.html',
+                outputDir: 'dist',
+            },
+        })
     })
 
     it('refuses the provider id with no source resolver', () => {

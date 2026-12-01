@@ -40,23 +40,23 @@ describe('service executor gate (PROJ-041)', () => {
             'kubernetes',
             'mock',
             'nomad',
-            'static',
             'worker-runtime',
         ])
     })
 
     it('carries the runtime gap as the refusal reason', () => {
-        const issue = builderExecutorIssues('static')
-        expect(issue?.field).toBe('builderId')
-        expect(issue?.issues[0]).toContain('DEPLOY-039')
-
         const providerIssue = providerExecutorIssues('bitbucket')
         expect(providerIssue?.field).toBe('providerId')
         expect(providerIssue?.issues[0]).toContain('DEPLOY-036')
     })
 
     it('accepts the runner ids the pipeline executes', () => {
-        for (const id of ['manual', 'compose', 'orchestrator'] as const) {
+        for (const id of [
+            'manual',
+            'compose',
+            'orchestrator',
+            'static',
+        ] as const) {
             expect(builderExecutorIssues(id), `runner '${id}'`).toBeNull()
         }
     })

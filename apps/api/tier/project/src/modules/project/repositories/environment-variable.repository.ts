@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 
-import { and, asc, eq, inArray } from 'drizzle-orm'
+import { and, asc, eq, inArray, isNull } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 
 import {
@@ -17,6 +17,8 @@ import { ProjectDb } from '@project/core/database/project-db'
 
 export type EnvironmentVariableRecord = {
     id: string
+    /** `null` = the environment layer; a service id = that service's override. */
+    serviceId: string | null
     key: string
     value: string
     isSecret: boolean
@@ -53,6 +55,7 @@ function toRecord(
 ): EnvironmentVariableRecord {
     return {
         id: row.id,
+        serviceId: row.serviceId ?? null,
         key: row.key,
         value: row.value,
         isSecret: row.isSecret,
@@ -87,8 +90,18 @@ export type EnvServiceRecord = {
 
 /** Drizzle implementation of the per-environment variable store (PROJ-024). */
 export class EnvironmentVariableStoreImpl {
-    /** The environment layer, decrypted by the schema codec on read. */
-    findByEnvironment(environmentId: string) {
+    /**
+     * Rows of an environment, decrypted by the schema codec on read.
+     *
+     * With no `serviceId`, every row is returned (the BFF needs the service
+     * column to scope its own screens). `null` selects only the environment
+     * layer; a service id selects the environment layer plus that service's
+     * overrides — the exact set the resolver merges for that workload.
+     */
+    findByEnvironment(
+        environmentId: string,
+        serviceId?: string | null
+    ) {
         return Effect.gen(function* () {
             const database = yield* ProjectDb
             const rows = yield* database.use((db) =>
@@ -96,7 +109,50 @@ export class EnvironmentVariableStoreImpl {
                     .select()
                     .from(environmentVariables)
                     .where(
-                        eq(environmentVariables.environmentId, environmentId)
+                        and(
+                            eq(
+                                environmentVariables.environmentId,
+                                environmentId
+                            ),
+                            ...(serviceId === undefined
+                                ? []
+                                : serviceId === null
+                                  ? [isNull(environmentVariables.serviceId)]
+                                  : [
+                                        inArray(
+                                            environmentVariables.serviceId,
+                                            [serviceId]
+                                        ),
+                                    ])
+                        )
+                    )
+                    .orderBy(asc(environmentVariables.key))
+            )
+            return rows.map(toRecord)
+        })
+    }
+
+    /** Rows for exactly one scope: the environment layer or one service. */
+    findByScope(environmentId: string, serviceId: string | null) {
+        return Effect.gen(function* () {
+            const database = yield* ProjectDb
+            const rows = yield* database.use((db) =>
+                db
+                    .select()
+                    .from(environmentVariables)
+                    .where(
+                        and(
+                            eq(
+                                environmentVariables.environmentId,
+                                environmentId
+                            ),
+                            serviceId === null
+                                ? isNull(environmentVariables.serviceId)
+                                : eq(
+                                      environmentVariables.serviceId,
+                                      serviceId
+                                  )
+                        )
                     )
                     .orderBy(asc(environmentVariables.key))
             )
@@ -131,7 +187,8 @@ export class EnvironmentVariableStoreImpl {
     create(
         environmentId: string,
         variable: EnvironmentVariableWrite,
-        actorId: string
+        actorId: string,
+        serviceId: string | null = null
     ) {
         return Effect.gen(function* () {
             const database = yield* ProjectDb
@@ -141,6 +198,7 @@ export class EnvironmentVariableStoreImpl {
                     .values({
                         id: randomUUID(),
                         environmentId,
+                        serviceId,
                         key: variable.key,
                         value: variable.value,
                         isSecret: variable.isSecret,
@@ -234,9 +292,15 @@ export class EnvironmentVariableStoreImpl {
                             .select()
                             .from(environmentVariables)
                             .where(
-                                eq(
-                                    environmentVariables.environmentId,
-                                    environmentId
+                                and(
+                                    eq(
+                                        environmentVariables.environmentId,
+                                        environmentId
+                                    ),
+                                    // A bulk replace is the ENVIRONMENT editor's
+                                    // operation; service-scoped rows are not its
+                                    // to delete.
+                                    isNull(environmentVariables.serviceId)
                                 )
                             )
                     )
@@ -269,6 +333,7 @@ export class EnvironmentVariableStoreImpl {
                             tx.insert(environmentVariables).values({
                                 id: randomUUID(),
                                 environmentId,
+                                serviceId: null,
                                 key: variable.key,
                                 value: variable.value,
                                 isSecret: variable.isSecret,

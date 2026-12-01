@@ -1420,6 +1420,7 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
         let settings = resolveDeploymentRequest({
             service: storedService,
             source: input.source,
+            environment: requestedEnvironment,
         })
 
         // DEPLOY-106: an untrusted fork's preview builds only when the project opted in.
@@ -1775,8 +1776,7 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
             sourceCheckout && 'containerImage' in sourceCheckout
                 ? sourceCheckout.containerImage
                 : null
-        const requestedRunnerForStateMachine =
-            settings.runner === 'static' ? null : settings.runner
+        const requestedRunnerForStateMachine = settings.runner
         const stateMachine = deploymentStateMachineService.evaluate(
             {
                 provider:
@@ -1800,12 +1800,6 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
 
         const resolvedBuilder = stateMachine.normalizedBuilder
         const resolvedRuntimeRunner = stateMachine.normalizedRunner
-
-        if (settings.runner === 'static') {
-            throw new RuntimeInvalid({
-                reason: 'The static runtime runner is not implemented yet (DEPLOY-039)',
-            })
-        }
 
         if (
             resolvedRuntimeRunner === 'dockerfile' &&

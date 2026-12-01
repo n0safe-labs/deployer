@@ -1492,6 +1492,8 @@ export function makeDeploymentExecutionWorkflow(
                     restartDelaySeconds:
                         runtimeRunnerOptions?.restartDelaySeconds,
                     stopGraceSeconds: runtimeRunnerOptions?.stopGraceSeconds,
+                    deploymentStrategy:
+                        runtimeRunnerOptions?.deploymentStrategy,
                     updateParallelism: runtimeRunnerOptions?.updateParallelism,
                     updateDelayMs: runtimeRunnerOptions?.updateDelayMs,
                     updateOrder: runtimeRunnerOptions?.updateOrder,

@@ -7,6 +7,7 @@ import {
     jsonb,
     pgEnum,
     integer,
+    index,
     uniqueIndex,
 } from 'drizzle-orm/pg-core'
 
@@ -262,12 +263,23 @@ export const serviceEnvironments = pgTable(
 )
 
 // Environment variables - both static and dynamic
-export const environmentVariables = pgTable('environment_variables', {
-    id: uuid('id').primaryKey().defaultRandom(),
-    environmentId: uuid('environment_id')
-        .notNull()
-        .references(() => environments.id, { onDelete: 'cascade' }),
-    key: text('key').notNull(),
+export const environmentVariables = pgTable(
+    'environment_variables',
+    {
+        id: uuid('id').primaryKey().defaultRandom(),
+        environmentId: uuid('environment_id')
+            .notNull()
+            .references(() => environments.id, { onDelete: 'cascade' }),
+        /**
+         * The service this row belongs to, or `null` for the environment layer.
+         * A service-scoped row shadows an environment-wide key for THAT service
+         * only, which is what stops one service's Variables tab from setting a
+         * value every sibling receives.
+         */
+        serviceId: uuid('service_id').references(() => services.id, {
+            onDelete: 'cascade',
+        }),
+        key: text('key').notNull(),
     // Encrypted at rest. This was `text("value")` — the highest-volume secret
     // store in the product, and the one place encryption was not applied, while
     // DNS/GitHub/GitLab credentials and cluster keys all used `encryptedText`.
@@ -313,7 +325,14 @@ export const environmentVariables = pgTable('environment_variables', {
     updatedAt: timestamp('updated_at')
         .$defaultFn(() => new Date())
         .notNull(),
-})
+    },
+    (table) => [
+        index('environment_variables_environment_service_idx').on(
+            table.environmentId,
+            table.serviceId
+        ),
+    ]
+)
 
 // Environment services - tracks which services are deployed in each environment
 export const environmentServices = pgTable('environment_services', {

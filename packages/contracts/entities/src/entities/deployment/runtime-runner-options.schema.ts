@@ -22,6 +22,51 @@ import {
     serviceSidecarSchema,
 } from '../service/pod.schema'
 
+// ─── Deployment strategy ──────────────────────────────────────────────────
+
+/**
+ * How a rollout replaces the running workload. The mode selects the sequence;
+ * the numbers are the knobs each sequence actually reads, so a saved strategy
+ * can be tuned without a new runner:
+ *
+ *  - `recreate`     — stop the old containers first (downtime, fastest to settle).
+ *  - `rolling`      — start the new containers first; one old container stays
+ *                     until the new one is healthy (the safe default).
+ *  - `blue-green`   — start the new version beside the old, verify it, keep both
+ *                     live for `drainSeconds`, then retire the old one.
+ *  - `canary`       — start the new version, verify it, hold both live for
+ *                     `canaryPauseSeconds` (the observation window), then retire
+ *                     the old one.
+ *
+ * `progressDeadlineSeconds` bounds the whole replacement; exceeding it fails the
+ * release and removes what the attempt created. `maxUnavailable`/`maxSurge` are
+ * accepted for scheduler-backed runners that can express them (a single-container
+ * runner reads `maxUnavailable = 0` as "never stop the old one first").
+ */
+export const deploymentStrategyModeSchema = z.enum([
+    'rolling',
+    'recreate',
+    'blue-green',
+    'canary',
+])
+export type DeploymentStrategyMode = z.infer<
+    typeof deploymentStrategyModeSchema
+>
+
+export const deploymentStrategyOptionsSchema = z
+    .object({
+        mode: deploymentStrategyModeSchema,
+        progressDeadlineSeconds: z.number().int().positive().optional(),
+        drainSeconds: z.number().int().nonnegative().optional(),
+        canaryPauseSeconds: z.number().int().nonnegative().optional(),
+        maxUnavailable: z.number().int().nonnegative().optional(),
+        maxSurge: z.number().int().nonnegative().optional(),
+    })
+    .strict()
+export type DeploymentStrategyOptions = z.infer<
+    typeof deploymentStrategyOptionsSchema
+>
+
 // ─── Execution-level fields shared by every runner kind ────────────────────
 
 const executionLevelOptionsShape = {
@@ -69,6 +114,12 @@ const executionLevelOptionsShape = {
     traefikSyncMaxAttempts: z.number().int().positive().optional(),
     convergenceRetryBaseDelayMs: z.number().int().positive().optional(),
     startupCommand: z.string().min(1).optional(),
+    /**
+     * The resolved rollout strategy (environment override already applied). Every
+     * runner receives it; a runner that cannot express a mode says so instead of
+     * silently behaving like 'rolling'.
+     */
+    deploymentStrategy: deploymentStrategyOptionsSchema.optional(),
     /**
      * PROJ-048: extra container ports and host-port mappings the runner must
      * publish (one entry per published port, validated unique upstream).
@@ -151,8 +202,14 @@ const railpackAdvancedSchema = z
 
 const staticSiteAdvancedSchema = z
     .object({
+        /** Shell command that produces the publish directory. */
+        buildCommand: z.string().min(1).optional(),
+        /** Directory the build writes, relative to the context. Defaults to `dist`. */
+        outputDir: z.string().min(1).optional(),
         /** Document served for unknown paths (SPA fallback). */
         indexFile: z.string().min(1).optional(),
+        /** Toolchain image the build command runs in. Defaults to `node:22-alpine`. */
+        buildImage: z.string().min(1).optional(),
     })
     .strict()
 

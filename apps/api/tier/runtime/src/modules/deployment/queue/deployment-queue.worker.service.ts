@@ -106,6 +106,7 @@ const executionPlanSchema = z.object({
             'nixpacks',
             'buildpack',
             'railpack',
+            'static',
             'external',
         ])
         .nullable()
@@ -734,6 +735,11 @@ function resolveContainerImageWithPolicy(
             sourceCheckout: input.sourceCheckout,
             fallbackContainerImage: input.fallbackContainerImage,
             customCommands: input.executionPlan?.customCommands ?? null,
+            staticSite:
+                input.executionPlan?.runtimeRunnerOptions?.runner === 'static'
+                    ? (input.executionPlan.runtimeRunnerOptions.staticSite ??
+                      null)
+                    : null,
             buildArgs: input.executionPlan?.buildArgs ?? null,
             buildSecrets: input.executionPlan?.buildSecrets ?? null,
             onProgressLine: input.onProgressLine,

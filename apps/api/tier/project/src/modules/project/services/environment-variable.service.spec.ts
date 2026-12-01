@@ -26,6 +26,7 @@ function row(
 ): EnvironmentVariableRecord {
     return {
         id: `row-${overrides.key}`,
+        serviceId: null,
         value: '',
         isSecret: false,
         previewValue: null,

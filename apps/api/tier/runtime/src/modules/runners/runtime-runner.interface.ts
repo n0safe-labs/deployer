@@ -1,6 +1,7 @@
 import {
     RUNTIME_RUNNER_KINDS,
     type DeploymentObservabilityContext,
+    type DeploymentStrategyOptions,
     type RuntimeRunnerOptions,
 } from '@deployer/contracts-entities'
 
@@ -140,6 +141,12 @@ export type RuntimeDeploymentContext = {
     /** Replica count resolved from the service config (DEPLOY-060); swarm honours it, a single container cannot. */
     replicas?: number
     networkMode?: string
+    /**
+     * The rollout strategy the resolver sealed for THIS environment. Every runner
+     * receives it; the docker runner implements recreate / rolling / blue-green /
+     * canary and fails a mode it cannot honour instead of silently rolling.
+     */
+    deploymentStrategy?: DeploymentStrategyOptions
 }
 
 /** Derived from the SSOT discriminated union (entities/deployment/runtime-runner-options.schema.ts). */

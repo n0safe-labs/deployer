@@ -252,13 +252,7 @@ describe('builder strategies', () => {
         expect(d.buildCompose).not.toHaveBeenCalled()
     })
 
-    /**
-     * DEPLOY-046: the catalog is derived from this list, so a builder that cannot execute must
-     * say so here. `static` is implemented as a strategy but no deploy path supplies the build
-     * command/publish dir it needs (and DEPLOY-039 is the runner) — advertising it as available is
-     * what made the UI offer a choice that could only fail.
-     */
-    it('reports the static builder unavailable with the reason it cannot run', async () => {
+    it('reports the static builder available now that the deploy path supplies its inputs', async () => {
         const registry = new BuilderRegistry.live([
             new StaticSiteBuilderStrategy(docker() as never),
         ])
@@ -266,12 +260,12 @@ describe('builder strategies', () => {
         expect(await Effect.runPromise(registry.supportedBuilders())).toEqual([
             {
                 builderType: 'static',
-                available: false,
-                reason: expect.stringMatching(/DEPLOY-039/),
+                available: true,
+                reason: null,
             },
         ])
         expect(await Effect.runPromise(registry.isSupported('static'))).toBe(
-            false
+            true
         )
     })
 })

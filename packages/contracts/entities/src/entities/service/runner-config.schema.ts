@@ -1,5 +1,6 @@
 import z from 'zod/v4'
 import {
+    perEnvironmentStrategySchema,
     runnerNetworkModeSchema,
     serviceRunnerStrategySchema,
 } from '@deployer/contracts-common'
@@ -77,6 +78,19 @@ const releaseCommandSchema = z
  */
 const executionShape = {
     strategy: serviceRunnerStrategySchema,
+    /** Numeric knobs of the chosen rollout (see deploymentStrategyOptionsSchema in the runtime). */
+    strategyOptions: z
+        .object({
+            progressDeadlineSeconds: z.int().positive().optional(),
+            drainSeconds: z.int().nonnegative().optional(),
+            canaryPauseSeconds: z.int().nonnegative().optional(),
+            maxUnavailable: z.int().nonnegative().optional(),
+            maxSurge: z.int().nonnegative().optional(),
+        })
+        .strict()
+        .optional(),
+    /** Per-environment strategy override; the target environment wins. */
+    environmentStrategies: perEnvironmentStrategySchema.optional(),
     startCommand: z.string().optional(),
     args: z.array(z.string()).default([]),
     ports: z.array(z.int().positive()).default([]),
@@ -265,7 +279,18 @@ export const nomadRunnerConfigSchema = z
 
 export const staticRunnerConfigSchema = z
     .object({
-        strategy: z.literal('recreate'),
+        strategy: serviceRunnerStrategySchema,
+        strategyOptions: z
+            .object({
+                progressDeadlineSeconds: z.int().positive().optional(),
+                drainSeconds: z.int().nonnegative().optional(),
+                canaryPauseSeconds: z.int().nonnegative().optional(),
+                maxUnavailable: z.int().nonnegative().optional(),
+                maxSurge: z.int().nonnegative().optional(),
+            })
+            .strict()
+            .optional(),
+        environmentStrategies: perEnvironmentStrategySchema.optional(),
         startCommand: z.string().optional(),
         args: z.array(z.string()).default([]),
         ports: z.array(z.int().positive()).default([]),
@@ -278,6 +303,10 @@ export const staticRunnerConfigSchema = z
         outputDir: z.string().min(1).optional(),
         indexFile: z.string().min(1).optional(),
         errorPage: z.string().optional(),
+        /** Shell command that produces `outputDir` (required to build). */
+        buildCommand: z.string().min(1).optional(),
+        /** Toolchain image the build command runs in. */
+        buildImage: z.string().min(1).optional(),
     })
     .strict()
 

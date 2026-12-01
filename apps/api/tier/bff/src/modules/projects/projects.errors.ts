@@ -36,3 +36,16 @@ export class ProjectServiceSourceError extends domainError(
         return 'Enter the repository URL (git) or the container image (image) to deploy from.'
     }
 }
+
+/**
+ * The service Variables tab named an environment-wide row. Editing it there
+ * would change every sibling service; a service override is a new, scoped row.
+ */
+export class ProjectVariableScopeError extends domainError(
+    'ProjectVariableScopeError',
+    'validation'
+)<{ readonly variableId: string }>() {
+    override publicMessage() {
+        return 'That variable belongs to the whole environment. Add a service override instead of editing it here.'
+    }
+}

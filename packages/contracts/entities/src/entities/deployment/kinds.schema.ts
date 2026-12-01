@@ -32,6 +32,7 @@ export const DEPLOYMENT_BUILDER_KINDS = [
     'nixpacks',
     'buildpack',
     'railpack',
+    'static',
     'external',
 ] as const
 export const deploymentBuilderKindSchema = z.enum(DEPLOYMENT_BUILDER_KINDS)

@@ -74,6 +74,7 @@ import { BuildpackFamilyBuilderStrategy } from './builders/strategies/buildpack-
 import { DockerComposeBuilderStrategy } from './builders/strategies/docker-compose-builder.strategy'
 import { DockerfileBuilderStrategy } from './builders/strategies/dockerfile-builder.strategy'
 import { PublishedBuilderStrategy } from './builders/strategies/published-builder.strategy'
+import { StaticSiteBuilderStrategy } from './builders/strategies/static-site-builder.strategy'
 import { NIXPACKS, PACK, RAILPACK } from './builders/strategies/toolchain'
 import { DeploymentController } from './controllers/deployment.controller'
 import {
@@ -471,6 +472,7 @@ export class DeploymentDomainModule extends createModuleContext({
                 return [
                     publish(new DockerfileBuilderStrategy(engine)),
                     publish(new DockerComposeBuilderStrategy(engine)),
+                    publish(new StaticSiteBuilderStrategy(engine)),
                     // The real toolchains: nixpacks/railpack/pack, each unavailable with a named
                     // reason when this node has not installed it (custom commands still work).
                     publish(

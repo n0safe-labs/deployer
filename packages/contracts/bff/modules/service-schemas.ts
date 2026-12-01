@@ -1,8 +1,11 @@
 import z from 'zod/v4'
 
 import {
+    deploymentStrategyModeSchema,
     serviceConfigFileSchema,
     serviceConfigFilesInputSchema,
+    servicePortMappingSchema,
+    serviceProcessSchema,
     serviceSidecarSchema,
     serviceSidecarsInputSchema,
 } from '@deployer/contracts-entities'
@@ -254,6 +257,10 @@ export const projectServiceViewSchema = z.object({
         sidecars: z.array(serviceSidecarSchema).nullable().optional(),
         /** POD: files mounted read-only at their target in every pod container. */
         configFiles: z.array(serviceConfigFileSchema).nullable().optional(),
+        /** PROJ-048: the declared process roles (empty = one implicit process). */
+        processes: z.array(serviceProcessSchema).nullable().optional(),
+        /** PROJ-048: extra container ports / host-port mappings. */
+        portMappings: z.array(servicePortMappingSchema).nullable().optional(),
         /** Desired replicas; 0 parks the service without pausing it. */
         replicas: z.number().int(),
         resourceLimits: z
@@ -309,6 +316,8 @@ export type ProjectServiceView = z.output<typeof projectServiceViewSchema>
 
 export const projectVariableSchema = z.object({
     id: z.string(),
+    /** `null` = environment layer; a service id = that service's override. */
+    serviceId: z.string().nullable().optional(),
     key: z.string(),
     isSecret: z.boolean(),
     /** Never set for a secret: its value is write-only. */
@@ -393,6 +402,29 @@ export const projectVariableUpdateInputSchema = z.object({
     isSecret: z.boolean().optional(),
     description: z.string().trim().max(500).nullable().optional(),
 })
+/**
+ * A rollout strategy as the create/update screens send it. `mode` is the
+ * sequence; the numbers are the knobs that sequence reads. `perEnvironment`
+ * overrides the mode for one environment without a second service row.
+ */
+export const projectDeploymentStrategyInputSchema = z
+    .object({
+        mode: deploymentStrategyModeSchema,
+        progressDeadlineSeconds: z.number().int().positive().optional(),
+        drainSeconds: z.number().int().nonnegative().optional(),
+        canaryPauseSeconds: z.number().int().nonnegative().optional(),
+        maxUnavailable: z.number().int().nonnegative().optional(),
+        maxSurge: z.number().int().nonnegative().optional(),
+        /** Environment name → mode; an environment not listed uses `mode`. */
+        perEnvironment: z
+            .record(z.string().min(1).max(63), deploymentStrategyModeSchema)
+            .optional(),
+    })
+    .strict()
+export type ProjectDeploymentStrategyInput = z.infer<
+    typeof projectDeploymentStrategyInputSchema
+>
+
 export const projectServiceCreateInputSchema = z.object({
     name: nameSchema,
     description: z.string().trim().max(500).optional(),
@@ -439,6 +471,30 @@ export const projectServiceCreateInputSchema = z.object({
     sidecars: serviceSidecarsInputSchema.optional(),
     /** POD: files materialized per deployment and bind-mounted read-only. */
     configFiles: serviceConfigFilesInputSchema.optional(),
+    /**
+     * PROJ-048: the process list of a multi-process service. A declared list
+     * runs one container per process; the single `web` process owns the route
+     * and the health gate.
+     */
+    processes: z.array(serviceProcessSchema).optional(),
+    /** PROJ-048: extra container ports / host-port mappings to publish. */
+    portMappings: z.array(servicePortMappingSchema).optional(),
+    /** How a release replaces the running workload (mode + rollout knobs). */
+    deploymentStrategy: projectDeploymentStrategyInputSchema.optional(),
+    /**
+     * `auto` (default) detects a Dockerfile, `dockerfile` pins it, and `static`
+     * builds the repository with a command and serves the publish directory
+     * through nginx.
+     */
+    builder: z.enum(['auto', 'dockerfile', 'static']).optional(),
+    /** Static builder: shell command that produces the publish directory. */
+    buildCommand: z.string().trim().min(1).max(2000).optional(),
+    /** Static builder: directory the build writes (defaults to `dist`). */
+    outputDir: z.string().trim().min(1).max(300).optional(),
+    /** Static builder: SPA fallback document (defaults to `index.html`). */
+    indexFile: z.string().trim().min(1).max(200).optional(),
+    /** Static builder: toolchain image the build command runs in. */
+    buildImage: z.string().trim().min(1).max(300).optional(),
 })
 export const projectServiceUpdateInputSchema = z.object({
     name: nameSchema.optional(),
@@ -492,6 +548,19 @@ export const projectServiceUpdateInputSchema = z.object({
     sidecars: serviceSidecarsInputSchema.nullable().optional(),
     /** POD: replace the whole config-file list (`[]` or null clears it). */
     configFiles: serviceConfigFilesInputSchema.nullable().optional(),
+    /** PROJ-048: replace the whole process list (`[]` or null clears it). */
+    processes: z.array(serviceProcessSchema).nullable().optional(),
+    /** PROJ-048: replace the whole port-mapping list (`[]` or null clears it). */
+    portMappings: z.array(servicePortMappingSchema).nullable().optional(),
+    /** Replace the rollout strategy; `null` restores the default (`rolling`). */
+    deploymentStrategy: projectDeploymentStrategyInputSchema.nullable().optional(),
+    /** `auto`/`dockerfile`/`static`; absent keeps the saved builder. */
+    builder: z.enum(['auto', 'dockerfile', 'static']).optional(),
+    /** Static builder fields; `null` clears one. */
+    buildCommand: z.string().trim().min(1).max(2000).nullable().optional(),
+    outputDir: z.string().trim().min(1).max(300).nullable().optional(),
+    indexFile: z.string().trim().min(1).max(200).nullable().optional(),
+    buildImage: z.string().trim().min(1).max(300).nullable().optional(),
 })
 export const projectDomainAddInputSchema = z.object({
     domain: z.string().trim().min(1).max(255),

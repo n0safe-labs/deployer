@@ -23,6 +23,7 @@ import { GitlabCredentials } from '../../providers/code/gitlab/services/gitlab-c
 import { RegistryCredentials } from '../../runners/registry-credentials.service'
 import { deploymentTimeout } from '../deployment-timeout.error'
 
+import type { StaticSiteBuildInput } from './base/builder-strategy.interface'
 import { BuilderRegistry } from './builder-registry.service'
 import {
     BuilderGitPort,
@@ -69,6 +70,11 @@ export type BuildArtifactInput = {
     sourceCheckout: DeploymentSourceCheckoutContext | null
     fallbackContainerImage: string | null
     customCommands?: CustomCommandsConfig | null
+    /**
+     * The static builder's inputs. Present only for `builder: 'static'`: the
+     * strategy turns them into an nginx image instead of running the repository.
+     */
+    staticSite?: StaticSiteBuildInput | null
     /**
      * Build-time variables (`ARG`) saved on the service. They are visible in the image history,
      * so this must never carry a secret: `buildSecrets` exists for that.
@@ -519,6 +525,10 @@ export class DeploymentArtifactBuilder extends Context.Service<
                                 ...(Object.keys(buildSecrets).length > 0
                                     ? { buildSecrets }
                                     : {}),
+                                ...(input.staticSite === null ||
+                                input.staticSite === undefined
+                                    ? {}
+                                    : { staticSite: input.staticSite }),
                                 onProgressLine: input.onProgressLine,
                                 signal: input.signal,
                             })

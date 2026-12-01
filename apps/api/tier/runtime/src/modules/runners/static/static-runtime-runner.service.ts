@@ -46,10 +46,10 @@ export function prepareStaticSiteExecutionInput(
             ...(input.executorOptions ?? {}),
             labels: {
                 ...(input.executorOptions?.labels ?? {}),
-                'deployer.runner.type': 'static',
-                ...(indexFile
-                    ? { 'deployer.runner.static_index': indexFile }
-                    : {}),
+                // `deployer.*` is reserved for platform-managed labels; these
+                // describe the static preparation and are safe for a user label.
+                'static.runner': 'true',
+                ...(indexFile ? { 'static.index': indexFile } : {}),
             },
         },
     }

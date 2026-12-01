@@ -66,6 +66,7 @@ function failureMessage(failure: EnvResolveFailure): string {
 function toEntry(row: EnvironmentVariableRecord): EnvironmentVariableEntry {
     return {
         id: row.id,
+        serviceId: row.serviceId,
         key: row.key,
         isSecret: row.isSecret,
         value: row.isSecret ? null : row.value,
@@ -166,8 +167,10 @@ export class EnvironmentVariableServiceImpl {
             // A masked secret arrives with `value: null`: keep the stored value
             // for that key instead of overwriting it with an empty string. A
             // NEW key cannot be null — there is nothing to keep.
+            // The bulk replace owns only the environment layer; a service
+            // override with the same key is not this editor's row.
             const existingRows = yield* refuse(
-                store.findByEnvironment(environmentId)
+                store.findByScope(environmentId, null)
             )
             const existingByKey = new Map(
                 existingRows.map((row) => [row.key, row])
@@ -232,14 +235,29 @@ export class EnvironmentVariableServiceImpl {
             yield* assertProjectAccess(projectId, requesterId, 'manage')
             yield* requireEnvironment(projectId, environmentId)
             const store = yield* EnvironmentVariableStore
+            const serviceId = input.serviceId ?? null
+            if (serviceId !== null) {
+                const service = yield* refuse(store.findService(serviceId))
+                if (service?.projectId !== projectId) {
+                    return yield* Effect.fail(
+                        new ResourceNotFound({
+                            entity: 'Service',
+                            id: serviceId,
+                        })
+                    )
+                }
+            }
 
             const existing = yield* refuse(
-                store.findByEnvironment(environmentId)
+                store.findByScope(environmentId, serviceId)
             )
             if (existing.some((row) => row.key === input.key)) {
                 return yield* Effect.fail(
                     new ProjectConflict({
-                        reason: `'${input.key}' is already set in this environment`,
+                        reason:
+                            serviceId === null
+                                ? `'${input.key}' is already set in this environment`
+                                : `'${input.key}' is already set for this service in this environment`,
                     })
                 )
             }
@@ -253,7 +271,8 @@ export class EnvironmentVariableServiceImpl {
                         isSecret: input.isSecret,
                         description: input.description ?? null,
                     },
-                    requesterId
+                    requesterId,
+                    serviceId
                 )
             )
             if (!created) {
@@ -296,7 +315,7 @@ export class EnvironmentVariableServiceImpl {
             // cannot order, so it is a conflict rather than last-wins.
             if (input.key !== undefined && input.key !== current.key) {
                 const rows = yield* refuse(
-                    store.findByEnvironment(environmentId)
+                    store.findByScope(environmentId, current.serviceId)
                 )
                 if (rows.some((row) => row.key === input.key)) {
                     return yield* Effect.fail(
@@ -406,7 +425,12 @@ export class EnvironmentVariableServiceImpl {
                     | undefined
             )?.defaultEnvironmentVariables
 
-            const rows = yield* refuse(store.findByEnvironment(environmentId))
+            const allRows = yield* refuse(
+                store.findByEnvironment(environmentId)
+            )
+            // The environment view is the layer every service receives; a
+            // service-scoped row belongs to its service, not to this screen.
+            const rows = allRows.filter((row) => row.serviceId === null)
 
             let service: Record<string, string> | null = null
             if (serviceId !== undefined) {
@@ -433,10 +457,16 @@ export class EnvironmentVariableServiceImpl {
                 )
             }
 
+            const serviceRows =
+                serviceId === undefined
+                    ? []
+                    : allRows.filter((row) => row.serviceId === serviceId)
             return {
                 variables: resolveEnvironmentVariables({
                     project: defaults ?? null,
-                    environment: rows,
+                    // Later rows win a duplicate key: the service-scoped row is
+                    // the more specific layer.
+                    environment: [...rows, ...serviceRows],
                     service,
                 }),
             }
@@ -583,7 +613,11 @@ export class EnvironmentVariableServiceImpl {
                         ...edge,
                         previewNode: previewNodes?.get(edge.dependsOnServiceId),
                     }))
-                    const rows = yield* loadVariables(environmentId)
+                    const rows = (yield* loadVariables(environmentId)).filter(
+                        (row) =>
+                            row.serviceId === null ||
+                            row.serviceId === record.id
+                    )
                     // PROJ-034: preview values and preview-only rows apply ONLY
                     // inside a preview environment. The primitive is the `kind`;
                     // a legacy environment created before the kind column still

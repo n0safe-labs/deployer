@@ -8,8 +8,11 @@ import type {
 import {
     POD_PRIMARY_CONTAINER_NAME,
     type ServiceConfigFile,
+    type ServicePortMapping,
+    type ServiceProcess,
     type ServiceSidecar,
 } from '@deployer/contracts-entities'
+import type { ProjectDeploymentStrategyInput } from '@deployer/bff-contracts'
 import type { ProjectListInput } from '@deployer/project-contracts'
 import type { ServiceCreateInputInput } from '@deployer/project-contracts/modules/service/crud/create'
 
@@ -197,6 +200,18 @@ export interface ServiceCreateFields {
     sidecars?: ServiceSidecar[] | undefined
     /** POD: files bind-mounted read-only in every container of the pod. */
     configFiles?: ServiceConfigFile[] | undefined
+    /** PROJ-048: process roles (web/worker) run from the same image. */
+    processes?: ServiceProcess[] | undefined
+    /** PROJ-048: extra container ports / host-port mappings. */
+    portMappings?: ServicePortMapping[] | undefined
+    /** How a release replaces the running workload. */
+    deploymentStrategy?: ProjectDeploymentStrategyInput | undefined
+    /** `static` builds the repository and serves the publish dir through nginx. */
+    builder?: 'auto' | 'dockerfile' | 'static' | undefined
+    buildCommand?: string | undefined
+    outputDir?: string | undefined
+    indexFile?: string | undefined
+    buildImage?: string | undefined
 }
 
 /** True when the fields carry what the chosen source needs. */
@@ -234,7 +249,9 @@ export function buildServiceCreate(
         ...(isGit
             ? fields.dockerfilePath?.trim()
                 ? { dockerfilePath: fields.dockerfilePath.trim() }
-                : {}
+                : fields.builder === 'dockerfile'
+                  ? { dockerfilePath: 'Dockerfile' }
+                  : {}
             : { image }),
     }
     const startCommand = fields.startCommand?.trim() ?? ''
@@ -242,39 +259,118 @@ export function buildServiceCreate(
     // mounts config files, so a pod is stored as a compose service. The primary
     // image is the provider's image; the runner derives the project name and
     // renders the pod instead of reading a compose file.
+    const isStatic = fields.builder === 'static'
     const pod =
-        (fields.sidecars?.length ?? 0) > 0 ||
-        (fields.configFiles?.length ?? 0) > 0
-    const builderConfig: Record<string, unknown> = pod
+        !isStatic &&
+        ((fields.sidecars?.length ?? 0) > 0 ||
+            (fields.configFiles?.length ?? 0) > 0)
+    const strategy = fields.deploymentStrategy
+    // The strategy lives in builderConfig because it is service configuration,
+    // not a runner mode: the resolver applies the environment's override and
+    // seals the result into runtimeRunnerOptions for the runner that executes it.
+    const strategyConfig: Record<string, unknown> =
+        strategy === undefined
+            ? { strategy: 'rolling' }
+            : {
+                  strategy: strategy.mode,
+                  ...(strategy.progressDeadlineSeconds === undefined &&
+                  strategy.drainSeconds === undefined &&
+                  strategy.canaryPauseSeconds === undefined &&
+                  strategy.maxUnavailable === undefined &&
+                  strategy.maxSurge === undefined
+                      ? {}
+                      : {
+                            strategyOptions: {
+                                ...(strategy.progressDeadlineSeconds ===
+                                undefined
+                                    ? {}
+                                    : {
+                                          progressDeadlineSeconds:
+                                              strategy.progressDeadlineSeconds,
+                                      }),
+                                ...(strategy.drainSeconds === undefined
+                                    ? {}
+                                    : {
+                                          drainSeconds: strategy.drainSeconds,
+                                      }),
+                                ...(strategy.canaryPauseSeconds === undefined
+                                    ? {}
+                                    : {
+                                          canaryPauseSeconds:
+                                              strategy.canaryPauseSeconds,
+                                      }),
+                                ...(strategy.maxUnavailable === undefined
+                                    ? {}
+                                    : {
+                                          maxUnavailable:
+                                              strategy.maxUnavailable,
+                                      }),
+                                ...(strategy.maxSurge === undefined
+                                    ? {}
+                                    : { maxSurge: strategy.maxSurge }),
+                            },
+                        }),
+                  ...(strategy.perEnvironment === undefined
+                      ? {}
+                      : {
+                            environmentStrategies: strategy.perEnvironment,
+                        }),
+              }
+    const staticConfig: Record<string, unknown> | null = isStatic
         ? {
-              strategy: 'rolling',
+              ...strategyConfig,
               networkMode: 'bridge',
               gracefulShutdownSeconds: 30,
-              profiles: [],
-              environment: {},
-              declaredServices: [
-                  {
-                      name: POD_PRIMARY_CONTAINER_NAME,
-                      ...(image === '' ? {} : { image }),
-                      ports: [],
-                  },
-                  ...(fields.sidecars ?? []).map((sidecar) => ({
-                      name: sidecar.name,
-                      image: sidecar.image,
-                      ports: [],
-                  })),
-              ],
-          }
-        : {
-              strategy: 'rolling',
-              networkMode: 'bridge',
-              gracefulShutdownSeconds: 30,
-              args: [],
-              ports: fields.port === undefined ? [] : [fields.port],
+              ports: [],
               volumeMounts: [],
               secretRefs: [],
-              ...(startCommand === '' ? {} : { startCommand }),
+              ...(fields.buildCommand?.trim()
+                  ? { buildCommand: fields.buildCommand.trim() }
+                  : {}),
+              ...(fields.outputDir?.trim()
+                  ? { outputDir: fields.outputDir.trim() }
+                  : {}),
+              ...(fields.indexFile?.trim()
+                  ? { indexFile: fields.indexFile.trim() }
+                  : {}),
+              ...(fields.buildImage?.trim()
+                  ? { buildImage: fields.buildImage.trim() }
+                  : {}),
           }
+        : null
+    const builderConfig: Record<string, unknown> =
+        staticConfig ??
+        (pod
+            ? {
+                  ...strategyConfig,
+                  networkMode: 'bridge',
+                  gracefulShutdownSeconds: 30,
+                  profiles: [],
+                  environment: {},
+                  declaredServices: [
+                      {
+                          name: POD_PRIMARY_CONTAINER_NAME,
+                          ...(image === '' ? {} : { image }),
+                          ports: [],
+                      },
+                      ...(fields.sidecars ?? []).map((sidecar) => ({
+                          name: sidecar.name,
+                          image: sidecar.image,
+                          ports: [],
+                      })),
+                  ],
+              }
+            : {
+                  ...strategyConfig,
+                  networkMode: 'bridge',
+                  gracefulShutdownSeconds: 30,
+                  args: [],
+                  ports:
+                      fields.port === undefined ? [] : [fields.port],
+                  volumeMounts: [],
+                  secretRefs: [],
+                  ...(startCommand === '' ? {} : { startCommand }),
+              })
     const memory = fields.memoryLimit?.trim() ?? ''
     const cpu = fields.cpuLimit?.trim() ?? ''
     const description = fields.description?.trim() ?? ''
@@ -286,13 +382,19 @@ export function buildServiceCreate(
         providerId: isGit ? 'github' : 'container-registry',
         providerConfig:
             providerConfig as ServiceCreateInputInput['providerConfig'],
-        builderId: pod ? 'compose' : 'manual',
+        builderId: isStatic ? 'static' : pod ? 'compose' : 'manual',
         builderConfig:
             builderConfig as ServiceCreateInputInput['builderConfig'],
         ...(fields.sidecars === undefined ? {} : { sidecars: fields.sidecars }),
         ...(fields.configFiles === undefined
             ? {}
             : { configFiles: fields.configFiles }),
+        ...(fields.processes === undefined
+            ? {}
+            : { processes: fields.processes }),
+        ...(fields.portMappings === undefined
+            ? {}
+            : { portMappings: fields.portMappings }),
         ...(description === '' ? {} : { description }),
         ...(memory === '' && cpu === ''
             ? {}
@@ -305,7 +407,11 @@ export function buildServiceCreate(
         ...(fields.restartPolicy === undefined
             ? {}
             : { restartPolicy: { condition: fields.restartPolicy } }),
-        ...(fields.port === undefined ? {} : { port: fields.port }),
+        ...(fields.port === undefined
+            ? isStatic
+                ? { port: 80 }
+                : {}
+            : { port: fields.port }),
         ...(health === ''
             ? {}
             : {

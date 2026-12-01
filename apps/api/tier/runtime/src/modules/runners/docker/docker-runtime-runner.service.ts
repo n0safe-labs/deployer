@@ -1,4 +1,4 @@
-import { Context, Effect } from 'effect'
+import { Context, Duration, Effect } from 'effect'
 
 import {
     DockerEngine,
@@ -6,6 +6,7 @@ import {
     imageDigestOf,
     platformOverlayForPrefix,
 } from '@deployer/docker'
+import type { ServiceProcess } from '@deployer/contracts-entities'
 import { ConfigNotFoundError } from '@deployer/shared/core/modules/traefik/errors/index'
 import {
     TraefikService,
@@ -45,6 +46,66 @@ import type {
 } from '../runtime-runner.interface'
 
 const RUNNER_TYPE = 'docker' as const
+
+/** One container a multi-process service starts. The `web` plan owns the route. */
+type ProcessContainerPlan = {
+    readonly name: string
+    readonly command: string | null
+    readonly isPrimary: boolean
+    readonly processName: string
+}
+
+/** Hard ceiling so a bad saved replica count cannot exhaust the host. */
+const MAX_PROCESS_CONTAINERS = 20
+
+/**
+ * Turn a Procfile-style process list into the containers this deployment creates.
+ * A service with no list (or one process) keeps its historic single-container
+ * name, so every existing release and route stays valid. Each process gets its
+ * own command override and replica count; the single `web` process is primary.
+ */
+function buildProcessContainerPlans(
+    baseName: string,
+    processes: readonly ServiceProcess[],
+    startupCommand: string | null
+): ProcessContainerPlan[] {
+    if (processes.length <= 1) {
+        return [
+            {
+                name: baseName,
+                command: startupCommand,
+                isPrimary: true,
+                processName: processes[0]?.name ?? 'web',
+            },
+        ]
+    }
+    const plans: ProcessContainerPlan[] = []
+    let total = 0
+    for (const process of processes) {
+        const replicas = Math.max(1, Math.trunc(process.replicas ?? 1))
+        total += replicas
+        if (total > MAX_PROCESS_CONTAINERS) {
+            throw new RuntimeInvalid({
+                reason: `Multi-process service declares ${String(total)} containers; the limit is ${String(MAX_PROCESS_CONTAINERS)}`,
+            })
+        }
+        for (let index = 0; index < replicas; index++) {
+            const suffix =
+                replicas === 1
+                    ? process.name
+                    : `${process.name}-${String(index + 1)}`
+            plans.push({
+                name: `${baseName}-${suffix}`,
+                command:
+                    process.command ??
+                    (process.role === 'web' ? startupCommand : null),
+                isPrimary: process.role === 'web' && index === 0,
+                processName: process.name,
+            })
+        }
+    }
+    return plans
+}
 
 /**
  * What this runner reads from the Effect context while a run is in flight: the engine it talks to,
@@ -417,6 +478,47 @@ export class DockerRuntimeRunner extends Context.Service<
                     artifact.containerName ??
                     deployment.deploymentContainerName ??
                     fallbackName
+                // ── Rollout strategy ────────────────────────────────────────
+                // Resolved at plan time (environment override applied). The
+                // strategy decides whether the old version stops first, how long
+                // both versions stay live, and the deadline for the whole swap.
+                const strategy = input.deployment.deploymentStrategy ?? {
+                    mode: 'rolling' as const,
+                }
+                const stopFirst =
+                    strategy.mode === 'recreate' ||
+                    (strategy.mode === 'rolling' &&
+                        (strategy.maxUnavailable ?? 0) > 0 &&
+                        (strategy.maxSurge ?? 1) === 0)
+                const observationMs =
+                    strategy.mode === 'blue-green'
+                        ? Math.max(0, strategy.drainSeconds ?? 10) * 1000
+                        : strategy.mode === 'canary'
+                          ? Math.max(
+                                0,
+                                strategy.canaryPauseSeconds ??
+                                    strategy.drainSeconds ??
+                                    15
+                            ) * 1000
+                          : 0
+                const progressDeadlineSeconds = Math.max(
+                    1,
+                    strategy.progressDeadlineSeconds ?? 900
+                )
+                // ── Multi-process ───────────────────────────────────────────
+                // PROJ-048: a declared process list runs one container per
+                // process (and per replica), all from the same image. Only the
+                // primary `web` container gets the route, ports and health gate.
+                const processPlans = yield* Effect.try({
+                    try: () =>
+                        buildProcessContainerPlans(
+                            containerName,
+                            input.runtimeRunnerOptions?.processes ?? [],
+                            sanitizedStartupCommand
+                        ),
+                    catch: (cause) => cause,
+                })
+                const multiProcess = processPlans.length > 1
                 const containerImage = yield* Effect.try({
                     try: () =>
                         resolveContainerImage(
@@ -527,40 +629,51 @@ export class DockerRuntimeRunner extends Context.Service<
                         : {}),
                 }
 
-                let createdContainerId: string | null = null
-                const removeCreatedContainer = Effect.suspend(() => {
-                    const containerId = createdContainerId
-                    return containerId === null
-                        ? Effect.void
-                        : docker.containers.remove(containerId)
-                })
+                const createdContainerIds: string[] = []
+                const removeCreatedContainers = Effect.suspend(() =>
+                    Effect.forEach(
+                        createdContainerIds,
+                        (id) =>
+                            docker.containers
+                                .remove(id)
+                                .pipe(Effect.ignore),
+                        { discard: true }
+                    )
+                )
 
                 return yield* Effect.gen({ self: this }, function* () {
                     // DEPLOY-071: the previous deployment's container is still serving when this run is an
                     // automatic restore. Reuse it — a stop/create cycle here would fail the requests the
                     // rollback exists to protect — and only create a container when nothing is running
                     // under that name.
-                    let containerId = yield* this.findRunningContainerByName(
-                        containerName,
-                        containerImage
-                    )
+                    let containerId: string | null = null
+                    let primaryContainerName = containerName
+                    // DEPLOY-071: only a start-first strategy may reuse the running
+                    // workload (an automatic restore). Recreate must replace it.
+                    if (!multiProcess && !stopFirst) {
+                        containerId = yield* this.findRunningContainerByName(
+                            containerName,
+                            containerImage
+                        )
+                    }
                     if (containerId === null) {
-                        // The container name is one per service (`<service>-<runner>`), so the
-                        // PREVIOUS successful deployment still owns it. Docker refuses to create a
-                        // second container under a name in use, and that container is ours
-                        // (`deployer.managed`): replacing it is what a redeploy means. Only the
-                        // same deployment's leftovers were cleared before, so a service's second
-                        // deploy always failed with a 409 name conflict.
-                        const occupied = yield* docker.containers.list({
-                            filters: { name: [containerName] },
-                        })
-                        for (const previous of occupied) {
-                            if (
-                                previous.Labels?.['deployer.managed'] !== 'true'
-                            ) {
-                                continue
+                        // A planned name is held by the previous deployment (or by
+                        // this deployment's failed attempt). Docker refuses a second
+                        // container under a name in use, and that container is ours
+                        // (`deployer.managed`): replacing it is what a redeploy means.
+                        for (const plan of processPlans) {
+                            const occupied = yield* docker.containers.list({
+                                filters: { name: [plan.name] },
+                            })
+                            for (const previous of occupied) {
+                                if (
+                                    previous.Labels?.['deployer.managed'] !==
+                                    'true'
+                                ) {
+                                    continue
+                                }
+                                yield* docker.containers.remove(previous.Id)
                             }
-                            yield* docker.containers.remove(previous.Id)
                         }
                         yield* docker.containers.stopByDeployment(
                             deployment.deploymentId
@@ -572,68 +685,131 @@ export class DockerRuntimeRunner extends Context.Service<
                         for (const stale of staleContainers) {
                             yield* docker.containers.remove(stale.id)
                         }
+                        // A stop-first strategy (recreate, or a rolling update that
+                        // allows unavailability) retires the old version before the
+                        // new one starts. Start-first keeps it serving until the new
+                        // version passes the gate below.
+                        if (stopFirst) {
+                            const previous = yield* docker.containers.list(
+                                priorServiceContainersFilter({
+                                    serviceId: deployment.serviceId,
+                                    environment: deployment.environment,
+                                })
+                            )
+                            for (const old of previous) {
+                                yield* docker.containers
+                                    .remove(old.Id)
+                                    .pipe(Effect.ignore)
+                            }
+                        }
 
-                        const created = yield* docker.containers.create({
-                            Image: containerImage,
-                            name: containerName,
-                            ...(registryAuth === null ? {} : { registryAuth }),
-                            Labels: {
-                                ...storageMaterialization.labels,
-                                ...sanitizedExecutorLabels,
-                                ...managedLabels,
-                            },
-                            ...(sanitizedStartupCommand
-                                ? {
-                                      Cmd: [
-                                          'sh',
-                                          '-lc',
-                                          sanitizedStartupCommand,
-                                      ],
-                                  }
-                                : {}),
-                            ...(sanitizedEnvironmentVariables.length > 0
-                                ? { Env: sanitizedEnvironmentVariables }
-                                : {}),
-                            ...((deployment.portMappings ?? []).length > 0
-                                ? {
-                                      ExposedPorts: Object.fromEntries(
-                                          (deployment.portMappings ?? []).map(
-                                              (mapping) => [
+                        for (const plan of processPlans) {
+                            const created = yield* docker.containers.create({
+                                Image: containerImage,
+                                name: plan.name,
+                                ...(registryAuth === null
+                                    ? {}
+                                    : { registryAuth }),
+                                Labels: {
+                                    ...storageMaterialization.labels,
+                                    ...sanitizedExecutorLabels,
+                                    ...managedLabels,
+                                    ...(multiProcess
+                                        ? {
+                                              'deployer.process_name':
+                                                  plan.processName,
+                                              'deployer.process_role':
+                                                  plan.isPrimary
+                                                      ? 'web'
+                                                      : 'worker',
+                                          }
+                                        : {}),
+                                },
+                                ...(plan.command
+                                    ? {
+                                          Cmd: [
+                                              'sh',
+                                              '-lc',
+                                              plan.command,
+                                          ],
+                                      }
+                                    : {}),
+                                ...(sanitizedEnvironmentVariables.length > 0
+                                    ? { Env: sanitizedEnvironmentVariables }
+                                    : {}),
+                                ...(plan.isPrimary &&
+                                (deployment.portMappings ?? []).length > 0
+                                    ? {
+                                          ExposedPorts: Object.fromEntries(
+                                              (
+                                                  deployment.portMappings ?? []
+                                              ).map((mapping) => [
                                                   `${String(mapping.containerPort)}/${mapping.protocol}`,
                                                   {},
-                                              ]
-                                          )
-                                      ),
-                                  }
-                                : {}),
-                            ...(containerHealthcheck
-                                ? { Healthcheck: containerHealthcheck }
-                                : {}),
-                            ...(Object.keys(hostConfig).length > 0
-                                ? { HostConfig: hostConfig }
-                                : {}),
-                            // The service id is the container's name on the platform network, so
-                            // a sibling reaches it as `http://<service-id>:<port>` (what
-                            // `${deployer.INTERNAL_HOST}` / `${services.<name>.INTERNAL_URL}` promise).
-                            ...(networkMode !== 'host' && networkMode !== 'none'
-                                ? {
-                                      NetworkingConfig: {
-                                          EndpointsConfig: {
-                                              [networkMode]: {
-                                                  Aliases: [
-                                                      deployment.serviceId,
-                                                  ],
+                                              ])
+                                          ),
+                                      }
+                                    : {}),
+                                ...(plan.isPrimary && containerHealthcheck
+                                    ? { Healthcheck: containerHealthcheck }
+                                    : {}),
+                                HostConfig: {
+                                    ...hostConfig,
+                                    // Only the primary publishes host ports; a
+                                    // worker binding them would fail the deploy on
+                                    // a port the primary already owns.
+                                    ...(plan.isPrimary
+                                        ? {}
+                                        : { PortBindings: undefined }),
+                                },
+                                // The service id is the primary's name on the
+                                // platform network, so a sibling and the ingress
+                                // reach it as `http://<service-id>:<port>`. A
+                                // worker joins the network under its own name only.
+                                ...(networkMode !== 'host' &&
+                                networkMode !== 'none' &&
+                                plan.isPrimary
+                                    ? {
+                                          NetworkingConfig: {
+                                              EndpointsConfig: {
+                                                  [networkMode]: {
+                                                      Aliases: [
+                                                          deployment.serviceId,
+                                                      ],
+                                                  },
                                               },
                                           },
-                                      },
-                                  }
-                                : {}),
-                        })
-                        createdContainerId = created.id
-                        containerId = created.id
-                        yield* docker.containers.start(created.id)
+                                      }
+                                    : {}),
+                            })
+                            createdContainerIds.push(created.id)
+                            if (plan.isPrimary) {
+                                containerId = created.id
+                                primaryContainerName = plan.name
+                            }
+                            yield* docker.containers.start(created.id)
+                            // A worker has no health gate of its own; catching an
+                            // immediate exit here is what stops a release that only
+                            // runs its web process.
+                            if (
+                                !plan.isPrimary &&
+                                !(yield* docker.containers.isHealthy(created.id))
+                            ) {
+                                return yield* Effect.fail(
+                                    new RuntimeInvalid({
+                                        reason: `Process '${plan.processName}' (${plan.name}) exited immediately after start`,
+                                    })
+                                )
+                            }
+                        }
                     }
-
+                    if (containerId === null) {
+                        return yield* Effect.fail(
+                            new RuntimeInvalid({
+                                reason: 'The deployment created no primary container',
+                            })
+                        )
+                    }
                     // DEPLOY-005: the image is present on this engine now (the pull just happened), so
                     // the engine can name the exact bytes that started — a prebuilt `repo:tag` has no
                     // digest until it is pulled. A failed inspect must not fail a healthy deploy.
@@ -671,6 +847,17 @@ export class DockerRuntimeRunner extends Context.Service<
                         }
                     )
 
+                    // Blue-green/canary: keep BOTH versions serving for the
+                    // observation window after the new one is healthy. The route
+                    // already targets the new container; the old one is drained
+                    // before it is removed instead of being cut at the same instant.
+                    if (observationMs > 0) {
+                        yield* Effect.logInfo(
+                            `Strategy '${strategy.mode}': holding the previous version for ${String(Math.trunc(observationMs / 1000))}s while the new version serves`
+                        )
+                        yield* Effect.sleep(Duration.millis(observationMs))
+                    }
+
                     // DEPLOY-057: the new container passed the health gate and the route
                     // now points at it, so the containers it replaces can go. Lookup is by
                     // service/environment label (not deployment id) — the old version is a
@@ -683,7 +870,12 @@ export class DockerRuntimeRunner extends Context.Service<
                         })
                     )
                     for (const previous of previousContainers) {
-                        if (previous.Id === containerId) continue
+                        if (
+                            previous.Id === containerId ||
+                            createdContainerIds.includes(previous.Id)
+                        ) {
+                            continue
+                        }
                         yield* docker.containers
                             .remove(previous.Id)
                             .pipe(Effect.ignore)
@@ -691,7 +883,7 @@ export class DockerRuntimeRunner extends Context.Service<
 
                     return {
                         containerId,
-                        containerName,
+                        containerName: primaryContainerName,
                         containerImage,
                         imageDigest,
                         routeVerification,
@@ -708,8 +900,20 @@ export class DockerRuntimeRunner extends Context.Service<
                         },
                     }
                 }).pipe(
+                    // DEPLOY: the strategy's deadline bounds the whole replacement
+                    // (create, route, gate, observation). A release that cannot
+                    // converge inside it is failed and its containers removed.
+                    Effect.timeoutOrElse({
+                        duration: Duration.seconds(progressDeadlineSeconds),
+                        orElse: () =>
+                            Effect.fail(
+                                new RuntimeInvalid({
+                                    reason: `Deployment strategy '${strategy.mode}' exceeded its ${String(progressDeadlineSeconds)}s progress deadline`,
+                                })
+                            ),
+                    }),
                     Effect.onError(() =>
-                        removeCreatedContainer.pipe(Effect.ignore)
+                        removeCreatedContainers.pipe(Effect.ignore)
                     )
                 )
             })

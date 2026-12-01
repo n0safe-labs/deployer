@@ -329,6 +329,8 @@ class ProjectsReadServiceImpl {
                     builderConfig: service.builderConfig ?? null,
                     sidecars: service.sidecars ?? null,
                     configFiles: service.configFiles ?? null,
+                    processes: service.processes ?? null,
+                    portMappings: service.portMappings ?? null,
                     replicas: service.replicas ?? 1,
                     resourceLimits: service.resourceLimits ?? null,
                     restartPolicy: service.restartPolicy ?? null,
@@ -462,11 +464,19 @@ class ProjectsReadServiceImpl {
                     serviceId,
                 })
             }
-            return yield* self.variables(service.projectId, environmentId)
+            return yield* self.variables(
+                service.projectId,
+                environmentId,
+                serviceId
+            )
         })
     }
 
-    variables(projectId: string, environmentId: string) {
+    variables(
+        projectId: string,
+        environmentId: string,
+        serviceId?: string
+    ) {
         return Effect.gen(function* () {
             const reads = yield* ScreenReadService
             const projects = yield* ProjectReadsPort
@@ -499,8 +509,16 @@ class ProjectsReadServiceImpl {
                     requireApproval: environment.requireApproval,
                     status: environment.status,
                 },
-                variables: list.variables.map((variable) => ({
+                variables: list.variables
+                    .filter((variable) =>
+                        serviceId === undefined
+                            ? variable.serviceId === null
+                            : variable.serviceId === null ||
+                              variable.serviceId === serviceId
+                    )
+                    .map((variable) => ({
                     id: variable.id,
+                    serviceId: variable.serviceId ?? null,
                     key: variable.key,
                     isSecret: variable.isSecret,
                     value: variable.isSecret ? null : variable.value,

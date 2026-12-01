@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 
 import type {
     DeploymentBuilderKind,
+    DeploymentStrategyOptions,
     EnvVariableScope,
     RuntimeRunnerOptions,
     RuntimeRunnerKind,
@@ -509,6 +510,101 @@ export function applyResolvedExecutionRules(
         : settings
 }
 
+const DEPLOYMENT_STRATEGY_MODES = new Set([
+    'rolling',
+    'recreate',
+    'blue-green',
+    'canary',
+])
+
+/**
+ * The rollout strategy for ONE deployment: the target environment's override
+ * wins over the service default, and only the knobs the mode reads are carried.
+ * An unknown stored value falls back to the safe default instead of propagating
+ * a mode no runner implements.
+ */
+function resolveDeploymentStrategy(
+    builderConfig: Record<string, unknown> | null,
+    environment: string | null | undefined
+): DeploymentStrategyOptions {
+    const environmentName = (environment ?? '').trim().toLowerCase()
+    const overrides = isRecord(builderConfig?.environmentStrategies)
+        ? builderConfig.environmentStrategies
+        : null
+    const override =
+        environmentName !== '' && isRecord(overrides)
+            ? overrides[environmentName]
+            : undefined
+    const declared =
+        typeof override === 'string'
+            ? override
+            : stringField(builderConfig, 'strategy')
+    const mode =
+        declared !== null && DEPLOYMENT_STRATEGY_MODES.has(declared)
+            ? (declared as DeploymentStrategyOptions['mode'])
+            : 'rolling'
+    const options = isRecord(builderConfig?.strategyOptions)
+        ? builderConfig.strategyOptions
+        : null
+    const progressDeadlineSeconds = numberField(
+        options,
+        'progressDeadlineSeconds'
+    )
+    const drainSeconds = numberField(options, 'drainSeconds')
+    const canaryPauseSeconds = numberField(options, 'canaryPauseSeconds')
+    const maxUnavailable = numberField(options, 'maxUnavailable')
+    const maxSurge = numberField(options, 'maxSurge')
+    return {
+        mode,
+        ...(progressDeadlineSeconds !== null && progressDeadlineSeconds > 0
+            ? { progressDeadlineSeconds: Math.trunc(progressDeadlineSeconds) }
+            : {}),
+        ...(drainSeconds !== null && drainSeconds >= 0
+            ? { drainSeconds: Math.trunc(drainSeconds) }
+            : {}),
+        ...(canaryPauseSeconds !== null && canaryPauseSeconds >= 0
+            ? { canaryPauseSeconds: Math.trunc(canaryPauseSeconds) }
+            : {}),
+        ...(maxUnavailable !== null && maxUnavailable >= 0
+            ? { maxUnavailable: Math.trunc(maxUnavailable) }
+            : {}),
+        ...(maxSurge !== null && maxSurge >= 0
+            ? { maxSurge: Math.trunc(maxSurge) }
+            : {}),
+    }
+}
+
+/** The static builder's inputs, or null for every other builder. */
+function resolveStaticSite(
+    builder: string | null,
+    builderConfig: Record<string, unknown> | null
+): {
+    buildCommand?: string
+    outputDir?: string
+    indexFile?: string
+    buildImage?: string
+} | null {
+    if (builder !== 'static') return null
+    const buildCommand = stringField(builderConfig, 'buildCommand')
+    const outputDir = stringField(builderConfig, 'outputDir')
+    const indexFile = stringField(builderConfig, 'indexFile')
+    const buildImage = stringField(builderConfig, 'buildImage')
+    if (
+        buildCommand === null &&
+        outputDir === null &&
+        indexFile === null &&
+        buildImage === null
+    ) {
+        return null
+    }
+    return {
+        ...(buildCommand === null ? {} : { buildCommand }),
+        ...(outputDir === null ? {} : { outputDir }),
+        ...(indexFile === null ? {} : { indexFile }),
+        ...(buildImage === null ? {} : { buildImage }),
+    }
+}
+
 function resolveRuntimeRunnerOptions(input: {
     runner: RuntimeRunnerKind | null
     startCommand: string | null
@@ -521,6 +617,8 @@ function resolveRuntimeRunnerOptions(input: {
     restartPolicy: SavedServiceConfig['restartPolicy']
     stopGraceSeconds: number | null
     healthCheckRetries: number | null
+    deploymentStrategy: DeploymentStrategyOptions
+    staticSite: ReturnType<typeof resolveStaticSite>
     processes: ServiceProcess[]
     portMappings: ServicePortMapping[]
     sidecars: ServiceSidecar[]
@@ -565,6 +663,8 @@ function resolveRuntimeRunnerOptions(input: {
         ...(input.healthCheckRetries !== null
             ? { healthCheckMaxRetries: input.healthCheckRetries }
             : {}),
+        deploymentStrategy: input.deploymentStrategy,
+        ...(input.staticSite === null ? {} : { staticSite: input.staticSite }),
         ...(input.processes.length > 0 ? { processes: input.processes } : {}),
         ...(input.portMappings.length > 0
             ? { portMappings: input.portMappings }
@@ -802,6 +902,8 @@ function resolveEffectiveConfig(input: {
 export function resolveDeploymentRequest(input: {
     service: SavedServiceConfig
     source?: DeploymentTriggerSource | undefined
+    /** The target environment, so its strategy override is applied. */
+    environment?: string | null | undefined
 }): ResolvedDeploymentSettings {
     const source = resolveSource(input.service, input.source)
     const { builder, runner, dockerfilePath } = resolveBuilderAndRunner(
@@ -821,6 +923,11 @@ export function resolveDeploymentRequest(input: {
     const startCommand = stringField(builderConfig, 'startCommand')
     const networkMode = stringField(builderConfig, 'networkMode')
     const lifecycleCommands = resolveLifecycleCommands(builderConfig)
+    const deploymentStrategy = resolveDeploymentStrategy(
+        builderConfig,
+        input.environment
+    )
+    const staticSite = resolveStaticSite(builder, builderConfig)
     const cpuShares =
         parseCpuCount(resourceLimits?.cpu ?? null) ??
         numberField(declaredResources, 'cpus')
@@ -862,6 +969,8 @@ export function resolveDeploymentRequest(input: {
                 builderConfig,
                 'gracefulShutdownSeconds'
             ),
+            deploymentStrategy,
+            staticSite,
             healthCheckRetries: input.service.healthCheckRetries,
             processes: parseProcesses(input.service.processes),
             portMappings: parsePortMappings(input.service.portMappings),

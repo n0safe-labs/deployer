@@ -139,11 +139,13 @@ export type BuilderStrategyContext = {
 
 export type StaticSiteBuildInput = {
     /** Shell command that produces the publish directory (e.g. `bun install && bun run build`). */
-    readonly buildCommand: string
+    readonly buildCommand?: string | undefined
     /** Directory the build writes, relative to the context. Defaults to `dist`. */
     readonly outputDir?: string | undefined
     /** SPA fallback document. Defaults to `index.html`. */
     readonly indexFile?: string | undefined
+    /** Toolchain image the build command runs in. Defaults to `node:22-alpine`. */
+    readonly buildImage?: string | undefined
 }
 
 /**

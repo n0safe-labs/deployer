@@ -33,6 +33,7 @@ function normalizePublishDir(outputDir: string): string {
 export function renderStaticSiteDockerfile(input: {
     buildCommand: string
     outputDir?: string | undefined
+    buildImage?: string | undefined
 }): string {
     const outputDir = normalizePublishDir(input.outputDir ?? 'dist')
     const buildCommand = input.buildCommand.trim()
@@ -41,9 +42,10 @@ export function renderStaticSiteDockerfile(input: {
             reason: 'Static builder requires a non-empty build command',
         })
     }
+    const buildImage = (input.buildImage ?? 'node:22-alpine').trim()
     return [
         '# syntax=docker/dockerfile:1',
-        'FROM node:22-alpine AS build',
+        `FROM ${buildImage} AS build`,
         'WORKDIR /app',
         'COPY . .',
         `RUN ${buildCommand}`,
@@ -91,15 +93,14 @@ export class StaticSiteBuilderStrategy implements BuilderStrategy {
     constructor(private readonly engine: DockerEngineShape) {}
 
     isAvailable(): boolean {
-        // Implemented, but not reachable from a deployment: nothing in the deploy path builds the
-        // `staticSite` input this strategy requires (build command + publish dir), and the static
-        // runtime runner is still missing (DEPLOY-039). Reporting it as available is what made the
-        // catalog offer a choice that could only fail, so it is reported unavailable with the reason.
-        return false
+        // The deploy path now carries `staticSite` (build command, publish dir,
+        // index document, toolchain image) and the static runner reuses the docker
+        // runner over the nginx image this strategy produces.
+        return true
     }
 
     unavailableReason(): string {
-        return "the 'static' builder needs a build command and a publish directory that no deploy path supplies yet, and the static runtime runner is not implemented (DEPLOY-039) — add a Dockerfile or use the dockerfile builder to serve static files"
+        return ''
     }
 
     build(
@@ -113,8 +114,9 @@ export class StaticSiteBuilderStrategy implements BuilderStrategy {
                 })
             }
             const dockerfile = renderStaticSiteDockerfile({
-                buildCommand: staticSite.buildCommand,
+                buildCommand: staticSite.buildCommand ?? '',
                 outputDir: staticSite.outputDir,
+                buildImage: staticSite.buildImage,
             })
             const nginxConfig = renderStaticSiteNginxConfig({
                 indexFile: staticSite.indexFile,

@@ -68,8 +68,10 @@ export const SERVICE_RUNNER_EXECUTIONS = {
         aliasOf: 'compose',
     },
     static: {
-        status: 'unavailable',
-        reason: 'No static builder exists yet (DEPLOY-039): the static runner would be handed no image to serve.',
+        status: 'executable',
+        builder: 'static',
+        runner: 'static',
+        aliasOf: null,
     },
     kubernetes: {
         status: 'unavailable',

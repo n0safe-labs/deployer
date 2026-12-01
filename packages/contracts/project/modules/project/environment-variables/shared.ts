@@ -109,6 +109,8 @@ export const MASKED_ENV_VALUE = '***'
 export const environmentVariableInputSchema = z
     .object({
         key: envVariableKeySchema,
+        /** A service id scopes the row to that service; absent/null = environment layer. */
+        serviceId: z.uuid().nullable().optional(),
         /** `null` keeps the stored value (required for an unreadable secret). */
         value: z.string().nullable(),
         isSecret: z.boolean().default(false),
@@ -179,6 +181,8 @@ export type UpdateEnvironmentVariablesInput = z.infer<
 
 /** Read model of the environment layer (secrets masked). */
 export const environmentVariableEntrySchema = z.object({
+    /** `null` = environment layer; a service id = that service's override. */
+    serviceId: z.uuid().nullable(),
     /**
      * The ROW's identity. The web edits one variable at a time
      * (`updateEnvironmentVariable` / `deleteEnvironmentVariable`), so a list
@@ -241,6 +245,8 @@ export type ServiceEnvironmentResolveOutput = z.infer<
 export const environmentVariableCreateInputSchema = z
     .object({
         key: envVariableKeySchema,
+        /** A service id scopes the row to that service; absent/null = environment layer. */
+        serviceId: z.uuid().nullable().optional(),
         value: z.string(),
         isSecret: z.boolean().default(false),
         description: z.string().max(500).optional(),

@@ -25,6 +25,7 @@ import { ScreenReadService } from '../../shared/services/screen-read.service'
 import {
     ProjectServiceNotFoundError,
     ProjectServiceSourceError,
+    ProjectVariableScopeError,
 } from '../projects.errors'
 import { buildServiceCreate, hasServiceSource } from '../projects.mappers'
 
@@ -337,7 +338,8 @@ class ProjectsWriteServiceImpl {
     createVariable(
         projectId: string,
         environmentId: string,
-        input: In<typeof projectVariableCreateInputSchema>
+        input: In<typeof projectVariableCreateInputSchema>,
+        serviceId: string | null = null
     ) {
         return Effect.gen(function* () {
             const projects = yield* ProjectReadsPort
@@ -347,6 +349,7 @@ class ProjectsWriteServiceImpl {
                     key: input.key,
                     value: input.value,
                     isSecret: input.isSecret,
+                    ...(serviceId === null ? {} : { serviceId }),
                     ...(input.description === undefined ||
                     input.description === ''
                         ? {}
@@ -421,7 +424,14 @@ class ProjectsWriteServiceImpl {
         const self = this
         return Effect.gen(function* () {
             const projectId = yield* self.serviceProject(serviceId)
-            return yield* self.createVariable(projectId, environmentId, input)
+            // The service tab ALWAYS writes a service-scoped row. That is what
+            // stops a value entered here from reaching every sibling service.
+            return yield* self.createVariable(
+                projectId,
+                environmentId,
+                input,
+                serviceId
+            )
         })
     }
 
@@ -434,6 +444,17 @@ class ProjectsWriteServiceImpl {
         const self = this
         return Effect.gen(function* () {
             const projectId = yield* self.serviceProject(serviceId)
+            const projects = yield* ProjectReadsPort
+            const list = yield* projects.effect.project
+                .listEnvironmentVariables({
+                    params: { id: projectId, environmentId },
+                })
+            const row = list.variables.find(
+                (variable) => variable.id === variableId
+            )
+            if (row === undefined || row.serviceId !== serviceId) {
+                return yield* new ProjectVariableScopeError({ variableId })
+            }
             return yield* self.updateVariable(
                 projectId,
                 environmentId,
@@ -451,6 +472,17 @@ class ProjectsWriteServiceImpl {
         const self = this
         return Effect.gen(function* () {
             const projectId = yield* self.serviceProject(serviceId)
+            const projects = yield* ProjectReadsPort
+            const list = yield* projects.effect.project
+                .listEnvironmentVariables({
+                    params: { id: projectId, environmentId },
+                })
+            const row = list.variables.find(
+                (variable) => variable.id === variableId
+            )
+            if (row === undefined || row.serviceId !== serviceId) {
+                return yield* new ProjectVariableScopeError({ variableId })
+            }
             return yield* self.removeVariable(
                 projectId,
                 environmentId,
@@ -486,11 +518,18 @@ class ProjectsWriteServiceImpl {
             const reads = yield* ScreenReadService
             // The two configs are JSON: a PATCH must be merged with what is stored, or a field the
             // screen did not send would be wiped. The owner validates the merged object.
-            const current =
-                input.providerConfig === undefined &&
-                input.builderConfig === undefined
-                    ? null
-                    : yield* reads.findService(serviceId)
+            const touchesConfiguration =
+                input.providerConfig !== undefined ||
+                input.builderConfig !== undefined ||
+                input.deploymentStrategy !== undefined ||
+                input.builder !== undefined ||
+                input.buildCommand !== undefined ||
+                input.outputDir !== undefined ||
+                input.indexFile !== undefined ||
+                input.buildImage !== undefined
+            const current = touchesConfiguration
+                ? yield* reads.findService(serviceId)
+                : null
             type UpdateBody = Parameters<
                 ProjectClient['effect']['service']['crud']['update']
             >[0]
@@ -505,14 +544,133 @@ class ProjectsWriteServiceImpl {
                           ...(isRecord(stored) ? stored : {}),
                           ...patch,
                       } as UpdateBody[K])
+            // A rollout strategy is saved as service configuration (the resolver
+            // applies the environment's override at deploy time, so one row can
+            // still behave differently per environment).
+            const strategyConfig =
+                input.deploymentStrategy === undefined
+                    ? undefined
+                    : input.deploymentStrategy === null
+                      ? { strategy: 'rolling' }
+                      : {
+                            strategy: input.deploymentStrategy.mode,
+                            ...(input.deploymentStrategy
+                                .progressDeadlineSeconds === undefined &&
+                            input.deploymentStrategy.drainSeconds ===
+                                undefined &&
+                            input.deploymentStrategy.canaryPauseSeconds ===
+                                undefined &&
+                            input.deploymentStrategy.maxUnavailable ===
+                                undefined &&
+                            input.deploymentStrategy.maxSurge === undefined
+                                ? {}
+                                : {
+                                      strategyOptions: {
+                                          ...(input.deploymentStrategy
+                                              .progressDeadlineSeconds ===
+                                          undefined
+                                              ? {}
+                                              : {
+                                                    progressDeadlineSeconds:
+                                                        input.deploymentStrategy
+                                                            .progressDeadlineSeconds,
+                                                }),
+                                          ...(input.deploymentStrategy
+                                              .drainSeconds === undefined
+                                              ? {}
+                                              : {
+                                                    drainSeconds:
+                                                        input.deploymentStrategy
+                                                            .drainSeconds,
+                                                }),
+                                          ...(input.deploymentStrategy
+                                              .canaryPauseSeconds === undefined
+                                              ? {}
+                                              : {
+                                                    canaryPauseSeconds:
+                                                        input.deploymentStrategy
+                                                            .canaryPauseSeconds,
+                                                }),
+                                          ...(input.deploymentStrategy
+                                              .maxUnavailable === undefined
+                                              ? {}
+                                              : {
+                                                    maxUnavailable:
+                                                        input.deploymentStrategy
+                                                            .maxUnavailable,
+                                                }),
+                                          ...(input.deploymentStrategy
+                                              .maxSurge === undefined
+                                              ? {}
+                                              : {
+                                                    maxSurge:
+                                                        input.deploymentStrategy
+                                                            .maxSurge,
+                                                }),
+                                      },
+                                  }),
+                            ...(input.deploymentStrategy.perEnvironment ===
+                            undefined
+                                ? {}
+                                : {
+                                      environmentStrategies:
+                                          input.deploymentStrategy
+                                              .perEnvironment,
+                                  }),
+                        }
+            const builderFieldPatch: Record<string, unknown> =
+                input.builder === undefined
+                    ? {}
+                    : input.builder === 'static'
+                      ? {}
+                      : {
+                            ...(input.builder === 'dockerfile'
+                                ? { dockerfilePath: 'Dockerfile' }
+                                : {}),
+                        }
+            const staticFieldPatch: Record<string, unknown> = {
+                ...(input.buildCommand === undefined ||
+                input.buildCommand === null
+                    ? {}
+                    : { buildCommand: input.buildCommand }),
+                ...(input.outputDir === undefined || input.outputDir === null
+                    ? {}
+                    : { outputDir: input.outputDir }),
+                ...(input.indexFile === undefined || input.indexFile === null
+                    ? {}
+                    : { indexFile: input.indexFile }),
+                ...(input.buildImage === undefined || input.buildImage === null
+                    ? {}
+                    : { buildImage: input.buildImage }),
+            }
+            const providerPatch =
+                input.builder === 'dockerfile'
+                    ? { ...builderFieldPatch, ...(input.providerConfig ?? {}) }
+                    : input.providerConfig
             const providerConfig = merged<'providerConfig'>(
                 current?.providerConfig,
-                input.providerConfig
+                providerPatch
             )
             const builderConfig = merged<'builderConfig'>(
                 current?.builderConfig,
-                input.builderConfig
+                {
+                    ...(input.builderConfig ?? {}),
+                    ...(strategyConfig ?? {}),
+                    ...staticFieldPatch,
+                }
             )
+            // A `null` clears a static field; a shallow JSON merge cannot delete
+            // a key, so remove it from the merged object explicitly.
+            if (builderConfig !== undefined && isRecord(builderConfig)) {
+                for (const key of [
+                    'buildCommand',
+                    'outputDir',
+                    'indexFile',
+                    'buildImage',
+                ] as const) {
+                    if (input[key] === null) delete builderConfig[key]
+                }
+            }
             yield* projects.effect.service.crud.update({
                 id: serviceId,
                 ...(input.name === undefined ? {} : { name: input.name }),
@@ -573,6 +731,18 @@ class ProjectsWriteServiceImpl {
                 ...(input.configFiles === undefined
                     ? {}
                     : { configFiles: input.configFiles }),
+                ...(input.processes === undefined
+                    ? {}
+                    : { processes: input.processes }),
+                ...(input.portMappings === undefined
+                    ? {}
+                    : { portMappings: input.portMappings }),
+                ...(input.builder === undefined
+                    ? {}
+                    : {
+                          builderId:
+                              input.builder === 'static' ? 'static' : 'manual',
+                      }),
             })
             return ACK
         })

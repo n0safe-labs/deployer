@@ -31,7 +31,39 @@ import { usageContract } from './modules/usage'
  * Routes carry no version prefix: this package IS the new surface, and the old one
  * is deleted at cutover (docs/architecture/bff-migration.md, phase 6).
  */
-export const bffContract = oc.router({
+/**
+ * Explicit shape of the composed router.
+ *
+ * `oc.router` infers the full augmented type, and TypeScript cannot serialize
+ * that anonymous graph into a `.d.ts` once the surface grows (TS7056). Naming
+ * each member as `typeof <moduleContract>` keeps the declaration emit to a set
+ * of references instead of inlining every procedure, while the runtime value is
+ * still the real router and every controller keeps `bffContract.<namespace>`.
+ */
+type BffContractShape = {
+    board: typeof boardContract
+    groups: typeof groupsContract
+    services: typeof servicesContract
+    releases: typeof releasesContract
+    fleet: typeof fleetContract
+    ingress: typeof ingressContract
+    network: typeof networkContract
+    access: typeof accessContract
+    settings: typeof settingsContract
+    inbox: typeof inboxContract
+    integrations: typeof integrationsContract
+    projects: typeof projectsContract
+    uploads: typeof uploadsContract
+    usage: typeof usageContract
+    registries: typeof registriesContract
+    containers: typeof containersContract
+    serviceBuild: typeof serviceBuildContract
+    serviceRuntime: typeof serviceRuntimeContract
+    serviceObservability: typeof serviceObservabilityContract
+    serviceHealth: typeof serviceHealthContract
+}
+
+export const bffContract: BffContractShape = oc.router({
     board: boardContract,
     groups: groupsContract,
     services: servicesContract,
