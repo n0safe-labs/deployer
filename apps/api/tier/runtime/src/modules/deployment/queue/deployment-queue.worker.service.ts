@@ -204,8 +204,11 @@ const WORKER_ACTOR = 'deployment-worker'
  * are still serialised by `keySlot`, so raising this cannot make two deployments of a service race.
  */
 function resolveWorkerConcurrency(): number {
-    const parsed = Number(process.env.DEPLOYMENT_WORKER_CONCURRENCY ?? 1)
-    return Number.isInteger(parsed) && parsed > 0 ? parsed : 1
+    // A single global worker serialised every service behind the slowest build.
+    // Two is the smallest value that lets an independent service start while
+    // another is building; `keySlot` still serialises the SAME service.
+    const parsed = Number(process.env.DEPLOYMENT_WORKER_CONCURRENCY ?? 2)
+    return Number.isInteger(parsed) && parsed > 0 ? parsed : 2
 }
 
 export type DeploymentQueueWorkerShape = ServiceLifecycleShape & {

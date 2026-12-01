@@ -445,6 +445,42 @@ export class DeploymentArtifactBuilder extends Context.Service<
                     }
                 }
 
+                // The ref and the commit are build inputs too: a Dockerfile that
+                // stamps a version (`ARG RELEASE_TAG`) never saw the tag before,
+                // so every image said "dev". They are not secrets and the saved
+                // build args still win an explicitly-set key.
+                const refOf = (): string | null => {
+                    const checkout = input.sourceCheckout
+                    return checkout &&
+                        (checkout.provider === 'github' ||
+                            checkout.provider === 'gitlab') &&
+                        checkout.branch.trim() !== ''
+                        ? checkout.branch.trim()
+                        : null
+                }
+                const commitOf = (): string | null => {
+                    const checkout = input.sourceCheckout
+                    return checkout &&
+                        'commitSha' in checkout &&
+                        typeof checkout.commitSha === 'string' &&
+                        checkout.commitSha.trim() !== ''
+                        ? checkout.commitSha.trim()
+                        : null
+                }
+                const ref = refOf()
+                const commit = commitOf()
+                const effectiveBuildArgs =
+                    dockerfileBuild && (ref !== null || commit !== null)
+                        ? {
+                              ...(ref === null
+                                  ? {}
+                                  : { RELEASE_TAG: ref, GIT_REF: ref }),
+                              ...(commit === null
+                                  ? {}
+                                  : { GIT_COMMIT: commit }),
+                              ...buildArgs,
+                          }
+                        : buildArgs
                 const result = yield* Effect.acquireUseRelease(
                     Effect.sync(() => beginHeavyWork('build')),
                     () =>
@@ -477,8 +513,8 @@ export class DeploymentArtifactBuilder extends Context.Service<
                                 ...(commitTag !== null ? { commitTag } : {}),
                                 registryConfig: toRegistryConfig(credentials),
                                 registryCredentials: credentials,
-                                ...(Object.keys(buildArgs).length > 0
-                                    ? { buildArgs }
+                                ...(Object.keys(effectiveBuildArgs).length > 0
+                                    ? { buildArgs: effectiveBuildArgs }
                                     : {}),
                                 ...(Object.keys(buildSecrets).length > 0
                                     ? { buildSecrets }

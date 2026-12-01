@@ -25,6 +25,10 @@ import { resolveContainerImage } from '../base/container-image.guard'
 
 import { SwarmComposeRealizer } from '../swarm/swarm-compose-realizer.service'
 import {
+    executeLocalCompose,
+    localComposeMode,
+} from './local-compose-realizer'
+import {
     buildPodComposeModel,
     podConfigDirectory,
     writePodConfigFiles,
@@ -90,14 +94,25 @@ export class ComposeRuntimeRunner extends Context.Service<
             return Effect.gen({ self: this }, function* () {
                 const docker = yield* DockerEngine
                 const realizer = yield* SwarmComposeRealizer
-                return yield* this.execute(docker, realizer, input)
+                // Kiri (Docker Desktop) has no swarm service/config API; a swarm
+                // engine keeps the realizer, anything else runs plain containers.
+                const info = yield* docker
+                    .info()
+                    .pipe(Effect.catch(() => Effect.succeed(null)))
+                return yield* this.execute(
+                    docker,
+                    realizer,
+                    input,
+                    localComposeMode(info)
+                )
             })
         }
 
         private execute(
             docker: DockerEngineShape,
             realizer: Context.Service.Shape<typeof SwarmComposeRealizer>,
-            input: RuntimeExecutionInput
+            input: RuntimeExecutionInput,
+            localMode: boolean
         ): Effect.Effect<
             RuntimeExecutionResult,
             unknown,
@@ -255,39 +270,103 @@ export class ComposeRuntimeRunner extends Context.Service<
                     })
                 }
 
-                const plan = yield* realizer.realizeCompose(resolved, {
-                    projectId,
-                    deploymentId: deployment.deploymentId,
-                })
-                const reachable = yield* attachPlatformOverlay(docker, plan)
-                const applied = yield* realizer.executeComposePlan(reachable)
-
-                const serviceNames = [
-                    ...applied.createdServices,
-                    ...applied.updatedServices,
-                ]
                 const maxRetries = Math.max(1, healthGateConfig.maxRetries)
                 const retryIntervalMs = Math.max(
                     500,
                     healthGateConfig.retryIntervalMs
                 )
-                // Independent services converge independently: probe them in
-                // parallel instead of paying the retry interval once per service.
-                const converged = yield* Effect.forEach(
-                    serviceNames,
-                    (serviceName) =>
-                        waitForService(
-                            docker,
-                            serviceName,
-                            maxRetries,
-                            retryIntervalMs
-                        ),
-                    { concurrency: 'unbounded' }
-                )
+                type Converged = {
+                    serviceName: string
+                    serviceId: string | null
+                    taskIds: string[]
+                }
+                let applied: {
+                    createdServices: string[]
+                    updatedServices: string[]
+                }
+                let serviceNames: string[]
+                let converged: Converged[]
+                let primaryImage: string
+                let primaryContainerName: string
+                let primaryContainerId: string
+
+                if (localMode) {
+                    const network =
+                        (process.env.DEPLOYER_RUNTIME_NETWORK ?? '').trim() !==
+                        ''
+                            ? (process.env.DEPLOYER_RUNTIME_NETWORK ?? '').trim()
+                            : platformOverlayForPrefix(
+                                  process.env.DEPLOYER_PREFIX
+                              )
+                    const local = yield* executeLocalCompose(
+                        docker,
+                        resolved,
+                        {
+                            projectId,
+                            deploymentId: deployment.deploymentId,
+                            serviceId: deployment.serviceId,
+                            environment:
+                                deployment.environment ?? 'production',
+                            network,
+                            primaryName: podMode
+                                ? 'primary'
+                                : (resolved.services[0]?.name ?? null),
+                            healthGate: { maxRetries, retryIntervalMs },
+                        }
+                    )
+                    serviceNames = local.services.map(
+                        (service) => service.serviceName
+                    )
+                    applied = {
+                        createdServices: serviceNames,
+                        updatedServices: [],
+                    }
+                    converged = local.services.map((service) => ({
+                        serviceName: service.serviceName,
+                        serviceId: service.containerId,
+                        taskIds: [],
+                    }))
+                    primaryImage =
+                        resolved.services.find(
+                            (service) =>
+                                service.name ===
+                                local.services[0]?.serviceName
+                        )?.image ?? ''
+                    primaryContainerName =
+                        local.primary?.containerName ?? ''
+                    primaryContainerId = local.primary?.containerId ?? ''
+                } else {
+                    const plan = yield* realizer.realizeCompose(resolved, {
+                        projectId,
+                        deploymentId: deployment.deploymentId,
+                    })
+                    const reachable = yield* attachPlatformOverlay(docker, plan)
+                    applied = yield* realizer.executeComposePlan(reachable)
+                    serviceNames = [
+                        ...applied.createdServices,
+                        ...applied.updatedServices,
+                    ]
+                    // Independent services converge independently: probe them in
+                    // parallel instead of paying the retry interval once per service.
+                    converged = yield* Effect.forEach(
+                        serviceNames,
+                        (serviceName) =>
+                            waitForService(
+                                docker,
+                                serviceName,
+                                maxRetries,
+                                retryIntervalMs
+                            ),
+                        { concurrency: 'unbounded' }
+                    )
+                    primaryImage =
+                        reachable.services[0]?.spec.image ?? ''
+                    primaryContainerName = serviceNames[0] ?? ''
+                    primaryContainerId = converged[0]?.serviceId ?? ''
+                }
 
                 const verifiedAt = new Date().toISOString()
-                const primary = converged[0]
-                const image = reachable.services[0]?.spec.image ?? ''
+                const image = primaryImage
                 // DEPLOY-005: a digest-pinned compose image records its digest; a mutable tag has none.
                 const composeImageDigest = imageDigestFromReference(image)
                 yield* Effect.logInfo(
@@ -317,8 +396,8 @@ export class ComposeRuntimeRunner extends Context.Service<
                 }
 
                 return {
-                    containerId: primary?.serviceId ?? '',
-                    containerName: serviceNames[0] ?? '',
+                    containerId: primaryContainerId,
+                    containerName: primaryContainerName,
                     containerImage: image,
                     ...(composeImageDigest === null
                         ? {}
@@ -329,15 +408,19 @@ export class ComposeRuntimeRunner extends Context.Service<
                         // The compose realizer converges swarm services but runs no
                         // endpoint probe itself, so the gate never claims one.
                         mode: 'container_running' as const,
-                        containerId: primary?.serviceId ?? '',
+                        containerId: primaryContainerId,
                         healthCheckUrl: deployment.healthCheckUrl ?? null,
                         healthCheckPath: null,
                         maxRetries,
                         retryIntervalMs,
                         verifiedAt,
                     },
-                    serviceId: primary?.serviceId ?? null,
-                    serviceName: serviceNames[0] ?? null,
+                    serviceId:
+                        primaryContainerId === '' ? null : primaryContainerId,
+                    serviceName:
+                        primaryContainerName === ''
+                            ? null
+                            : primaryContainerName,
                     taskIds: converged.flatMap((service) => service.taskIds),
                     managedRuntime: {
                         managedBy: 'deployment_service' as const,
