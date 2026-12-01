@@ -5,15 +5,12 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { orpc, orpcClient } from '@/lib/orpc'
 import { useMutationToast } from '@/lib/use-mutation-toast'
-import { useMockMutation } from '@/mocks/use-mock'
-import { useStore } from '@/mocks/store'
 
 import {
-    pendingRestartStore,
     type EnvImportItem,
     type ServiceVariable,
     type VariableDraft,
-} from './variables-mock'
+} from './variables'
 
 /**
  * Hooks for the service runtime screens (variables and restart).
@@ -40,6 +37,8 @@ export function useServiceVariables(serviceId: string, environmentId: string) {
             id: variable.id,
             serviceId,
             environmentId,
+            source:
+                variable.serviceId === serviceId ? 'service' : 'environment',
             key: variable.key,
             value: variable.value ?? '',
             secret: variable.isSecret,
@@ -119,25 +118,6 @@ export function useImportVariables(serviceId: string, environmentId: string) {
         invalidate: invalidateVariables(),
         onSuccess: () => {
             void client.invalidateQueries({ queryKey: orpc.services.key() })
-        },
-    })
-}
-
-export function useRestartNeeded(serviceId: string): boolean {
-    return useStore(pendingRestartStore).has(serviceId)
-}
-
-export function useRestartService(serviceId: string) {
-    return useMockMutation<void>({
-        label: 'Restart service',
-        success: 'Service restarted with the new variables',
-        latency: 900,
-        run: () => {
-            pendingRestartStore.update((current) => {
-                const next = new Set(current)
-                next.delete(serviceId)
-                return next
-            })
         },
     })
 }

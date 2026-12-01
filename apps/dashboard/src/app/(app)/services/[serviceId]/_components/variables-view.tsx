@@ -13,8 +13,6 @@ import {
 import {
     useDeleteVariable,
     useImportVariables,
-    useRestartNeeded,
-    useRestartService,
     useSaveVariable,
     useServiceVariables,
 } from '@/domains/service-runtime/hooks'
@@ -26,7 +24,8 @@ import {
     type EnvImportItem,
     type ServiceVariable,
     type VariableScope,
-} from '@/domains/service-runtime/variables-mock'
+} from '@/domains/service-runtime/variables'
+import { AppLink } from '@/lib/app-link'
 
 import {
     Badge,
@@ -72,6 +71,7 @@ function VariableSheet({
     environmentId,
     environmentName,
     target,
+    override,
     existingKeys,
     open,
     onOpenChange,
@@ -81,11 +81,13 @@ function VariableSheet({
     environmentName: string
     /** `null` adds a variable. */
     target: ServiceVariable | null
+    /** True when a shared environment row is being copied into a service override. */
+    override?: boolean
     existingKeys: ReadonlySet<string>
     open: boolean
     onOpenChange: (open: boolean) => void
 }) {
-    const editing = target !== null
+    const editing = target !== null && override !== true
     const form = useFormState({
         initial: { key: target?.key ?? '', value: target?.value ?? '' },
         rules: {
@@ -141,7 +143,7 @@ function VariableSheet({
 
     const key = form.values.key.trim()
     const secret = secretChoice ?? looksSecret(key)
-    const duplicate = !editing && key !== '' && existingKeys.has(key)
+    const duplicate = !editing && override !== true && key !== '' && existingKeys.has(key)
 
     const save = useSaveVariable(serviceId, environmentId)
 
@@ -158,9 +160,25 @@ function VariableSheet({
         <FormSheet
             open={open}
             onOpenChange={close}
-            title={target ? `Edit ${target.key}` : 'Add a variable'}
-            description={`Applies to ${environmentName}. The service reads it the next time it starts.`}
-            submitLabel={editing ? 'Save variable' : 'Add variable'}
+            title={
+                override === true
+                    ? `Override ${target?.key ?? ''} for this service`
+                    : target
+                      ? `Edit ${target.key}`
+                      : 'Add a variable'
+            }
+            description={
+                override === true
+                    ? `Creates a service-scoped row in ${environmentName}; the shared environment row stays unchanged for every sibling.`
+                    : `Applies to ${environmentName}. The service reads it the next time it starts.`
+            }
+            submitLabel={
+                override === true
+                    ? 'Create override'
+                    : editing
+                      ? 'Save variable'
+                      : 'Add variable'
+            }
             pending={save.pending}
             submitDisabled={
                 duplicate ||
@@ -172,7 +190,9 @@ function VariableSheet({
             onSubmit={form.submit((values) => {
                 save.mutate(
                     {
-                        ...(target ? { id: target.id } : {}),
+                        ...(target && override !== true
+                            ? { id: target.id }
+                            : {}),
                         key: values.key.trim(),
                         value: values.value,
                         secret,
@@ -402,13 +422,14 @@ export function VariablesView({ serviceId }: { serviceId: string }) {
     const environmentName = environment?.name ?? 'Production'
 
     const query = useServiceVariables(serviceId, environmentId)
-    const needsRestart = useRestartNeeded(serviceId)
-    const restart = useRestartService(serviceId)
     const remove = useDeleteVariable(serviceId)
 
     const [filter, setFilter] = useState('')
     const [revealed, setRevealed] = useState<ReadonlySet<string>>(new Set())
-    const [sheet, setSheet] = useState<{ target: ServiceVariable | null } | null>(null)
+    const [sheet, setSheet] = useState<{
+        target: ServiceVariable | null
+        override?: boolean
+    } | null>(null)
     const [pasting, setPasting] = useState(false)
     const [deleting, setDeleting] = useState<ServiceVariable | null>(null)
 
@@ -437,6 +458,9 @@ export function VariablesView({ serviceId }: { serviceId: string }) {
                 <span className="flex flex-wrap items-center gap-2">
                     <span className="font-mono text-sm">{row.key}</span>
                     {row.secret ? <Badge>Secret</Badge> : null}
+                    {row.source === 'environment' ? (
+                        <Badge>Environment</Badge>
+                    ) : null}
                 </span>
             ),
         },
@@ -487,25 +511,20 @@ export function VariablesView({ serviceId }: { serviceId: string }) {
 
     return (
         <>
-            {needsRestart ? (
-                <InlineAlert
-                    tone="warn"
-                    title="Restart needed"
-                    action={
-                        <Button
-                            size="sm"
-                            loading={restart.pending}
-                            onClick={() => {
-                                restart.mutate()
-                            }}
-                        >
-                            Restart service
-                        </Button>
-                    }
-                >
-                    The running service still has the old values. Restart it to apply your changes.
-                </InlineAlert>
-            ) : null}
+            <InlineAlert
+                tone="info"
+                title="Changes apply on the next release"
+                action={
+                    <Button asChild size="sm" variant="secondary">
+                        <AppLink href={`/services/${serviceId}/runtime`}>
+                            Runtime → Restart
+                        </AppLink>
+                    </Button>
+                }
+            >
+                The service reads these values when it starts. Restart it from Runtime to
+                apply saved changes now, or wait for the next release.
+            </InlineAlert>
 
             <Panel
                 title="Variables"
@@ -608,22 +627,36 @@ export function VariablesView({ serviceId }: { serviceId: string }) {
                             />
                         )
                     }
-                    rowActions={(row) => [
-                        {
-                            label: 'Edit variable',
-                            onSelect: () => {
-                                setSheet({ target: row })
-                            },
-                        },
-                        {
-                            label: 'Delete variable',
-                            tone: 'danger',
-                            separatorBefore: true,
-                            onSelect: () => {
-                                setDeleting(row)
-                            },
-                        },
-                    ]}
+                    rowActions={(row) =>
+                        row.source === 'environment'
+                            ? [
+                                  {
+                                      label: 'Override for this service',
+                                      onSelect: () => {
+                                          setSheet({
+                                              target: row,
+                                              override: true,
+                                          })
+                                      },
+                                  },
+                              ]
+                            : [
+                                  {
+                                      label: 'Edit variable',
+                                      onSelect: () => {
+                                          setSheet({ target: row })
+                                      },
+                                  },
+                                  {
+                                      label: 'Delete variable',
+                                      tone: 'danger',
+                                      separatorBefore: true,
+                                      onSelect: () => {
+                                          setDeleting(row)
+                                      },
+                                  },
+                              ]
+                    }
                     rowActionsLabel={(row) => `Actions for ${row.key}`}
                 />
             </Panel>
@@ -635,6 +668,7 @@ export function VariablesView({ serviceId }: { serviceId: string }) {
                     environmentId={environmentId}
                     environmentName={environmentName}
                     target={sheet.target}
+                    {...(sheet.override === true ? { override: true } : {})}
                     existingKeys={existingKeys}
                     open
                     onOpenChange={(open) => {
