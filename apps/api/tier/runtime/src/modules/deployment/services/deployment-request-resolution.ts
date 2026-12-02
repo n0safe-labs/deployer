@@ -599,6 +599,7 @@ function resolveStaticSite(
     buildCommand?: string
     outputDir?: string
     indexFile?: string
+    errorPage?: string
     buildImage?: string
     headers?: Record<string, string>
     redirects?: {
@@ -611,6 +612,7 @@ function resolveStaticSite(
     const buildCommand = stringField(builderConfig, 'buildCommand')
     const outputDir = stringField(builderConfig, 'outputDir')
     const indexFile = stringField(builderConfig, 'indexFile')
+    const errorPage = stringField(builderConfig, 'errorPage')
     const buildImage = stringField(builderConfig, 'buildImage')
     const rawHeaders = isRecord(builderConfig?.headers)
         ? builderConfig.headers
@@ -647,6 +649,7 @@ function resolveStaticSite(
         buildCommand === null &&
         outputDir === null &&
         indexFile === null &&
+        errorPage === null &&
         buildImage === null &&
         (headers === null || Object.keys(headers).length === 0) &&
         redirects.length === 0
@@ -657,6 +660,7 @@ function resolveStaticSite(
         ...(buildCommand === null ? {} : { buildCommand }),
         ...(outputDir === null ? {} : { outputDir }),
         ...(indexFile === null ? {} : { indexFile }),
+        ...(errorPage === null ? {} : { errorPage }),
         ...(buildImage === null ? {} : { buildImage }),
         ...(headers === null || Object.keys(headers).length === 0
             ? {}

@@ -70,6 +70,7 @@ function quoteHeaderValue(value: string): string {
 
 export function renderStaticSiteNginxConfig(input: {
     indexFile?: string | undefined
+    errorPage?: string | undefined
     headers?: Readonly<Record<string, string>> | undefined
     redirects?:
         | readonly {
@@ -80,6 +81,7 @@ export function renderStaticSiteNginxConfig(input: {
         | undefined
 }): string {
     const indexFile = (input.indexFile ?? 'index.html').replace(/^\/+/, '')
+    const errorPage = (input.errorPage ?? '').replace(/^\/+/, '')
     const headerLines = Object.entries(input.headers ?? {}).map(
         ([name, value]) => {
             assertNginxToken(name, 'header')
@@ -99,6 +101,9 @@ export function renderStaticSiteNginxConfig(input: {
         '    listen 80;',
         '    root /usr/share/nginx/html;',
         `    index ${indexFile};`,
+        ...(errorPage === ''
+            ? []
+            : [`    error_page 404 /${errorPage};`, '']),
         '',
         ...(headerLines.length > 0
             ? ['    # Saved static response headers.', ...headerLines, '']
@@ -160,6 +165,7 @@ export class StaticSiteBuilderStrategy implements BuilderStrategy {
             })
             const nginxConfig = renderStaticSiteNginxConfig({
                 indexFile: staticSite.indexFile,
+                errorPage: staticSite.errorPage,
                 headers: staticSite.headers,
                 redirects: staticSite.redirects,
             })

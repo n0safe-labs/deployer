@@ -146,6 +146,8 @@ export type StaticSiteBuildInput = {
     readonly outputDir?: string | undefined
     /** SPA fallback document. Defaults to `index.html`. */
     readonly indexFile?: string | undefined
+    /** File in the publish directory served for a 404 (e.g. `404.html`). */
+    readonly errorPage?: string | undefined
     /** Toolchain image the build command runs in. Defaults to `node:22-alpine`. */
     readonly buildImage?: string | undefined
     /** Global response headers. */

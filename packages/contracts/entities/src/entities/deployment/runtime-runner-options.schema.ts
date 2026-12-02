@@ -214,6 +214,8 @@ const staticSiteAdvancedSchema = z
         outputDir: z.string().min(1).optional(),
         /** Document served for unknown paths (SPA fallback). */
         indexFile: z.string().min(1).optional(),
+        /** File in the publish directory served for a 404 (e.g. `404.html`). */
+        errorPage: z.string().min(1).optional(),
         /** Toolchain image the build command runs in. Defaults to `node:22-alpine`. */
         buildImage: z.string().min(1).optional(),
         /** Global response headers, e.g. `{ "X-Frame-Options": "DENY" }`. */

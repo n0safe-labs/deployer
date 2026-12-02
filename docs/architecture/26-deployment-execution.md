@@ -104,13 +104,15 @@ cache headers for `/assets/`. The static runner reuses the docker runner over
 that image, so ports, health checks, strategies and lanes work unchanged.
 
 The saved fields live in `builderConfig`: `buildCommand`, `outputDir`,
-`indexFile`, `buildImage`, plus two response-shaping knobs:
+`indexFile`, `errorPage`, `buildImage`, plus two response-shaping knobs:
 
 - `headers` — a name → value map emitted as `add_header … always` on every
   response (for example `X-Frame-Options: DENY`);
 - `redirects` — exact-path redirects (`{ from, to, status }`, status 301/302/307/308)
   emitted before the SPA fallback. Values containing nginx delimiters are refused
   rather than injected into the generated config.
+- `errorPage` — a file in the publish directory served for a 404
+  (`error_page 404 /404.html`).
 
 A static service defaults to port `80` when the create call does not name a port.
 Verified live: a deploy with `X-Static-Test: yes` and `/old → /new (301)` returned
@@ -214,12 +216,13 @@ Previews can be put to sleep and started on demand, Railway-style:
 
 ## Buildpack toolchains
 
-The runtime image ships static `nixpacks` 1.41.0 and `railpack` 0.44.0, plus the
-Docker CLI, compose and buildx plugins. The builder registry reports both
-available; a language project with no Dockerfile detects `nixpacks`, and a
-manual service may pin `builder: nixpacks|railpack|buildpack|dockerfile` in its
-runner config. Verified: a plain Node repository with only `package.json` and
-`index.js` builds and serves through nixpacks.
+The runtime image ships static `nixpacks` 1.41.0, `railpack` 0.44.0 and the CNB
+`pack` 0.40.11 CLI, plus the Docker CLI, compose and buildx plugins. The builder
+registry reports all six registered builders available; a language project with
+no Dockerfile detects `nixpacks`, and a manual service may pin
+`builder: nixpacks|railpack|buildpack|dockerfile` in its runner config. Verified:
+a plain Node repository with only `package.json` and `index.js` builds and serves
+through nixpacks; `pack version` was verified inside the runtime base image.
 
 ## Containerized local storage
 
