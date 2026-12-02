@@ -413,6 +413,7 @@ export const projectDeploymentStrategyInputSchema = z
         progressDeadlineSeconds: z.number().int().positive().optional(),
         drainSeconds: z.number().int().nonnegative().optional(),
         canaryPauseSeconds: z.number().int().nonnegative().optional(),
+        canaryWeight: z.number().int().min(1).max(99).optional(),
         maxUnavailable: z.number().int().nonnegative().optional(),
         maxSurge: z.number().int().nonnegative().optional(),
         /** Environment name → mode; an environment not listed uses `mode`. */
@@ -486,7 +487,17 @@ export const projectServiceCreateInputSchema = z.object({
      * builds the repository with a command and serves the publish directory
      * through nginx.
      */
-    builder: z.enum(['auto', 'dockerfile', 'static', 'compose', 'nixpacks', 'railpack', 'buildpack']).optional(),
+    builder: z
+        .enum([
+            'auto',
+            'dockerfile',
+            'static',
+            'compose',
+            'nixpacks',
+            'railpack',
+            'buildpack',
+        ])
+        .optional(),
     /** Compose builder: the compose file inside the repository. */
     composeFile: z.string().trim().min(1).max(300).optional(),
     /** Compose builder: profiles activated for the stack. */
@@ -562,9 +573,21 @@ export const projectServiceUpdateInputSchema = z.object({
     /** PROJ-048: replace the whole port-mapping list (`[]` or null clears it). */
     portMappings: z.array(servicePortMappingSchema).nullable().optional(),
     /** Replace the rollout strategy; `null` restores the default (`rolling`). */
-    deploymentStrategy: projectDeploymentStrategyInputSchema.nullable().optional(),
+    deploymentStrategy: projectDeploymentStrategyInputSchema
+        .nullable()
+        .optional(),
     /** `auto`/`dockerfile`/`static`/`compose`; absent keeps the saved builder. */
-    builder: z.enum(['auto', 'dockerfile', 'static', 'compose', 'nixpacks', 'railpack', 'buildpack']).optional(),
+    builder: z
+        .enum([
+            'auto',
+            'dockerfile',
+            'static',
+            'compose',
+            'nixpacks',
+            'railpack',
+            'buildpack',
+        ])
+        .optional(),
     /** Compose builder fields; `null` clears one. */
     composeFile: z.string().trim().min(1).max(300).nullable().optional(),
     composeProfiles: z

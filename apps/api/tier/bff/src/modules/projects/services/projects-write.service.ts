@@ -560,6 +560,8 @@ class ProjectsWriteServiceImpl {
                                 undefined &&
                             input.deploymentStrategy.canaryPauseSeconds ===
                                 undefined &&
+                            input.deploymentStrategy.canaryWeight ===
+                                undefined &&
                             input.deploymentStrategy.maxUnavailable ===
                                 undefined &&
                             input.deploymentStrategy.maxSurge === undefined
@@ -590,6 +592,14 @@ class ProjectsWriteServiceImpl {
                                                     canaryPauseSeconds:
                                                         input.deploymentStrategy
                                                             .canaryPauseSeconds,
+                                                }),
+                                          ...(input.deploymentStrategy
+                                              .canaryWeight === undefined
+                                              ? {}
+                                              : {
+                                                    canaryWeight:
+                                                        input.deploymentStrategy
+                                                            .canaryWeight,
                                                 }),
                                           ...(input.deploymentStrategy
                                               .maxUnavailable === undefined

@@ -31,7 +31,10 @@ import { DbError, type DbShape } from '@deployer/effect-infra'
 import { resolveNodeId } from '@deployer/env'
 import { resourceOwnershipIndex } from '@deployer/nest-schema/global/fleet/cluster'
 import { previewEnvironments } from '@deployer/nest-schema/global/fleet/deployment'
-import { groupSettings, groups } from '@deployer/nest-schema/global/project/group'
+import {
+    groupSettings,
+    groups,
+} from '@deployer/nest-schema/global/project/group'
 import { serviceSettings } from '@deployer/nest-schema/global/project/service-settings'
 import {
     projects,
@@ -701,6 +704,37 @@ export class DeploymentRepository {
      * non-terminal state), so this is the one metadata mutation a finished row
      * accepts. The jsonb merge keeps every other metadata key.
      */
+    /**
+     * Merge one metadata patch atomically. The runner uses this to publish a
+     * live canary window without racing the execution workflow's own writes.
+     */
+    async mergeMetadata(id: string, patch: Record<string, unknown>) {
+        const db = this.databaseService.db
+        const [row] = await db
+            .update(deployments)
+            .set({
+                metadata: sql`coalesce(${deployments.metadata}, '{}'::jsonb) || ${JSON.stringify(patch)}::jsonb`,
+                updatedAt: new Date(),
+            })
+            .where(eq(deployments.id, id))
+            .returning()
+        return row ? toDto(row) : null
+    }
+
+    /** Remove one metadata key, e.g. a canary window that has closed. */
+    async removeMetadataKey(id: string, key: string) {
+        const db = this.databaseService.db
+        const [row] = await db
+            .update(deployments)
+            .set({
+                metadata: sql`coalesce(${deployments.metadata}, '{}'::jsonb) - ${key}`,
+                updatedAt: new Date(),
+            })
+            .where(eq(deployments.id, id))
+            .returning()
+        return row ? toDto(row) : null
+    }
+
     async setPreviewSleep(
         id: string,
         state: DeploymentPreviewSleepState | null
@@ -1063,7 +1097,11 @@ export class DeploymentRepository {
         const lineage: string[] = []
         let groupId = row.groupId ?? null
         const seenGroups = new Set<string>()
-        while (groupId !== null && !seenGroups.has(groupId) && lineage.length < 32) {
+        while (
+            groupId !== null &&
+            !seenGroups.has(groupId) &&
+            lineage.length < 32
+        ) {
             seenGroups.add(groupId)
             const [group] = await db
                 .select({ id: groups.id, parentId: groups.parentId })
@@ -1101,9 +1139,8 @@ export class DeploymentRepository {
         const chooseScoped = <T extends { envKind: string | null }>(
             rows: readonly T[]
         ): T | undefined =>
-            rows.find(
-                (row) => envKind !== null && row.envKind === envKind
-            ) ?? rows.find((row) => row.envKind === null)
+            rows.find((row) => envKind !== null && row.envKind === envKind) ??
+            rows.find((row) => row.envKind === null)
 
         const effective: Record<string, unknown> = {}
         const groupKeys = new Set(orderedGroups.map((entry) => entry.key))
@@ -1117,7 +1154,9 @@ export class DeploymentRepository {
             if (chosen !== undefined) effective[key] = chosen.value
         }
         const enforcedKeys = new Set(
-            orderedGroups.filter((entry) => entry.enforced).map((entry) => entry.key)
+            orderedGroups
+                .filter((entry) => entry.enforced)
+                .map((entry) => entry.key)
         )
         const serviceKeys = new Set(settingRows.map((entry) => entry.key))
         for (const key of serviceKeys) {
@@ -1213,9 +1252,9 @@ export class DeploymentRepository {
      * whether or not a dependency edge was declared. The deploy still reads only the
      * project's own services (a cross-project reference would leak another tenant).
      */
-    async getProjectServices(projectId: string): Promise<
-        { id: string; name: string; port: number | null }[]
-    > {
+    async getProjectServices(
+        projectId: string
+    ): Promise<{ id: string; name: string; port: number | null }[]> {
         const db = this.databaseService.db
         const rows = await db
             .select({

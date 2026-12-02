@@ -32,7 +32,7 @@
  * typed contract of what the ingress publishes.
  */
 
-import { and, desc, eq } from 'drizzle-orm'
+import { and, desc, eq, inArray } from 'drizzle-orm'
 import { Context, Effect } from 'effect'
 import z from 'zod/v4'
 
@@ -75,6 +75,18 @@ export const supervisedRouteTargetSchema = z.discriminatedUnion('kind', [
         name: z.string().min(1),
         port: z.number().int().min(1),
     }),
+    z.object({
+        kind: z.literal('weighted'),
+        servers: z
+            .array(
+                z.object({
+                    name: z.string().min(1),
+                    port: z.number().int().min(1),
+                    weight: z.number().int().min(1).max(100),
+                })
+            )
+            .min(2),
+    }),
 ])
 export type SupervisedRouteTarget = z.infer<typeof supervisedRouteTargetSchema>
 
@@ -108,12 +120,38 @@ export type SupervisedRoute = z.output<typeof supervisedRouteSchema>
 const ROUTE_NAME_PREFIX = 'deploy-'
 
 /** The service that serves the starting page for a sleeping preview. */
-const PREVIEW_GATEWAY_NAME = (process.env.DEPLOYER_PREVIEW_GATEWAY ?? 'bff').trim()
+const PREVIEW_GATEWAY_NAME = (
+    process.env.DEPLOYER_PREVIEW_GATEWAY ?? 'bff'
+).trim()
 const PREVIEW_GATEWAY_PORT = Number(process.env.BFF_PORT ?? 3007)
 
 function isPreviewSleeping(metadata: Record<string, unknown> | null): boolean {
     const state = metadata?.['previewSleep']
     return typeof state === 'object' && state !== null
+}
+
+/**
+ * The canary window a runner publishes while both versions are healthy. The
+ * route source reads it instead of a single target, so traffic is actually
+ * split. `until` bounds a window whose runner died before clearing it.
+ */
+const canaryWindowSchema = z.object({
+    oldContainerName: z.string().min(1),
+    newContainerName: z.string().min(1),
+    oldWeight: z.number().int().min(1).max(99),
+    newWeight: z.number().int().min(1).max(99),
+    until: z.string(),
+})
+type CanaryWindow = z.output<typeof canaryWindowSchema>
+
+function activeCanaryWindow(
+    metadata: Record<string, unknown> | null,
+    now: number
+): CanaryWindow | null {
+    const parsed = canaryWindowSchema.safeParse(metadata?.['canary'])
+    if (!parsed.success) return null
+    const until = Date.parse(parsed.data.until)
+    return Number.isFinite(until) && until > now ? parsed.data : null
 }
 
 /**
@@ -303,17 +341,62 @@ export class PlatformRoutesSource extends Context.Service<
                             services,
                             eq(deployments.serviceId, services.id)
                         )
-                        .where(eq(deployments.status, 'success'))
+                        .where(
+                            inArray(deployments.status, [
+                                'success',
+                                'deploying',
+                            ])
+                        )
                         .orderBy(desc(deployments.createdAt))
                 )
 
                 // Newest first: the first deployment of a service claims its label, so the
-                // label always routes to the latest successful deployment.
+                // label always routes to the latest successful deployment. A deploying
+                // row only participates while its runner published a live canary window.
                 const routes: SupervisedRoute[] = []
+                const now = Date.now()
                 for (const { deployment, service } of rows) {
-                    const containerName = deployment.containerName?.trim()
                     const port = service.port
-                    if (!containerName || port === null || port < 1) continue
+                    if (port === null || port < 1) continue
+
+                    const label = dnsLabel(service.id, deployment.environment)
+                    const base = {
+                        name: routeNameFromHost(label),
+                        label,
+                        hosts: [],
+                        basePath: null,
+                        visibility: serviceVisibility(service.network),
+                        source: 'deployment' as const,
+                    }
+                    if (deployment.status === 'deploying') {
+                        const canary = activeCanaryWindow(
+                            deployment.metadata,
+                            now
+                        )
+                        if (canary === null) continue
+                        routes.push({
+                            ...base,
+                            target: {
+                                kind: 'weighted',
+                                servers: [
+                                    {
+                                        name: canary.oldContainerName,
+                                        port,
+                                        weight: canary.oldWeight,
+                                    },
+                                    {
+                                        name: canary.newContainerName,
+                                        port,
+                                        weight: canary.newWeight,
+                                    },
+                                ],
+                            },
+                        })
+                        continue
+                    }
+
+                    const containerName = deployment.containerName?.trim()
+                    if (!containerName) continue
 
                     // Hosts are NOT taken from the deployment: `domainUrl` is frozen at deploy time and
                     // `service.customDomains` is free text. A public hostname becomes a route only through a
@@ -322,14 +405,8 @@ export class PlatformRoutesSource extends Context.Service<
                     // services sharing one label silently overwrote each other's lane.
                     // The environment is part of it too: production and staging of one
                     // service are two live releases and each needs its own lane.
-                    const label = dnsLabel(service.id, deployment.environment)
                     routes.push({
-                        name: routeNameFromHost(label),
-                        label,
-                        hosts: [],
-                        basePath: null,
-                        visibility: serviceVisibility(service.network),
-                        source: 'deployment',
+                        ...base,
                         target: {
                             kind: 'container',
                             name: containerName,

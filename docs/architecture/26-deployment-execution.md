@@ -16,10 +16,10 @@ reason instead of silently becoming a docker container.
 
 The compose runner has two execution paths:
 
-| Engine | Path | Why |
-| --- | --- | --- |
-| Swarm active | `SwarmComposeRealizer` | services, configs and secrets are native |
-| No swarm (Docker Desktop/Kiri, a plain engine) | `executeLocalCompose` | bridge network + plain containers, aliases, health waits and rollback |
+| Engine                                         | Path                   | Why                                                                   |
+| ---------------------------------------------- | ---------------------- | --------------------------------------------------------------------- |
+| Swarm active                                   | `SwarmComposeRealizer` | services, configs and secrets are native                              |
+| No swarm (Docker Desktop/Kiri, a plain engine) | `executeLocalCompose`  | bridge network + plain containers, aliases, health waits and rollback |
 
 `DEPLOYER_COMPOSE_MODE=local|swarm` overrides detection for tests. The local
 realizer refuses a secret/config reference by name rather than starting a
@@ -32,19 +32,25 @@ an optional `environmentStrategies` map. The resolver applies the target
 environment's override and seals the result into `runtimeRunnerOptions
 .deploymentStrategy`; the runner never re-reads the service.
 
-| Mode | Sequence |
-| --- | --- |
-| `rolling` (default) | Start the new version first; retire the old one after the readiness gate. |
-| `recreate` | Remove the old version first (downtime, fastest convergence). |
-| `blue-green` | Start beside the old version, verify, keep both live for `drainSeconds`, then retire the old one. |
-| `canary` | Start beside the old version, verify, hold both for `canaryPauseSeconds`, then retire the old one. |
+| Mode                | Sequence                                                                                           |
+| ------------------- | -------------------------------------------------------------------------------------------------- |
+| `rolling` (default) | Start the new version first; retire the old one after the readiness gate.                          |
+| `recreate`          | Remove the old version first (downtime, fastest convergence).                                      |
+| `blue-green`        | Start beside the old version, verify, keep both live for `drainSeconds`, then retire the old one.  |
+| `canary`            | Start beside the old version, verify, hold both for `canaryPauseSeconds`, then retire the old one. |
 
 Knobs:
 
 - `progressDeadlineSeconds` (default 900) bounds the whole replacement. Exceeding
   it fails the release and removes everything the attempt created.
-- `drainSeconds` / `canaryPauseSeconds` are the observation window. The route
-  targets the new container; the old one keeps draining until it is removed.
+- `drainSeconds` / `canaryPauseSeconds` are the observation window. A rolling
+  release routes to the new container immediately; a weighted canary/blue-green
+  publishes BOTH healthy containers for the window, split by `canaryWeight`
+  (new-version percent; default 10 for canary, 100 for blue-green). The runner
+  writes the live split to `metadata.canary` on the deploying row and the route
+  source renders a Traefik weighted service; the key is cleared before the old
+  container is removed. A multi-replica or alias-routed service falls back to
+  the instant cutover because it has no single old/new backend to weight.
 - `maxUnavailable` / `maxSurge` are carried for scheduler-backed runners. A
   single-container runner reads `maxUnavailable > 0 && maxSurge === 0` as a
   stop-first rolling update.
@@ -56,8 +62,8 @@ previous stack first; blue-green/canary hold both stacks for the configured
 observation window before retiring the old one.
 
 The service Runtime tab exposes the strategy (mode, deadline, drain and canary
-windows, max unavailable/surge) and a per-environment override for production,
-staging, preview and development. The overview/save procedures read and write
+windows, new-version weight, max unavailable/surge) and a per-environment
+override for production, staging, preview and development. The overview/save procedures read and write
 `builderConfig` through the same service row, so the screen and the deploy plan
 cannot drift.
 

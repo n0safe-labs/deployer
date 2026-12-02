@@ -229,6 +229,8 @@ export interface RuntimeDraft {
     progressDeadlineSeconds: number
     drainSeconds: number
     canaryPauseSeconds: number
+    /** New-version share while both versions are live; 100 is an instant cutover. */
+    canaryWeight: number
     maxUnavailable: number
     maxSurge: number
     /** Environment name → mode, or '' to inherit the service default. */
@@ -252,6 +254,7 @@ export interface RuntimeDraftErrors {
     progressDeadline?: string
     drain?: string
     canaryPause?: string
+    canaryWeight?: string
     surge?: string
     autoSleep?: string
     processes?: string
@@ -380,6 +383,9 @@ export function draftFromOverview(
         drainSeconds: overview.deploymentStrategy.options.drainSeconds ?? 10,
         canaryPauseSeconds:
             overview.deploymentStrategy.options.canaryPauseSeconds ?? 15,
+        canaryWeight:
+            overview.deploymentStrategy.options.canaryWeight ??
+            (overview.deploymentStrategy.mode === 'canary' ? 10 : 100),
         maxUnavailable: overview.deploymentStrategy.options.maxUnavailable ?? 0,
         maxSurge: overview.deploymentStrategy.options.maxSurge ?? 1,
         environmentStrategies: Object.fromEntries(
@@ -450,6 +456,9 @@ export function validateRuntimeDraft(draft: RuntimeDraft): RuntimeDraftErrors {
     if (draft.drainSeconds < 0) errors.drain = 'Enter 0 or more seconds'
     if (draft.canaryPauseSeconds < 0) {
         errors.canaryPause = 'Enter 0 or more seconds'
+    }
+    if (draft.canaryWeight < 1 || draft.canaryWeight > 100) {
+        errors.canaryWeight = 'Enter a new-version weight between 1 and 100'
     }
     if (draft.maxUnavailable < 0 || draft.maxSurge < 0) {
         errors.surge = 'Enter 0 or more'
@@ -538,6 +547,9 @@ export function draftToSaveBody(draft: RuntimeDraft): ServiceRuntimeSaveBody {
                 progressDeadlineSeconds: draft.progressDeadlineSeconds,
                 drainSeconds: draft.drainSeconds,
                 canaryPauseSeconds: draft.canaryPauseSeconds,
+                ...(draft.canaryWeight < 100
+                    ? { canaryWeight: draft.canaryWeight }
+                    : {}),
                 maxUnavailable: draft.maxUnavailable,
                 maxSurge: draft.maxSurge,
             },

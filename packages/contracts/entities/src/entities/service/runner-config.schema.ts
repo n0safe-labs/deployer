@@ -27,6 +27,7 @@ export const composeStackRunnerConfigSchema = z
                 progressDeadlineSeconds: z.int().positive().optional(),
                 drainSeconds: z.int().nonnegative().optional(),
                 canaryPauseSeconds: z.int().nonnegative().optional(),
+                canaryWeight: z.int().min(1).max(99).optional(),
                 maxUnavailable: z.int().nonnegative().optional(),
                 maxSurge: z.int().nonnegative().optional(),
             })
@@ -105,6 +106,7 @@ const executionShape = {
             progressDeadlineSeconds: z.int().positive().optional(),
             drainSeconds: z.int().nonnegative().optional(),
             canaryPauseSeconds: z.int().nonnegative().optional(),
+            canaryWeight: z.int().min(1).max(99).optional(),
             maxUnavailable: z.int().nonnegative().optional(),
             maxSurge: z.int().nonnegative().optional(),
         })
@@ -313,6 +315,7 @@ export const staticRunnerConfigSchema = z
                 progressDeadlineSeconds: z.int().positive().optional(),
                 drainSeconds: z.int().nonnegative().optional(),
                 canaryPauseSeconds: z.int().nonnegative().optional(),
+                canaryWeight: z.int().min(1).max(99).optional(),
                 maxUnavailable: z.int().nonnegative().optional(),
                 maxSurge: z.int().nonnegative().optional(),
             })

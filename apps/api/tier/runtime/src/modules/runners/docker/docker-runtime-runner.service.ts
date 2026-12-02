@@ -16,6 +16,7 @@ import {
 import type { RequirementsOf } from '@n0safe-labs/effect-core'
 
 import { RuntimeInvalid } from '../../../core/runtime.errors'
+import { DeploymentRepositoryPort } from '../../deployment/deployment.ports'
 import { resolveContainerImage } from '../base/container-image.guard'
 import { assertSingleContainerRunnerSupportsPod } from '../base/pod-guard'
 import {
@@ -60,9 +61,7 @@ type ProcessContainerPlan = {
     readonly cpuShares?: number | undefined
     readonly memoryLimitBytes?: number | undefined
     /** Extra environment for this process; overrides the service map per key. */
-    readonly environmentVariables?:
-        | Readonly<Record<string, string>>
-        | undefined
+    readonly environmentVariables?: Readonly<Record<string, string>> | undefined
     /** The process's own Docker healthcheck, workers included. */
     readonly healthCheck?:
         | {
@@ -83,7 +82,14 @@ function parseMemoryBytes(value: string | undefined): number | undefined {
     const amount = Number(match[1])
     if (!Number.isFinite(amount)) return undefined
     const unit = (match[2] ?? '').toLowerCase()
-    const factor = unit === 'g' ? 1_073_741_824 : unit === 'm' ? 1_048_576 : unit === 'k' ? 1_024 : 1
+    const factor =
+        unit === 'g'
+            ? 1_073_741_824
+            : unit === 'm'
+              ? 1_048_576
+              : unit === 'k'
+                ? 1_024
+                : 1
     return Math.trunc(amount * factor)
 }
 
@@ -181,10 +187,7 @@ function processEnvironment(
     const byKey = new Map<string, string>()
     for (const entry of base) {
         const separator = entry.indexOf('=')
-        byKey.set(
-            separator === -1 ? entry : entry.slice(0, separator),
-            entry
-        )
+        byKey.set(separator === -1 ? entry : entry.slice(0, separator), entry)
     }
     for (const [key, value] of Object.entries(overrides)) {
         byKey.set(key, `${key}=${value}`)
@@ -229,7 +232,8 @@ function buildProcessContainerPlans(
         )
         guard(replicas)
         return Array.from({ length: replicas }, (_, index) => ({
-            name: replicas === 1 ? baseName : `${baseName}-${String(index + 1)}`,
+            name:
+                replicas === 1 ? baseName : `${baseName}-${String(index + 1)}`,
             command: startupCommand,
             isPrimary: index === 0,
             sharesServiceAlias: true,
@@ -292,6 +296,7 @@ function buildProcessContainerPlans(
  */
 export type DockerRuntimeRunnerRequirements =
     | DockerEngine
+    | DeploymentRepositoryPort
     | TraefikService
     | RunnerEnvPort
     | RegistryCredentials
@@ -571,7 +576,10 @@ export class DockerRuntimeRunner extends Context.Service<
                 const env = yield* RunnerEnvPort
                 yield* Effect.try({
                     try: () =>
-                        assertSingleContainerRunnerSupportsPod(input, RUNNER_TYPE),
+                        assertSingleContainerRunnerSupportsPod(
+                            input,
+                            RUNNER_TYPE
+                        ),
                     catch: (cause) => cause,
                 })
                 const {
@@ -793,15 +801,12 @@ export class DockerRuntimeRunner extends Context.Service<
                         ? {
                               Mounts: [
                                   ...storageMaterialization.mounts,
-                                  ...(deployment.mounts ?? []).map(
-                                      (mount) => ({
-                                          Type: mount.type,
-                                          Source: mount.source,
-                                          Target: mount.target,
-                                          ReadOnly:
-                                              mount.readOnly === true,
-                                      })
-                                  ),
+                                  ...(deployment.mounts ?? []).map((mount) => ({
+                                      Type: mount.type,
+                                      Source: mount.source,
+                                      Target: mount.target,
+                                      ReadOnly: mount.readOnly === true,
+                                  })),
                               ],
                           }
                         : {}),
@@ -812,9 +817,7 @@ export class DockerRuntimeRunner extends Context.Service<
                     Effect.forEach(
                         createdContainerIds,
                         (id) =>
-                            docker.containers
-                                .remove(id)
-                                .pipe(Effect.ignore),
+                            docker.containers.remove(id).pipe(Effect.ignore),
                         { discard: true }
                     )
                 )
@@ -913,11 +916,7 @@ export class DockerRuntimeRunner extends Context.Service<
                                 },
                                 ...(plan.command
                                     ? {
-                                          Cmd: [
-                                              'sh',
-                                              '-lc',
-                                              plan.command,
-                                          ],
+                                          Cmd: ['sh', '-lc', plan.command],
                                       }
                                     : {}),
                                 ...(planEnvironment.length > 0
@@ -957,8 +956,7 @@ export class DockerRuntimeRunner extends Context.Service<
                                         ? {}
                                         : {
                                               NanoCpus: Math.trunc(
-                                                  plan.cpuShares *
-                                                      1_000_000_000
+                                                  plan.cpuShares * 1_000_000_000
                                               ),
                                           }),
                                     ...(plan.memoryLimitBytes === undefined
@@ -1060,9 +1058,7 @@ export class DockerRuntimeRunner extends Context.Service<
                     // An HTTP probe only makes sense for a service that SAVED a path.
                     // A TCP service (redis, a database) has no path and does not speak
                     // HTTP; probing it was a guaranteed 67-retry failure.
-                    const savedHealthPath = (
-                        healthCheck?.path ?? ''
-                    ).trim()
+                    const savedHealthPath = (healthCheck?.path ?? '').trim()
                     const healthGate = yield* this.enforceReadinessHealthGate(
                         containerId,
                         savedHealthPath === ''
@@ -1081,21 +1077,12 @@ export class DockerRuntimeRunner extends Context.Service<
                         }
                     )
 
-                    // Blue-green/canary: keep BOTH versions serving for the
-                    // observation window after the new one is healthy. The route
-                    // already targets the new container; the old one is drained
-                    // before it is removed instead of being cut at the same instant.
-                    if (observationMs > 0) {
-                        yield* Effect.logInfo(
-                            `Strategy '${strategy.mode}': holding the previous version for ${String(Math.trunc(observationMs / 1000))}s while the new version serves`
-                        )
-                        yield* Effect.sleep(Duration.millis(observationMs))
-                    }
-
-                    // DEPLOY-057: the new container passed the health gate and the route
-                    // now points at it, so the containers it replaces can go. Lookup is by
-                    // service/environment label (not deployment id) — the old version is a
-                    // DIFFERENT deployment and used to run forever. Images are kept for
+                    const webContainers = processPlans.filter(
+                        (plan) => plan.sharesServiceAlias
+                    )
+                    // DEPLOY-057: the containers this release replaces. Lookup is by
+                    // service/environment label (not deployment id) — the old version is
+                    // a DIFFERENT deployment and used to run forever. Images are kept for
                     // retention; a container already gone must not fail a healthy deploy.
                     const previousContainers = yield* docker.containers.list(
                         priorServiceContainersFilter({
@@ -1103,6 +1090,83 @@ export class DockerRuntimeRunner extends Context.Service<
                             environment: deployment.environment,
                         })
                     )
+
+                    // Blue-green/canary: keep BOTH versions serving for the
+                    // observation window after the new one is healthy. A weighted
+                    // split publishes the window so the ingress sends part of the
+                    // traffic to the new container; a 100% weight is the instant
+                    // cutover the route already performs.
+                    if (observationMs > 0) {
+                        const configuredWeight =
+                            strategy.mode === 'canary'
+                                ? (strategy.canaryWeight ?? 10)
+                                : strategy.mode === 'blue-green'
+                                  ? (strategy.canaryWeight ?? 100)
+                                  : 100
+                        const weight =
+                            configuredWeight > 0 && configuredWeight < 100
+                                ? configuredWeight
+                                : 0
+                        // A weighted split needs exactly one old and one new web
+                        // container; aliases/multi-replica routes have no single
+                        // backend to weight.
+                        const canaryOld =
+                            weight > 0 &&
+                            webContainers.length === 1 &&
+                            previousContainers.length === 1
+                                ? previousContainers[0]
+                                : undefined
+                        const oldContainerName =
+                            canaryOld === undefined
+                                ? null
+                                : (canaryOld.Names?.[0] ?? '').replace(
+                                      /^\//,
+                                      ''
+                                  )
+                        const canaryActive =
+                            oldContainerName !== null &&
+                            oldContainerName !== '' &&
+                            primaryContainerName !== ''
+                        if (canaryActive) {
+                            const repository = yield* DeploymentRepositoryPort
+                            const until = new Date(
+                                Date.now() + observationMs + 30_000
+                            ).toISOString()
+                            yield* Effect.tryPromise(() =>
+                                repository.mergeMetadata(
+                                    deployment.deploymentId,
+                                    {
+                                        canary: {
+                                            oldContainerName,
+                                            newContainerName:
+                                                primaryContainerName,
+                                            oldWeight: 100 - weight,
+                                            newWeight: weight,
+                                            until,
+                                        },
+                                    }
+                                )
+                            ).pipe(Effect.ignore)
+                            yield* Effect.logInfo(
+                                `Strategy '${strategy.mode}': splitting traffic ${String(100 - weight)}/${String(weight)} to ${oldContainerName} and ${primaryContainerName} for ${String(Math.trunc(observationMs / 1000))}s`
+                            )
+                        } else {
+                            yield* Effect.logInfo(
+                                `Strategy '${strategy.mode}': holding the previous version for ${String(Math.trunc(observationMs / 1000))}s while the new version serves`
+                            )
+                        }
+                        yield* Effect.sleep(Duration.millis(observationMs))
+                        if (canaryActive) {
+                            const repository = yield* DeploymentRepositoryPort
+                            yield* Effect.tryPromise(() =>
+                                repository.removeMetadataKey(
+                                    deployment.deploymentId,
+                                    'canary'
+                                )
+                            ).pipe(Effect.ignore)
+                        }
+                    }
+
                     for (const previous of previousContainers) {
                         if (
                             previous.Id === containerId ||
@@ -1115,9 +1179,6 @@ export class DockerRuntimeRunner extends Context.Service<
                             .pipe(Effect.ignore)
                     }
 
-                    const webContainers = processPlans.filter(
-                        (plan) => plan.sharesServiceAlias
-                    )
                     // More than one web container means the route targets the
                     // service alias, which Docker DNS resolves across all of
                     // them; one container keeps its concrete name.

@@ -97,6 +97,8 @@ export const serviceRuntimeStrategySchema = z.object({
         progressDeadlineSeconds: z.number().int().nullable(),
         drainSeconds: z.number().int().nullable(),
         canaryPauseSeconds: z.number().int().nullable(),
+        /** New-version traffic share while both versions are live (1-99). */
+        canaryWeight: z.number().int().nullable(),
         maxUnavailable: z.number().int().nullable(),
         maxSurge: z.number().int().nullable(),
     }),
@@ -363,6 +365,7 @@ export const serviceRuntimeSaveBodySchema = z.object({
                         .int()
                         .nonnegative()
                         .optional(),
+                    canaryWeight: z.number().int().min(1).max(99).optional(),
                     maxUnavailable: z.number().int().nonnegative().optional(),
                     maxSurge: z.number().int().nonnegative().optional(),
                 })

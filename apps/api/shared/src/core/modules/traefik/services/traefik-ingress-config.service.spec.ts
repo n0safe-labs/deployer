@@ -102,6 +102,19 @@ async function makeService(
     }
 }
 
+function loadBalancerUrl(service: unknown): string | undefined {
+    if (typeof service !== 'object' || service === null) return undefined
+    const loadBalancer = Reflect.get(service, 'loadBalancer')
+    if (typeof loadBalancer !== 'object' || loadBalancer === null)
+        return undefined
+    const servers = Reflect.get(loadBalancer, 'servers')
+    if (!Array.isArray(servers)) return undefined
+    const first = servers[0]
+    return typeof first === 'object' && first !== null
+        ? (Reflect.get(first, 'url') as string | undefined)
+        : undefined
+}
+
 describe('TraefikIngressConfigService', () => {
     it('publishes the console on the local lane of a fresh install', async () => {
         const { http } = await (await makeService()).buildDynamicConfig()
@@ -124,15 +137,12 @@ describe('TraefikIngressConfigService', () => {
             await makeService({ webTarget: null })
         ).buildDynamicConfig()
         expect(http.routers['platform-web-local']).toBeUndefined()
-        expect(
-            http.services['platform-web-console-svc']?.loadBalancer.servers[0]
-                ?.url
-        ).toBe('http://deployer-api:3005')
+        expect(loadBalancerUrl(http.services['platform-web-console-svc'])).toBe(
+            'http://deployer-api:3005'
+        )
     })
 
-    const publicLanes = (
-        surfaces: IngressLanes['surfaces']
-    ): IngressLanes => ({
+    const publicLanes = (surfaces: IngressLanes['surfaces']): IngressLanes => ({
         ...defaultIngressLanes(),
         public: {
             provider: TEST_TUNNEL_ID,
@@ -189,12 +199,10 @@ describe('TraefikIngressConfigService', () => {
         expect(http.routers['platform-web-prefix-public']?.rule).toBe(
             'Host(`console.edge.dev`) && PathPrefix(`/console`)'
         )
-        expect(http.routers['platform-web-prefix-public']?.priority).toBe(
-            1008
-        )
-        expect(
-            http.middlewares?.['strip-platform-console']
-        ).toEqual({ stripPrefix: { prefixes: ['/console'] } })
+        expect(http.routers['platform-web-prefix-public']?.priority).toBe(1008)
+        expect(http.middlewares?.['strip-platform-console']).toEqual({
+            stripPrefix: { prefixes: ['/console'] },
+        })
     })
 
     it('publishes the console on its own host, and not at all when disabled', async () => {
@@ -223,13 +231,14 @@ describe('TraefikIngressConfigService', () => {
             })
         ).buildDynamicConfig()
         expect(
-            ['platform-web-local', 'platform-web-private', 'platform-web-public'].some(
-                (name) => off.http.routers[name] !== undefined
-            )
+            [
+                'platform-web-local',
+                'platform-web-private',
+                'platform-web-public',
+            ].some((name) => off.http.routers[name] !== undefined)
         ).toBe(false)
         expect(
-            off.http.services['platform-web-console-svc']?.loadBalancer
-                .servers[0]?.url
+            loadBalancerUrl(off.http.services['platform-web-console-svc'])
         ).toBe('http://deployer-api:3005')
     })
 
@@ -263,9 +272,46 @@ describe('TraefikIngressConfigService', () => {
         expect(http.routers['deploy-web-shop-public']?.rule).toBe(
             '(Host(`web-shop.apps.example.com`) || Host(`shop.example.com`))'
         )
-        expect(
-            http.services['deploy-web-shop-svc']?.loadBalancer.servers[0]?.url
-        ).toBe('http://shop-web-1:3000')
+        expect(loadBalancerUrl(http.services['deploy-web-shop-svc'])).toBe(
+            'http://shop-web-1:3000'
+        )
+    })
+
+    it('renders a weighted canary route as a Traefik weighted service', async () => {
+        const routes: SupervisedRoute[] = [
+            {
+                name: 'deploy-canary',
+                label: 'canary',
+                hosts: [],
+                visibility: 'private',
+                source: 'deployment',
+                basePath: null,
+                target: {
+                    kind: 'weighted',
+                    servers: [
+                        { name: 'canary-old', port: 3000, weight: 90 },
+                        { name: 'canary-new', port: 3000, weight: 10 },
+                    ],
+                },
+            },
+        ]
+        const { http } = await (
+            await makeService({ routes })
+        ).buildDynamicConfig()
+        expect(http.services['deploy-canary-svc']).toEqual({
+            weighted: {
+                services: [
+                    { name: 'deploy-canary-svc-0', weight: 90 },
+                    { name: 'deploy-canary-svc-1', weight: 10 },
+                ],
+            },
+        })
+        expect(loadBalancerUrl(http.services['deploy-canary-svc-0'])).toBe(
+            'http://canary-old:3000'
+        )
+        expect(loadBalancerUrl(http.services['deploy-canary-svc-1'])).toBe(
+            'http://canary-new:3000'
+        )
     })
 
     it('never publishes a project route that claims a reserved platform host', async () => {

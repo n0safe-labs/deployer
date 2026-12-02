@@ -11,11 +11,17 @@ import { EnvModule, EnvService } from '@deployer/shared/config/env/env.module'
 import { ConfigurationCoreModule } from '@deployer/shared/core/modules/configuration/configuration-core.module'
 import { CoreDockerModule } from '@deployer/shared/core/modules/docker/docker.module'
 import { DatabaseModule } from '@deployer/shared/core/modules/database/database.module'
+import {
+    GlobalDatabaseService,
+    type GlobalDatabaseServiceShape,
+} from '@deployer/shared/core/modules/database/services/global-database.service'
 import { SwarmCoreModule } from '@deployer/shared/core/modules/swarm/swarm.module'
 import { TraefikCoreModule } from '@deployer/shared/core/modules/traefik/traefik.module'
 
 import { RuntimeDb } from '../../core/database/runtime-db'
 import { RuntimeDatabaseModule } from '../../core/database/database.module'
+import { DeploymentRepositoryPort } from '../deployment/deployment.ports'
+import { DeploymentRepository } from '../deployment/repositories/deployment.repository'
 
 import { RegistryCredentials } from './registry-credentials.service'
 import { DockerRuntimeRunner } from './docker/docker-runtime-runner.service'
@@ -47,6 +53,18 @@ export class RunnersDomainModule extends createModuleContext({
         effectHostProvider(),
         // The runners are constant Effect services; the ports, the docker engine and the cluster are read from the context.
         { provide: RunnerEnvPort, useExisting: EnvService },
+        // A runner publishes its live canary window on the deployment row so
+        // the route source can split traffic while both versions are healthy.
+        {
+            provide: DeploymentRepository,
+            useFactory: (database: GlobalDatabaseServiceShape) =>
+                new DeploymentRepository(database),
+            inject: [GlobalDatabaseService],
+        },
+        {
+            provide: DeploymentRepositoryPort,
+            useExisting: DeploymentRepository,
+        },
         { provide: DockerRuntimeRunner, useClass: DockerRuntimeRunner.live },
         { provide: SwarmRuntimeRunner, useClass: SwarmRuntimeRunner.live },
         // DEPLOY-047: the compose runner realizes the project as a swarm stack instead of

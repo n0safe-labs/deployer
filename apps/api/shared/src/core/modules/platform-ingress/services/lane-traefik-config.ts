@@ -79,12 +79,26 @@ export type LaneDomains = {
     public: string | null
 }
 
+/**
+ * A service's backend(s). A single URL is a plain load balancer; a weighted
+ * list is a Traefik weighted service (two or more backends, relative weights).
+ */
+export type LaneService =
+    | string
+    | {
+          readonly weighted: readonly {
+              readonly name: string
+              readonly url: string
+              readonly weight: number
+          }[]
+      }
+
 export type LaneConfigInput = {
     lanes: IngressLanes
     domains: LaneDomains
     routes: readonly LaneRoute[]
-    /** Service name → backend URL. */
-    services: Readonly<Record<string, string>>
+    /** Service name → backend URL or weighted backends. */
+    services: Readonly<Record<string, LaneService>>
     /** Middleware name → raw Traefik middleware definition. */
     middlewares?: Readonly<Record<string, unknown>>
     /** ACME resolver name used on `public-tls`. */
@@ -102,13 +116,18 @@ type TraefikRouter = {
     tls?: { certResolver: string }
 }
 
+export type LaneTraefikService =
+    | { loadBalancer: { servers: { url: string }[] } }
+    | {
+          weighted: {
+              services: { name: string; weight: number }[]
+          }
+      }
+
 export type LaneTraefikConfig = {
     http: {
         routers: Record<string, TraefikRouter>
-        services: Record<
-            string,
-            { loadBalancer: { servers: { url: string }[] } }
-        >
+        services: Record<string, LaneTraefikService>
         middlewares?: Record<string, unknown>
     }
 }
@@ -169,7 +188,10 @@ export function buildLaneTraefikConfig(
                 ...(publicOnly ? (route.publicMiddlewares ?? []) : []),
             ]
             const router: TraefikRouter = {
-                rule: suffix === '' ? hostRule(hosts) : `${hostRule(hosts)} ${suffix}`,
+                rule:
+                    suffix === ''
+                        ? hostRule(hosts)
+                        : `${hostRule(hosts)} ${suffix}`,
                 service: route.service,
                 entryPoints: [
                     lane === 'public' && tls
@@ -188,9 +210,35 @@ export function buildLaneTraefikConfig(
 
     const services: LaneTraefikConfig['http']['services'] = {}
     for (const name of [...referenced].sort()) {
-        const url = input.services[name]
-        if (url !== undefined)
-            services[name] = { loadBalancer: { servers: [{ url }] } }
+        const backend = input.services[name]
+        if (backend === undefined) continue
+        if (typeof backend === 'string') {
+            services[name] = { loadBalancer: { servers: [{ url: backend }] } }
+            continue
+        }
+        // Traefik expresses weights through a weighted service whose members
+        // are ordinary load-balancer services, one per backend.
+        const members = backend.weighted.filter((member) => member.weight > 0)
+        if (members.length === 0) continue
+        if (members.length === 1) {
+            services[name] = {
+                loadBalancer: { servers: [{ url: members[0]!.url }] },
+            }
+            continue
+        }
+        services[name] = {
+            weighted: {
+                services: members.map((member) => ({
+                    name: member.name,
+                    weight: member.weight,
+                })),
+            },
+        }
+        for (const member of members) {
+            services[member.name] = {
+                loadBalancer: { servers: [{ url: member.url }] },
+            }
+        }
     }
 
     const config: LaneTraefikConfig = { http: { routers, services } }

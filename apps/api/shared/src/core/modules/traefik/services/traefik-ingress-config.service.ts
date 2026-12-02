@@ -33,6 +33,7 @@ import {
     buildLaneTraefikConfig,
     TRAEFIK_ACME_RESOLVER,
     type LaneRoute,
+    type LaneService,
 } from '../../platform-ingress/services/lane-traefik-config'
 import { PlatformConfigService } from '../../platform-ingress/services/platform-config.service'
 import { PLATFORM_WEB_INTERNAL_PORT } from '../../platform-ingress/services/platform-names'
@@ -113,12 +114,21 @@ const toLaneRoute = (
         middlewares[strip] = {
             stripPrefix: { prefixes: [route.basePath] },
         }
+    const backend: LaneService =
+        route.target.kind === 'api'
+            ? apiBackendUrl
+            : route.target.kind === 'container'
+              ? `http://${route.target.name}:${String(route.target.port)}`
+              : {
+                    weighted: route.target.servers.map((server, index) => ({
+                        name: `${service}-${String(index)}`,
+                        url: `http://${server.name}:${String(server.port)}`,
+                        weight: server.weight,
+                    })),
+                }
     return {
         service,
-        url:
-            route.target.kind === 'api'
-                ? apiBackendUrl
-                : `http://${route.target.name}:${String(route.target.port)}`,
+        backend,
         route: {
             name: route.name,
             labels: route.label === null ? [] : [route.label],
@@ -230,7 +240,7 @@ class TraefikIngressConfigServiceImpl {
     /** DB-driven routes: global address, deployments, previews. Empty before the global DB exists. */
     private domainRoutes(
         apiBackendUrl: string,
-        services: Record<string, string>,
+        services: Record<string, LaneService>,
         middlewares: Record<string, unknown>
     ) {
         return Effect.gen(function* () {
@@ -240,10 +250,10 @@ class TraefikIngressConfigServiceImpl {
             return supervised.map((route) => {
                 const {
                     service,
-                    url,
+                    backend,
                     route: laneRoute,
                 } = toLaneRoute(route, apiBackendUrl, middlewares)
-                services[service] = url
+                services[service] = backend
                 return laneRoute
             })
         }).pipe(
@@ -258,7 +268,7 @@ class TraefikIngressConfigServiceImpl {
     /** Per-service domains registered in the traefik tables, skipping hosts already routed. */
     private serviceConfigRoutes(
         claimed: ReadonlySet<string>,
-        services: Record<string, string>
+        services: Record<string, LaneService>
     ) {
         return Effect.gen(function* () {
             const traefikRepository = yield* TraefikRepository
@@ -321,7 +331,7 @@ class TraefikIngressConfigServiceImpl {
             const consoleVisibility = current.consoleVisibility
 
             const routes: LaneRoute[] = []
-            const services: Record<string, string> = {
+            const services: Record<string, LaneService> = {
                 [SERVICES.api]: apiUrl,
             }
             const middlewares: Record<string, unknown> = {}
@@ -362,8 +372,7 @@ class TraefikIngressConfigServiceImpl {
             const webPort =
                 String(this.env.get('NEXT_PUBLIC_APP_PORT') ?? '').trim() ||
                 String(PLATFORM_WEB_INTERNAL_PORT)
-            const webBackend =
-                web === null ? null : `http://${web}:${webPort}`
+            const webBackend = web === null ? null : `http://${web}:${webPort}`
             if (webBackend !== null && consoleEnabled) {
                 services[SERVICES.web] = webBackend
                 routes.push({

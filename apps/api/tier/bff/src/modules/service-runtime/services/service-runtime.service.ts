@@ -404,6 +404,10 @@ class ServiceRuntimeServiceImpl {
                             'number'
                                 ? strategyOptions.canaryPauseSeconds
                                 : null,
+                        canaryWeight:
+                            typeof strategyOptions.canaryWeight === 'number'
+                                ? strategyOptions.canaryWeight
+                                : null,
                         maxUnavailable:
                             typeof strategyOptions.maxUnavailable === 'number'
                                 ? strategyOptions.maxUnavailable

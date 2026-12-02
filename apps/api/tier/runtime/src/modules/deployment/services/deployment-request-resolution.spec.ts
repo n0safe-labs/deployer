@@ -746,6 +746,29 @@ describe('applyResolvedExecutionRules (DEPLOY-060/061)', () => {
         })
     })
 
+    it('carries a canary weight into the sealed strategy', () => {
+        const settings = resolveDeploymentRequest({
+            service: {
+                ...savedService(),
+                builderConfig: {
+                    ...savedService().builderConfig,
+                    strategy: 'canary',
+                    strategyOptions: {
+                        canaryPauseSeconds: 30,
+                        canaryWeight: 25,
+                    },
+                },
+            },
+            environment: 'production',
+        })
+
+        expect(settings.runtimeRunnerOptions?.deploymentStrategy).toEqual({
+            mode: 'canary',
+            canaryPauseSeconds: 30,
+            canaryWeight: 25,
+        })
+    })
+
     it('leaves a plan with no runtime options untouched', () => {
         const settings = {
             ...resolveDeploymentRequest({ service: savedService() }),

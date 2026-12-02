@@ -62,6 +62,12 @@ export const deploymentStrategyOptionsSchema = z
         progressDeadlineSeconds: z.number().int().positive().optional(),
         drainSeconds: z.number().int().nonnegative().optional(),
         canaryPauseSeconds: z.number().int().nonnegative().optional(),
+        /**
+         * The share of traffic the NEW version receives while both versions are
+         * live (1-99). Absent uses the runner's default: 10 for canary, 100 for
+         * blue-green. The old version receives the remainder.
+         */
+        canaryWeight: z.number().int().min(1).max(99).optional(),
         maxUnavailable: z.number().int().nonnegative().optional(),
         maxSurge: z.number().int().nonnegative().optional(),
     })

@@ -15,9 +15,9 @@ import type { GlobalDatabase } from '../../database/global/global-database.servi
 
 /**
  * Fake drizzle client: every `select()` returns a thenable query chain that
- * resolves to the NEXT queued fixture group (the service calls four queries
- * sequentially: node_network_config, deployments, service-domain mappings,
- * previews).
+ * resolves to the NEXT queued fixture group (the service calls five queries
+ * sequentially: node_network_config, deployments, deployment access,
+ * service-domain mappings, previews).
  */
 function fakeDb(
     groups: readonly (readonly Record<string, unknown>[])[]
@@ -129,6 +129,105 @@ describe('PlatformRoutesSource', () => {
         })
     })
 
+    it('splits traffic while a canary window is live', async () => {
+        const until = new Date(Date.now() + 60_000).toISOString()
+        const db = fakeDb([
+            [],
+            [
+                {
+                    deployment: {
+                        containerName: null,
+                        status: 'deploying',
+                        environment: 'production',
+                        createdAt: new Date(),
+                        metadata: {
+                            canary: {
+                                oldContainerName: 'myapp-web-old',
+                                newContainerName: 'myapp-web-new',
+                                oldWeight: 90,
+                                newWeight: 10,
+                                until,
+                            },
+                        },
+                    },
+                    service: {
+                        id: '5f1b7f4e-2a6f-4b0e-9a2e-7c1d0a3b5c6d',
+                        name: 'web',
+                        port: 3000,
+                        network: { visibility: 'private' },
+                    },
+                },
+                {
+                    deployment: {
+                        containerName: 'myapp-web-old',
+                        status: 'success',
+                        environment: 'production',
+                        createdAt: new Date(Date.now() - 60_000),
+                        metadata: null,
+                    },
+                    service: {
+                        id: '5f1b7f4e-2a6f-4b0e-9a2e-7c1d0a3b5c6d',
+                        name: 'web',
+                        port: 3000,
+                        network: { visibility: 'private' },
+                    },
+                },
+            ],
+            [],
+            [],
+        ])
+        const routes = await Effect.runPromise(
+            new PlatformRoutesSource.live({ db }).listSupervisedRoutes()
+        )
+        expect(routes).toHaveLength(1)
+        expect(routes[0]?.target).toEqual({
+            kind: 'weighted',
+            servers: [
+                { name: 'myapp-web-old', port: 3000, weight: 90 },
+                { name: 'myapp-web-new', port: 3000, weight: 10 },
+            ],
+        })
+    })
+
+    it('ignores an expired canary window', async () => {
+        const db = fakeDb([
+            [],
+            [
+                {
+                    deployment: {
+                        containerName: null,
+                        status: 'deploying',
+                        environment: 'production',
+                        createdAt: new Date(),
+                        metadata: {
+                            canary: {
+                                oldContainerName: 'old',
+                                newContainerName: 'new',
+                                oldWeight: 90,
+                                newWeight: 10,
+                                until: new Date(
+                                    Date.now() - 60_000
+                                ).toISOString(),
+                            },
+                        },
+                    },
+                    service: {
+                        id: '5f1b7f4e-2a6f-4b0e-9a2e-7c1d0a3b5c6d',
+                        name: 'web',
+                        port: 3000,
+                        network: null,
+                    },
+                },
+            ],
+            [],
+            [],
+        ])
+        const routes = await Effect.runPromise(
+            new PlatformRoutesSource.live({ db }).listSupervisedRoutes()
+        )
+        expect(routes).toHaveLength(0)
+    })
+
     it('routes a deployment with NO domain on the generated lanes (label only, public by default)', async () => {
         const db = fakeDb([
             [],
@@ -163,6 +262,7 @@ describe('PlatformRoutesSource', () => {
 
     it('derives hosts from verified service-domain mappings, with basePath and no redeploy', async () => {
         const db = fakeDb([
+            [],
             [],
             [],
             [
@@ -239,10 +339,12 @@ describe('PlatformRoutesSource', () => {
             [],
             [],
             [],
+            [],
             [
                 {
                     preview: {
                         id: 'a1d2c3b4-5e6f-4a7b-8c9d-0e1f2a3b4c5d',
+                        subdomain: 'myapp-pr-123',
                         fullDomain: 'myapp-pr-123.preview.example.com',
                     },
                     deployment: { containerName: 'myapp-pr-123' },
@@ -256,7 +358,7 @@ describe('PlatformRoutesSource', () => {
 
         expect(routes).toHaveLength(1)
         expect(routes[0]).toMatchObject({
-            label: 'a1d2c3b4-5e6f-4a7b-8c9d-0e1f2a3b4c5d',
+            label: 'myapp-pr-123',
             hosts: ['myapp-pr-123.preview.example.com'],
             source: 'preview',
             target: { kind: 'container', name: 'myapp-pr-123', port: 3001 },

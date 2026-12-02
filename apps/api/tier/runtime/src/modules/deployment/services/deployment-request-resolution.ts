@@ -630,6 +630,7 @@ function resolveDeploymentStrategy(
     )
     const drainSeconds = numberField(options, 'drainSeconds')
     const canaryPauseSeconds = numberField(options, 'canaryPauseSeconds')
+    const canaryWeight = numberField(options, 'canaryWeight')
     const maxUnavailable = numberField(options, 'maxUnavailable')
     const maxSurge = numberField(options, 'maxSurge')
     return {
@@ -642,6 +643,9 @@ function resolveDeploymentStrategy(
             : {}),
         ...(canaryPauseSeconds !== null && canaryPauseSeconds >= 0
             ? { canaryPauseSeconds: Math.trunc(canaryPauseSeconds) }
+            : {}),
+        ...(canaryWeight !== null && canaryWeight >= 1 && canaryWeight <= 99
+            ? { canaryWeight: Math.trunc(canaryWeight) }
             : {}),
         ...(maxUnavailable !== null && maxUnavailable >= 0
             ? { maxUnavailable: Math.trunc(maxUnavailable) }

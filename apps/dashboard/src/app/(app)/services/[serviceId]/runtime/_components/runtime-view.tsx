@@ -662,6 +662,19 @@ function RuntimeEditor({
                         />
                     </Field>
                     <Field
+                        label="New version weight"
+                        hint="Percent of traffic sent to the new version while both are live. 1-99 splits; 100 cuts over instantly."
+                        error={errors.canaryWeight}
+                    >
+                        <NumberField
+                            integer
+                            value={runtime.canaryWeight}
+                            onValueChange={(next) => {
+                                set('canaryWeight', next)
+                            }}
+                        />
+                    </Field>
+                    <Field
                         label="Max unavailable"
                         hint="Scheduler-backed runners may stop this many old instances at once."
                         error={errors.surge}
