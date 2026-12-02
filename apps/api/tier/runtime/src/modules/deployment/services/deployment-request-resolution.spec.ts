@@ -718,34 +718,6 @@ describe('applyResolvedExecutionRules (DEPLOY-060/061)', () => {
         })
     })
 
-    it('lets the environment strategy override the service strategy', () => {
-        const settings = resolveDeploymentRequest({ service: savedService() })
-
-        const applied = applyResolvedExecutionRules(settings, {
-            replicas: { min: 1, desired: 1, max: 1 },
-            resources: null,
-            strategy: 'blue-green',
-        })
-
-        expect(applied.runtimeRunnerOptions?.deploymentStrategy).toEqual({
-            mode: 'blue-green',
-        })
-    })
-
-    it('keeps the saved strategy when the environment declares none', () => {
-        const settings = resolveDeploymentRequest({ service: savedService() })
-
-        const applied = applyResolvedExecutionRules(settings, {
-            replicas: { min: 1, desired: 1, max: 1 },
-            resources: null,
-            strategy: null,
-        })
-
-        expect(applied.runtimeRunnerOptions?.deploymentStrategy).toEqual({
-            mode: 'rolling',
-        })
-    })
-
     it('carries a canary weight into the sealed strategy', () => {
         const settings = resolveDeploymentRequest({
             service: {

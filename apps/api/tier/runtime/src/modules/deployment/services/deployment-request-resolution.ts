@@ -496,12 +496,6 @@ export type ResolvedExecutionRules = {
         readonly cpuMillicores: number
         readonly memoryMb: number
     } | null
-    /**
-     * The rollout strategy resolved by the project/environment configuration.
-     * It wins over the service's saved `builderConfig.strategy`; the service
-     * still supplies the numeric knobs.
-     */
-    readonly strategy?: DeploymentStrategyOptions['mode'] | null
 }
 
 /**
@@ -518,18 +512,8 @@ export function applyResolvedExecutionRules(
     const options = settings.runtimeRunnerOptions
     if (!options) return settings
 
-    const resolvedStrategy =
-        rules.strategy === undefined || rules.strategy === null
-            ? options.deploymentStrategy
-            : {
-                  ...(options.deploymentStrategy ?? {}),
-                  mode: rules.strategy,
-              }
     const parsed = runtimeRunnerOptionsSchema.safeParse({
         ...options,
-        ...(resolvedStrategy === undefined
-            ? {}
-            : { deploymentStrategy: resolvedStrategy }),
         replicas: rules.replicas.desired,
         ...(rules.resources
             ? {

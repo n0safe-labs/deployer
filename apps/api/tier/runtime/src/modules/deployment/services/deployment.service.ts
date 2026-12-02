@@ -1730,14 +1730,6 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
             resources: declaresProjectLimits
                 ? resolvedEffective.resources
                 : null,
-            // The configuration schema spells blue-green with an underscore; the
-            // runner strategy schema uses the hyphenated mode name.
-            strategy:
-                resolvedRuntimeConfiguration.effective.deployment.strategy ===
-                'blue_green'
-                    ? 'blue-green'
-                    : resolvedRuntimeConfiguration.effective.deployment
-                          .strategy,
         })
 
         if (environment.kind === 'preview') {
