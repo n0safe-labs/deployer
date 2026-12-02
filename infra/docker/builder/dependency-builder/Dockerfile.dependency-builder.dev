@@ -32,7 +32,37 @@ FROM oven/bun:${BUN_VERSION}-alpine AS shared-dev-base
 ENV BUN_INSTALL_GLOBAL_STORE=0
 
 # The union of what the dev applications and the dependency builder need.
-RUN apk add --no-cache bash curl wget git tar jq python3 make g++ gcc musl-dev libc6-compat docker-cli docker-cli-compose
+RUN apk add --no-cache bash curl wget git tar jq python3 make g++ gcc musl-dev libc6-compat docker-cli docker-cli-compose docker-cli-buildx
+
+# Nixpacks: the language-detecting builder (Node, Python, Go, …). A static
+# musl binary, so the runtime image runs it itself and it talks to the mounted
+# engine socket like the docker CLI.
+RUN set -eux; \
+    arch="$(uname -m)"; \
+    case "$arch" in \
+        x86_64) nixpacks_arch="x86_64" ;; \
+        aarch64) nixpacks_arch="aarch64" ;; \
+        *) echo "nixpacks: unsupported architecture $arch" >&2; exit 1 ;; \
+    esac; \
+    wget -qO /tmp/nixpacks.tar.gz "https://github.com/railwayapp/nixpacks/releases/download/v1.41.0/nixpacks-v1.41.0-${nixpacks_arch}-unknown-linux-musl.tar.gz"; \
+    tar -xzf /tmp/nixpacks.tar.gz -C /usr/local/bin nixpacks; \
+    chmod +x /usr/local/bin/nixpacks; \
+    rm /tmp/nixpacks.tar.gz; \
+    nixpacks --version
+
+# Railpack: the newer Railway buildpack CLI, also a static musl binary.
+RUN set -eux; \
+    arch="$(uname -m)"; \
+    case "$arch" in \
+        x86_64) railpack_arch="x86_64" ;; \
+        aarch64) railpack_arch="arm64" ;; \
+        *) echo "railpack: unsupported architecture $arch" >&2; exit 1 ;; \
+    esac; \
+    wget -qO /tmp/railpack.tar.gz "https://github.com/railwayapp/railpack/releases/download/v0.44.0/railpack-v0.44.0-${railpack_arch}-unknown-linux-musl.tar.gz"; \
+    tar -xzf /tmp/railpack.tar.gz -C /usr/local/bin railpack; \
+    chmod +x /usr/local/bin/railpack; \
+    rm /tmp/railpack.tar.gz; \
+    railpack --version
 
 # Node 22 in the shared base (not per application) so its ~120MB layer is stored once for every dev image.
 COPY --from=node:22-alpine /usr/local /usr/local

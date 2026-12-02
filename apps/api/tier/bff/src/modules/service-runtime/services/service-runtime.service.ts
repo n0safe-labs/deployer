@@ -1,7 +1,10 @@
 import { Context, Effect } from 'effect'
 
 import { clusterContract } from '@deployer/fleet-contracts'
-import { deploymentContract } from '@deployer/runtime-contracts'
+import {
+    deploymentContract,
+    deploymentPeerContract,
+} from '@deployer/runtime-contracts'
 
 import type {
     ServiceRuntimeOverview,
@@ -376,6 +379,89 @@ class ServiceRuntimeServiceImpl {
         return Effect.gen(function* () {
             const writes = yield* ProjectsWriteService
             return yield* writes.updateService(serviceId, toServicePatch(body))
+        })
+    }
+
+    /**
+     * The latest successful deployment for a service, optionally restricted to
+     * one environment. Sleep/wake act on a DEPLOYMENT, not a service row: a
+     * preview is one release whose image is replayed later.
+     */
+    private latestSuccessfulDeployment(
+        serviceId: string,
+        environment?: string
+    ) {
+        return Effect.gen(function* () {
+            const clients = yield* ServiceRuntimeClientsPort
+            const deployments = clients.effectFor('runtime', deploymentContract)
+            const listed = yield* deployments.list({
+                query: {
+                    limit: 20,
+                    offset: 0,
+                    sortBy: 'createdAt',
+                    sortDirection: 'desc',
+                    filter: {
+                        serviceId: {
+                            operator: 'eq' as const,
+                            value: serviceId,
+                        },
+                        status: {
+                            operator: 'eq' as const,
+                            value: 'success' as const,
+                        },
+                    },
+                },
+            })
+            return (
+                listed.data.find(
+                    (deployment) =>
+                        environment === undefined ||
+                        deployment.environment === environment
+                ) ?? null
+            )
+        })
+    }
+
+    sleepPreview(serviceId: string, environment?: string) {
+        const self = this
+        return Effect.gen(function* () {
+            const latest = yield* self.latestSuccessfulDeployment(
+                serviceId,
+                environment
+            )
+            if (latest === null) {
+                return yield* new ServiceRuntimeNoSuccessfulReleaseError({
+                    serviceId,
+                })
+            }
+            const clients = yield* ServiceRuntimeClientsPort
+            const previews = clients.effectFor(
+                'runtime',
+                deploymentPeerContract
+            )
+            yield* previews.previewSleep({ params: { id: latest.id } })
+            return { ok: true as const, message: null }
+        })
+    }
+
+    wakePreview(serviceId: string, environment?: string) {
+        const self = this
+        return Effect.gen(function* () {
+            const latest = yield* self.latestSuccessfulDeployment(
+                serviceId,
+                environment
+            )
+            if (latest === null) {
+                return yield* new ServiceRuntimeNoSuccessfulReleaseError({
+                    serviceId,
+                })
+            }
+            const clients = yield* ServiceRuntimeClientsPort
+            const previews = clients.effectFor(
+                'runtime',
+                deploymentPeerContract
+            )
+            return yield* previews.previewWake({ params: { id: latest.id } })
         })
     }
 

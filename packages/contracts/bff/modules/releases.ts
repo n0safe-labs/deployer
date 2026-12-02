@@ -63,6 +63,12 @@ export const releaseRowSchema = z.object({
     imageDigest: z.string().nullable(),
     /** Where the release answers, once it deployed successfully. */
     domainUrl: z.string().nullable(),
+    /**
+     * The console's internal host for this exact deployment. It exists even when
+     * the service has no domain or public route, and is only on the private/local
+     * lanes. Null until the release has a container.
+     */
+    accessUrl: z.string().nullable(),
     triggeredBy: z.string().nullable(),
     createdAt: z.string(),
     /** When the release settled; `null` while it is still moving. */

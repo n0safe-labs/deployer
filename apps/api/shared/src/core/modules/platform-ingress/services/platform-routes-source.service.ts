@@ -107,6 +107,28 @@ export type SupervisedRoute = z.output<typeof supervisedRouteSchema>
 /** Router name prefix — never collides with platform-api/platform-web. */
 const ROUTE_NAME_PREFIX = 'deploy-'
 
+/** The service that serves the starting page for a sleeping preview. */
+const PREVIEW_GATEWAY_NAME = (process.env.DEPLOYER_PREVIEW_GATEWAY ?? 'bff').trim()
+const PREVIEW_GATEWAY_PORT = Number(process.env.BFF_PORT ?? 3007)
+
+function isPreviewSleeping(metadata: Record<string, unknown> | null): boolean {
+    const state = metadata?.['previewSleep']
+    return typeof state === 'object' && state !== null
+}
+
+/**
+ * A sleeping preview's lane points at the console BFF, which serves the
+ * "starting" page and asks the runtime to wake the deployment. Every other
+ * route stays on its container.
+ */
+function previewGatewayTarget(): SupervisedRoute['target'] {
+    return {
+        kind: 'container',
+        name: PREVIEW_GATEWAY_NAME,
+        port: PREVIEW_GATEWAY_PORT,
+    }
+}
+
 /** A DNS label: lowercase alnum + dash, max 63, no leading/trailing dash. */
 export function dnsLabel(...parts: string[]): string {
     const label = parts
@@ -320,6 +342,62 @@ export class PlatformRoutesSource extends Context.Service<
         }
 
         /**
+         * Every recent successful deployment → its own internal host.
+         *
+         * The console uses this to open ANY deployment, including one whose
+         * service has no domain, is not routed on the public lane, or belongs to
+         * a stopped/experimental environment. The label is unique per deployment
+         * and the visibility is `private`: it appears on the local and mesh
+         * lanes, never on the public one.
+         */
+        private deploymentAccessRoutes(): Effect.Effect<
+            SupervisedRoute[],
+            StorageFailure
+        > {
+            return Effect.gen({ self: this }, function* () {
+                const rows = yield* storage(this.database, (db) =>
+                    db
+                        .select({
+                            deployment: deployments,
+                            service: services,
+                        })
+                        .from(deployments)
+                        .innerJoin(
+                            services,
+                            eq(deployments.serviceId, services.id)
+                        )
+                        .where(eq(deployments.status, 'success'))
+                        .orderBy(desc(deployments.createdAt))
+                        .limit(100)
+                )
+                const routes: SupervisedRoute[] = []
+                for (const { deployment, service } of rows) {
+                    const containerName = deployment.containerName?.trim()
+                    const port = service.port
+                    if (!containerName || port === null || port < 1) continue
+                    const label = dnsLabel(`d-${deployment.id}`)
+                    const sleeping = isPreviewSleeping(deployment.metadata)
+                    routes.push({
+                        name: routeNameFromHost(label),
+                        label,
+                        hosts: [],
+                        basePath: null,
+                        visibility: 'private',
+                        source: 'deployment',
+                        target: sleeping
+                            ? previewGatewayTarget()
+                            : {
+                                  kind: 'container',
+                                  name: containerName,
+                                  port,
+                              },
+                    })
+                }
+                return routes
+            })
+        }
+
+        /**
          * Verified service-domain mappings → the container of that service's newest successful deployment.
          *
          * This is the ONE source of custom hosts (NET-015). A mapping carries the host (subdomain or apex), an
@@ -442,20 +520,25 @@ export class PlatformRoutesSource extends Context.Service<
                     )
                         continue
 
+                    const sleeping = isPreviewSleeping(deployment.metadata)
                     routes.push({
                         name: routeNameFromHost(host),
-                        // One local lane per preview, so two previews of the same
-                        // service never share (and overwrite) a host.
-                        label: dnsLabel(preview.id),
+                        // One local lane per preview. The subdomain is unique in
+                        // the preview table, and using it keeps the local host
+                        // identical to the public one (`pr-123.deployer.localhost`),
+                        // so the wake gateway resolves the same host it serves.
+                        label: dnsLabel(preview.subdomain),
                         hosts: [host],
                         basePath: null,
                         visibility: serviceVisibility(service.network),
                         source: 'preview',
-                        target: {
-                            kind: 'container',
-                            name: containerName,
-                            port,
-                        },
+                        target: sleeping
+                            ? previewGatewayTarget()
+                            : {
+                                  kind: 'container',
+                                  name: containerName,
+                                  port,
+                              },
                     })
                 }
                 return routes
@@ -469,6 +552,7 @@ export class PlatformRoutesSource extends Context.Service<
                 const ordered = [
                     ...(yield* this.globalHostnameRoutes()),
                     ...(yield* this.deploymentRoutes()),
+                    ...(yield* this.deploymentAccessRoutes()),
                     ...(yield* this.serviceDomainRoutes()),
                     ...(yield* this.previewRoutes()),
                 ]

@@ -454,6 +454,23 @@ function resolveBuilderAndRunner(
         }
     }
 
+    // A manual service may pin a toolchain explicitly (`builder: 'nixpacks'`).
+    // Detection picks nixpacks anyway for a language manifest, but this is what
+    // lets the operator choose railpack/buildpack or force the Dockerfile path.
+    const explicitBuilder = stringField(service.builderConfig, 'builder')
+    if (
+        explicitBuilder === 'nixpacks' ||
+        explicitBuilder === 'railpack' ||
+        explicitBuilder === 'buildpack' ||
+        explicitBuilder === 'dockerfile'
+    ) {
+        return {
+            builder: explicitBuilder,
+            runner: explicitBuilder,
+            dockerfilePath,
+        }
+    }
+
     if (dockerfilePath) {
         return { builder: 'dockerfile', runner: 'dockerfile', dockerfilePath }
     }

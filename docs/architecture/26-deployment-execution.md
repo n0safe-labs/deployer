@@ -177,3 +177,51 @@ The configured file is honored end to end:
 Verified: `N0SAFE/deployer-demo-compose` (nginx `web` + `hashicorp/http-echo`
 `api`) deploys successfully, `web` resolves `http://api:5678`, and the lane
 answers 200.
+
+## Console access to any deployment
+
+Every successful deployment also publishes an internal host
+`d-<deployment-id>.<console lane>` (private/local lanes only). The release row
+returns it as `accessUrl`, and the release page links to it. It works for a
+service with no domain, no public route, or a stopped environment; the normal
+service lane is unchanged.
+
+## Scale to zero and wake-on-request
+
+Previews can be put to sleep and started on demand, Railway-style:
+
+- `PATCH /services/{serviceId}/runtime/preview/sleep` stops and removes the
+  latest successful deployment's containers and writes
+  `metadata.previewSleep` on the deployment row. The image and sealed manifest
+  are untouched.
+- `POST /services/{serviceId}/runtime/preview/wake` replays that deployment with
+  the no-build rollback path; the new release owns the route.
+- A sleeping preview/deployment-access lane points at the console BFF instead of
+  the removed container. The BFF serves a starting page, asks the runtime's
+  public gateway for the deployment state and a short-lived HMAC wake token, and
+  the page wakes it once and reloads when the route moves to the new container.
+- The public gateway (`GET /preview/state?host=`, `POST /preview/wake`) resolves
+  a preview by full domain (public host) or by preview id/subdomain (local lane)
+  and refuses a wake without a token issued for a sleeping deployment.
+- The idle sweeper runs in the runtime every `PREVIEW_SWEEP_INTERVAL_SECONDS`
+  (default 60). A preview last accessed more than
+  `PREVIEW_IDLE_TIMEOUT_SECONDS` ago (default 900; creation time when it was
+  never visited) is slept. The gateway updates `lastAccessedAt` on every visit.
+  Stable production releases are never auto-slept.
+
+## Buildpack toolchains
+
+The runtime image ships static `nixpacks` 1.41.0 and `railpack` 0.44.0, plus the
+Docker CLI, compose and buildx plugins. The builder registry reports both
+available; a language project with no Dockerfile detects `nixpacks`, and a
+manual service may pin `builder: nixpacks|railpack|buildpack|dockerfile` in its
+runner config. Verified: a plain Node repository with only `package.json` and
+`index.js` builds and serves through nixpacks.
+
+## Containerized local storage
+
+A local storage binding with a RELATIVE `rootPath` (the default
+`./storage/local`) becomes a named Docker volume
+`deployer-storage-<service>-<environment>`, because a relative path lives inside
+the runtime process and a containerized engine cannot bind it. An explicit
+absolute path stays a host bind.

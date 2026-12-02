@@ -169,6 +169,10 @@ services:
       # handover only ROUTES through it — writing the dynamic files into the
       # shared config volume — and must not start a second one.
       MANAGED_TRAEFIK_ENABLED: "true"
+      # The orchestrator owns the compose ingress config file. Without this the
+      # publisher silently skips, and a route change (sleep/wake, new preview)
+      # waits for a Traefik restart instead of the next 10 s publish.
+      TRAEFIK_CONFIG_BASE_PATH: /app/traefik-configs
       NODE_AGENT_IMAGE: ${NODE_AGENT_IMAGE:-deployer-svc-node-agent:dev}
       # MANAGED mode: compose owns the agent here (swarm is the default everywhere else).
       NODE_AGENT_SWARM_MODE: ${NODE_AGENT_SWARM_MODE:-false}

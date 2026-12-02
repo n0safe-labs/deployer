@@ -16,8 +16,6 @@ import {
     useRetryRelease,
     useRollbackRelease,
 } from '@/domains/releases/hooks'
-import { ComparePanel } from '@/domains/insights/components/compare-panel'
-import { PipelinePanel } from '@/domains/insights/components/pipeline-panel'
 import { PromoteRelease } from '@/domains/insights/components/promote-release'
 import { releaseTitle, shortCommit, sourceLabel } from '@/domains/releases/models'
 import { AppLink } from '@/lib/app-link'
@@ -241,6 +239,21 @@ function ReleaseView({
                     </a>
                 ),
         },
+        {
+            label: 'Internal access',
+            value:
+                release.accessUrl === null ? null : (
+                    <a
+                        href={release.accessUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="break-all hover:underline"
+                    >
+                        Open this deployment
+                    </a>
+                ),
+            hidden: release.accessUrl === null,
+        },
         { label: 'Started by', value: release.triggeredBy, mono: true },
         { label: 'Started', value: <Time value={release.createdAt} /> },
         {
@@ -435,8 +448,6 @@ function ReleaseView({
                 </Panel>
             ) : null}
 
-            <PipelinePanel release={release} />
-
             <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
                 <Panel title="Details" padded>
                     <div className="space-y-4">
@@ -541,8 +552,6 @@ function ReleaseView({
                     </Panel>
                 </div>
             </div>
-
-            <ComparePanel release={release} refresh={refresh} />
 
             <LogsPanel releaseId={release.id} inFlight={release.inFlight} />
 

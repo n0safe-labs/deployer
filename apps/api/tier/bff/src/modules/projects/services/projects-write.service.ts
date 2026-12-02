@@ -687,6 +687,11 @@ class ProjectsWriteServiceImpl {
                                 declaredServices: [],
                             }
                           : {}),
+                      ...(input.builder === 'nixpacks' ||
+                      input.builder === 'railpack' ||
+                      input.builder === 'buildpack'
+                          ? { builder: input.builder }
+                          : {}),
                   }
                 : {}
             const builderPatch = {

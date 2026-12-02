@@ -89,6 +89,14 @@ const releaseCommandSchema = z
  */
 const executionShape = {
     strategy: serviceRunnerStrategySchema,
+    /**
+     * An explicit toolchain for a manual service. Detection picks one for a
+     * language manifest; this marker lets the operator pin nixpacks, railpack,
+     * buildpack or the Dockerfile path.
+     */
+    builder: z
+        .enum(['dockerfile', 'nixpacks', 'railpack', 'buildpack'])
+        .optional(),
     /** Numeric knobs of the chosen rollout (see deploymentStrategyOptionsSchema in the runtime). */
     strategyOptions: z
         .object({

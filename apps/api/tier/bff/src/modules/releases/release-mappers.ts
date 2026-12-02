@@ -67,6 +67,28 @@ export type ReleaseNames = {
     projectName: string | null
 }
 
+/**
+ * The domain the console itself is served under, without its first label
+ * (`web.deployer.localhost` → `deployer.localhost`). The internal deployment
+ * host is a sibling of the console on the same lane.
+ */
+function consoleLaneDomain(): string {
+    const raw = process.env.DASHBOARD_URL ?? 'http://web.deployer.localhost'
+    try {
+        const host = new URL(raw).hostname
+        const dot = host.indexOf('.')
+        return dot === -1 ? host : host.slice(dot + 1)
+    } catch {
+        return 'deployer.localhost'
+    }
+}
+
+/** The internal host Traefik publishes for one successful deployment. */
+function deploymentAccessUrl(run: Deployment): string | null {
+    if (run.status !== 'success' || !run.containerName?.trim()) return null
+    return `http://d-${run.id}.${consoleLaneDomain()}`
+}
+
 export function toReleaseRow(run: Deployment, names: ReleaseNames): ReleaseRow {
     const finishedAt = finishedAtOf(run)
     return {
@@ -86,6 +108,7 @@ export function toReleaseRow(run: Deployment, names: ReleaseNames): ReleaseRow {
         image: run.containerImage,
         imageDigest: run.imageDigest,
         domainUrl: run.domainUrl,
+        accessUrl: deploymentAccessUrl(run),
         triggeredBy: run.triggeredBy,
         createdAt: iso(run.createdAt),
         finishedAt,

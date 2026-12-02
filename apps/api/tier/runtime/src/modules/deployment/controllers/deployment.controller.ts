@@ -28,6 +28,7 @@ import { DeploymentRedeployStatusService } from '../services/deployment-redeploy
 import { DeploymentSettingsImpact } from '../services/deployment-settings-impact.service'
 import { DeploymentProbeService } from '../services/deployment-probe.service'
 import { DeploymentScaleService } from '../services/deployment-scale.service'
+import { DeploymentPreviewService } from '../services/deployment-preview.service'
 import { DeploymentService } from '../services/deployment.service'
 import { DeployHookService } from '../triggers/deploy-hook.service'
 import { PreviewTeardownService } from '../services/preview-teardown.service'
@@ -143,6 +144,36 @@ export class DeploymentController {
                     requesterPlatformRole:
                         DeploymentController.resolvePlatformRole(context),
                 })
+            })
+    }
+
+    @Implement(deploymentPeerContract.previewSleep)
+    previewSleep() {
+        return procedure(deploymentPeerContract.previewSleep)
+            .use(requireAuth())
+            .use(accessDeferred(WRITE_SCOPE_REASON))
+            .effect(function* ({ input, context }) {
+                const previews = yield* DeploymentPreviewService
+                return yield* previews.sleep(
+                    input.params.id,
+                    callerId(context),
+                    DeploymentController.resolvePlatformRole(context)
+                )
+            })
+    }
+
+    @Implement(deploymentPeerContract.previewWake)
+    previewWake() {
+        return procedure(deploymentPeerContract.previewWake)
+            .use(requireAuth())
+            .use(accessDeferred(WRITE_SCOPE_REASON))
+            .effect(function* ({ input, context }) {
+                const previews = yield* DeploymentPreviewService
+                return yield* previews.wake(
+                    input.params.id,
+                    callerId(context),
+                    DeploymentController.resolvePlatformRole(context)
+                )
             })
     }
 

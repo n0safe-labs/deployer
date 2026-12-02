@@ -14,6 +14,7 @@ import {
 
 import { BffModule } from './bff.module'
 import { serviceAuthContextEdge } from './clients/service-auth-context.edge'
+import { previewWakePageHandler } from './clients/preview-wake.edge'
 import { webhookProxyHandler } from './clients/webhook-proxy.edge'
 
 /**
@@ -35,7 +36,7 @@ const start = () =>
         // Binds the CALLER's credentials to the request, so every fan-out the edge makes is made
         // as them. A plain function, not a Nest middleware: see `service-auth-context.edge.ts`.
         // The proxy runs before every parser: a provider's signed body must reach the fleet as it arrived.
-        preHandlers: [webhookProxyHandler()],
+        preHandlers: [webhookProxyHandler(), previewWakePageHandler()],
         edge: [serviceAuthContextEdge()],
     })
 

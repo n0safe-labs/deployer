@@ -331,6 +331,53 @@ export type ServiceRuntimeScaleResult = z.output<
     typeof serviceRuntimeScaleResultSchema
 >
 
+// ─── Preview sleep / wake ────────────────────────────────────────────────────
+
+export const serviceRuntimePreviewTargetSchema = z.object({
+    /** The environment to act on; absent means the latest success of any environment. */
+    environment: z.string().min(1).max(128).optional(),
+})
+export type ServiceRuntimePreviewTarget = z.input<
+    typeof serviceRuntimePreviewTargetSchema
+>
+
+export const serviceRuntimeWakeResultSchema = z.object({
+    deploymentId: z.string(),
+    status: z.string(),
+    message: z.string(),
+})
+export type ServiceRuntimeWakeResult = z.output<
+    typeof serviceRuntimeWakeResultSchema
+>
+
+const serviceRuntimeSleepOps = standard.zod(projectAckSchema, 'serviceRuntimeSleep')
+export const serviceRuntimeSleepContract = serviceRuntimeSleepOps
+    .patch({ idFieldName: 'serviceId', idSchema: serviceIdSchema })
+    .input((b) =>
+        b
+            .params((p) => p`/services/${p('serviceId', serviceIdSchema)}/runtime/preview/sleep`)
+            .body(serviceRuntimePreviewTargetSchema)
+    )
+    .output(projectAckSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+const serviceRuntimeWakeOps = standard.zod(
+    serviceRuntimeWakeResultSchema,
+    'serviceRuntimeWake'
+)
+export const serviceRuntimeWakeContract = serviceRuntimeWakeOps
+    .create()
+    .path('/services/{serviceId}/runtime/preview/wake')
+    .input((b) =>
+        b
+            .params((p) => p`/services/${p('serviceId', serviceIdSchema)}/runtime/preview/wake`)
+            .body(serviceRuntimePreviewTargetSchema)
+    )
+    .output(serviceRuntimeWakeResultSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 const serviceRuntimeScaleOps = standard.zod(
     serviceRuntimeScaleResultSchema,
     'serviceRuntimeScale'
@@ -398,6 +445,8 @@ export const serviceRuntimeContract = oc.router({
     overview: serviceRuntimeOverviewContract,
     placement: serviceRuntimePlacementContract,
     save: serviceRuntimeSaveContract,
+    sleepPreview: serviceRuntimeSleepContract,
+    wakePreview: serviceRuntimeWakeContract,
     scale: serviceRuntimeScaleContract,
     restart: serviceRuntimeRestartContract,
 })

@@ -13,7 +13,7 @@ const DELEGATED =
 
 const contract = bffContract.serviceRuntime
 
-/** The service Runtime tab: desired config, live placement, save and scale. */
+/** The service Runtime tab: desired config, live placement, save, scale and restart. */
 @Controller()
 export class ServiceRuntimeController {
     @Implement(contract.overview)
@@ -63,6 +63,45 @@ export class ServiceRuntimeController {
                     input.params.serviceId,
                     input.body.replicas
                 )
+            })
+    }
+
+    @Implement(contract.sleepPreview)
+    sleepPreview() {
+        return procedure(contract.sleepPreview)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const runtime = yield* ServiceRuntimeService
+                return yield* runtime.sleepPreview(
+                    input.params.serviceId,
+                    input.body?.environment
+                )
+            })
+    }
+
+    @Implement(contract.wakePreview)
+    wakePreview() {
+        return procedure(contract.wakePreview)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const runtime = yield* ServiceRuntimeService
+                return yield* runtime.wakePreview(
+                    input.params.serviceId,
+                    input.body?.environment
+                )
+            })
+    }
+
+    @Implement(contract.restart)
+    restart() {
+        return procedure(contract.restart)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const runtime = yield* ServiceRuntimeService
+                return yield* runtime.restart(input.params.serviceId)
             })
     }
 }

@@ -34,6 +34,10 @@ import {
 } from './crud'
 import { deploymentDeployHookContract } from './deploy-hook'
 import {
+    deploymentPreviewSleepContract,
+    deploymentPreviewWakeContract,
+} from './preview-lifecycle'
+import {
     deploymentCancelExecutionContract,
     deploymentGetExecutionCheckpointByRunContract,
     deploymentGetExecutionCheckpointContract,
@@ -102,6 +106,8 @@ export const deploymentPeerContract = oc
     .meta(openapi({ tags: ['Deployment (peer)'], prefix: '/deployments' }))
     .router({
         triggerAsSystem: deploymentTriggerAsSystemContract,
+        previewSleep: deploymentPreviewSleepContract,
+        previewWake: deploymentPreviewWakeContract,
     })
 
 export const deploymentContract = oc
@@ -188,6 +194,7 @@ export * from './approval'
 export * from './crud'
 export * from './settings-impact'
 export * from './previews'
+export * from './preview-lifecycle'
 export * from './stream'
 export * from './provenance'
 export * from './plan-snapshot'

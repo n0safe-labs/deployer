@@ -8,6 +8,8 @@ import {
     databaseContract,
     deploymentContract,
     deploymentPeerContract,
+    previewGatewayStateContract,
+    previewGatewayWakeContract,
     runtimeImpactContract,
     dockerContract,
     observabilityContract,
@@ -32,6 +34,8 @@ const contract = oc.router({
     observability: observabilityContract,
     schedules: scheduleContract,
     deploymentPeer: deploymentPeerContract,
+    previewGatewayState: previewGatewayStateContract,
+    previewGatewayWake: previewGatewayWakeContract,
     settingsImpact: runtimeImpactContract,
 })
 

@@ -207,7 +207,15 @@ export interface ServiceCreateFields {
     /** How a release replaces the running workload. */
     deploymentStrategy?: ProjectDeploymentStrategyInput | undefined
     /** `static` serves a publish dir; `compose` realizes the repository's compose file. */
-    builder?: 'auto' | 'dockerfile' | 'static' | 'compose' | undefined
+    builder?:
+        | 'auto'
+        | 'dockerfile'
+        | 'static'
+        | 'compose'
+        | 'nixpacks'
+        | 'railpack'
+        | 'buildpack'
+        | undefined
     /** Compose builder: the file inside the repository and its profiles. */
     composeFile?: string | undefined
     composeProfiles?: string[] | undefined
@@ -264,6 +272,12 @@ export function buildServiceCreate(
     // renders the pod instead of reading a compose file.
     const isStatic = fields.builder === 'static'
     const isCompose = fields.builder === 'compose'
+    const toolchain =
+        fields.builder === 'nixpacks' ||
+        fields.builder === 'railpack' ||
+        fields.builder === 'buildpack'
+            ? fields.builder
+            : null
     const pod =
         !isStatic &&
         !isCompose &&
@@ -388,6 +402,7 @@ export function buildServiceCreate(
                       fields.port === undefined ? [] : [fields.port],
                   volumeMounts: [],
                   secretRefs: [],
+                  ...(toolchain === null ? {} : { builder: toolchain }),
                   ...(startCommand === '' ? {} : { startCommand }),
               })
     const memory = fields.memoryLimit?.trim() ?? ''

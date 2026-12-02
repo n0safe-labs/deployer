@@ -9,6 +9,7 @@ export * from './modules/docker'
 export * from './modules/database'
 export * from './modules/observability'
 export * from './modules/schedule'
+export * from './modules/preview'
 
 import { oc } from '@orpc/contract'
 

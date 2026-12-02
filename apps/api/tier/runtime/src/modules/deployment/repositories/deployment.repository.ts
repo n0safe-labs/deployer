@@ -302,6 +302,13 @@ const DEPLOYMENT_FILTERS: FilterResolvers<DeploymentFilter> = {
         ),
 }
 
+export type DeploymentPreviewSleepState = {
+    readonly at: string
+    readonly image: string | null
+    readonly containerName: string | null
+    readonly port: number | null
+}
+
 export class DeploymentRepository {
     constructor(private readonly databaseService: GlobalDatabaseServiceShape) {}
 
@@ -490,6 +497,145 @@ export class DeploymentRepository {
         }
     }
 
+    /**
+     * The deployment behind a preview host. `fullDomain` is the host the lane
+     * publishes; the newest active row wins if history left more than one.
+     */
+    async findPreviewDeploymentByHost(host: string) {
+        const db = this.databaseService.db
+        const [row] = await db
+            .select({ deployment: deployments })
+            .from(previewEnvironments)
+            .innerJoin(
+                deployments,
+                eq(previewEnvironments.deploymentId, deployments.id)
+            )
+            .where(
+                and(
+                    eq(previewEnvironments.isActive, true),
+                    eq(previewEnvironments.fullDomain, host)
+                )
+            )
+            .orderBy(desc(previewEnvironments.createdAt))
+            .limit(1)
+        return row ? toDto(row.deployment) : null
+    }
+
+    /** The deployment behind a preview id (the local-lane label). */
+    async findPreviewDeploymentById(previewId: string) {
+        const db = this.databaseService.db
+        const [row] = await db
+            .select({ deployment: deployments })
+            .from(previewEnvironments)
+            .innerJoin(
+                deployments,
+                eq(previewEnvironments.deploymentId, deployments.id)
+            )
+            .where(
+                and(
+                    eq(previewEnvironments.isActive, true),
+                    eq(previewEnvironments.id, previewId)
+                )
+            )
+            .orderBy(desc(previewEnvironments.createdAt))
+            .limit(1)
+        return row ? toDto(row.deployment) : null
+    }
+
+    /** Record a visit addressed by preview id (the local lane). */
+    async touchPreviewAccessById(previewId: string): Promise<void> {
+        const db = this.databaseService.db
+        const [row] = await db
+            .select({
+                id: previewEnvironments.id,
+                metadata: previewEnvironments.metadata,
+            })
+            .from(previewEnvironments)
+            .where(eq(previewEnvironments.id, previewId))
+            .limit(1)
+        if (row === undefined) return
+        await this.touchPreviewAccessRow(row)
+    }
+
+    /** Record a visit so the idle sweeper knows this preview is still wanted. */
+    async touchPreviewAccess(host: string): Promise<void> {
+        const [row] = await this.databaseService.db
+            .select({
+                id: previewEnvironments.id,
+                metadata: previewEnvironments.metadata,
+            })
+            .from(previewEnvironments)
+            .where(
+                and(
+                    eq(previewEnvironments.isActive, true),
+                    eq(previewEnvironments.fullDomain, host)
+                )
+            )
+            .limit(1)
+        if (row === undefined) return
+        await this.touchPreviewAccessRow(row)
+    }
+
+    private async touchPreviewAccessRow(row: {
+        id: string
+        metadata: {
+            lastAccessedAt?: string
+            accessCount?: number
+            [key: string]: unknown
+        } | null
+    }): Promise<void> {
+        const db = this.databaseService.db
+        const current = row.metadata ?? {}
+        const accessCount =
+            typeof current.accessCount === 'number' ? current.accessCount : 0
+        await db
+            .update(previewEnvironments)
+            .set({
+                metadata: {
+                    ...current,
+                    lastAccessedAt: new Date().toISOString(),
+                    accessCount: accessCount + 1,
+                },
+                updatedAt: new Date(),
+            })
+            .where(eq(previewEnvironments.id, row.id))
+    }
+
+    /** Active previews with their deployment, for the idle sweeper and the gateway. */
+    async listActivePreviewsWithDeployments() {
+        const db = this.databaseService.db
+        const rows = await db
+            .select({
+                preview: previewEnvironments,
+                deployment: deployments,
+            })
+            .from(previewEnvironments)
+            .innerJoin(
+                deployments,
+                eq(previewEnvironments.deploymentId, deployments.id)
+            )
+            .where(
+                and(
+                    eq(previewEnvironments.isActive, true),
+                    eq(deployments.status, 'success')
+                )
+            )
+        return rows.map((row) => ({
+            preview: row.preview,
+            deployment: toDto(row.deployment),
+        }))
+    }
+
+    async findServiceName(serviceId: string): Promise<string | null> {
+        const db = this.databaseService.db
+        const [row] = await db
+            .select({ name: services.name })
+            .from(services)
+            .where(eq(services.id, serviceId))
+            .limit(1)
+        return row?.name ?? null
+    }
+
     async findById(id: string) {
         const db = this.databaseService.db
         const [row] = await db
@@ -512,6 +658,32 @@ export class DeploymentRepository {
      * because a column means a migration in a package this change does not own. Add
      * `health_probe jsonb` when the release record starts filtering on the verdict.
      */
+    /**
+     * Mark a successful deployment asleep, or clear the mark on wake.
+     *
+     * A terminal deployment cannot use `updateStatus` (its `WHERE` requires a
+     * non-terminal state), so this is the one metadata mutation a finished row
+     * accepts. The jsonb merge keeps every other metadata key.
+     */
+    async setPreviewSleep(
+        id: string,
+        state: DeploymentPreviewSleepState | null
+    ) {
+        const db = this.databaseService.db
+        const [row] = await db
+            .update(deployments)
+            .set({
+                metadata:
+                    state === null
+                        ? sql`coalesce(${deployments.metadata}, '{}'::jsonb) - 'previewSleep'`
+                        : sql`coalesce(${deployments.metadata}, '{}'::jsonb) || jsonb_build_object('previewSleep', ${JSON.stringify(state)}::jsonb)`,
+                updatedAt: new Date(),
+            })
+            .where(eq(deployments.id, id))
+            .returning()
+        return row ? toDto(row) : null
+    }
+
     async recordHealthProbe(id: string, probe: DeploymentHealthProbe) {
         const db = this.databaseService.db
         const [row] = await db

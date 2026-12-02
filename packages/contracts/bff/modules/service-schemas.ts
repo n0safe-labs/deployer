@@ -486,7 +486,7 @@ export const projectServiceCreateInputSchema = z.object({
      * builds the repository with a command and serves the publish directory
      * through nginx.
      */
-    builder: z.enum(['auto', 'dockerfile', 'static', 'compose']).optional(),
+    builder: z.enum(['auto', 'dockerfile', 'static', 'compose', 'nixpacks', 'railpack', 'buildpack']).optional(),
     /** Compose builder: the compose file inside the repository. */
     composeFile: z.string().trim().min(1).max(300).optional(),
     /** Compose builder: profiles activated for the stack. */
@@ -562,7 +562,7 @@ export const projectServiceUpdateInputSchema = z.object({
     /** Replace the rollout strategy; `null` restores the default (`rolling`). */
     deploymentStrategy: projectDeploymentStrategyInputSchema.nullable().optional(),
     /** `auto`/`dockerfile`/`static`/`compose`; absent keeps the saved builder. */
-    builder: z.enum(['auto', 'dockerfile', 'static', 'compose']).optional(),
+    builder: z.enum(['auto', 'dockerfile', 'static', 'compose', 'nixpacks', 'railpack', 'buildpack']).optional(),
     /** Compose builder fields; `null` clears one. */
     composeFile: z.string().trim().min(1).max(300).nullable().optional(),
     composeProfiles: z

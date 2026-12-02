@@ -77,6 +77,7 @@ import { PublishedBuilderStrategy } from './builders/strategies/published-builde
 import { StaticSiteBuilderStrategy } from './builders/strategies/static-site-builder.strategy'
 import { NIXPACKS, PACK, RAILPACK } from './builders/strategies/toolchain'
 import { DeploymentController } from './controllers/deployment.controller'
+import { PreviewGatewayController } from './controllers/preview-gateway.controller'
 import {
     DeploymentLogsPort,
     DeploymentProbePort,
@@ -113,6 +114,9 @@ import {
     ImageGarbageCollectionService,
     startImageGarbageCollection,
 } from './services/image-garbage-collection.service'
+import { DeploymentPreviewService } from './services/deployment-preview.service'
+import { PreviewGatewayService } from './services/preview-gateway.service'
+import { PreviewIdleSweeper } from './services/preview-idle-sweeper.service'
 import { DeploymentScaleService } from './services/deployment-scale.service'
 import { DeploymentRedeployStatusService } from './services/deployment-redeploy-status.service'
 import { PreviewTeardownService } from './services/preview-teardown.service'
@@ -182,7 +186,7 @@ export class DeploymentDomainModule extends createModuleContext({
         // this module's typed worker (DeploymentQueueWorker), driven by the
         // lifecycle's `jobQueued` Stream. No Redis/queue IO to configure.
     ],
-    controllers: [DeploymentController],
+    controllers: [DeploymentController, PreviewGatewayController],
     providers: [
         {
             provide: DeploymentSettingsImpact,
@@ -590,6 +594,19 @@ export class DeploymentDomainModule extends createModuleContext({
             provide: DeploymentScaleService,
             useClass: DeploymentScaleService.live,
         },
+        {
+            provide: DeploymentPreviewService,
+            useClass: DeploymentPreviewService.live,
+        },
+        {
+            provide: PreviewGatewayService,
+            useClass: PreviewGatewayService.live,
+        },
+        {
+            provide: PreviewIdleSweeper,
+            useClass: PreviewIdleSweeper.live,
+        },
+        serviceLifecycle(PreviewIdleSweeper),
         // `36 §4.5`: the server-side health re-probe. Yields its port and the egress
         // policy per call, so it needs no constructor wiring.
         {
