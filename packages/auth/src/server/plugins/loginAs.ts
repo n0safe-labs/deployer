@@ -98,7 +98,11 @@ export const loginAsPlugin = (options: LoginAsOptions) => {
                             return await ctx.json({
                                 success: true,
                             })
-                        } catch {
+                        } catch (error) {
+                            console.error(
+                                '[login-as] session creation failed:',
+                                error
+                            )
                             return await ctx.json(
                                 { error: 'Failed to create session' },
                                 { status: 500 }

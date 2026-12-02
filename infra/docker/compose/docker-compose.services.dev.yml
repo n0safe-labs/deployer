@@ -82,6 +82,12 @@ include:
 x-onboarding-gate: &onboarding-gate
   WAIT_FOR_SETUP_URL: ${WAIT_FOR_SETUP_URL:-}
   WAIT_FOR_SETUP_TIMEOUT: ${WAIT_FOR_SETUP_TIMEOUT:-1800}
+  # Dev-only auth defaults. An empty AUTH_SECRET makes every service session
+  # anonymous and login-as fail; production sets the real values through its
+  # own compose file, never this anchor.
+  AUTH_SECRET: ${AUTH_SECRET:-dev-only-auth-secret-change-me-0123456789abcdef}
+  BETTER_AUTH_SECRET: ${AUTH_SECRET:-dev-only-auth-secret-change-me-0123456789abcdef}
+  ACTOR_CLAIM_SECRET: ${ACTOR_CLAIM_SECRET:-dev-only-actor-claim-secret-change-me-0123456789abcdef}
 
 services:
   # ── The internal-package builder ───────────────────────────────────────

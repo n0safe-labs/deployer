@@ -47,8 +47,12 @@ services:
       APP_PORT: ${BFF_PORT:-3007}
       BFF_PORT: ${BFF_PORT:-3007}
       # Session/auth: the SAME values as the old BFF, so a session is valid on both.
-      AUTH_SECRET: ${AUTH_SECRET:-}
-      BETTER_AUTH_SECRET: ${AUTH_SECRET:-}
+      # Dev-only defaults: a fresh compose stack has no .env, and an empty
+      # secret makes Better Auth refuse every session (login-as answers
+      # "Failed to create session"). Production never uses this file.
+      AUTH_SECRET: ${AUTH_SECRET:-dev-only-auth-secret-change-me-0123456789abcdef}
+      BETTER_AUTH_SECRET: ${AUTH_SECRET:-dev-only-auth-secret-change-me-0123456789abcdef}
+      ACTOR_CLAIM_SECRET: ${ACTOR_CLAIM_SECRET:-dev-only-actor-claim-secret-change-me-0123456789abcdef}
       # Dev-only API door for scripted runs: `Authorization: Bearer <key>` authenticates
       # as DEFAULT_ADMIN_EMAIL. The doors are never registered when NODE_ENV=production.
       DEV_AUTH_KEY: ${DEV_AUTH_KEY:-local-test-door}
