@@ -354,9 +354,15 @@ export interface BuildDecl {
     installCommand: string
     buildCommand: string
     outputDirectory: string
+    /** For static sites: the document served when a path has no file. Empty uses index.html. */
+    indexFile: string
+    /** For static sites: the toolchain image the build command runs in. Empty uses the platform's default. */
+    buildImage: string
     spaFallback: boolean
     /** For buildpacks. */
     builderImage: string
+    /** For compose: the profiles activated for the stack. */
+    composeProfiles: string[]
     /** For buildpacks: the image the built app runs on. Empty uses the builder's default. */
     runImage: string
     /** The architecture to build for. */
@@ -394,8 +400,11 @@ export function defaultBuild(staticSite = false): BuildDecl {
         installCommand: '',
         buildCommand: '',
         outputDirectory: staticSite ? 'dist' : '',
+        indexFile: staticSite ? 'index.html' : '',
+        buildImage: '',
         spaFallback: staticSite,
         builderImage: 'paketobuildpacks/builder-jammy-base',
+        composeProfiles: [],
         runImage: '',
         platform: 'auto',
         network: 'default',

@@ -6,7 +6,7 @@ import { useMemo, useRef, useState } from 'react'
 
 import { useCreateServiceInGroup } from '@/domains/services/hooks'
 import { useSourceConnections } from '@/domains/source/hooks'
-import { apiSourceOf, emptySource, providerKind } from '@/domains/source/model'
+import { apiSourceOf, emptySource, needsBuild, providerKind, type BuilderKind } from '@/domains/source/model'
 import { realProjectOf } from '@/domains/tree/components/path-crumbs'
 import { useReadiness } from '@/domains/tree/components/setup/use-readiness'
 import { markDraft } from '@/domains/tree/drafts-store'
@@ -45,6 +45,11 @@ const STEPS: readonly { id: Step; label: string }[] = [
 
 type CreateBody = Parameters<ReturnType<typeof useCreateServiceInGroup>['mutate']>[0]
 
+/** The dashboard calls the buildpacks builder `buildpacks`; the create input calls it `buildpack`. */
+function apiBuilderOf(builder: BuilderKind): NonNullable<CreateBody['builder']> {
+    return builder === 'buildpacks' ? 'buildpack' : builder
+}
+
 /** What the API row needs from the first component. The rest of the model goes to the topology. */
 function bodyOf(name: string, draft: ComponentDraft): CreateBody {
     const info = primitiveInfo(draft.primitive)
@@ -57,6 +62,10 @@ function bodyOf(name: string, draft: ComponentDraft): CreateBody {
     const image = api.source === 'image' ? (api.image ?? '') : ''
     const port = draft.ports[0]?.number
     const runner = draft.runner
+    const builds = needsBuild(draft.source) && repository !== ''
+    const builder = apiBuilderOf(draft.build.builder)
+    const staticSite = builder === 'static'
+    const composeBuild = builder === 'compose'
     return {
         name,
         kind,
@@ -69,7 +78,26 @@ function bodyOf(name: string, draft: ComponentDraft): CreateBody {
         ...(repository !== '' && draft.source.connectionId !== null
             ? { providerAppId: draft.source.connectionId }
             : {}),
-        ...(repository !== '' && draft.build.builder === 'dockerfile' && draft.build.dockerfilePath.trim() !== '' ? { dockerfilePath: draft.build.dockerfilePath.trim() } : {}),
+        ...(builds
+            ? {
+                  builder,
+                  ...(builder === 'dockerfile' && draft.build.dockerfilePath.trim() !== '' ? { dockerfilePath: draft.build.dockerfilePath.trim() } : {}),
+                  ...(staticSite
+                      ? {
+                            ...(draft.build.buildCommand.trim() === '' ? {} : { buildCommand: draft.build.buildCommand.trim() }),
+                            ...(draft.build.outputDirectory.trim() === '' ? {} : { outputDir: draft.build.outputDirectory.trim() }),
+                            ...(draft.build.indexFile.trim() === '' ? {} : { indexFile: draft.build.indexFile.trim() }),
+                            ...(draft.build.buildImage.trim() === '' ? {} : { buildImage: draft.build.buildImage.trim() }),
+                        }
+                      : {}),
+                  ...(composeBuild
+                      ? {
+                            ...(draft.build.composeFile.trim() === '' ? {} : { composeFile: draft.build.composeFile.trim() }),
+                            ...(draft.build.composeProfiles.length === 0 ? {} : { composeProfiles: draft.build.composeProfiles }),
+                        }
+                      : {}),
+              }
+            : {}),
         ...(port !== undefined && Number.isInteger(port) ? { port } : {}),
         ...(runner.health.type === 'http' && runner.health.path.trim() !== '' ? { healthCheckPath: runner.health.path.trim() } : {}),
         ...(runner.command.trim() === '' ? {} : { startCommand: runner.command.trim() }),

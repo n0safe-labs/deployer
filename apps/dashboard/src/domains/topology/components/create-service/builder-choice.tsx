@@ -1,0 +1,144 @@
+'use client'
+
+import { BUILDER_KINDS, type BuilderKind, type BuildDecl } from '@/domains/source/model'
+
+import { Field, Select, Textarea, TextInput } from '@deployer/ui/dashboard'
+
+import type { ComponentDraft } from '../../create-draft'
+
+/** The builder choices the create call understands, in the order the form shows them. */
+const CHOICES: readonly { value: BuilderKind; label: string }[] = [
+    { value: 'auto', label: 'Auto' },
+    { value: 'dockerfile', label: 'Dockerfile' },
+    { value: 'static', label: 'Static' },
+    { value: 'compose', label: 'Compose' },
+    { value: 'nixpacks', label: 'Nixpacks' },
+    { value: 'railpack', label: 'Railpack' },
+    { value: 'buildpacks', label: 'Buildpack' },
+]
+
+function hintOf(builder: BuilderKind): string {
+    return BUILDER_KINDS.find((entry) => entry.value === builder)?.hint ?? ''
+}
+
+function asBuilder(value: string): BuilderKind {
+    return CHOICES.find((entry) => entry.value === value)?.value ?? 'auto'
+}
+
+/**
+ * The builder of the service's primary component, compact enough for the components step. It
+ * edits the same `draft.build` the full Builder section reads, and shows exactly the fields the
+ * create call accepts for the chosen builder. Auto leaves the choice to the platform.
+ */
+export function BuilderChoice({ draft, onChange }: { draft: ComponentDraft; onChange: (next: ComponentDraft) => void }) {
+    const build = draft.build
+    const set = (patch: Partial<BuildDecl>) => {
+        onChange({ ...draft, build: { ...build, ...patch } })
+    }
+    const changeBuilder = (next: BuilderKind) => {
+        set({
+            builder: next,
+            ...(next === 'static' && build.outputDirectory.trim() === '' ? { outputDirectory: 'dist' } : {}),
+            ...(next === 'static' && build.indexFile.trim() === '' ? { indexFile: 'index.html' } : {}),
+            ...(next === 'compose' && build.composeFile.trim() === '' ? { composeFile: 'docker-compose.yml' } : {}),
+        })
+    }
+
+    return (
+        <section aria-label="Builder" className="border-border space-y-4 rounded-lg border p-4">
+            <div className="grid gap-4 sm:grid-cols-[minmax(0,16rem)_1fr] sm:items-end">
+                <Field label="Builder" hint={hintOf(build.builder)}>
+                    <Select
+                        value={build.builder}
+                        onValueChange={(next) => {
+                            changeBuilder(asBuilder(next))
+                        }}
+                        options={CHOICES.map((entry) => ({ value: entry.value, label: entry.label, description: hintOf(entry.value) }))}
+                    />
+                </Field>
+                <p className="text-muted-foreground text-sm">How the repository becomes the image this service runs.</p>
+            </div>
+
+            {build.builder === 'static' ? (
+                <div className="grid gap-4 sm:grid-cols-2">
+                    <Field label="Build command" hint="Empty lets the platform choose from the repository." optional>
+                        <TextInput
+                            value={build.buildCommand}
+                            placeholder="npm run build"
+                            mono
+                            autoComplete="off"
+                            onChange={(event) => {
+                                set({ buildCommand: event.target.value })
+                            }}
+                        />
+                    </Field>
+                    <Field label="Output folder" hint="The folder the build writes, relative to the component's folder." optional>
+                        <TextInput
+                            value={build.outputDirectory}
+                            placeholder="dist"
+                            mono
+                            autoComplete="off"
+                            onChange={(event) => {
+                                set({ outputDirectory: event.target.value.trim() })
+                            }}
+                        />
+                    </Field>
+                    <Field label="Index file" hint="Served for paths with no matching file. Empty uses index.html." optional>
+                        <TextInput
+                            value={build.indexFile}
+                            placeholder="index.html"
+                            mono
+                            autoComplete="off"
+                            onChange={(event) => {
+                                set({ indexFile: event.target.value.trim() })
+                            }}
+                        />
+                    </Field>
+                    <Field label="Build image" hint="The toolchain image the build command runs in. Empty uses the platform's default." optional>
+                        <TextInput
+                            value={build.buildImage}
+                            placeholder="node:22-alpine"
+                            mono
+                            autoComplete="off"
+                            onChange={(event) => {
+                                set({ buildImage: event.target.value.trim() })
+                            }}
+                        />
+                    </Field>
+                </div>
+            ) : null}
+
+            {build.builder === 'compose' ? (
+                <div className="grid gap-4 sm:grid-cols-2">
+                    <Field label="Compose file" hint="Relative to the component's folder.">
+                        <TextInput
+                            value={build.composeFile}
+                            placeholder="docker-compose.yml"
+                            mono
+                            autoComplete="off"
+                            onChange={(event) => {
+                                set({ composeFile: event.target.value.trim() })
+                            }}
+                        />
+                    </Field>
+                    <Field label="Profiles" hint="One profile per line. Empty activates none." optional>
+                        <Textarea
+                            value={build.composeProfiles.join('\n')}
+                            rows={2}
+                            mono
+                            placeholder={'with-admin\nmonitoring'}
+                            onChange={(event) => {
+                                set({
+                                    composeProfiles: event.target.value
+                                        .split('\n')
+                                        .map((line) => line.trim())
+                                        .filter((line) => line !== ''),
+                                })
+                            }}
+                        />
+                    </Field>
+                </div>
+            ) : null}
+        </section>
+    )
+}

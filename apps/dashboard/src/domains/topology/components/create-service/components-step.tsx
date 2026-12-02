@@ -2,13 +2,14 @@
 
 import { useState } from 'react'
 
-import type { SourceConnection } from '@/domains/source/model'
+import { needsBuild, type SourceConnection } from '@/domains/source/model'
 
 import { InlineAlert, SegmentedControl, Select } from '@deployer/ui/dashboard'
 
 import { freshName, newDraft, proposeLinks, renameInLinks, withComposite, type ComponentDraft, type LinkDraft } from '../../create-draft'
 import { PRIMITIVES } from '../../types'
 
+import { BuilderChoice } from './builder-choice'
 import { ComponentForm } from './component-form'
 import type { ReachChoice } from './ports-editor'
 
@@ -108,6 +109,10 @@ export function ComponentsStep({
                 )}
                 <Select aria-label="Add a component" value={undefined} placeholder="Add a component…" className="w-full sm:w-56" onValueChange={add} options={PRIMITIVES.map((entry) => ({ value: entry.value, label: entry.label, description: entry.hint }))} />
             </div>
+
+            {active === undefined || active.key !== drafts[0]?.key || !needsBuild(active.source) ? null : (
+                <BuilderChoice draft={active} onChange={replace} />
+            )}
 
             {active === undefined ? null : (
                 <ComponentForm
