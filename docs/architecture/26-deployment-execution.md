@@ -213,9 +213,12 @@ Previews can be put to sleep and started on demand, Railway-style:
 - `POST /services/{serviceId}/runtime/preview/wake` replays that deployment with
   the no-build rollback path; the new release owns the route.
 - A sleeping preview/deployment-access lane points at the console BFF instead of
-  the removed container. The BFF serves a starting page, asks the runtime's
-  public gateway for the deployment state and a short-lived HMAC wake token, and
-  the page wakes it once and reloads when the route moves to the new container.
+  the removed container. The BFF serves a starting page in the console's own
+  visual language — the drawn Deployer wordmark, concrete/paper/ink/teal tokens,
+  Barlow Condensed + Public Sans, the same sweep progress rule and a light/dark
+  pair — then asks the runtime's public gateway for the deployment state and a
+  short-lived HMAC wake token. The page wakes it once and reloads when the route
+  moves to the new container. It is `no-store` and `noindex`.
 - The public gateway (`GET /preview/state?host=`, `POST /preview/wake`) resolves
   a preview by full domain (public host) or by preview id/subdomain (local lane)
   and refuses a wake without a token issued for a sleeping deployment.
