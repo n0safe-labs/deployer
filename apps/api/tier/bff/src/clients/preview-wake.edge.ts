@@ -45,6 +45,11 @@ async function gatewayState(host: string): Promise<GatewayState> {
     return (await answer.json().catch(() => ({}))) as GatewayState
 }
 
+/**
+ * The wordmark and tokens mirror `packages/ui/src/dashboard/misc/logo.tsx` and
+ * `apps/dashboard/src/app/globals.css`. Keep them in sync when the brand or the
+ * console palette changes: this page is served by the BFF, outside React.
+ */
 function startingPage(serviceName: string | null, host: string): string {
     const name = serviceName ?? 'this preview'
     return `<!doctype html>
