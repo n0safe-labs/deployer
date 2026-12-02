@@ -108,6 +108,58 @@ export function useRestartService(
     })
 }
 
+/**
+ * Scale the latest successful release to zero (preview lifecycle). The image and
+ * manifest are kept; waking replays them without a build.
+ */
+export function useSleepPreview(serviceId: string) {
+    const queryClient = useQueryClient()
+    return useMutationToast({
+        label: 'Sleep preview',
+        success: () => 'Preview scaled to zero. The next visit wakes it.',
+        mutationFn: () =>
+            orpcClient.serviceRuntime.sleepPreview({
+                params: { serviceId },
+                body: {},
+            }),
+        invalidate: [
+            orpc.serviceRuntime.key(),
+            orpc.services.key(),
+            orpc.releases.key(),
+            orpc.board.key(),
+        ],
+        onSuccess: () => {
+            void queryClient.invalidateQueries({ queryKey: runtimeKey(serviceId) })
+        },
+    })
+}
+
+export function useWakePreview(
+    serviceId: string,
+    options: { onStarted?: (releaseId: string) => void } = {}
+) {
+    const queryClient = useQueryClient()
+    return useMutationToast({
+        label: 'Wake preview',
+        success: (data) => data.message,
+        mutationFn: () =>
+            orpcClient.serviceRuntime.wakePreview({
+                params: { serviceId },
+                body: {},
+            }),
+        invalidate: [
+            orpc.serviceRuntime.key(),
+            orpc.services.key(),
+            orpc.releases.key(),
+            orpc.board.key(),
+        ],
+        onSuccess: (data) => {
+            void queryClient.invalidateQueries({ queryKey: runtimeKey(serviceId) })
+            options.onStarted?.(data.deploymentId)
+        },
+    })
+}
+
 export type { ServiceRuntimeOverview, ServiceRuntimePlacement }
 
 // ── draft ────────────────────────────────────────────────────────────────────

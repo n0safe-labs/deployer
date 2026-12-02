@@ -309,6 +309,10 @@ services:
       # container must join the same network or its route can only 502. A swarm stack
       # leaves this unset and uses the platform overlay.
       DEPLOYER_RUNTIME_NETWORK: ${DEPLOYER_RUNTIME_NETWORK:-deployer-platform}
+      # Preview scale-to-zero: sleep a preview after this idle window and sweep
+      # this often. The gateway records lastAccessedAt on every visit.
+      PREVIEW_IDLE_TIMEOUT_SECONDS: ${PREVIEW_IDLE_TIMEOUT_SECONDS:-900}
+      PREVIEW_SWEEP_INTERVAL_SECONDS: ${PREVIEW_SWEEP_INTERVAL_SECONDS:-60}
     volumes:
       - deployer-node-agent-run:/run/deployer-node
     networks:

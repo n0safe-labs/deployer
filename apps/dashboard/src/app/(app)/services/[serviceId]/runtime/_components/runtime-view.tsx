@@ -19,6 +19,8 @@ import {
     useRuntimePlacement,
     useSaveRuntime,
     useScaleRuntime,
+    useSleepPreview,
+    useWakePreview,
     validateRuntimeDraft,
     type RuntimeDraft,
 } from '@/domains/service-config/runtime-hooks'
@@ -138,6 +140,12 @@ function RuntimeEditor({
     const scale = useScaleRuntime(serviceId)
     const router = useRouter()
     const restart = useRestartService(serviceId, {
+        onStarted: (releaseId) => {
+            router.push(`/releases/${releaseId}`)
+        },
+    })
+    const sleepPreview = useSleepPreview(serviceId)
+    const wakePreview = useWakePreview(serviceId, {
         onStarted: (releaseId) => {
             router.push(`/releases/${releaseId}`)
         },
@@ -364,6 +372,40 @@ function RuntimeEditor({
                         </Field>
                     </div>
                 </div>
+            </Panel>
+
+            <Panel
+                title="Preview lifecycle"
+                description="Previews can scale to zero when idle and wake on the next visit."
+                padded
+            >
+                <div className="flex flex-wrap items-center gap-3">
+                    <Button
+                        variant="secondary"
+                        loading={sleepPreview.pending}
+                        disabled={wakePreview.pending}
+                        onClick={() => {
+                            sleepPreview.mutate()
+                        }}
+                    >
+                        Sleep now
+                    </Button>
+                    <Button
+                        loading={wakePreview.pending}
+                        disabled={sleepPreview.pending}
+                        onClick={() => {
+                            wakePreview.mutate()
+                        }}
+                    >
+                        Wake now
+                    </Button>
+                </div>
+                <p className="text-muted-foreground mt-3 max-w-prose text-sm">
+                    Sleeping stops every container but keeps the image and sealed
+                    release. Waking replays them without a build, and the preview
+                    route points at a starting page until the new release is ready.
+                    Idle previews are slept automatically.
+                </p>
             </Panel>
 
             <HealthCheckPanel health={saved.healthCheck} />

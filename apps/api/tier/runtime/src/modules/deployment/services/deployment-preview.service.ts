@@ -2,6 +2,7 @@ import { Context, Effect } from 'effect'
 
 import { DockerEngine } from '@deployer/docker'
 import type { PlatformRole } from '@deployer/auth'
+import { TraefikConfigRefresher } from '@deployer/shared/core/modules/traefik/services/traefik-config-refresher.service'
 
 import { RuntimeConflict, RuntimeNotFound } from '../../../core/runtime.errors'
 import { DeploymentRepositoryPort } from '../deployment.ports'
@@ -33,6 +34,7 @@ export type DeploymentPreviewRequirements =
     | DeploymentService
     | DeploymentRepositoryPort
     | DockerEngine
+    | TraefikConfigRefresher
 
 export type DeploymentPreviewShape = {
     readonly sleep: (
@@ -122,6 +124,10 @@ export class DeploymentPreviewService extends Context.Service<
                         port: null,
                     })
                 )
+                // The lane now points at the wake page instead of the removed
+                // container; publish it now rather than waiting for a sweep.
+                const refresher = yield* TraefikConfigRefresher
+                refresher.refresh()
                 return {
                     deploymentId,
                     sleeping: true,
@@ -165,6 +171,8 @@ export class DeploymentPreviewService extends Context.Service<
                 yield* Effect.promise(() =>
                     repository.setPreviewSleep(deploymentId, null)
                 )
+                const refresher = yield* TraefikConfigRefresher
+                refresher.refresh()
                 return {
                     deploymentId: replayed.id,
                     status: replayed.status,

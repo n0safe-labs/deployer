@@ -208,6 +208,9 @@ Previews can be put to sleep and started on demand, Railway-style:
   `PREVIEW_IDLE_TIMEOUT_SECONDS` ago (default 900; creation time when it was
   never visited) is slept. The gateway updates `lastAccessedAt` on every visit.
   Stable production releases are never auto-slept.
+- The service Runtime tab has **Sleep now** / **Wake now** and explains that
+  waking replays the sealed release without a build. The dev compose passes both
+  knobs through as `PREVIEW_IDLE_TIMEOUT_SECONDS` / `PREVIEW_SWEEP_INTERVAL_SECONDS`.
 
 ## Buildpack toolchains
 
