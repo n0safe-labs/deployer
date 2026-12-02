@@ -1090,6 +1090,14 @@ export class DockerRuntimeRunner extends Context.Service<
                             environment: deployment.environment,
                         })
                     )
+                    // The list includes the containers this attempt just
+                    // created; the weighted window is between the OLD release
+                    // and the new one, so only the old side counts.
+                    const oldContainers = previousContainers.filter(
+                        (container) =>
+                            container.Id !== containerId &&
+                            !createdContainerIds.includes(container.Id)
+                    )
 
                     // Blue-green/canary: keep BOTH versions serving for the
                     // observation window after the new one is healthy. A weighted
@@ -1113,8 +1121,8 @@ export class DockerRuntimeRunner extends Context.Service<
                         const canaryOld =
                             weight > 0 &&
                             webContainers.length === 1 &&
-                            previousContainers.length === 1
-                                ? previousContainers[0]
+                            oldContainers.length === 1
+                                ? oldContainers[0]
                                 : undefined
                         const oldContainerName =
                             canaryOld === undefined
