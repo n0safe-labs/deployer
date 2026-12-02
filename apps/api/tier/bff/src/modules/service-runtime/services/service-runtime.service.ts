@@ -108,10 +108,72 @@ function toPlacementNode(node: {
     }
 }
 
+type ServicePatch = Parameters<ProjectsWriteServiceShape['updateService']>[1]
+type ServicePatchProcess = NonNullable<ServicePatch['processes']>[number]
+type ServiceProcessBody = NonNullable<
+    ServiceRuntimeSaveBody['processes']
+>[number]
+
+/**
+ * The screen edits a whole process row, including the values the owner stores as absent
+ * (`null` here). Map that back to the entity shape: an absent command/probe/limit is left
+ * out instead of being written as `null`, which the owner's strict schema refuses.
+ */
+function toProcessPatch(process: ServiceProcessBody): ServicePatchProcess {
+    const environmentVariables = process.environmentVariables ?? {}
+    return {
+        name: process.name,
+        role: process.role,
+        replicas: process.replicas ?? 1,
+        ...(process.command === null ? {} : { command: process.command }),
+        ...(Object.keys(environmentVariables).length === 0
+            ? {}
+            : { environmentVariables }),
+        ...(process.healthCheck === null
+            ? {}
+            : {
+                  healthCheck: {
+                      command: process.healthCheck.command,
+                      ...(process.healthCheck.intervalSeconds === null
+                          ? {}
+                          : {
+                                intervalSeconds:
+                                    process.healthCheck.intervalSeconds,
+                            }),
+                      ...(process.healthCheck.timeoutSeconds === null
+                          ? {}
+                          : {
+                                timeoutSeconds:
+                                    process.healthCheck.timeoutSeconds,
+                            }),
+                      ...(process.healthCheck.retries === null
+                          ? {}
+                          : { retries: process.healthCheck.retries }),
+                      ...(process.healthCheck.startPeriodSeconds === null
+                          ? {}
+                          : {
+                                startPeriodSeconds:
+                                    process.healthCheck.startPeriodSeconds,
+                            }),
+                  },
+              }),
+        ...(process.resourceLimits === null
+            ? {}
+            : {
+                  resourceLimits: {
+                      ...(process.resourceLimits.cpu === null
+                          ? {}
+                          : { cpu: process.resourceLimits.cpu }),
+                      ...(process.resourceLimits.memory === null
+                          ? {}
+                          : { memory: process.resourceLimits.memory }),
+                  },
+              }),
+    }
+}
+
 /** The patch the owner merges: only the keys the operator changed. */
-function toServicePatch(
-    body: ServiceRuntimeSaveBody
-): Parameters<ProjectsWriteServiceShape['updateService']>[1] {
+function toServicePatch(body: ServiceRuntimeSaveBody): ServicePatch {
     const patch: {
         replicas?: number
         port?: number | null
@@ -121,6 +183,7 @@ function toServicePatch(
             maxAttempts?: number
             delaySeconds?: number
         }
+        processes?: ServicePatchProcess[]
         builderConfig?: Record<string, unknown>
     } = {}
     if (body.replicas !== undefined) patch.replicas = body.replicas
@@ -164,6 +227,9 @@ function toServicePatch(
                 ? {}
                 : { delaySeconds: body.restartPolicy.delaySeconds }),
         }
+    }
+    if (body.processes !== undefined) {
+        patch.processes = body.processes.map(toProcessPatch)
     }
     if (body.builderConfig !== undefined) {
         patch.builderConfig = {
@@ -327,6 +393,31 @@ class ServiceRuntimeServiceImpl {
                     role: process.role,
                     command: process.command ?? null,
                     replicas: process.replicas,
+                    environmentVariables: process.environmentVariables ?? {},
+                    healthCheck:
+                        process.healthCheck === undefined ||
+                        process.healthCheck === null
+                            ? null
+                            : {
+                                  command: process.healthCheck.command,
+                                  intervalSeconds:
+                                      process.healthCheck.intervalSeconds ??
+                                      null,
+                                  timeoutSeconds:
+                                      process.healthCheck.timeoutSeconds ?? null,
+                                  retries: process.healthCheck.retries ?? null,
+                                  startPeriodSeconds:
+                                      process.healthCheck
+                                          .startPeriodSeconds ?? null,
+                              },
+                    resourceLimits:
+                        process.resourceLimits === undefined ||
+                        process.resourceLimits === null
+                            ? null
+                            : {
+                                  cpu: process.resourceLimits.cpu ?? null,
+                                  memory: process.resourceLimits.memory ?? null,
+                              },
                 })),
                 portMappings: (service.portMappings ?? []).map((mapping) => ({
                     name: mapping.name ?? null,

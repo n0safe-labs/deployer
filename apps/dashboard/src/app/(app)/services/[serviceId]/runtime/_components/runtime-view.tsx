@@ -1,6 +1,6 @@
 'use client'
 
-import { Minus, Plus } from 'lucide-react'
+import { Minus, Plus, Trash2 } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { useState } from 'react'
 
@@ -23,6 +23,7 @@ import {
     useWakePreview,
     validateRuntimeDraft,
     type RuntimeDraft,
+    type RuntimeProcessDraft,
 } from '@/domains/service-config/runtime-hooks'
 import { AppLink } from '@/lib/app-link'
 
@@ -30,6 +31,7 @@ import {
     Button,
     ConfirmDialog,
     DataTable,
+    Disclosure,
     EmptyState,
     errorMessage,
     Field,
@@ -43,6 +45,7 @@ import {
     Select,
     SkeletonCard,
     StatusMark,
+    Textarea,
     TextInput,
     useFormState,
     type DataTableColumn,
@@ -410,8 +413,17 @@ function RuntimeEditor({
 
             <HealthCheckPanel health={saved.healthCheck} />
             <RetentionPanel retention={saved.retention} />
-            <DeclaredProcessesPanel
-                processes={saved.processes}
+            <ProcessesPanel
+                processes={runtime.processes}
+                error={errors.processes}
+                onChange={(change) => {
+                    update((current) => ({
+                        ...current,
+                        processes: change(current.processes),
+                    }))
+                }}
+            />
+            <PortsPanel
                 portMappings={saved.portMappings}
                 primaryPort={saved.service.port}
             />
@@ -814,54 +826,370 @@ function RetentionPanel({
     )
 }
 
-interface DeclaredRow {
-    id: string
-    name: string
-    role: string
-    replicas: number | null
-    command: string
+function nextProcessName(processes: readonly RuntimeProcessDraft[]): string {
+    const names = new Set(processes.map((process) => process.name.trim()))
+    if (
+        !names.has('web') &&
+        !processes.some((process) => process.role === 'web')
+    ) {
+        return 'web'
+    }
+    let index = 1
+    while (names.has(`worker-${String(index)}`)) index += 1
+    return `worker-${String(index)}`
 }
 
-function DeclaredProcessesPanel({
+function newProcess(
+    processes: readonly RuntimeProcessDraft[]
+): RuntimeProcessDraft {
+    return {
+        id: `process-${String(Date.now())}-${String(processes.length)}`,
+        name: nextProcessName(processes),
+        role: processes.some((process) => process.role === 'web')
+            ? 'worker'
+            : 'web',
+        command: '',
+        replicas: 1,
+        environmentVariables: '',
+        healthCheckCommand: '',
+        healthCheckIntervalSeconds: null,
+        healthCheckTimeoutSeconds: null,
+        healthCheckRetries: null,
+        healthCheckStartPeriodSeconds: null,
+        cpuLimit: '',
+        memoryLimit: '',
+    }
+}
+
+function ProcessesPanel({
     processes,
+    error,
+    onChange,
+}: {
+    processes: RuntimeProcessDraft[]
+    error: string | undefined
+    onChange: (
+        change: (current: RuntimeProcessDraft[]) => RuntimeProcessDraft[]
+    ) => void
+}) {
+    const change = (id: string, patch: Partial<RuntimeProcessDraft>) => {
+        onChange((current) =>
+            current.map((process) =>
+                process.id === id ? { ...process, ...patch } : process
+            )
+        )
+    }
+    const remove = (id: string) => {
+        onChange((current) =>
+            current.filter((process) => process.id !== id)
+        )
+    }
+
+    return (
+        <Panel
+            title="Processes"
+            description="The processes this build runs. Exactly one is the web (primary) process; the rest are workers."
+            meta={`${String(processes.length)} declared`}
+            actions={
+                <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => {
+                        onChange((current) => [
+                            ...current,
+                            newProcess(current),
+                        ])
+                    }}
+                >
+                    <Plus aria-hidden className="size-4" />
+                    Add process
+                </Button>
+            }
+            padded
+        >
+            {processes.length === 0 ? (
+                <EmptyState
+                    title="No separate processes declared"
+                    hint="The service runs one implicit process from its image command. Add a process to declare a Procfile-style list."
+                />
+            ) : (
+                <div className="space-y-4">
+                    {error === undefined ? null : (
+                        <InlineAlert tone="danger" title="Fix the process list">
+                            {error}
+                        </InlineAlert>
+                    )}
+                    {processes.map((process, index) => (
+                        <ProcessRow
+                            key={process.id}
+                            process={process}
+                            index={index}
+                            onChange={(patch) => {
+                                change(process.id, patch)
+                            }}
+                            onRemove={() => {
+                                remove(process.id)
+                            }}
+                        />
+                    ))}
+                </div>
+            )}
+        </Panel>
+    )
+}
+
+function ProcessRow({
+    process,
+    index,
+    onChange,
+    onRemove,
+}: {
+    process: RuntimeProcessDraft
+    index: number
+    onChange: (patch: Partial<RuntimeProcessDraft>) => void
+    onRemove: () => void
+}) {
+    const label =
+        process.name.trim() === '' ? `process ${String(index + 1)}` : process.name
+    const probe = process.healthCheckCommand.trim() !== ''
+    const advanced =
+        probe ||
+        process.cpuLimit.trim() !== '' ||
+        process.memoryLimit.trim() !== ''
+
+    return (
+        <div className="border-border rounded-lg border">
+            <div className="flex flex-wrap items-end gap-3 border-b p-4">
+                <Field
+                    label="Name"
+                    hint="Unique within the service."
+                    className="min-w-40 flex-1"
+                >
+                    <TextInput
+                        mono
+                        autoComplete="off"
+                        placeholder={index === 0 ? 'web' : 'worker'}
+                        value={process.name}
+                        onChange={(event) => {
+                            onChange({ name: event.target.value })
+                        }}
+                    />
+                </Field>
+                <Field label="Role" className="w-32">
+                    <Select
+                        value={process.role}
+                        options={[
+                            { value: 'web', label: 'Web' },
+                            { value: 'worker', label: 'Worker' },
+                        ]}
+                        onValueChange={(next) => {
+                            onChange({
+                                role: next === 'web' ? 'web' : 'worker',
+                            })
+                        }}
+                    />
+                </Field>
+                <Field label="Replicas" className="w-28">
+                    <NumberField
+                        integer
+                        value={process.replicas}
+                        onValueChange={(next) => {
+                            onChange({ replicas: next })
+                        }}
+                    />
+                </Field>
+                <IconButton
+                    aria-label={`Remove process ${label}`}
+                    onClick={onRemove}
+                >
+                    <Trash2 />
+                </IconButton>
+            </div>
+            <div className="space-y-4 p-4">
+                <Field
+                    label="Command"
+                    hint="Overrides the image command for this process only. Empty uses the image default."
+                    optional
+                >
+                    <TextInput
+                        mono
+                        autoComplete="off"
+                        placeholder="node dist/worker.js"
+                        value={process.command}
+                        onChange={(event) => {
+                            onChange({ command: event.target.value })
+                        }}
+                    />
+                </Field>
+                <Field
+                    label="Environment variables"
+                    hint="One KEY=value per line. A key here overrides the service value for this process only."
+                    optional
+                >
+                    <Textarea
+                        mono
+                        rows={3}
+                        spellCheck={false}
+                        placeholder="QUEUE_NAME=emails"
+                        value={process.environmentVariables}
+                        onChange={(event) => {
+                            onChange({
+                                environmentVariables: event.target.value,
+                            })
+                        }}
+                    />
+                </Field>
+                <Disclosure
+                    title="Health check and limits"
+                    meta={advanced ? 'Set' : 'Defaults'}
+                >
+                    <div className="space-y-4">
+                        <Field
+                            label="Health check command"
+                            hint="A shell command run inside this process's container. Empty declares no probe."
+                            optional
+                        >
+                            <TextInput
+                                mono
+                                autoComplete="off"
+                                placeholder="curl -fsS http://localhost:3000/health"
+                                value={process.healthCheckCommand}
+                                onChange={(event) => {
+                                    onChange({
+                                        healthCheckCommand:
+                                            event.target.value,
+                                    })
+                                }}
+                            />
+                        </Field>
+                        {probe ? (
+                            <div className="grid gap-4 sm:grid-cols-2">
+                                <Field
+                                    label="Interval"
+                                    hint="Seconds between probes. Empty uses the runner's default."
+                                    optional
+                                >
+                                    <NumberField
+                                        allowEmpty
+                                        integer
+                                        value={
+                                            process.healthCheckIntervalSeconds
+                                        }
+                                        onValueChange={(next) => {
+                                            onChange({
+                                                healthCheckIntervalSeconds: next,
+                                            })
+                                        }}
+                                    />
+                                </Field>
+                                <Field
+                                    label="Timeout"
+                                    hint="Seconds a probe may take. Empty uses the runner's default."
+                                    optional
+                                >
+                                    <NumberField
+                                        allowEmpty
+                                        integer
+                                        value={process.healthCheckTimeoutSeconds}
+                                        onValueChange={(next) => {
+                                            onChange({
+                                                healthCheckTimeoutSeconds: next,
+                                            })
+                                        }}
+                                    />
+                                </Field>
+                                <Field
+                                    label="Retries"
+                                    hint="Failed probes before the process is marked unhealthy."
+                                    optional
+                                >
+                                    <NumberField
+                                        allowEmpty
+                                        integer
+                                        value={process.healthCheckRetries}
+                                        onValueChange={(next) => {
+                                            onChange({
+                                                healthCheckRetries: next,
+                                            })
+                                        }}
+                                    />
+                                </Field>
+                                <Field
+                                    label="Start period"
+                                    hint="Seconds a starting process gets before probes count."
+                                    optional
+                                >
+                                    <NumberField
+                                        allowEmpty
+                                        integer
+                                        value={
+                                            process.healthCheckStartPeriodSeconds
+                                        }
+                                        onValueChange={(next) => {
+                                            onChange({
+                                                healthCheckStartPeriodSeconds:
+                                                    next,
+                                            })
+                                        }}
+                                    />
+                                </Field>
+                            </div>
+                        ) : null}
+                        <div className="grid gap-4 sm:grid-cols-2">
+                            <Field
+                                label="CPU limit"
+                                hint="Cores, like 0.5. Empty means no per-process limit."
+                                optional
+                            >
+                                <TextInput
+                                    mono
+                                    autoComplete="off"
+                                    placeholder="0.5"
+                                    value={process.cpuLimit}
+                                    onChange={(event) => {
+                                        onChange({
+                                            cpuLimit: event.target.value,
+                                        })
+                                    }}
+                                />
+                            </Field>
+                            <Field
+                                label="Memory limit"
+                                hint="Like 512m or 1g. Empty means no per-process limit."
+                                optional
+                            >
+                                <TextInput
+                                    mono
+                                    autoComplete="off"
+                                    placeholder="512m"
+                                    value={process.memoryLimit}
+                                    onChange={(event) => {
+                                        onChange({
+                                            memoryLimit: event.target.value,
+                                        })
+                                    }}
+                                />
+                            </Field>
+                        </div>
+                    </div>
+                </Disclosure>
+            </div>
+        </div>
+    )
+}
+
+function PortsPanel({
     portMappings,
     primaryPort,
 }: {
-    processes: ServiceRuntimeOverview['processes']
     portMappings: ServiceRuntimeOverview['portMappings']
     primaryPort: number | null
 }) {
-    const rows: DeclaredRow[] = processes.map((process) => ({
-        id: `process:${process.name}`,
-        name: process.name,
-        role: process.role,
-        replicas: process.replicas,
-        command: process.command ?? 'Image default',
-    }))
-    const processColumns: DataTableColumn<DeclaredRow>[] = [
-        {
-            id: 'name',
-            header: 'Process',
-            primary: true,
-            cell: (row) => <span className="font-mono text-sm">{row.name}</span>,
-        },
-        { id: 'role', header: 'Role', cell: (row) => row.role },
-        {
-            id: 'replicas',
-            header: 'Replicas',
-            align: 'end',
-            cell: (row) => (row.replicas === null ? '—' : String(row.replicas)),
-        },
-        {
-            id: 'command',
-            header: 'Command',
-            hideBelow: 'sm',
-            cell: (row) => <span className="font-mono text-xs">{row.command}</span>,
-        },
-    ]
-
     const ports = [...portMappings]
-    if (primaryPort !== null && !ports.some((mapping) => mapping.containerPort === primaryPort)) {
+    if (
+        primaryPort !== null &&
+        !ports.some((mapping) => mapping.containerPort === primaryPort)
+    ) {
         ports.unshift({
             name: null,
             containerPort: primaryPort,
@@ -869,7 +1197,7 @@ function DeclaredProcessesPanel({
             protocol: 'tcp',
         })
     }
-    const portColumns: DataTableColumn<(typeof ports)[number]>[] = [
+    const columns: DataTableColumn<(typeof ports)[number]>[] = [
         {
             id: 'container',
             header: 'Container port',
@@ -884,7 +1212,8 @@ function DeclaredProcessesPanel({
             id: 'host',
             header: 'Host port',
             align: 'end',
-            cell: (mapping) => (mapping.hostPort === null ? '—' : String(mapping.hostPort)),
+            cell: (mapping) =>
+                mapping.hostPort === null ? '—' : String(mapping.hostPort),
         },
         {
             id: 'name',
@@ -896,33 +1225,20 @@ function DeclaredProcessesPanel({
 
     return (
         <Panel
-            title="Processes and ports"
-            description="What the service declares it runs and publishes."
-            meta={`${String(rows.length)} ${rows.length === 1 ? 'process' : 'processes'}`}
+            title="Published ports"
+            description="The container ports this service declares it publishes."
+            meta={`${String(ports.length)} ${ports.length === 1 ? 'port' : 'ports'}`}
         >
-            <div className="divide-border divide-y">
-                <DataTable
-                    caption="Declared processes"
-                    rows={rows}
-                    getRowId={(row) => row.id}
-                    columns={processColumns}
-                    maxHeight="none"
-                    empty={
-                        <EmptyState
-                            title="No separate processes declared"
-                            hint="The service runs one implicit process from its image command."
-                        />
-                    }
-                />
-                <DataTable
-                    caption="Declared ports"
-                    rows={ports}
-                    getRowId={(mapping) => `${mapping.protocol}:${String(mapping.containerPort)}`}
-                    columns={portColumns}
-                    maxHeight="none"
-                    empty={<EmptyState title="No ports declared" />}
-                />
-            </div>
+            <DataTable
+                caption="Declared ports"
+                rows={ports}
+                getRowId={(mapping) =>
+                    `${mapping.protocol}:${String(mapping.containerPort)}`
+                }
+                columns={columns}
+                maxHeight="none"
+                empty={<EmptyState title="No ports declared" />}
+            />
         </Panel>
     )
 }

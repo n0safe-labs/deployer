@@ -356,6 +356,8 @@ export interface BuildDecl {
     outputDirectory: string
     /** For static sites: the document served when a path has no file. Empty uses index.html. */
     indexFile: string
+    /** For static sites: the document served for a 404. Empty uses the SPA fallback. */
+    errorPage: string
     /** For static sites: the toolchain image the build command runs in. Empty uses the platform's default. */
     buildImage: string
     spaFallback: boolean
@@ -401,6 +403,7 @@ export function defaultBuild(staticSite = false): BuildDecl {
         buildCommand: '',
         outputDirectory: staticSite ? 'dist' : '',
         indexFile: staticSite ? 'index.html' : '',
+        errorPage: '',
         buildImage: '',
         spaFallback: staticSite,
         builderImage: 'paketobuildpacks/builder-jammy-base',

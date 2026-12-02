@@ -500,6 +500,8 @@ export const projectServiceCreateInputSchema = z.object({
     outputDir: z.string().trim().min(1).max(300).optional(),
     /** Static builder: SPA fallback document (defaults to `index.html`). */
     indexFile: z.string().trim().min(1).max(200).optional(),
+    /** Static builder: document served for a 404 (e.g. `404.html`). */
+    errorPage: z.string().trim().min(1).max(200).optional(),
     /** Static builder: toolchain image the build command runs in. */
     buildImage: z.string().trim().min(1).max(300).optional(),
 })
@@ -574,6 +576,7 @@ export const projectServiceUpdateInputSchema = z.object({
     buildCommand: z.string().trim().min(1).max(2000).nullable().optional(),
     outputDir: z.string().trim().min(1).max(300).nullable().optional(),
     indexFile: z.string().trim().min(1).max(200).nullable().optional(),
+    errorPage: z.string().trim().min(1).max(200).nullable().optional(),
     buildImage: z.string().trim().min(1).max(300).nullable().optional(),
 })
 export const projectDomainAddInputSchema = z.object({

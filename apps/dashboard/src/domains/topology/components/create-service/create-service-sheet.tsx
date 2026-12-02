@@ -87,6 +87,7 @@ function bodyOf(name: string, draft: ComponentDraft): CreateBody {
                             ...(draft.build.buildCommand.trim() === '' ? {} : { buildCommand: draft.build.buildCommand.trim() }),
                             ...(draft.build.outputDirectory.trim() === '' ? {} : { outputDir: draft.build.outputDirectory.trim() }),
                             ...(draft.build.indexFile.trim() === '' ? {} : { indexFile: draft.build.indexFile.trim() }),
+                            ...(draft.build.errorPage.trim() === '' ? {} : { errorPage: draft.build.errorPage.trim() }),
                             ...(draft.build.buildImage.trim() === '' ? {} : { buildImage: draft.build.buildImage.trim() }),
                         }
                       : {}),

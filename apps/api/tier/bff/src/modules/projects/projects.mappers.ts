@@ -222,6 +222,7 @@ export interface ServiceCreateFields {
     buildCommand?: string | undefined
     outputDir?: string | undefined
     indexFile?: string | undefined
+    errorPage?: string | undefined
     buildImage?: string | undefined
 }
 
@@ -351,6 +352,9 @@ export function buildServiceCreate(
                   : {}),
               ...(fields.indexFile?.trim()
                   ? { indexFile: fields.indexFile.trim() }
+                  : {}),
+              ...(fields.errorPage?.trim()
+                  ? { errorPage: fields.errorPage.trim() }
                   : {}),
               ...(fields.buildImage?.trim()
                   ? { buildImage: fields.buildImage.trim() }

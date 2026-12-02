@@ -94,6 +94,17 @@ export function BuilderChoice({ draft, onChange }: { draft: ComponentDraft; onCh
                             }}
                         />
                     </Field>
+                    <Field label="404 page" hint="A file in the output folder served for a 404. Empty uses the SPA fallback." optional>
+                        <TextInput
+                            value={build.errorPage}
+                            placeholder="404.html"
+                            mono
+                            autoComplete="off"
+                            onChange={(event) => {
+                                set({ errorPage: event.target.value.trim() })
+                            }}
+                        />
+                    </Field>
                     <Field label="Build image" hint="The toolchain image the build command runs in. Empty uses the platform's default." optional>
                         <TextInput
                             value={build.buildImage}

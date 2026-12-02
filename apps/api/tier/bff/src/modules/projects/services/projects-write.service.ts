@@ -639,6 +639,9 @@ class ProjectsWriteServiceImpl {
                 ...(input.indexFile === undefined || input.indexFile === null
                     ? {}
                     : { indexFile: input.indexFile }),
+                ...(input.errorPage === undefined || input.errorPage === null
+                    ? {}
+                    : { errorPage: input.errorPage }),
                 ...(input.buildImage === undefined || input.buildImage === null
                     ? {}
                     : { buildImage: input.buildImage }),
@@ -723,6 +726,7 @@ class ProjectsWriteServiceImpl {
                     'buildCommand',
                     'outputDir',
                     'indexFile',
+                    'errorPage',
                     'buildImage',
                     'composeFile',
                 ] as const) {

@@ -1,6 +1,7 @@
 import { oc } from '@orpc/contract'
 import z from 'zod/v4'
 
+import { serviceProcessSchema } from '@deployer/contracts-entities'
 import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 
 import { releaseStatusSchema } from './board'
@@ -143,11 +144,53 @@ export type ServiceRuntimeRetention = z.output<
     typeof serviceRuntimeRetentionSchema
 >
 
+// The declared-process row is the entity's: a name, role, command, per-process environment,
+// health probe and limits are stored by the owning service. Fields the entity marks optional
+// are `null` on the screen (the editor edits a whole row), so the two cannot drift apart.
+const declaredProcessShape = serviceProcessSchema.shape
+const declaredProcessHealthCheckShape =
+    declaredProcessShape.healthCheck.unwrap().shape
+const declaredProcessResourceLimitsShape =
+    declaredProcessShape.resourceLimits.unwrap().shape
+
+export const serviceRuntimeDeclaredProcessHealthCheckSchema = z.object({
+    /** A shell command run inside the process's container; required when a probe is declared. */
+    command: declaredProcessHealthCheckShape.command,
+    intervalSeconds: declaredProcessHealthCheckShape.intervalSeconds
+        .unwrap()
+        .nullable(),
+    timeoutSeconds: declaredProcessHealthCheckShape.timeoutSeconds
+        .unwrap()
+        .nullable(),
+    retries: declaredProcessHealthCheckShape.retries.unwrap().nullable(),
+    startPeriodSeconds: declaredProcessHealthCheckShape.startPeriodSeconds
+        .unwrap()
+        .nullable(),
+})
+export type ServiceRuntimeDeclaredProcessHealthCheck = z.output<
+    typeof serviceRuntimeDeclaredProcessHealthCheckSchema
+>
+
+export const serviceRuntimeDeclaredProcessResourceLimitsSchema = z.object({
+    /** Cores, in the service's string quantity form. */
+    cpu: declaredProcessResourceLimitsShape.cpu.unwrap().nullable(),
+    /** A memory quantity such as `512m` or `1g`. */
+    memory: declaredProcessResourceLimitsShape.memory.unwrap().nullable(),
+})
+export type ServiceRuntimeDeclaredProcessResourceLimits = z.output<
+    typeof serviceRuntimeDeclaredProcessResourceLimitsSchema
+>
+
 export const serviceRuntimeDeclaredProcessSchema = z.object({
-    name: z.string(),
-    role: z.enum(['web', 'worker']),
-    command: z.string().nullable(),
-    replicas: z.number().int(),
+    name: declaredProcessShape.name,
+    role: declaredProcessShape.role,
+    command: declaredProcessShape.command.unwrap().nullable(),
+    replicas: declaredProcessShape.replicas,
+    environmentVariables: declaredProcessShape.environmentVariables
+        .unwrap()
+        .default({}),
+    healthCheck: serviceRuntimeDeclaredProcessHealthCheckSchema.nullable(),
+    resourceLimits: serviceRuntimeDeclaredProcessResourceLimitsSchema.nullable(),
 })
 export type ServiceRuntimeDeclaredProcess = z.output<
     typeof serviceRuntimeDeclaredProcessSchema
@@ -270,6 +313,11 @@ export const serviceRuntimeSaveBodySchema = z.object({
     /** Numbers for the screen; the BFF writes the service's string quantities. */
     resources: serviceRuntimeResourcesSchema.partial().optional(),
     restartPolicy: serviceRuntimeRestartSchema.partial().optional(),
+    /**
+     * The complete declared-process list. Omit to keep what is stored, or send `[]` to
+     * clear it and fall back to the image's single implicit process.
+     */
+    processes: z.array(serviceRuntimeDeclaredProcessSchema).optional(),
     builderConfig: z
         .object({
             startCommand: z.string().optional(),

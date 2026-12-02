@@ -164,6 +164,30 @@ export type { ServiceRuntimeOverview, ServiceRuntimePlacement }
 
 // ── draft ────────────────────────────────────────────────────────────────────
 
+/**
+ * One editable declared process. The API stores the environment as a record and the probe
+ * as nullable numbers; the draft holds a `KEY=value` block and the same numbers, with empty
+ * controls represented by `null` or `''`.
+ */
+export interface RuntimeProcessDraft {
+    id: string
+    name: string
+    role: 'web' | 'worker'
+    command: string
+    replicas: number
+    /** One `KEY=value` entry per line. */
+    environmentVariables: string
+    healthCheckCommand: string
+    healthCheckIntervalSeconds: number | null
+    healthCheckTimeoutSeconds: number | null
+    healthCheckRetries: number | null
+    healthCheckStartPeriodSeconds: number | null
+    /** The owner's string quantity, such as `0.5`. */
+    cpuLimit: string
+    /** The owner's string quantity, such as `512m`. */
+    memoryLimit: string
+}
+
 export interface RuntimeDraft {
     replicas: number
     cpuLimit: number | null
@@ -184,6 +208,8 @@ export interface RuntimeDraft {
     maxSurge: number
     /** Environment name → mode, or '' to inherit the service default. */
     environmentStrategies: Record<string, string>
+    /** Empty keeps the image's single implicit process. */
+    processes: RuntimeProcessDraft[]
 }
 
 export interface RuntimeDraftErrors {
@@ -196,6 +222,110 @@ export interface RuntimeDraftErrors {
     drain?: string
     canaryPause?: string
     surge?: string
+    processes?: string
+}
+
+const PROCESS_NAME = /^[a-z][a-z0-9_-]*$/
+
+function environmentText(variables: Record<string, string>): string {
+    return Object.entries(variables)
+        .map(([key, value]) => `${key}=${value}`)
+        .join('\n')
+}
+
+/** `KEY=value` lines → the record the owner stores. An invalid line names its number. */
+function parseEnvironmentText(text: string): {
+    values: Record<string, string>
+    error: string | null
+} {
+    const values: Record<string, string> = {}
+    const lines = text.split('\n')
+    for (const [index, line] of lines.entries()) {
+        if (line.trim() === '') continue
+        const separator = line.indexOf('=')
+        if (separator <= 0) {
+            return {
+                values,
+                error: `line ${String(index + 1)} is not KEY=value`,
+            }
+        }
+        const key = line.slice(0, separator).trim()
+        if (key === '' || /\s/.test(key)) {
+            return {
+                values,
+                error: `line ${String(index + 1)} needs a name without spaces before "="`,
+            }
+        }
+        values[key] = line.slice(separator + 1)
+    }
+    return { values, error: null }
+}
+
+/**
+ * The owner's own invariants for a declared list: unique names, exactly one `web` role, and
+ * a valid name. The screen checks them before it sends a PATCH so an edit fails next to the
+ * row instead of only after the round-trip.
+ */
+export function validateRuntimeProcesses(
+    processes: readonly RuntimeProcessDraft[]
+): string | undefined {
+    const issues: string[] = []
+    const names = new Set<string>()
+    for (const process of processes) {
+        const name = process.name.trim()
+        if (name === '') {
+            issues.push('Every process needs a name.')
+        } else {
+            if (!PROCESS_NAME.test(name)) {
+                issues.push(
+                    `"${name}" must start with a lowercase letter and use only lowercase letters, digits, "-" and "_".`
+                )
+            }
+            if (names.has(name)) {
+                issues.push(`The process name "${name}" is used twice.`)
+            }
+        }
+        names.add(name)
+        if (process.replicas < 1) {
+            issues.push(
+                `"${name === '' ? 'A process' : name}" needs at least 1 replica.`
+            )
+        }
+        const environment = parseEnvironmentText(process.environmentVariables)
+        if (environment.error !== null) {
+            issues.push(
+                `"${name === '' ? 'A process' : name}": ${environment.error}.`
+            )
+        }
+        const probe = process.healthCheckCommand.trim()
+        if (probe !== '') {
+            if (
+                process.healthCheckIntervalSeconds !== null &&
+                process.healthCheckIntervalSeconds < 1
+            ) {
+                issues.push(
+                    `"${name === '' ? 'A process' : name}" needs an interval of at least 1 second.`
+                )
+            }
+            if (
+                process.healthCheckTimeoutSeconds !== null &&
+                process.healthCheckTimeoutSeconds < 1
+            ) {
+                issues.push(
+                    `"${name === '' ? 'A process' : name}" needs a timeout of at least 1 second.`
+                )
+            }
+        }
+    }
+    const webProcesses = processes.filter(
+        (process) => process.role === 'web'
+    ).length
+    if (processes.length > 0 && webProcesses !== 1) {
+        issues.push(
+            `Exactly one process must have the web role; found ${String(webProcesses)}.`
+        )
+    }
+    return issues.length === 0 ? undefined : issues.join(' ')
 }
 
 /** The stored config, with the two unset values filled by the runner's documented defaults. */
@@ -227,6 +357,26 @@ export function draftFromOverview(overview: ServiceRuntimeOverview): RuntimeDraf
                 ]
             )
         ),
+        processes: overview.processes.map((process, index) => ({
+            id: `process-${String(index)}-${process.name}`,
+            name: process.name,
+            role: process.role,
+            command: process.command ?? '',
+            replicas: process.replicas,
+            environmentVariables: environmentText(
+                process.environmentVariables
+            ),
+            healthCheckCommand: process.healthCheck?.command ?? '',
+            healthCheckIntervalSeconds:
+                process.healthCheck?.intervalSeconds ?? null,
+            healthCheckTimeoutSeconds:
+                process.healthCheck?.timeoutSeconds ?? null,
+            healthCheckRetries: process.healthCheck?.retries ?? null,
+            healthCheckStartPeriodSeconds:
+                process.healthCheck?.startPeriodSeconds ?? null,
+            cpuLimit: process.resourceLimits?.cpu ?? '',
+            memoryLimit: process.resourceLimits?.memory ?? '',
+        })),
     }
 }
 
@@ -252,6 +402,8 @@ export function validateRuntimeDraft(draft: RuntimeDraft): RuntimeDraftErrors {
     if (draft.maxUnavailable < 0 || draft.maxSurge < 0) {
         errors.surge = 'Enter 0 or more'
     }
+    const processes = validateRuntimeProcesses(draft.processes)
+    if (processes !== undefined) errors.processes = processes
     return errors
 }
 
@@ -273,6 +425,42 @@ export function draftToSaveBody(draft: RuntimeDraft): ServiceRuntimeSaveBody {
             condition: draft.restartCondition,
             maxAttempts: draft.maxAttempts,
         },
+        processes: draft.processes.map((process) => {
+            const environmentVariables = parseEnvironmentText(
+                process.environmentVariables
+            ).values
+            const command = process.healthCheckCommand.trim()
+            const cpu = process.cpuLimit.trim()
+            const memory = process.memoryLimit.trim()
+            return {
+                name: process.name.trim(),
+                role: process.role,
+                command:
+                    process.command.trim() === '' ? null : process.command,
+                replicas: process.replicas,
+                environmentVariables,
+                healthCheck:
+                    command === ''
+                        ? null
+                        : {
+                              command,
+                              intervalSeconds:
+                                  process.healthCheckIntervalSeconds,
+                              timeoutSeconds:
+                                  process.healthCheckTimeoutSeconds,
+                              retries: process.healthCheckRetries,
+                              startPeriodSeconds:
+                                  process.healthCheckStartPeriodSeconds,
+                          },
+                resourceLimits:
+                    cpu === '' && memory === ''
+                        ? null
+                        : {
+                              cpu: cpu === '' ? null : cpu,
+                              memory: memory === '' ? null : memory,
+                          },
+            }
+        }),
         builderConfig: {
             startCommand: draft.startCommand,
             gracefulShutdownSeconds: draft.gracefulShutdownSeconds,
