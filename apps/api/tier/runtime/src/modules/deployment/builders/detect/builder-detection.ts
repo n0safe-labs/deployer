@@ -136,7 +136,7 @@ export function detectBuilder(
     if (staticFile !== undefined) {
         return {
             kind: 'unsupported',
-            reason: `Detected a static site (${staticFile} at the repository root), but no builder can serve it yet: 'static' is not a deployment builder and its runtime runner is not implemented (DEPLOY-039). Add a Dockerfile (nginx, for instance) or deploy the files behind one.`,
+            reason: `Detected a static site (${staticFile} at the repository root). A build command cannot be inferred safely: choose the 'static' builder and provide the build command and publish directory, or add a Dockerfile.`,
         }
     }
 

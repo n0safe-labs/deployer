@@ -117,7 +117,7 @@ describe('detectBuilder', () => {
             reason: expect.stringContaining('static site'),
         })
         expect(detection).toMatchObject({
-            reason: expect.stringContaining('DEPLOY-039'),
+            reason: expect.stringMatching(/static builder[\s\S]*build command/i),
         })
     })
 
