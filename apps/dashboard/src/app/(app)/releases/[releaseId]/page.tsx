@@ -338,6 +338,34 @@ function ReleaseView({
                 </InlineAlert>
             ) : null}
 
+            {release.autoRollback !== null ? (
+                <InlineAlert
+                    tone={
+                        release.autoRollback.status === 'completed'
+                            ? 'info'
+                            : release.autoRollback.status === 'failed'
+                              ? 'danger'
+                              : 'warn'
+                    }
+                    title={
+                        release.autoRollback.status === 'completed'
+                            ? 'Previous release restored automatically'
+                            : release.autoRollback.status === 'failed'
+                              ? 'Automatic rollback failed'
+                              : 'Automatic rollback skipped'
+                    }
+                >
+                    {release.autoRollback.status === 'completed'
+                        ? 'The failed release was replaced without a build. '
+                        : `${release.autoRollback.reason ?? 'No reason was recorded.'} `}
+                    {release.autoRollback.targetDeploymentId !== null ? (
+                        <AppLink href={`/releases/${release.autoRollback.targetDeploymentId}`}>
+                            Open the restored release
+                        </AppLink>
+                    ) : null}
+                </InlineAlert>
+            ) : null}
+
             {approval !== null ? (
                 <Panel
                     title="Approval"

@@ -7,6 +7,8 @@ import type { PlatformRole } from '@deployer/auth'
 import { RuntimeConflict } from '../../../core/runtime.errors'
 import { DeploymentRepositoryPort } from '../deployment.ports'
 
+import { TraefikConfigRefresher } from '@deployer/shared/core/modules/traefik/services/traefik-config-refresher.service'
+
 import {
     DeploymentPreviewService,
     type DeploymentPreviewRequirements,
@@ -51,7 +53,7 @@ function hostOnly(value: string): string {
 }
 
 export type PreviewGatewayState = {
-    readonly state: 'sleeping' | 'awake' | 'unknown'
+    readonly state: 'sleeping' | 'starting' | 'awake' | 'unknown'
     readonly deploymentId: string | null
     readonly serviceId: string | null
     readonly serviceName: string | null
@@ -72,7 +74,7 @@ export type PreviewGatewayShape = {
     ) => Effect.Effect<
         PreviewGatewayState,
         never,
-        DeploymentRepositoryPort
+        DeploymentRepositoryPort | TraefikConfigRefresher
     >
     readonly wake: (
         deploymentId: string,
@@ -130,6 +132,65 @@ export class PreviewGatewayService extends Context.Service<
                     repository.findServiceName(deployment.serviceId)
                 )
                 const sleeping = isSleeping(deployment.metadata)
+                if (sleeping) {
+                    // A wake creates a new deployment but leaves this mark in
+                    // place until that replay succeeds, so the lane keeps the
+                    // starting page. Once it does, move previews to the replay
+                    // (or clear the mark for an internal access URL) and report
+                    // awake; the page reloads into the new container.
+                    const latest = yield* Effect.promise(() =>
+                        repository.findLatestDeploymentForServiceEnvironment(
+                            deployment.serviceId,
+                            deployment.environment
+                        )
+                    )
+                    if (latest !== null && latest.id !== deployment.id) {
+                        if (latest.status === 'success') {
+                            yield* Effect.promise(() =>
+                                repository.setPreviewSleep(
+                                    deployment.id,
+                                    null
+                                )
+                            )
+                            if (internal?.[1] === undefined) {
+                                yield* Effect.promise(() =>
+                                    repository.reattachPreviewDeployments(
+                                        deployment.id,
+                                        latest.id
+                                    )
+                                )
+                            }
+                            const refresher = yield* TraefikConfigRefresher
+                            refresher.refresh()
+                            return {
+                                state: 'awake' as const,
+                                deploymentId: latest.id,
+                                serviceId: deployment.serviceId,
+                                serviceName,
+                                host: normalized,
+                                wakeToken: null,
+                            }
+                        }
+                        if (
+                            latest.status === 'queued' ||
+                            latest.status === 'pending' ||
+                            latest.status === 'building' ||
+                            latest.status === 'deploying' ||
+                            latest.status === 'awaiting_approval'
+                        ) {
+                            return {
+                                state: 'starting' as const,
+                                deploymentId: latest.id,
+                                serviceId: deployment.serviceId,
+                                serviceName,
+                                host: normalized,
+                                wakeToken: null,
+                            }
+                        }
+                        // The replay failed; keep the sleep mark so the page
+                        // can offer another wake.
+                    }
+                }
                 return {
                     state: sleeping ? ('sleeping' as const) : ('awake' as const),
                     deploymentId: deployment.id,

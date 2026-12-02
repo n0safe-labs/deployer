@@ -1,4 +1,5 @@
 import type {
+    ReleaseAutoRollback,
     ReleaseDetail,
     ReleaseInsightTotals,
     ReleasePhase,
@@ -234,6 +235,43 @@ export function readVerification(
     }
 }
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+    typeof value === 'object' && value !== null && !Array.isArray(value)
+
+/** The automatic restore a failed release attempted, from `metadata.autoRollback`. */
+export function readAutoRollback(
+    metadata: Deployment['metadata']
+): ReleaseAutoRollback | null {
+    const raw = metadata?.['autoRollback']
+    if (!isRecord(raw)) return null
+    const status = raw['status']
+    if (status !== 'completed' && status !== 'failed' && status !== 'skipped') {
+        return null
+    }
+    const recordedAt = raw['recordedAt']
+    if (typeof recordedAt !== 'string') return null
+    const attempts = raw['attempts']
+    const reason = raw['reason']
+    const targetDeploymentId = raw['targetDeploymentId']
+    const containerImage = raw['containerImage']
+    const containerName = raw['containerName']
+    return {
+        status,
+        attempts:
+            typeof attempts === 'number' && Number.isFinite(attempts)
+                ? Math.max(0, Math.trunc(attempts))
+                : 0,
+        recordedAt,
+        reason: typeof reason === 'string' ? reason : null,
+        targetDeploymentId:
+            typeof targetDeploymentId === 'string' ? targetDeploymentId : null,
+        containerImage:
+            typeof containerImage === 'string' ? containerImage : null,
+        containerName:
+            typeof containerName === 'string' ? containerName : null,
+    }
+}
+
 /** Fold the runtime's detail fields onto a row. Names and the composed blocks are added by the service. */
 export function toDetailFields(
     run: Deployment
@@ -250,6 +288,7 @@ export function toDetailFields(
     | 'containerId'
     | 'phases'
     | 'verification'
+    | 'autoRollback'
 > {
     return {
         image: run.containerImage,
@@ -263,6 +302,7 @@ export function toDetailFields(
         containerId: containerIdOf(run),
         phases: buildPhases(run),
         verification: readVerification(run.metadata),
+        autoRollback: readAutoRollback(run.metadata),
     }
 }
 

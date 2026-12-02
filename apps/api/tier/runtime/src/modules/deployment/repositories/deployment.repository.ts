@@ -521,6 +521,42 @@ export class DeploymentRepository {
         return row ? toDto(row.deployment) : null
     }
 
+    /** The newest deployment for a service/environment, whatever its status. */
+    async findLatestDeploymentForServiceEnvironment(
+        serviceId: string,
+        environment: string
+    ) {
+        const db = this.databaseService.db
+        const [row] = await db
+            .select()
+            .from(deployments)
+            .where(
+                and(
+                    eq(deployments.serviceId, serviceId),
+                    eq(deployments.environment, environment)
+                )
+            )
+            .orderBy(desc(deployments.createdAt))
+            .limit(1)
+        return row ? toDto(row) : null
+    }
+
+    /**
+     * Point every preview that referenced a slept deployment at the replay
+     * that replaced it. The preview row is the lane's source of truth, so this
+     * is what makes the preview hostname follow a wake.
+     */
+    async reattachPreviewDeployments(
+        fromDeploymentId: string,
+        toDeploymentId: string
+    ): Promise<void> {
+        const db = this.databaseService.db
+        await db
+            .update(previewEnvironments)
+            .set({ deploymentId: toDeploymentId, updatedAt: new Date() })
+            .where(eq(previewEnvironments.deploymentId, fromDeploymentId))
+    }
+
     /** The deployment behind a preview id (the local-lane label). */
     async findPreviewDeploymentById(previewId: string) {
         const db = this.databaseService.db

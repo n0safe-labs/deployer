@@ -168,11 +168,9 @@ export class DeploymentPreviewService extends Context.Service<
                     'Preview wake',
                     actorPlatformRole
                 )
-                yield* Effect.promise(() =>
-                    repository.setPreviewSleep(deploymentId, null)
-                )
-                const refresher = yield* TraefikConfigRefresher
-                refresher.refresh()
+                // The mark stays on the old deployment until the replay
+                // succeeds: the preview lane must keep serving the starting
+                // page while the new container is being created.
                 return {
                     deploymentId: replayed.id,
                     status: replayed.status,

@@ -14,6 +14,7 @@ import { standard } from '@deployer/orpc-utils'
 
 export const previewGatewayStateSchema = z.enum([
     'sleeping',
+    'starting',
     'awake',
     'unknown',
 ])

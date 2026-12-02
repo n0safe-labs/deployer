@@ -184,6 +184,22 @@ export const releaseVerificationSchema = z.object({
 })
 export type ReleaseVerification = z.output<typeof releaseVerificationSchema>
 
+/**
+ * What happened when a failed release tried to restore the previous one. The
+ * writer records `completed`, `failed` or `skipped`; the UI renders the status
+ * and the target without guessing.
+ */
+export const releaseAutoRollbackSchema = z.object({
+    status: z.enum(['completed', 'failed', 'skipped']),
+    attempts: z.number().int().nonnegative(),
+    recordedAt: z.string(),
+    reason: z.string().nullable(),
+    targetDeploymentId: z.string().nullable(),
+    containerImage: z.string().nullable(),
+    containerName: z.string().nullable(),
+})
+export type ReleaseAutoRollback = z.output<typeof releaseAutoRollbackSchema>
+
 export const releaseDetailSchema = releaseRowSchema.extend({
     image: z.string().nullable(),
     imageDigest: z.string().nullable(),
@@ -201,6 +217,8 @@ export const releaseDetailSchema = releaseRowSchema.extend({
     rollbackTargets: z.array(releaseRollbackTargetSchema),
     rollbacks: z.array(releaseRollbackEntrySchema),
     verification: releaseVerificationSchema.nullable(),
+    /** The automatic restore a failed release attempted, when it attempted one. */
+    autoRollback: releaseAutoRollbackSchema.nullable(),
     /** Blocks that could not be read are empty above and named here. */
     notChecked: z.array(
         z.enum(['services', 'projects', 'approval', 'rollbackTargets', 'rollbacks'])

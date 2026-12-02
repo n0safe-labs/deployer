@@ -100,6 +100,9 @@ function startingPage(serviceName: string | null): string {
         }
         setTimeout(() => { waking = false; }, 4000);
       }
+      if (state.state === 'starting') {
+        status.textContent = 'Starting the new release…';
+      }
       if (state.state === 'unknown') {
         status.textContent = 'This preview is not available yet. Retrying…';
       }

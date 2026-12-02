@@ -208,6 +208,11 @@ Previews can be put to sleep and started on demand, Railway-style:
 - The public gateway (`GET /preview/state?host=`, `POST /preview/wake`) resolves
   a preview by full domain (public host) or by preview id/subdomain (local lane)
   and refuses a wake without a token issued for a sleeping deployment.
+- Waking keeps the sleep mark until the replay succeeds: the preview lane keeps
+  the starting page while the new release is queued/building/deploying. On
+  success the gateway moves the preview row to the replay, clears the old mark,
+  refreshes the ingress and reports `awake`; a failed replay leaves the preview
+  asleep so the page can offer another wake.
 - The idle sweeper runs in the runtime every `PREVIEW_SWEEP_INTERVAL_SECONDS`
   (default 60). A preview last accessed more than
   `PREVIEW_IDLE_TIMEOUT_SECONDS` ago (default 900; creation time when it was
