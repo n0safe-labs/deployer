@@ -14,7 +14,11 @@
  * constraints are not stored either, which is why `eligible` is null in the payload.
  */
 
-import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+    keepPreviousData,
+    useQuery,
+    useQueryClient,
+} from '@tanstack/react-query'
 
 import { orpc, orpcClient } from '@/lib/orpc'
 import { useMutationToast } from '@/lib/use-mutation-toast'
@@ -27,9 +31,13 @@ import type {
     ServiceRuntimeSaveBody,
 } from '@deployer/bff-contracts'
 
-const runtimeKey = (serviceId: string) => [['service-runtime', serviceId]] as const
+const runtimeKey = (serviceId: string) =>
+    [['service-runtime', serviceId]] as const
 
-export function useRuntimeOverview(serviceId: string, options: { enabled?: boolean } = {}) {
+export function useRuntimeOverview(
+    serviceId: string,
+    options: { enabled?: boolean } = {}
+) {
     return useQuery({
         ...orpc.serviceRuntime.overview.queryOptions({
             input: { params: { serviceId } },
@@ -58,7 +66,9 @@ export function useSaveRuntime(serviceId: string) {
             orpcClient.serviceRuntime.save({ params: { serviceId }, body }),
         invalidate: [orpc.serviceRuntime.key(), orpc.services.key()],
         onSuccess: () => {
-            void queryClient.invalidateQueries({ queryKey: runtimeKey(serviceId) })
+            void queryClient.invalidateQueries({
+                queryKey: runtimeKey(serviceId),
+            })
         },
     })
 }
@@ -76,7 +86,9 @@ export function useScaleRuntime(serviceId: string) {
             }),
         invalidate: [orpc.serviceRuntime.key()],
         onSuccess: () => {
-            void queryClient.invalidateQueries({ queryKey: runtimeKey(serviceId) })
+            void queryClient.invalidateQueries({
+                queryKey: runtimeKey(serviceId),
+            })
         },
     })
 }
@@ -102,7 +114,9 @@ export function useRestartService(
             orpc.board.key(),
         ],
         onSuccess: (data) => {
-            void queryClient.invalidateQueries({ queryKey: runtimeKey(serviceId) })
+            void queryClient.invalidateQueries({
+                queryKey: runtimeKey(serviceId),
+            })
             options.onStarted?.(data.releaseId)
         },
     })
@@ -129,7 +143,9 @@ export function useSleepPreview(serviceId: string) {
             orpc.board.key(),
         ],
         onSuccess: () => {
-            void queryClient.invalidateQueries({ queryKey: runtimeKey(serviceId) })
+            void queryClient.invalidateQueries({
+                queryKey: runtimeKey(serviceId),
+            })
         },
     })
 }
@@ -154,7 +170,9 @@ export function useWakePreview(
             orpc.board.key(),
         ],
         onSuccess: (data) => {
-            void queryClient.invalidateQueries({ queryKey: runtimeKey(serviceId) })
+            void queryClient.invalidateQueries({
+                queryKey: runtimeKey(serviceId),
+            })
             options.onStarted?.(data.deploymentId)
         },
     })
@@ -188,6 +206,13 @@ export interface RuntimeProcessDraft {
     memoryLimit: string
 }
 
+/** A per-environment override; `enabled: null` inherits the service policy. */
+export interface RuntimeAutoSleepDraft {
+    enabled: boolean | null
+    /** 0 means the service default, or the platform default when none is set. */
+    idleSeconds: number
+}
+
 export interface RuntimeDraft {
     replicas: number
     cpuLimit: number | null
@@ -208,6 +233,12 @@ export interface RuntimeDraft {
     maxSurge: number
     /** Environment name → mode, or '' to inherit the service default. */
     environmentStrategies: Record<string, string>
+    /** Whether idle previews sleep; false keeps the workload warm. */
+    autoSleepEnabled: boolean
+    /** 0 means the platform default idle timeout. */
+    autoSleepIdleSeconds: number
+    /** Environment name → override, or `enabled: null` to inherit. */
+    environmentAutoSleep: Record<string, RuntimeAutoSleepDraft>
     /** Empty keeps the image's single implicit process. */
     processes: RuntimeProcessDraft[]
 }
@@ -222,6 +253,7 @@ export interface RuntimeDraftErrors {
     drain?: string
     canaryPause?: string
     surge?: string
+    autoSleep?: string
     processes?: string
 }
 
@@ -329,7 +361,9 @@ export function validateRuntimeProcesses(
 }
 
 /** The stored config, with the two unset values filled by the runner's documented defaults. */
-export function draftFromOverview(overview: ServiceRuntimeOverview): RuntimeDraft {
+export function draftFromOverview(
+    overview: ServiceRuntimeOverview
+): RuntimeDraft {
     return {
         replicas: overview.replicas,
         cpuLimit: overview.resources.cpuLimit,
@@ -346,15 +380,32 @@ export function draftFromOverview(overview: ServiceRuntimeOverview): RuntimeDraf
         drainSeconds: overview.deploymentStrategy.options.drainSeconds ?? 10,
         canaryPauseSeconds:
             overview.deploymentStrategy.options.canaryPauseSeconds ?? 15,
-        maxUnavailable:
-            overview.deploymentStrategy.options.maxUnavailable ?? 0,
+        maxUnavailable: overview.deploymentStrategy.options.maxUnavailable ?? 0,
         maxSurge: overview.deploymentStrategy.options.maxSurge ?? 1,
         environmentStrategies: Object.fromEntries(
             ['production', 'staging', 'preview', 'development'].map(
                 (environment) => [
                     environment,
-                    overview.deploymentStrategy.perEnvironment[environment] ?? '',
+                    overview.deploymentStrategy.perEnvironment[environment] ??
+                        '',
                 ]
+            )
+        ),
+        autoSleepEnabled: overview.autoSleep.policy.enabled,
+        autoSleepIdleSeconds: overview.autoSleep.policy.idleSeconds ?? 0,
+        environmentAutoSleep: Object.fromEntries(
+            ['production', 'staging', 'preview', 'development'].map(
+                (environment) => {
+                    const policy =
+                        overview.autoSleep.perEnvironment[environment]
+                    return [
+                        environment,
+                        {
+                            enabled: policy?.enabled ?? null,
+                            idleSeconds: policy?.idleSeconds ?? 0,
+                        },
+                    ]
+                }
             )
         ),
         processes: overview.processes.map((process, index) => ({
@@ -363,9 +414,7 @@ export function draftFromOverview(overview: ServiceRuntimeOverview): RuntimeDraf
             role: process.role,
             command: process.command ?? '',
             replicas: process.replicas,
-            environmentVariables: environmentText(
-                process.environmentVariables
-            ),
+            environmentVariables: environmentText(process.environmentVariables),
             healthCheckCommand: process.healthCheck?.command ?? '',
             healthCheckIntervalSeconds:
                 process.healthCheck?.intervalSeconds ?? null,
@@ -389,7 +438,10 @@ export function validateRuntimeDraft(draft: RuntimeDraft): RuntimeDraftErrors {
     if (draft.restartCondition === 'on-failure' && draft.maxAttempts < 1) {
         errors.maxRetries = 'Enter at least 1 retry, or choose Always'
     }
-    if (draft.gracefulShutdownSeconds < 0 || draft.gracefulShutdownSeconds > 600) {
+    if (
+        draft.gracefulShutdownSeconds < 0 ||
+        draft.gracefulShutdownSeconds > 600
+    ) {
         errors.gracefulShutdown = 'Enter a delay between 0 and 600 seconds'
     }
     if (draft.progressDeadlineSeconds < 1) {
@@ -401,6 +453,25 @@ export function validateRuntimeDraft(draft: RuntimeDraft): RuntimeDraftErrors {
     }
     if (draft.maxUnavailable < 0 || draft.maxSurge < 0) {
         errors.surge = 'Enter 0 or more'
+    }
+    if (
+        draft.autoSleepIdleSeconds < 0 ||
+        draft.autoSleepIdleSeconds > 604_800
+    ) {
+        errors.autoSleep =
+            'Enter an idle timeout between 0 and 604800 seconds (0 uses the platform default)'
+    }
+    for (const [environment, policy] of Object.entries(
+        draft.environmentAutoSleep
+    )) {
+        if (policy.idleSeconds < 0 || policy.idleSeconds > 604_800) {
+            errors.autoSleep = `${environment} needs an idle timeout between 0 and 604800 seconds`
+            break
+        }
+        if (policy.enabled === null && policy.idleSeconds > 0) {
+            errors.autoSleep = `${environment} needs a sleep choice before it can set an idle timeout`
+            break
+        }
     }
     const processes = validateRuntimeProcesses(draft.processes)
     if (processes !== undefined) errors.processes = processes
@@ -435,8 +506,7 @@ export function draftToSaveBody(draft: RuntimeDraft): ServiceRuntimeSaveBody {
             return {
                 name: process.name.trim(),
                 role: process.role,
-                command:
-                    process.command.trim() === '' ? null : process.command,
+                command: process.command.trim() === '' ? null : process.command,
                 replicas: process.replicas,
                 environmentVariables,
                 healthCheck:
@@ -446,8 +516,7 @@ export function draftToSaveBody(draft: RuntimeDraft): ServiceRuntimeSaveBody {
                               command,
                               intervalSeconds:
                                   process.healthCheckIntervalSeconds,
-                              timeoutSeconds:
-                                  process.healthCheckTimeoutSeconds,
+                              timeoutSeconds: process.healthCheckTimeoutSeconds,
                               retries: process.healthCheckRetries,
                               startPeriodSeconds:
                                   process.healthCheckStartPeriodSeconds,
@@ -474,12 +543,44 @@ export function draftToSaveBody(draft: RuntimeDraft): ServiceRuntimeSaveBody {
             },
             environmentStrategies: Object.fromEntries(
                 Object.entries(draft.environmentStrategies).filter(
-                    (entry): entry is [string, 'rolling' | 'recreate' | 'blue-green' | 'canary'] =>
+                    (
+                        entry
+                    ): entry is [
+                        string,
+                        'rolling' | 'recreate' | 'blue-green' | 'canary',
+                    ] =>
                         entry[1] === 'rolling' ||
                         entry[1] === 'recreate' ||
                         entry[1] === 'blue-green' ||
                         entry[1] === 'canary'
                 )
+            ),
+            autoSleep: {
+                enabled: draft.autoSleepEnabled,
+                ...(draft.autoSleepIdleSeconds > 0
+                    ? { idleSeconds: draft.autoSleepIdleSeconds }
+                    : {}),
+            },
+            environmentAutoSleep: Object.fromEntries(
+                Object.entries(draft.environmentAutoSleep)
+                    .filter(
+                        (
+                            entry
+                        ): entry is [
+                            string,
+                            RuntimeAutoSleepDraft & { enabled: boolean },
+                        ] => entry[1].enabled !== null
+                    )
+                    .map(([environment, policy]) => [
+                        environment,
+                        {
+                            enabled: policy.enabled,
+                            idleSeconds:
+                                policy.idleSeconds > 0
+                                    ? policy.idleSeconds
+                                    : null,
+                        },
+                    ])
             ),
         },
     }

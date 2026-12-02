@@ -1,5 +1,7 @@
 import z from 'zod/v4'
 import {
+    autoSleepPolicySchema,
+    perEnvironmentAutoSleepSchema,
     perEnvironmentStrategySchema,
     runnerNetworkModeSchema,
     serviceRunnerStrategySchema,
@@ -110,6 +112,13 @@ const executionShape = {
         .optional(),
     /** Per-environment strategy override; the target environment wins. */
     environmentStrategies: perEnvironmentStrategySchema.optional(),
+    /**
+     * Scale-to-zero policy. Previews default to sleeping when idle; a service
+     * that must stay warm saves `enabled: false`.
+     */
+    autoSleep: autoSleepPolicySchema.optional(),
+    /** Per-environment auto-sleep override; the target environment wins. */
+    environmentAutoSleep: perEnvironmentAutoSleepSchema.optional(),
     startCommand: z.string().optional(),
     args: z.array(z.string()).default([]),
     ports: z.array(z.int().positive()).default([]),

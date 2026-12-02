@@ -496,6 +496,12 @@ export type ResolvedExecutionRules = {
         readonly cpuMillicores: number
         readonly memoryMb: number
     } | null
+    /**
+     * The rollout strategy resolved by the project/environment configuration.
+     * It wins over the service's saved `builderConfig.strategy`; the service
+     * still supplies the numeric knobs.
+     */
+    readonly strategy?: DeploymentStrategyOptions['mode'] | null
 }
 
 /**
@@ -512,8 +518,18 @@ export function applyResolvedExecutionRules(
     const options = settings.runtimeRunnerOptions
     if (!options) return settings
 
+    const resolvedStrategy =
+        rules.strategy === undefined || rules.strategy === null
+            ? options.deploymentStrategy
+            : {
+                  ...(options.deploymentStrategy ?? {}),
+                  mode: rules.strategy,
+              }
     const parsed = runtimeRunnerOptionsSchema.safeParse({
         ...options,
+        ...(resolvedStrategy === undefined
+            ? {}
+            : { deploymentStrategy: resolvedStrategy }),
         replicas: rules.replicas.desired,
         ...(rules.resources
             ? {
@@ -533,6 +549,51 @@ const DEPLOYMENT_STRATEGY_MODES = new Set([
     'blue-green',
     'canary',
 ])
+
+/** The resolved scale-to-zero policy carried in the sealed plan. */
+export type ResolvedAutoSleepPolicy = {
+    readonly enabled: boolean
+    readonly idleSeconds?: number
+}
+
+/**
+ * The scale-to-zero policy for ONE deployment: the environment override wins
+ * over the service default, field by field, so an environment can change only
+ * the idle window. Absent means the platform default (previews sleep; the
+ * sweeper supplies the idle timeout). An explicit `enabled: false` keeps the
+ * workload warm.
+ */
+function resolveAutoSleepPolicy(
+    builderConfig: Record<string, unknown> | null,
+    environment: string | null | undefined
+): ResolvedAutoSleepPolicy | null {
+    const base = isRecord(builderConfig?.autoSleep)
+        ? builderConfig.autoSleep
+        : null
+    const environmentName = (environment ?? '').trim().toLowerCase()
+    const overrides = isRecord(builderConfig?.environmentAutoSleep)
+        ? builderConfig.environmentAutoSleep
+        : null
+    const override =
+        environmentName !== '' && isRecord(overrides)
+            ? overrides[environmentName]
+            : undefined
+    const merged = {
+        ...(base ?? {}),
+        ...(isRecord(override) ? override : {}),
+    }
+    if (Object.keys(merged).length === 0) return null
+
+    const idleSeconds = numberField(merged, 'idleSeconds')
+    return {
+        enabled: typeof merged.enabled === 'boolean' ? merged.enabled : true,
+        ...(idleSeconds !== null &&
+        Number.isInteger(idleSeconds) &&
+        idleSeconds > 0
+            ? { idleSeconds }
+            : {}),
+    }
+}
 
 /**
  * The rollout strategy for ONE deployment: the target environment's override
@@ -682,6 +743,7 @@ function resolveRuntimeRunnerOptions(input: {
     stopGraceSeconds: number | null
     healthCheckRetries: number | null
     deploymentStrategy: DeploymentStrategyOptions
+    autoSleep: ResolvedAutoSleepPolicy | null
     staticSite: ReturnType<typeof resolveStaticSite>
     composeFile: string | null
     composeProfiles: readonly string[]
@@ -730,6 +792,7 @@ function resolveRuntimeRunnerOptions(input: {
             ? { healthCheckMaxRetries: input.healthCheckRetries }
             : {}),
         deploymentStrategy: input.deploymentStrategy,
+        ...(input.autoSleep === null ? {} : { autoSleep: input.autoSleep }),
         ...(input.staticSite === null ? {} : { staticSite: input.staticSite }),
         ...(runner !== 'docker_compose' ||
         (input.composeFile === null && input.composeProfiles.length === 0)
@@ -770,10 +833,8 @@ function resolveRuntimeRunnerOptions(input: {
             : {}),
         ...(stringField(input.updateConfig, 'order') !== null
             ? {
-                  updateOrder: stringField(
-                      input.updateConfig,
-                      'order'
-                  ) as 'start-first' | 'stop-first',
+                  updateOrder: stringField(input.updateConfig, 'order') as
+                      'start-first' | 'stop-first',
               }
             : {}),
         ...(stringField(input.updateConfig, 'failureAction') !== null
@@ -1006,6 +1067,7 @@ export function resolveDeploymentRequest(input: {
         builderConfig,
         input.environment
     )
+    const autoSleep = resolveAutoSleepPolicy(builderConfig, input.environment)
     const staticSite = resolveStaticSite(builder, builderConfig)
     const composeFile = stringField(builderConfig, 'composeFile')
     const composeProfiles = stringArrayField(builderConfig, 'profiles')
@@ -1051,6 +1113,7 @@ export function resolveDeploymentRequest(input: {
                 'gracefulShutdownSeconds'
             ),
             deploymentStrategy,
+            autoSleep,
             staticSite,
             composeFile,
             composeProfiles,
@@ -1060,9 +1123,10 @@ export function resolveDeploymentRequest(input: {
             sidecars,
             configFiles,
             updateConfig: isRecord(builderConfig)
-                ? (builderConfig.updateConfig as
-                      | Record<string, unknown>
-                      | null) ?? null
+                ? ((builderConfig.updateConfig as Record<
+                      string,
+                      unknown
+                  > | null) ?? null)
                 : null,
             mounts: parseVolumeMounts(builderConfig),
             placement: parsePlacement(builderConfig),

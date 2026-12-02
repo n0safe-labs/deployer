@@ -62,28 +62,59 @@ const STRATEGY_OPTIONS = [
     {
         value: 'rolling',
         label: 'Rolling (start-first)',
-        description: 'Start the new version, verify it, then retire the old one.',
+        description:
+            'Start the new version, verify it, then retire the old one.',
     },
     {
         value: 'recreate',
         label: 'Recreate (stop-first)',
-        description: 'Stop the old version first. Downtime, fastest convergence.',
+        description:
+            'Stop the old version first. Downtime, fastest convergence.',
     },
     {
         value: 'blue-green',
         label: 'Blue-green',
-        description: 'Run both versions, verify the new one, drain the old one.',
+        description:
+            'Run both versions, verify the new one, drain the old one.',
     },
     {
         value: 'canary',
         label: 'Canary',
-        description: 'Run both versions for an observation window before retiring the old one.',
+        description:
+            'Run both versions for an observation window before retiring the old one.',
     },
 ]
 
 const STRATEGY_OVERRIDE_OPTIONS = [
-    { value: '', label: 'Use service default', description: 'No environment-specific override.' },
+    {
+        value: '',
+        label: 'Use service default',
+        description: 'No environment-specific override.',
+    },
     ...STRATEGY_OPTIONS,
+]
+
+const AUTO_SLEEP_OPTIONS = [
+    {
+        value: 'sleep',
+        label: 'Sleep when idle',
+        description:
+            'Scale to zero after the idle timeout and wake on the next visit.',
+    },
+    {
+        value: 'never',
+        label: 'Never sleep',
+        description: 'Keep the workload running even when nobody visits it.',
+    },
+]
+
+const AUTO_SLEEP_OVERRIDE_OPTIONS = [
+    {
+        value: '',
+        label: 'Use service default',
+        description: 'No environment-specific policy.',
+    },
+    ...AUTO_SLEEP_OPTIONS,
 ]
 
 const RESTART_OPTIONS = [
@@ -92,13 +123,21 @@ const RESTART_OPTIONS = [
         label: 'Runner default',
         description: 'Keep the restart policy the runner ships with.',
     },
-    { value: 'any', label: 'Always', description: 'Restart whenever the instance stops.' },
+    {
+        value: 'any',
+        label: 'Always',
+        description: 'Restart whenever the instance stops.',
+    },
     {
         value: 'on-failure',
         label: 'On failure',
         description: 'Restart only after a crash, up to a limit.',
     },
-    { value: 'none', label: 'Never', description: 'Leave a stopped instance stopped.' },
+    {
+        value: 'none',
+        label: 'Never',
+        description: 'Leave a stopped instance stopped.',
+    },
 ]
 
 export function RuntimeView({ serviceId }: { serviceId: string }) {
@@ -138,7 +177,12 @@ function RuntimeEditor({
     saved: ServiceRuntimeOverview
     placement: ServiceRuntimePlacement
 }) {
-    const { value: runtime, update, dirty, discard } = useDraft(draftFromOverview(saved))
+    const {
+        value: runtime,
+        update,
+        dirty,
+        discard,
+    } = useDraft(draftFromOverview(saved))
     const save = useSaveRuntime(serviceId)
     const scale = useScaleRuntime(serviceId)
     const router = useRouter()
@@ -156,7 +200,10 @@ function RuntimeEditor({
     const [portOpen, setPortOpen] = useState(false)
     const [restartOpen, setRestartOpen] = useState(false)
 
-    const set = <K extends keyof RuntimeDraft>(key: K, next: RuntimeDraft[K]) => {
+    const set = <K extends keyof RuntimeDraft>(
+        key: K,
+        next: RuntimeDraft[K]
+    ) => {
         update((current) => ({ ...current, [key]: next }))
     }
 
@@ -190,7 +237,10 @@ function RuntimeEditor({
                                 aria-label="Remove a replica"
                                 disabled={runtime.replicas <= 0}
                                 onClick={() => {
-                                    set('replicas', Math.max(0, runtime.replicas - 1))
+                                    set(
+                                        'replicas',
+                                        Math.max(0, runtime.replicas - 1)
+                                    )
                                 }}
                             >
                                 <Minus />
@@ -225,8 +275,8 @@ function RuntimeEditor({
                         </div>
                     </Field>
                     <p className="text-muted-foreground text-sm">
-                        Autoscaling is not served by the API yet. This count is the fixed
-                        desired state the next rollout applies.
+                        Autoscaling is not served by the API yet. This count is
+                        the fixed desired state the next rollout applies.
                     </p>
                 </div>
             </Panel>
@@ -238,9 +288,9 @@ function RuntimeEditor({
             >
                 <div className="flex flex-wrap items-center justify-between gap-3">
                     <p className="text-muted-foreground max-w-prose text-sm">
-                        A restart starts a new release from the image the last successful
-                        release recorded. Saved runtime and variable changes take effect when
-                        that release starts.
+                        A restart starts a new release from the image the last
+                        successful release recorded. Saved runtime and variable
+                        changes take effect when that release starts.
                     </p>
                     <Button
                         onClick={() => {
@@ -281,7 +331,10 @@ function RuntimeEditor({
                             }}
                         />
                     </Field>
-                    <Field label="CPU reservation" hint="Cores. Empty reserves nothing.">
+                    <Field
+                        label="CPU reservation"
+                        hint="Cores. Empty reserves nothing."
+                    >
                         <NumberField
                             allowEmpty
                             value={runtime.cpuReservation}
@@ -304,7 +357,10 @@ function RuntimeEditor({
                             }}
                         />
                     </Field>
-                    <Field label="Memory reservation" hint="Empty reserves nothing.">
+                    <Field
+                        label="Memory reservation"
+                        hint="Empty reserves nothing."
+                    >
                         <QuantityField
                             allowEmpty
                             unitLabel="Memory reservation unit"
@@ -344,13 +400,17 @@ function RuntimeEditor({
                                         'restartCondition',
                                         next === 'default'
                                             ? null
-                                            : (next as 'none' | 'on-failure' | 'any')
+                                            : (next as
+                                                  'none' | 'on-failure' | 'any')
                                     )
                                 }}
                             />
                         </Field>
                         {runtime.restartCondition === 'on-failure' ? (
-                            <Field label="Maximum retries" error={errors.maxRetries}>
+                            <Field
+                                label="Maximum retries"
+                                error={errors.maxRetries}
+                            >
                                 <NumberField
                                     integer
                                     value={runtime.maxAttempts}
@@ -404,11 +464,124 @@ function RuntimeEditor({
                     </Button>
                 </div>
                 <p className="text-muted-foreground mt-3 max-w-prose text-sm">
-                    Sleeping stops every container but keeps the image and sealed
-                    release. Waking replays them without a build, and the preview
-                    route points at a starting page until the new release is ready.
-                    Idle previews are slept automatically.
+                    Sleeping stops every container but keeps the image and
+                    sealed release. Waking replays them without a build, and the
+                    preview route points at a starting page until the new
+                    release is ready. Idle previews are slept automatically.
                 </p>
+                {errors.autoSleep ? (
+                    <InlineAlert
+                        tone="danger"
+                        title="Fix the auto-sleep policy"
+                    >
+                        {errors.autoSleep}
+                    </InlineAlert>
+                ) : null}
+                <div className="mt-6 grid gap-4 sm:grid-cols-2">
+                    <Field
+                        label="Auto-sleep"
+                        hint="The service default for previews. An environment override wins at deploy time."
+                    >
+                        <Select
+                            value={runtime.autoSleepEnabled ? 'sleep' : 'never'}
+                            options={AUTO_SLEEP_OPTIONS}
+                            onValueChange={(next) => {
+                                set('autoSleepEnabled', next === 'sleep')
+                            }}
+                        />
+                    </Field>
+                    <Field
+                        label="Idle timeout"
+                        hint="Seconds without a visit before the preview sleeps. 0 uses the platform default."
+                    >
+                        <NumberField
+                            integer
+                            value={runtime.autoSleepIdleSeconds}
+                            onValueChange={(next) => {
+                                set('autoSleepIdleSeconds', next)
+                            }}
+                        />
+                    </Field>
+                </div>
+                <div className="mt-6 space-y-3">
+                    <p className="text-muted-foreground text-sm">
+                        Per-environment overrides. A deploy reads the policy for
+                        its target environment, falling back to the service
+                        default.
+                    </p>
+                    <div className="grid gap-4 sm:grid-cols-2">
+                        {[
+                            'production',
+                            'staging',
+                            'preview',
+                            'development',
+                        ].map((environment) => {
+                            const policy =
+                                runtime.environmentAutoSleep[environment]
+                            return (
+                                <Field
+                                    key={environment}
+                                    label={
+                                        environment.charAt(0).toUpperCase() +
+                                        environment.slice(1)
+                                    }
+                                    hint="0 inherits the service or platform idle timeout."
+                                >
+                                    <div className="flex gap-2">
+                                        <Select
+                                            value={
+                                                policy?.enabled === null ||
+                                                policy?.enabled === undefined
+                                                    ? ''
+                                                    : policy.enabled
+                                                      ? 'sleep'
+                                                      : 'never'
+                                            }
+                                            options={
+                                                AUTO_SLEEP_OVERRIDE_OPTIONS
+                                            }
+                                            onValueChange={(next) => {
+                                                set('environmentAutoSleep', {
+                                                    ...runtime.environmentAutoSleep,
+                                                    [environment]: {
+                                                        enabled:
+                                                            next === ''
+                                                                ? null
+                                                                : next ===
+                                                                  'sleep',
+                                                        idleSeconds:
+                                                            policy?.idleSeconds ??
+                                                            0,
+                                                    },
+                                                })
+                                            }}
+                                        />
+                                        <NumberField
+                                            integer
+                                            aria-label={`${environment} idle timeout`}
+                                            value={policy?.idleSeconds ?? 0}
+                                            disabled={
+                                                policy?.enabled === null ||
+                                                policy?.enabled === undefined
+                                            }
+                                            onValueChange={(next) => {
+                                                set('environmentAutoSleep', {
+                                                    ...runtime.environmentAutoSleep,
+                                                    [environment]: {
+                                                        enabled:
+                                                            policy?.enabled ??
+                                                            null,
+                                                        idleSeconds: next,
+                                                    },
+                                                })
+                                            }}
+                                        />
+                                    </div>
+                                </Field>
+                            )
+                        })}
+                    </div>
+                </div>
             </Panel>
 
             <HealthCheckPanel health={saved.healthCheck} />
@@ -518,35 +691,39 @@ function RuntimeEditor({
                 <div className="mt-6 space-y-3">
                     <p className="text-muted-foreground text-sm">
                         Per-environment overrides. The deploy uses the target
-                        environment&apos;s mode, falling back to the service default.
+                        environment&apos;s mode, falling back to the service
+                        default.
                     </p>
                     <div className="grid gap-4 sm:grid-cols-2">
-                        {['production', 'staging', 'preview', 'development'].map(
-                            (environment) => (
-                                <Field
-                                    key={environment}
-                                    label={
-                                        environment.charAt(0).toUpperCase() +
-                                        environment.slice(1)
+                        {[
+                            'production',
+                            'staging',
+                            'preview',
+                            'development',
+                        ].map((environment) => (
+                            <Field
+                                key={environment}
+                                label={
+                                    environment.charAt(0).toUpperCase() +
+                                    environment.slice(1)
+                                }
+                            >
+                                <Select
+                                    value={
+                                        runtime.environmentStrategies[
+                                            environment
+                                        ] ?? ''
                                     }
-                                >
-                                    <Select
-                                        value={
-                                            runtime.environmentStrategies[
-                                                environment
-                                            ] ?? ''
-                                        }
-                                        options={STRATEGY_OVERRIDE_OPTIONS}
-                                        onValueChange={(next) => {
-                                            set('environmentStrategies', {
-                                                ...runtime.environmentStrategies,
-                                                [environment]: next,
-                                            })
-                                        }}
-                                    />
-                                </Field>
-                            )
-                        )}
+                                    options={STRATEGY_OVERRIDE_OPTIONS}
+                                    onValueChange={(next) => {
+                                        set('environmentStrategies', {
+                                            ...runtime.environmentStrategies,
+                                            [environment]: next,
+                                        })
+                                    }}
+                                />
+                            </Field>
+                        ))}
                     </div>
                 </div>
             </Panel>
@@ -555,17 +732,18 @@ function RuntimeEditor({
 
             <Panel title="Persistent volumes" padded>
                 <p className="text-muted-foreground max-w-prose text-sm">
-                    No procedure here lists or writes the volumes attached to a service. The
-                    fleet lists the volumes that exist on this node, which is a different
-                    question, so this tab reports none rather than showing a sample set.
+                    No procedure here lists or writes the volumes attached to a
+                    service. The fleet lists the volumes that exist on this
+                    node, which is a different question, so this tab reports
+                    none rather than showing a sample set.
                 </p>
             </Panel>
 
             <Panel title="Pause or delete" padded>
                 <div className="flex flex-wrap items-center justify-between gap-3">
                     <p className="text-muted-foreground max-w-prose text-sm">
-                        Pausing stops every instance and deleting removes the service. Both live on
-                        the service overview.
+                        Pausing stops every instance and deleting removes the
+                        service. Both live on the service overview.
                     </p>
                     <Button asChild>
                         <AppLink href={base}>Open the service overview</AppLink>
@@ -684,7 +862,12 @@ function PortSheet({
             submitDisabled={!form.dirty}
             onSubmit={form.submit((values) => {
                 save.mutate(
-                    { port: values.port.trim() === '' ? null : Number(values.port) },
+                    {
+                        port:
+                            values.port.trim() === ''
+                                ? null
+                                : Number(values.port),
+                    },
                     {
                         onSuccess: () => {
                             onOpenChange(false)
@@ -700,7 +883,11 @@ function PortSheet({
                 error={form.error('port')}
                 optional
             >
-                <TextInput {...form.bind('port')} inputMode="numeric" autoComplete="off" />
+                <TextInput
+                    {...form.bind('port')}
+                    inputMode="numeric"
+                    autoComplete="off"
+                />
             </Field>
         </FormSheet>
     )
@@ -731,10 +918,16 @@ function healthItems(
         items.push({ label: 'Port', value: String(health.port), mono: true })
     }
     if (health.intervalSeconds !== null) {
-        items.push({ label: 'Interval', value: `${String(health.intervalSeconds)} s` })
+        items.push({
+            label: 'Interval',
+            value: `${String(health.intervalSeconds)} s`,
+        })
     }
     if (health.timeoutSeconds !== null) {
-        items.push({ label: 'Timeout', value: `${String(health.timeoutSeconds)} s` })
+        items.push({
+            label: 'Timeout',
+            value: `${String(health.timeoutSeconds)} s`,
+        })
     }
     if (health.retries !== null) {
         items.push({ label: 'Retries', value: String(health.retries) })
@@ -746,10 +939,17 @@ function healthItems(
         })
     }
     if (health.expectedStatus !== null) {
-        items.push({ label: 'Expected status', value: String(health.expectedStatus) })
+        items.push({
+            label: 'Expected status',
+            value: String(health.expectedStatus),
+        })
     }
     if (health.expectedText !== null) {
-        items.push({ label: 'Expected text', value: health.expectedText, mono: true })
+        items.push({
+            label: 'Expected text',
+            value: health.expectedText,
+            mono: true,
+        })
     }
     return items
 }
@@ -783,8 +983,8 @@ function RetentionPanel({
         return (
             <Panel title="Deployment retention" padded>
                 <p className="text-muted-foreground max-w-prose text-sm">
-                    No retention policy is stored for this service. The runtime keeps its own
-                    default number of deployments and images.
+                    No retention policy is stored for this service. The runtime
+                    keeps its own default number of deployments and images.
                 </p>
             </Panel>
         )
@@ -797,16 +997,29 @@ function RetentionPanel({
         })
     }
     if (retention.maxImages !== null) {
-        items.push({ label: 'Images kept for rollback', value: String(retention.maxImages) })
+        items.push({
+            label: 'Images kept for rollback',
+            value: String(retention.maxImages),
+        })
     }
     if (retention.keepArtifacts !== null) {
-        items.push({ label: 'Keep build artifacts', value: retention.keepArtifacts ? 'Yes' : 'No' })
+        items.push({
+            label: 'Keep build artifacts',
+            value: retention.keepArtifacts ? 'Yes' : 'No',
+        })
     }
     if (retention.autoCleanup !== null) {
-        items.push({ label: 'Automatic cleanup', value: retention.autoCleanup ? 'On' : 'Off' })
+        items.push({
+            label: 'Automatic cleanup',
+            value: retention.autoCleanup ? 'On' : 'Off',
+        })
     }
     if (retention.cleanupSchedule !== null) {
-        items.push({ label: 'Cleanup schedule', value: retention.cleanupSchedule, mono: true })
+        items.push({
+            label: 'Cleanup schedule',
+            value: retention.cleanupSchedule,
+            mono: true,
+        })
     }
     return (
         <Panel
@@ -880,9 +1093,7 @@ function ProcessesPanel({
         )
     }
     const remove = (id: string) => {
-        onChange((current) =>
-            current.filter((process) => process.id !== id)
-        )
+        onChange((current) => current.filter((process) => process.id !== id))
     }
 
     return (
@@ -895,10 +1106,7 @@ function ProcessesPanel({
                     size="sm"
                     variant="secondary"
                     onClick={() => {
-                        onChange((current) => [
-                            ...current,
-                            newProcess(current),
-                        ])
+                        onChange((current) => [...current, newProcess(current)])
                     }}
                 >
                     <Plus aria-hidden className="size-4" />
@@ -950,7 +1158,9 @@ function ProcessRow({
     onRemove: () => void
 }) {
     const label =
-        process.name.trim() === '' ? `process ${String(index + 1)}` : process.name
+        process.name.trim() === ''
+            ? `process ${String(index + 1)}`
+            : process.name
     const probe = process.healthCheckCommand.trim() !== ''
     const advanced =
         probe ||
@@ -1056,8 +1266,7 @@ function ProcessRow({
                                 value={process.healthCheckCommand}
                                 onChange={(event) => {
                                     onChange({
-                                        healthCheckCommand:
-                                            event.target.value,
+                                        healthCheckCommand: event.target.value,
                                     })
                                 }}
                             />
@@ -1077,7 +1286,8 @@ function ProcessRow({
                                         }
                                         onValueChange={(next) => {
                                             onChange({
-                                                healthCheckIntervalSeconds: next,
+                                                healthCheckIntervalSeconds:
+                                                    next,
                                             })
                                         }}
                                     />
@@ -1090,7 +1300,9 @@ function ProcessRow({
                                     <NumberField
                                         allowEmpty
                                         integer
-                                        value={process.healthCheckTimeoutSeconds}
+                                        value={
+                                            process.healthCheckTimeoutSeconds
+                                        }
                                         onValueChange={(next) => {
                                             onChange({
                                                 healthCheckTimeoutSeconds: next,
@@ -1259,13 +1471,17 @@ function PlacementPanel({
         node,
         matches: node.eligible,
     }))
-    const schedulable = placement.nodes.filter((node) => node.schedulable).length
+    const schedulable = placement.nodes.filter(
+        (node) => node.schedulable
+    ).length
     const columns: DataTableColumn<PlacementRow>[] = [
         {
             id: 'node',
             header: 'Node',
             primary: true,
-            cell: (row) => <span className="font-mono text-sm">{row.node.name}</span>,
+            cell: (row) => (
+                <span className="font-mono text-sm">{row.node.name}</span>
+            ),
         },
         {
             id: 'role',
@@ -1306,24 +1522,30 @@ function PlacementPanel({
         >
             <div className="space-y-4 p-4">
                 <p className="text-muted-foreground text-sm">
-                    The project service does not store placement constraints yet, so no node is
-                    filtered and eligibility is not reported. The list is the fleet&apos;s own
-                    node inventory.
+                    The project service does not store placement constraints
+                    yet, so no node is filtered and eligibility is not reported.
+                    The list is the fleet&apos;s own node inventory.
                 </p>
                 {placement.notChecked.includes('nodes') ? (
-                    <InlineAlert tone="danger" title="The node inventory could not be read">
+                    <InlineAlert
+                        tone="danger"
+                        title="The node inventory could not be read"
+                    >
                         Try again; the fleet did not answer this read.
                     </InlineAlert>
                 ) : null}
                 {placement.denied.includes('nodes') ? (
-                    <InlineAlert tone="danger" title="This account may not read the fleet">
+                    <InlineAlert
+                        tone="danger"
+                        title="This account may not read the fleet"
+                    >
                         Ask an administrator for node read access.
                     </InlineAlert>
                 ) : null}
                 {replicas === 0 ? (
                     <p className="text-muted-foreground text-sm">
-                        No replicas are requested, so nothing is placed even where nodes are
-                        schedulable.
+                        No replicas are requested, so nothing is placed even
+                        where nodes are schedulable.
                     </p>
                 ) : null}
             </div>

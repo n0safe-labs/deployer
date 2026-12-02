@@ -92,6 +92,34 @@ export type PerEnvironmentStrategy = z.infer<
     typeof perEnvironmentStrategySchema
 >
 
+/**
+ * AUTO-SLEEP POLICY.
+ * A workload can be scaled to zero after it has been idle for `idleSeconds`.
+ * `enabled` defaults to true because previews are expected to sleep; a service
+ * that must stay warm declares `enabled: false`. `idleSeconds` absent means the
+ * platform default (the runtime's `PREVIEW_IDLE_TIMEOUT_SECONDS`).
+ */
+export const autoSleepPolicySchema = z
+    .object({
+        enabled: z.boolean().default(true),
+        idleSeconds: z.int().positive().max(604_800).optional(),
+    })
+    .strict()
+export type AutoSleepPolicy = z.infer<typeof autoSleepPolicySchema>
+
+/** Per-environment auto-sleep override; the target environment wins. */
+export const perEnvironmentAutoSleepSchema = z
+    .object({
+        production: autoSleepPolicySchema.optional(),
+        staging: autoSleepPolicySchema.optional(),
+        preview: autoSleepPolicySchema.optional(),
+        development: autoSleepPolicySchema.optional(),
+    })
+    .catchall(autoSleepPolicySchema)
+export type PerEnvironmentAutoSleep = z.infer<
+    typeof perEnvironmentAutoSleepSchema
+>
+
 export const serviceDeploymentProfileSchema = z.enum([
     'standard',
     'isolated-group',

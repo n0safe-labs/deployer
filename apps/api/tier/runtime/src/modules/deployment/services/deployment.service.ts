@@ -1413,10 +1413,13 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
         const storedService =
             Object.keys(storedSettings).length === 0
                 ? runtimeConfigurationSeed.service
-                : applySettingsToSavedService(runtimeConfigurationSeed.service, {
-                      set: storedSettings,
-                      unset: [],
-                  })
+                : applySettingsToSavedService(
+                      runtimeConfigurationSeed.service,
+                      {
+                          set: storedSettings,
+                          unset: [],
+                      }
+                  )
         let settings = resolveDeploymentRequest({
             service: storedService,
             source: input.source,
@@ -1727,6 +1730,14 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
             resources: declaresProjectLimits
                 ? resolvedEffective.resources
                 : null,
+            // The configuration schema spells blue-green with an underscore; the
+            // runner strategy schema uses the hyphenated mode name.
+            strategy:
+                resolvedRuntimeConfiguration.effective.deployment.strategy ===
+                'blue_green'
+                    ? 'blue-green'
+                    : resolvedRuntimeConfiguration.effective.deployment
+                          .strategy,
         })
 
         if (environment.kind === 'preview') {
@@ -4583,10 +4594,7 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
                       ...scopedEnvironment,
                       ...resolved.effective.environment,
                   }
-        const environment = await resolvePreviewLinkValues(
-            payload,
-            withScoped
-        )
+        const environment = await resolvePreviewLinkValues(payload, withScoped)
         // PROJ-025: the store still holds build-only values (the builder needs
         // them), so the runtime env is split out here too — the workload never
         // starts with a key meant for the build. No builder config: nothing is

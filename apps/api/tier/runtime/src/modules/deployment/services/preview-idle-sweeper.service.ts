@@ -9,10 +9,41 @@ import {
     type DeploymentPreviewRequirements,
 } from './deployment-preview.service'
 
-/** How long a preview may sit unused before it is scaled to zero. */
-function idleTimeoutMs(): number {
+/** The platform default for how long a preview may sit unused. */
+function defaultIdleTimeoutSeconds(): number {
     const parsed = Number(process.env.PREVIEW_IDLE_TIMEOUT_SECONDS ?? 900)
-    return Number.isFinite(parsed) && parsed > 0 ? parsed * 1000 : 900_000
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 900
+}
+
+/**
+ * The sealed release's auto-sleep policy. A preview deployed before the policy
+ * existed has no field: it keeps the platform default (enabled, default idle).
+ * `enabled: false` is the service/environment opting out.
+ */
+function autoSleepPolicy(manifest: unknown): {
+    enabled: boolean
+    idleSeconds: number | null
+} {
+    const plan =
+        isRecord(manifest) && isRecord(manifest.plan) ? manifest.plan : null
+    const options =
+        plan !== null && isRecord(plan.runtimeRunnerOptions)
+            ? plan.runtimeRunnerOptions
+            : null
+    const policy =
+        options !== null && isRecord(options.autoSleep)
+            ? options.autoSleep
+            : null
+    const idleSeconds =
+        typeof policy?.idleSeconds === 'number' &&
+        Number.isFinite(policy.idleSeconds) &&
+        policy.idleSeconds > 0
+            ? Math.trunc(policy.idleSeconds)
+            : null
+    return {
+        enabled: typeof policy?.enabled === 'boolean' ? policy.enabled : true,
+        idleSeconds,
+    }
 }
 
 function sweepIntervalMs(): number {
@@ -57,11 +88,7 @@ export class PreviewIdleSweeper extends Context.Service<
             return Effect.void
         }
 
-        run(): Effect.Effect<
-            void,
-            unknown,
-            PreviewIdleSweeperRequirements
-        > {
+        run(): Effect.Effect<void, unknown, PreviewIdleSweeperRequirements> {
             const self = this
             return Effect.forever(
                 self
@@ -73,11 +100,7 @@ export class PreviewIdleSweeper extends Context.Service<
                             )
                         )
                     )
-                    .pipe(
-                        Effect.andThen(
-                            Effect.sleep(sweepIntervalMs())
-                        )
-                    )
+                    .pipe(Effect.andThen(Effect.sleep(sweepIntervalMs())))
             )
         }
 
@@ -88,7 +111,7 @@ export class PreviewIdleSweeper extends Context.Service<
                 const rows = yield* Effect.promise(() =>
                     repository.listActivePreviewsWithDeployments()
                 )
-                const cutoff = Date.now() - idleTimeoutMs()
+                const defaultIdleSeconds = defaultIdleTimeoutSeconds()
                 let slept = 0
                 for (const row of rows) {
                     const metadata = isRecord(row.deployment.metadata)
@@ -100,6 +123,13 @@ export class PreviewIdleSweeper extends Context.Service<
                     ) {
                         continue
                     }
+                    const policy = autoSleepPolicy(
+                        row.deployment.releaseManifest
+                    )
+                    if (!policy.enabled) continue
+                    const cutoff =
+                        Date.now() -
+                        (policy.idleSeconds ?? defaultIdleSeconds) * 1000
                     const lastAccess =
                         row.preview.metadata?.lastAccessedAt ??
                         row.preview.createdAt.toISOString()

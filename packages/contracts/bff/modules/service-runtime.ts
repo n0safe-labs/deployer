@@ -73,9 +73,7 @@ export const serviceRuntimeRestartSchema = z.object({
     maxAttempts: z.number().int().nonnegative().nullable(),
     delaySeconds: z.number().nonnegative().nullable(),
 })
-export type ServiceRuntimeRestart = z.output<
-    typeof serviceRuntimeRestartSchema
->
+export type ServiceRuntimeRestart = z.output<typeof serviceRuntimeRestartSchema>
 
 export const serviceRuntimeProcessSchema = z.object({
     /** Replaces the image command; null keeps it. */
@@ -83,9 +81,7 @@ export const serviceRuntimeProcessSchema = z.object({
     /** Seconds a stopping task gets before the engine kills it. */
     gracefulShutdownSeconds: z.number().int().nonnegative().nullable(),
 })
-export type ServiceRuntimeProcess = z.output<
-    typeof serviceRuntimeProcessSchema
->
+export type ServiceRuntimeProcess = z.output<typeof serviceRuntimeProcessSchema>
 
 export const serviceRuntimeStrategyModeSchema = z.enum([
     'rolling',
@@ -109,6 +105,28 @@ export const serviceRuntimeStrategySchema = z.object({
 })
 export type ServiceRuntimeStrategy = z.output<
     typeof serviceRuntimeStrategySchema
+>
+
+/**
+ * Scale-to-zero policy for previews. `idleSeconds: null` means the platform
+ * default; `enabled: false` keeps the workload warm.
+ */
+export const serviceRuntimeAutoSleepPolicySchema = z.object({
+    enabled: z.boolean(),
+    idleSeconds: z.number().int().positive().nullable(),
+})
+export type ServiceRuntimeAutoSleepPolicy = z.output<
+    typeof serviceRuntimeAutoSleepPolicySchema
+>
+
+export const serviceRuntimeAutoSleepSchema = z.object({
+    /** The service default; an environment override below wins at deploy time. */
+    policy: serviceRuntimeAutoSleepPolicySchema,
+    /** Environment name → override. Empty when no environment differs. */
+    perEnvironment: z.record(z.string(), serviceRuntimeAutoSleepPolicySchema),
+})
+export type ServiceRuntimeAutoSleep = z.output<
+    typeof serviceRuntimeAutoSleepSchema
 >
 
 export const serviceRuntimeHealthCheckSchema = z.object({
@@ -190,7 +208,8 @@ export const serviceRuntimeDeclaredProcessSchema = z.object({
         .unwrap()
         .default({}),
     healthCheck: serviceRuntimeDeclaredProcessHealthCheckSchema.nullable(),
-    resourceLimits: serviceRuntimeDeclaredProcessResourceLimitsSchema.nullable(),
+    resourceLimits:
+        serviceRuntimeDeclaredProcessResourceLimitsSchema.nullable(),
 })
 export type ServiceRuntimeDeclaredProcess = z.output<
     typeof serviceRuntimeDeclaredProcessSchema
@@ -218,6 +237,8 @@ export const serviceRuntimeOverviewSchema = z.object({
     restartPolicy: serviceRuntimeRestartSchema,
     /** The rollout sequence the next release uses (environment overrides applied later). */
     deploymentStrategy: serviceRuntimeStrategySchema,
+    /** The scale-to-zero policy the next preview release uses. */
+    autoSleep: serviceRuntimeAutoSleepSchema,
     process: serviceRuntimeProcessSchema,
     healthCheck: serviceRuntimeHealthCheckSchema,
     /** Null when no retention policy is stored. */
@@ -321,7 +342,12 @@ export const serviceRuntimeSaveBodySchema = z.object({
     builderConfig: z
         .object({
             startCommand: z.string().optional(),
-            gracefulShutdownSeconds: z.number().int().min(0).max(600).optional(),
+            gracefulShutdownSeconds: z
+                .number()
+                .int()
+                .min(0)
+                .max(600)
+                .optional(),
             /** The service-level rollout sequence. */
             strategy: serviceRuntimeStrategyModeSchema.optional(),
             strategyOptions: z
@@ -344,6 +370,14 @@ export const serviceRuntimeSaveBodySchema = z.object({
             environmentStrategies: z
                 .record(z.string(), serviceRuntimeStrategyModeSchema)
                 .optional(),
+            /** The service's scale-to-zero policy. Omit to keep it unchanged. */
+            autoSleep: serviceRuntimeAutoSleepPolicySchema
+                .partial({ idleSeconds: true })
+                .optional(),
+            /** Per-environment overrides; an empty object clears them. */
+            environmentAutoSleep: z
+                .record(z.string(), serviceRuntimeAutoSleepPolicySchema)
+                .optional(),
         })
         .optional(),
 })
@@ -351,13 +385,18 @@ export type ServiceRuntimeSaveBody = z.input<
     typeof serviceRuntimeSaveBodySchema
 >
 
-const serviceRuntimeSaveOps = standard.zod(projectAckSchema, 'serviceRuntimeSave')
+const serviceRuntimeSaveOps = standard.zod(
+    projectAckSchema,
+    'serviceRuntimeSave'
+)
 
 export const serviceRuntimeSaveContract = serviceRuntimeSaveOps
     .patch({ idFieldName: 'serviceId', idSchema: serviceIdSchema })
     .input((b) =>
         b
-            .params((p) => p`/services/${p('serviceId', serviceIdSchema)}/runtime`)
+            .params(
+                (p) => p`/services/${p('serviceId', serviceIdSchema)}/runtime`
+            )
             .body(serviceRuntimeSaveBodySchema)
     )
     .output(projectAckSchema)
@@ -398,12 +437,18 @@ export type ServiceRuntimeWakeResult = z.output<
     typeof serviceRuntimeWakeResultSchema
 >
 
-const serviceRuntimeSleepOps = standard.zod(projectAckSchema, 'serviceRuntimeSleep')
+const serviceRuntimeSleepOps = standard.zod(
+    projectAckSchema,
+    'serviceRuntimeSleep'
+)
 export const serviceRuntimeSleepContract = serviceRuntimeSleepOps
     .patch({ idFieldName: 'serviceId', idSchema: serviceIdSchema })
     .input((b) =>
         b
-            .params((p) => p`/services/${p('serviceId', serviceIdSchema)}/runtime/preview/sleep`)
+            .params(
+                (p) =>
+                    p`/services/${p('serviceId', serviceIdSchema)}/runtime/preview/sleep`
+            )
             .body(serviceRuntimePreviewTargetSchema)
     )
     .output(projectAckSchema)
@@ -419,7 +464,10 @@ export const serviceRuntimeWakeContract = serviceRuntimeWakeOps
     .path('/services/{serviceId}/runtime/preview/wake')
     .input((b) =>
         b
-            .params((p) => p`/services/${p('serviceId', serviceIdSchema)}/runtime/preview/wake`)
+            .params(
+                (p) =>
+                    p`/services/${p('serviceId', serviceIdSchema)}/runtime/preview/wake`
+            )
             .body(serviceRuntimePreviewTargetSchema)
     )
     .output(serviceRuntimeWakeResultSchema)

@@ -29,6 +29,22 @@ import { ServiceRuntimeClientsPort } from '../service-runtime.ports'
 const isRecord = (value: unknown): value is Record<string, unknown> =>
     typeof value === 'object' && value !== null && !Array.isArray(value)
 
+/** A stored auto-sleep policy, or null when the row carries no valid object. */
+function autoSleepPolicy(
+    value: unknown
+): { enabled: boolean; idleSeconds: number | null } | null {
+    if (!isRecord(value)) return null
+    return {
+        enabled: typeof value.enabled === 'boolean' ? value.enabled : true,
+        idleSeconds:
+            typeof value.idleSeconds === 'number' &&
+            Number.isInteger(value.idleSeconds) &&
+            value.idleSeconds > 0
+                ? value.idleSeconds
+                : null,
+    }
+}
+
 /** A number when the stored CPU quantity parses, else null (no limit / unreadable). */
 function cpuValue(value: string | undefined): number | null {
     if (value === undefined || value.trim() === '') return null
@@ -63,7 +79,9 @@ function memoryMiB(value: string | undefined): number | null {
 
 /** MiB → the service row's `m` suffix. Null clears the limit/reservation. */
 function memoryQuantity(value: number | null | undefined): string | undefined {
-    return value === null || value === undefined ? undefined : `${String(value)}m`
+    return value === null || value === undefined
+        ? undefined
+        : `${String(value)}m`
 }
 
 function cpuQuantity(value: number | null | undefined): string | undefined {
@@ -101,8 +119,7 @@ function toPlacementNode(node: {
         name: node.hostname.trim() === '' ? node.nodeId : node.hostname,
         role: node.swarmRole,
         labels: node.labels,
-        schedulable:
-            node.state === 'active' && node.availability === 'active',
+        schedulable: node.state === 'active' && node.availability === 'active',
         // Null by contract: placement constraints are not stored by the owner.
         eligible: null,
     }
@@ -254,6 +271,38 @@ function toServicePatch(body: ServiceRuntimeSaveBody): ServicePatch {
                       environmentStrategies:
                           body.builderConfig.environmentStrategies,
                   }),
+            ...(body.builderConfig.autoSleep === undefined
+                ? {}
+                : {
+                      autoSleep: {
+                          enabled: body.builderConfig.autoSleep.enabled,
+                          ...(typeof body.builderConfig.autoSleep
+                              .idleSeconds === 'number'
+                              ? {
+                                    idleSeconds:
+                                        body.builderConfig.autoSleep
+                                            .idleSeconds,
+                                }
+                              : {}),
+                      },
+                  }),
+            ...(body.builderConfig.environmentAutoSleep === undefined
+                ? {}
+                : {
+                      environmentAutoSleep: Object.fromEntries(
+                          Object.entries(
+                              body.builderConfig.environmentAutoSleep
+                          ).map(([environment, policy]) => [
+                              environment,
+                              {
+                                  enabled: policy.enabled,
+                                  ...(typeof policy.idleSeconds === 'number'
+                                      ? { idleSeconds: policy.idleSeconds }
+                                      : {}),
+                              },
+                          ])
+                      ),
+                  }),
         }
     }
     return patch
@@ -282,7 +331,9 @@ class ServiceRuntimeServiceImpl {
                 })
             }
 
-            const runner: Record<string, unknown> = isRecord(service.builderConfig)
+            const runner: Record<string, unknown> = isRecord(
+                service.builderConfig
+            )
                 ? service.builderConfig
                 : {}
             const retention = service.deploymentRetention
@@ -301,6 +352,22 @@ class ServiceRuntimeServiceImpl {
             )
                 ? runner.environmentStrategies
                 : {}
+            const autoSleep = autoSleepPolicy(runner.autoSleep) ?? {
+                enabled: true,
+                idleSeconds: null,
+            }
+            const environmentAutoSleep = isRecord(runner.environmentAutoSleep)
+                ? Object.fromEntries(
+                      Object.entries(runner.environmentAutoSleep).flatMap(
+                          ([environment, value]) => {
+                              const policy = autoSleepPolicy(value)
+                              return policy === null
+                                  ? []
+                                  : [[environment, policy]]
+                          }
+                      )
+                  )
+                : {}
 
             return {
                 service: {
@@ -315,6 +382,10 @@ class ServiceRuntimeServiceImpl {
                     condition: restart?.condition ?? null,
                     maxAttempts: restart?.maxAttempts ?? null,
                     delaySeconds: restart?.delaySeconds ?? null,
+                },
+                autoSleep: {
+                    policy: autoSleep,
+                    perEnvironment: environmentAutoSleep,
                 },
                 deploymentStrategy: {
                     mode: strategyMode,
@@ -344,7 +415,17 @@ class ServiceRuntimeServiceImpl {
                     },
                     perEnvironment: Object.fromEntries(
                         Object.entries(perEnvironment).filter(
-                            (entry): entry is [string, 'rolling' | 'recreate' | 'blue-green' | 'canary'] =>
+                            (
+                                entry
+                            ): entry is [
+                                string,
+                                (
+                                    | 'rolling'
+                                    | 'recreate'
+                                    | 'blue-green'
+                                    | 'canary'
+                                ),
+                            ] =>
                                 entry[1] === 'rolling' ||
                                 entry[1] === 'recreate' ||
                                 entry[1] === 'blue-green' ||
@@ -386,7 +467,8 @@ class ServiceRuntimeServiceImpl {
                               maxImages: retention.maxImages ?? null,
                               keepArtifacts: retention.keepArtifacts ?? null,
                               autoCleanup: retention.autoCleanup ?? null,
-                              cleanupSchedule: retention.cleanupSchedule ?? null,
+                              cleanupSchedule:
+                                  retention.cleanupSchedule ?? null,
                           },
                 processes: (service.processes ?? []).map((process) => ({
                     name: process.name,
@@ -404,11 +486,12 @@ class ServiceRuntimeServiceImpl {
                                       process.healthCheck.intervalSeconds ??
                                       null,
                                   timeoutSeconds:
-                                      process.healthCheck.timeoutSeconds ?? null,
+                                      process.healthCheck.timeoutSeconds ??
+                                      null,
                                   retries: process.healthCheck.retries ?? null,
                                   startPeriodSeconds:
-                                      process.healthCheck
-                                          .startPeriodSeconds ?? null,
+                                      process.healthCheck.startPeriodSeconds ??
+                                      null,
                               },
                     resourceLimits:
                         process.resourceLimits === undefined ||
@@ -559,10 +642,7 @@ class ServiceRuntimeServiceImpl {
     scale(serviceId: string, replicas: number) {
         return Effect.gen(function* () {
             const clients = yield* ServiceRuntimeClientsPort
-            const deployments = clients.effectFor(
-                'runtime',
-                deploymentContract
-            )
+            const deployments = clients.effectFor('runtime', deploymentContract)
             const result = yield* deployments.scale({
                 params: { serviceId },
                 body: { replicas },
@@ -584,10 +664,7 @@ class ServiceRuntimeServiceImpl {
     restart(serviceId: string) {
         return Effect.gen(function* () {
             const clients = yield* ServiceRuntimeClientsPort
-            const deployments = clients.effectFor(
-                'runtime',
-                deploymentContract
-            )
+            const deployments = clients.effectFor('runtime', deploymentContract)
 
             const latest = yield* deployments.list({
                 query: {

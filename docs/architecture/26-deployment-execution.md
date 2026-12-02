@@ -218,11 +218,18 @@ Previews can be put to sleep and started on demand, Railway-style:
   success the gateway moves the preview row to the replay, clears the old mark,
   refreshes the ingress and reports `awake`; a failed replay leaves the preview
   asleep so the page can offer another wake.
+- Auto-sleep is a per-environment policy, not only a global timer. The service
+  saves `builderConfig.autoSleep` (`enabled`, optional `idleSeconds`) and
+  `builderConfig.environmentAutoSleep.<env>`; the target environment's object
+  wins field by field. The resolved policy is sealed into
+  `releaseManifest.plan.runtimeRunnerOptions.autoSleep`, so a rollback or a
+  preview wake replays the policy that deployment was created with.
 - The idle sweeper runs in the runtime every `PREVIEW_SWEEP_INTERVAL_SECONDS`
-  (default 60). A preview last accessed more than
-  `PREVIEW_IDLE_TIMEOUT_SECONDS` ago (default 900; creation time when it was
-  never visited) is slept. The gateway updates `lastAccessedAt` on every visit.
-  Stable production releases are never auto-slept.
+  (default 60). A preview last accessed more than its policy's `idleSeconds`
+  (falling back to `PREVIEW_IDLE_TIMEOUT_SECONDS`, default 900; creation time
+  when it was never visited) is slept. `enabled: false` keeps the workload warm.
+  The gateway updates `lastAccessedAt` on every visit. Stable production
+  releases are never auto-slept.
 - The service Runtime tab has **Sleep now** / **Wake now** and explains that
   waking replays the sealed release without a build. The dev compose passes both
   knobs through as `PREVIEW_IDLE_TIMEOUT_SECONDS` / `PREVIEW_SWEEP_INTERVAL_SECONDS`.

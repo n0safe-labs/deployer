@@ -12,7 +12,10 @@
  * processor and the deployment execution workflow.
  */
 import z from 'zod/v4'
-import { runnerNetworkModeSchema } from '@deployer/contracts-common'
+import {
+    autoSleepPolicySchema,
+    runnerNetworkModeSchema,
+} from '@deployer/contracts-common'
 import {
     servicePortMappingSchema,
     serviceProcessSchema,
@@ -103,9 +106,7 @@ const executionLevelOptionsShape = {
     updateParallelism: z.number().int().positive().optional(),
     updateDelayMs: z.number().int().nonnegative().optional(),
     updateOrder: z.enum(['start-first', 'stop-first']).optional(),
-    updateFailureAction: z
-        .enum(['rollback', 'pause', 'continue'])
-        .optional(),
+    updateFailureAction: z.enum(['rollback', 'pause', 'continue']).optional(),
     updateMonitorMs: z.number().int().nonnegative().optional(),
     updateMaxFailureRatio: z.number().min(0).max(1).optional(),
     healthCheckUrl: z.string().min(1).optional(),
@@ -120,6 +121,12 @@ const executionLevelOptionsShape = {
      * silently behaving like 'rolling'.
      */
     deploymentStrategy: deploymentStrategyOptionsSchema.optional(),
+    /**
+     * The resolved scale-to-zero policy (environment override already applied).
+     * Absent means the preview sweeper's platform default; an explicit
+     * `enabled: false` keeps the workload warm.
+     */
+    autoSleep: autoSleepPolicySchema.optional(),
     /**
      * PROJ-048: extra container ports and host-port mappings the runner must
      * publish (one entry per published port, validated unique upstream).

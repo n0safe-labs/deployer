@@ -360,10 +360,7 @@ describe('resolveDeploymentRequest (DEPLOY-002)', () => {
                 service: {
                     ...savedService(),
                     builderId: 'compose',
-                    configFiles: [
-                        file,
-                        { ...file, name: 'redis-copy.conf' },
-                    ],
+                    configFiles: [file, { ...file, name: 'redis-copy.conf' }],
                 },
             })
         ).toThrowError(/mount target '\/etc\/redis\/redis\.conf' is used twice/)
@@ -603,6 +600,68 @@ describe('service replicas, reservations and restart policy (PROJ-042/043)', () 
     })
 })
 
+describe('resolveDeploymentRequest auto-sleep policy', () => {
+    it('carries the service default into the sealed plan', () => {
+        const settings = resolveDeploymentRequest({
+            service: {
+                ...savedService(),
+                builderConfig: {
+                    ...savedService().builderConfig,
+                    autoSleep: { enabled: true, idleSeconds: 1800 },
+                },
+            },
+            environment: 'preview',
+        })
+
+        expect(settings.runtimeRunnerOptions?.autoSleep).toEqual({
+            enabled: true,
+            idleSeconds: 1800,
+        })
+    })
+
+    it('lets the target environment override only the idle window', () => {
+        const settings = resolveDeploymentRequest({
+            service: {
+                ...savedService(),
+                builderConfig: {
+                    ...savedService().builderConfig,
+                    autoSleep: { enabled: true, idleSeconds: 1800 },
+                    environmentAutoSleep: {
+                        preview: { enabled: true, idleSeconds: 300 },
+                    },
+                },
+            },
+            environment: 'preview',
+        })
+
+        expect(settings.runtimeRunnerOptions?.autoSleep).toEqual({
+            enabled: true,
+            idleSeconds: 300,
+        })
+    })
+
+    it('keeps a workload warm when the environment disables sleeping', () => {
+        const settings = resolveDeploymentRequest({
+            service: {
+                ...savedService(),
+                builderConfig: {
+                    ...savedService().builderConfig,
+                    autoSleep: { enabled: true, idleSeconds: 900 },
+                    environmentAutoSleep: {
+                        production: { enabled: false },
+                    },
+                },
+            },
+            environment: 'production',
+        })
+
+        expect(settings.runtimeRunnerOptions?.autoSleep).toEqual({
+            enabled: false,
+            idleSeconds: 900,
+        })
+    })
+})
+
 describe('applyResolvedExecutionRules (DEPLOY-060/061)', () => {
     it('replaces the plan replicas and resource limits with the resolved values', () => {
         const settings = resolveDeploymentRequest({ service: savedService() })
@@ -656,6 +715,34 @@ describe('applyResolvedExecutionRules (DEPLOY-060/061)', () => {
             memoryLimitBytes: 2048 * 1024 * 1024,
             cpuReservationShares: 0.25,
             memoryReservationBytes: 256 * 1024 * 1024,
+        })
+    })
+
+    it('lets the environment strategy override the service strategy', () => {
+        const settings = resolveDeploymentRequest({ service: savedService() })
+
+        const applied = applyResolvedExecutionRules(settings, {
+            replicas: { min: 1, desired: 1, max: 1 },
+            resources: null,
+            strategy: 'blue-green',
+        })
+
+        expect(applied.runtimeRunnerOptions?.deploymentStrategy).toEqual({
+            mode: 'blue-green',
+        })
+    })
+
+    it('keeps the saved strategy when the environment declares none', () => {
+        const settings = resolveDeploymentRequest({ service: savedService() })
+
+        const applied = applyResolvedExecutionRules(settings, {
+            replicas: { min: 1, desired: 1, max: 1 },
+            resources: null,
+            strategy: null,
+        })
+
+        expect(applied.runtimeRunnerOptions?.deploymentStrategy).toEqual({
+            mode: 'rolling',
         })
     })
 
@@ -915,7 +1002,8 @@ describe('saved runner/provider vocabulary (PROJ-041)', () => {
                 builderId: 'static',
                 builderConfig: {
                     strategy: 'rolling',
-                    buildCommand: 'mkdir -p dist && cp index.html dist/index.html',
+                    buildCommand:
+                        'mkdir -p dist && cp index.html dist/index.html',
                     outputDir: 'dist',
                 },
             },
