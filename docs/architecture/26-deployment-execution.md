@@ -114,6 +114,11 @@ The saved fields live in `builderConfig`: `buildCommand`, `outputDir`,
 - `errorPage` — a file in the publish directory served for a 404
   (`error_page 404 /404.html`).
 
+Saved service build args are declared as `ARG`/`ENV` in the generated Dockerfile
+and passed to the image build, so a build command like `vite build` can bake a
+public `VITE_*` value. They are public by definition; a secret belongs in the
+BuildKit secret path, not a build arg.
+
 A static service defaults to port `80` when the create call does not name a port.
 Verified live: a deploy with `X-Static-Test: yes` and `/old → /new (301)` returned
 the header, the redirect, and 200 on `/new`.

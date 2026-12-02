@@ -34,6 +34,7 @@ export function renderStaticSiteDockerfile(input: {
     buildCommand: string
     outputDir?: string | undefined
     buildImage?: string | undefined
+    buildArgs?: Readonly<Record<string, string>> | undefined
 }): string {
     const outputDir = normalizePublishDir(input.outputDir ?? 'dist')
     const buildCommand = input.buildCommand.trim()
@@ -43,11 +44,15 @@ export function renderStaticSiteDockerfile(input: {
         })
     }
     const buildImage = (input.buildImage ?? 'node:22-alpine').trim()
+    const argLines = Object.entries(input.buildArgs ?? {})
+        .filter(([key]) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(key))
+        .flatMap(([key]) => [`ARG ${key}`, `ENV ${key}=$${key}`])
     return [
         '# syntax=docker/dockerfile:1',
         `FROM ${buildImage} AS build`,
         'WORKDIR /app',
         'COPY . .',
+        ...(argLines.length > 0 ? ['', ...argLines, ''] : []),
         `RUN ${buildCommand}`,
         'FROM nginx:1.27-alpine',
         `COPY --from=build /app/${outputDir} /usr/share/nginx/html`,
@@ -211,6 +216,10 @@ export class StaticSiteBuilderStrategy implements BuilderStrategy {
                     ...(context.registryConfig &&
                     Object.keys(context.registryConfig).length > 0
                         ? { registryConfig: context.registryConfig }
+                        : {}),
+                    ...(context.buildArgs &&
+                    Object.keys(context.buildArgs).length > 0
+                        ? { buildArgs: context.buildArgs }
                         : {}),
                 }
             )
