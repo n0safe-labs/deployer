@@ -85,6 +85,8 @@ export const composeServiceModelSchema = z.object({
         ) /** null = image-less (build-only) — incompatible on swarm without an image. */,
     image: z.string().min(1).nullable(),
     env: z.array(z.string().min(1)).default([]),
+    /** Compose profiles this service belongs to; empty = always active. */
+    profiles: z.array(z.string().min(1)).default([]),
     command: z.array(z.string()).default([]),
     args: z.array(z.string()).default([]),
     labels: z.record(z.string(), z.string()).default({}),

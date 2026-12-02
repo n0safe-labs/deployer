@@ -77,6 +77,8 @@ export type BuildArtifactInput = {
     staticSite?: StaticSiteBuildInput | null
     /** The compose file the service named, relative to the checkout. */
     composeFile?: string | null
+    /** Compose profiles to activate for a compose build. */
+    composeProfiles?: readonly string[] | null
     /**
      * Build-time variables (`ARG`) saved on the service. They are visible in the image history,
      * so this must never carry a secret: `buildSecrets` exists for that.
@@ -535,6 +537,13 @@ export class DeploymentArtifactBuilder extends Context.Service<
                                 input.composeFile === undefined
                                     ? {}
                                     : { composeFile: input.composeFile }),
+                                ...(input.composeProfiles === null ||
+                                input.composeProfiles === undefined
+                                    ? {}
+                                    : {
+                                          composeProfiles:
+                                              input.composeProfiles,
+                                      }),
                                 onProgressLine: input.onProgressLine,
                                 signal: input.signal,
                             })

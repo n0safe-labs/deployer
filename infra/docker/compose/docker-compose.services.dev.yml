@@ -353,6 +353,10 @@ services:
       # Compose owns the public edge's connector (`edge-connector` below), so the connector supervisor
       # hands it the desired spec through this directory instead of creating a swarm service it cannot start.
       MANAGED_EDGE_CONNECTOR_HANDOFF_DIR: /app/edge-connector
+      # Fleet is the composer process that owns the shared dynamic-route file.
+      # Without this path the publisher returns early and a sleep/wake (or a
+      # new preview) waits for a Traefik restart instead of the next 10 s sweep.
+      TRAEFIK_CONFIG_BASE_PATH: /app/traefik-configs
     volumes:
       - deployer-edge-connector-spec:/app/edge-connector
       # Where the platform's dynamic routes are written. Compose owns Traefik here, so it

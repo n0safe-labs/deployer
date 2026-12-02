@@ -88,6 +88,7 @@ export function buildPodComposeModel(input: {
             name: POD_PRIMARY_CONTAINER_NAME,
             image: input.image,
             env: [...input.primaryEnvironment],
+            profiles: [],
             command: [],
             args: [...input.primaryCommand],
             labels: {},
@@ -116,6 +117,7 @@ export function buildPodComposeModel(input: {
                 env: Object.entries(sidecar.env ?? {}).map(
                     ([key, value]) => `${key}=${value}`
                 ),
+                profiles: [],
                 command: [...(sidecar.command ?? [])],
                 args: [...(sidecar.args ?? [])],
                 labels: {},

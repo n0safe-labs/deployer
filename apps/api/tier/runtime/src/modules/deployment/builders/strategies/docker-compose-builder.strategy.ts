@@ -92,6 +92,10 @@ export class DockerComposeBuilderStrategy implements BuilderStrategy {
             yield* this.engine.build.compose(context.buildContextPath, {
                 composeFileName: composeFile,
                 projectName: `deployer-${context.deploymentId.slice(0, 12)}`,
+                ...(context.composeProfiles === undefined ||
+                context.composeProfiles.length === 0
+                    ? {}
+                    : { profiles: [...context.composeProfiles] }),
             })
 
             return { image: null }

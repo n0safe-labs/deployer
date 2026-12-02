@@ -159,7 +159,7 @@ so a scoped row cannot reach another service's release manifest.
 ## Compose-file deployments (git source)
 
 A git service can be created with `builder: 'compose'` and `composeFile` (a path
-inside the checkout; `composeProfiles` is stored for a later selector). The BFF
+inside the checkout; `composeProfiles` activates the matching profiles). The BFF
 maps it to `builderId: 'compose'` and a compose runner config, defaulting the
 service port to 80 when none is given.
 
@@ -174,7 +174,10 @@ The configured file is honored end to end:
   container name as **create-time aliases**, so `web` can reach `api` by service
   name;
 - `strategy` applies at the stack level, and the primary service (the first in
-  the file) owns the lane.
+  the file) owns the lane;
+- activated profiles are passed to `docker compose build --profile` and select
+  the services the runner realizes; a profile that matches no service is a named
+  failure rather than an empty stack.
 
 Verified: `N0SAFE/deployer-demo-compose` (nginx `web` + `hashicorp/http-echo`
 `api`) deploys successfully, `web` resolves `http://api:5678`, and the lane

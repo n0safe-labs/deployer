@@ -361,6 +361,7 @@ function buildServiceModel(
                 ? raw.image
                 : null,
         env: normalizeEnvironment(raw.environment),
+        profiles: normalizeStringList(raw.profiles),
         // Compose `entrypoint` → ContainerSpec.Command; compose `command` → Args.
         command: entrypoint,
         args: command,

@@ -63,6 +63,8 @@ export type BuildComposeOptions = {
     /** Default `deployer-<timestamp>`. */
     readonly projectName?: string
     readonly serviceNames?: string[]
+    /** Compose profiles to activate for services that declare them. */
+    readonly profiles?: readonly string[]
 }
 
 export type BuildShape = {
@@ -241,6 +243,10 @@ class BuildImpl implements BuildShape {
                 composeFilePath,
                 '-p',
                 projectName,
+                ...(options.profiles ?? []).flatMap((profile) => [
+                    '--profile',
+                    profile,
+                ]),
                 'build',
                 ...(options.serviceNames ?? []),
             ]

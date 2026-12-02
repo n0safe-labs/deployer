@@ -222,9 +222,30 @@ export class ComposeRuntimeRunner extends Context.Service<
 
                 // A build-only service's image is the one compose build produced.
                 const projectName = `deployer-${deployment.deploymentId.slice(0, 12)}`
+                const activeProfiles = new Set(
+                    input.runtimeRunnerOptions?.runner === 'docker_compose'
+                        ? (input.runtimeRunnerOptions.dockerCompose?.profiles ??
+                              [])
+                        : []
+                )
+                // Compose profiles select services: no profile = always on, a
+                // profile = only when activated. Docker Compose itself would
+                // otherwise start every service and ignore the selection.
+                const selectedServices = parsed.services.filter(
+                    (service) =>
+                        service.profiles.length === 0 ||
+                        service.profiles.some((profile) =>
+                            activeProfiles.has(profile)
+                        )
+                )
+                if (selectedServices.length === 0) {
+                    return yield* new RuntimeInvalid({
+                        reason: `Compose profiles '${[...activeProfiles].join(', ')}' select no service in the compose file`,
+                    })
+                }
                 const resolved = {
                     ...parsed,
-                    services: parsed.services.map((service) => ({
+                    services: selectedServices.map((service) => ({
                         ...service,
                         image:
                             service.image ?? `${projectName}-${service.name}`,

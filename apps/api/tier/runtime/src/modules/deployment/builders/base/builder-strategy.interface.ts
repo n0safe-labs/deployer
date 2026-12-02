@@ -137,6 +137,8 @@ export type BuilderStrategyContext = {
     readonly staticSite?: StaticSiteBuildInput | undefined
     /** The compose file the service named (`deploy/docker-compose.yml`). */
     readonly composeFile?: string | undefined
+    /** Compose profiles to activate when building/realizing the stack. */
+    readonly composeProfiles?: readonly string[] | undefined
 }
 
 export type StaticSiteBuildInput = {
