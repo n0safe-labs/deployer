@@ -20,8 +20,14 @@ function hostOf(req: Request): string {
     return raw.trim().toLowerCase().split(':')[0] ?? ''
 }
 
-function isPlatformHost(host: string): boolean {
+export function isPlatformHost(host: string): boolean {
     if (host === '' || host === 'localhost' || host === '127.0.0.1') return true
+    // Internal service names (`bff`, `svc-runtime`, a compose container name)
+    // have no dot. They are never preview hosts: a preview is always a full
+    // domain or the local `<subdomain>.deployer.localhost` lane. Next's `/api`
+    // rewrite proxies to the BFF with `Host: bff`, and intercepting that turned
+    // every console session call into the wake page.
+    if (!host.includes('.')) return true
     return PLATFORM_PREFIXES.some((prefix) => host.startsWith(prefix))
 }
 
