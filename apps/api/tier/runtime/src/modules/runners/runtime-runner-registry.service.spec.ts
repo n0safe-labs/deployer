@@ -8,6 +8,8 @@ import { RuntimeInvalid } from '../../core/runtime.errors'
 
 import { ComposeRuntimeRunner } from './compose/compose-runtime-runner.service'
 import { DockerRuntimeRunner } from './docker/docker-runtime-runner.service'
+import { KubernetesRuntimeRunner } from './kubernetes/kubernetes-runtime-runner.service'
+import { NomadRuntimeRunner } from './nomad/nomad-runtime-runner.service'
 import { RuntimeRunnerRegistry } from './runtime-runner-registry.service'
 import { SwarmRuntimeRunner } from './swarm/swarm-runtime-runner.service'
 import { provideTo, run } from './testing'
@@ -54,6 +56,8 @@ function registryWith(swarmActive: boolean) {
     const docker = fakeRunner('docker')
     const swarm = fakeRunner('swarm')
     const compose = fakeRunner('docker_compose')
+    const kubernetes = fakeRunner('kubernetes')
+    const nomad = fakeRunner('nomad')
     const cluster = {
         assertClusterReady: vi.fn(() =>
             swarmActive ? Effect.void : Effect.fail(new Error('swarm inactive'))
@@ -67,11 +71,16 @@ function registryWith(swarmActive: boolean) {
                 ComposeRuntimeRunner,
                 compose.runner as never
             ),
+            Effect.provideService(
+                KubernetesRuntimeRunner,
+                kubernetes.runner as never
+            ),
+            Effect.provideService(NomadRuntimeRunner, nomad.runner as never),
             Effect.provideService(DockerEngine, {} as never),
             Effect.provideService(SwarmCluster, cluster as never)
         )
     )
-    return { registry, docker, swarm, compose, cluster }
+    return { registry, docker, swarm, compose, kubernetes, nomad, cluster }
 }
 
 describe('RuntimeRunnerRegistry', () => {
@@ -145,11 +154,43 @@ describe('RuntimeRunnerRegistry', () => {
         expect(compose.executeRuntime).toHaveBeenCalledOnce()
     })
 
+    it('runs the Kubernetes runner only when kubernetes is explicit', async () => {
+        const { registry, kubernetes, swarm, docker } = registryWith(true)
+
+        expect(
+            (await run(registry.execute('kubernetes', input))).containerId
+        ).toBe('kubernetes')
+        expect(kubernetes.executeRuntime).toHaveBeenCalledOnce()
+        expect(swarm.executeRuntime).not.toHaveBeenCalled()
+        expect(docker.executeRuntime).not.toHaveBeenCalled()
+
+        // The platform default stays swarm/docker: kubernetes is never implied.
+        expect((await run(registry.execute(null, input))).containerId).toBe(
+            'swarm'
+        )
+        expect(kubernetes.executeRuntime).toHaveBeenCalledOnce()
+    })
+
+    it('runs the Nomad runner only when nomad is explicit', async () => {
+        const { registry, nomad, docker } = registryWith(false)
+
+        expect((await run(registry.execute('nomad', input))).containerId).toBe(
+            'nomad'
+        )
+        expect(nomad.executeRuntime).toHaveBeenCalledOnce()
+        expect(docker.executeRuntime).not.toHaveBeenCalled()
+
+        expect((await run(registry.execute(null, input))).containerId).toBe(
+            'docker'
+        )
+        expect(nomad.executeRuntime).toHaveBeenCalledOnce()
+    })
+
     it('fails with RuntimeInvalid for a kind no runner implements', async () => {
         const { registry } = registryWith(false)
 
         await expect(
-            run(registry.execute('kubernetes', input))
+            run(registry.execute('worker-runtime', input))
         ).rejects.toBeInstanceOf(RuntimeInvalid)
     })
 })

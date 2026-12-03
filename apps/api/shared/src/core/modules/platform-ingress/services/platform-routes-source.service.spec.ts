@@ -4,10 +4,12 @@ import { describe, expect, it } from 'vitest'
 import {
     PlatformRoutesSource,
     dedupeRoutes,
+    deploymentRouteUrl,
     dnsLabel,
     hostnameOf,
     normalizeBasePath,
     routeNameFromHost,
+    supervisedRouteSchema,
     type SupervisedRoute,
 } from './platform-routes-source.service'
 
@@ -126,6 +128,135 @@ describe('PlatformRoutesSource', () => {
             visibility: 'private',
             source: 'deployment',
             target: { kind: 'container', name: 'myapp-web-abc', port: 3000 },
+        })
+    })
+
+    it('routes a Kubernetes/Nomad deployment to the URL it published, with no container', async () => {
+        const db = fakeDb([
+            [],
+            [
+                {
+                    deployment: {
+                        containerName: null,
+                        status: 'success',
+                        environment: 'production',
+                        createdAt: new Date(),
+                        metadata: {
+                            routeTarget: {
+                                kind: 'url',
+                                url: 'http://web.deployer.svc.cluster.local:3000',
+                            },
+                        },
+                    },
+                    service: {
+                        id: '5f1b7f4e-2a6f-4b0e-9a2e-7c1d0a3b5c6d',
+                        name: 'web',
+                        port: 3000,
+                        network: { visibility: 'private' },
+                    },
+                },
+            ],
+            [],
+            [],
+        ])
+        const source = new PlatformRoutesSource.live({ db })
+
+        const routes = await Effect.runPromise(source.listSupervisedRoutes())
+
+        expect(routes).toHaveLength(1)
+        expect(routes[0]).toMatchObject({
+            label: '5f1b7f4e-2a6f-4b0e-9a2e-7c1d0a3b5c6d-production',
+            source: 'deployment',
+            target: {
+                kind: 'url',
+                url: 'http://web.deployer.svc.cluster.local:3000',
+            },
+        })
+    })
+
+    it('ignores an invalid route URL and falls back to the container target', async () => {
+        const db = fakeDb([
+            [],
+            [
+                {
+                    deployment: {
+                        containerName: 'myapp-web-abc',
+                        status: 'success',
+                        environment: 'production',
+                        createdAt: new Date(),
+                        metadata: {
+                            routeTarget: {
+                                kind: 'url',
+                                url: 'http://user:pass@internal:3000',
+                            },
+                        },
+                    },
+                    service: {
+                        id: '5f1b7f4e-2a6f-4b0e-9a2e-7c1d0a3b5c6d',
+                        name: 'web',
+                        port: 3000,
+                        network: { visibility: 'private' },
+                    },
+                },
+            ],
+            [],
+            [],
+        ])
+        const routes = await Effect.runPromise(
+            new PlatformRoutesSource.live({ db }).listSupervisedRoutes()
+        )
+
+        expect(routes[0]?.target).toEqual({
+            kind: 'container',
+            name: 'myapp-web-abc',
+            port: 3000,
+        })
+    })
+
+    it('routes a verified custom domain to the published URL', async () => {
+        const db = fakeDb([
+            [],
+            [],
+            [],
+            [
+                {
+                    mapping: {
+                        id: 'm-url',
+                        subdomain: 'app',
+                        basePath: null,
+                        isPrimary: true,
+                    },
+                    domain: { domain: 'example.com' },
+                    service: {
+                        name: 'web',
+                        port: 3000,
+                        network: { visibility: 'public' },
+                    },
+                    deployment: {
+                        containerName: null,
+                        metadata: {
+                            routeTarget: {
+                                kind: 'url',
+                                url: 'https://nomad-apps.example.com',
+                            },
+                        },
+                        createdAt: new Date(),
+                    },
+                },
+            ],
+            [],
+        ])
+        const routes = await Effect.runPromise(
+            new PlatformRoutesSource.live({ db }).listSupervisedRoutes()
+        )
+
+        expect(routes[0]).toMatchObject({
+            hosts: ['app.example.com'],
+            source: 'custom-domain',
+            target: {
+                kind: 'url',
+                url: 'https://nomad-apps.example.com',
+            },
         })
     })
 
@@ -512,5 +643,52 @@ describe('route helpers', () => {
             'app.example.com'
         )
         expect(hostnameOf('  ')).toBeNull()
+    })
+
+    it('reads only a valid http(s) URL from deployment metadata', () => {
+        expect(
+            deploymentRouteUrl({
+                routeTarget: {
+                    kind: 'url',
+                    url: ' https://apps.example.com ',
+                },
+            })
+        ).toBe('https://apps.example.com')
+        expect(deploymentRouteUrl({ routeUrl: 'http://10.0.0.4:8080' })).toBe(
+            'http://10.0.0.4:8080'
+        )
+        expect(
+            deploymentRouteUrl({
+                routeTarget: { kind: 'url', url: 'ftp://example.com' },
+            })
+        ).toBeNull()
+        expect(
+            deploymentRouteUrl({
+                routeTarget: {
+                    kind: 'url',
+                    url: 'https://user:pass@example.com',
+                },
+            })
+        ).toBeNull()
+        expect(deploymentRouteUrl(null)).toBeNull()
+    })
+
+    it('rejects an invalid URL target at the supervised-route schema', () => {
+        const route = {
+            name: 'deploy-bad',
+            label: 'bad',
+            hosts: [],
+            basePath: null,
+            visibility: 'private' as const,
+            source: 'deployment' as const,
+            target: { kind: 'url' as const, url: 'http://user:pass@x' },
+        }
+        expect(supervisedRouteSchema.safeParse(route).success).toBe(false)
+        expect(
+            supervisedRouteSchema.safeParse({
+                ...route,
+                target: { kind: 'url', url: 'http://web:3000' },
+            }).success
+        ).toBe(true)
     })
 })

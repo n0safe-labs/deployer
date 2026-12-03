@@ -37,6 +37,8 @@ import { Context, Effect } from 'effect'
 import z from 'zod/v4'
 
 import {
+    parseRouteUrl,
+    routeUrlSchema,
     routeVisibilitySchema,
     type RouteVisibility,
 } from '@deployer/contracts-entities/entities/ingress/index'
@@ -86,6 +88,15 @@ export const supervisedRouteTargetSchema = z.discriminatedUnion('kind', [
                 })
             )
             .min(2),
+    }),
+    /**
+     * A runner that starts no Docker container publishes a URL instead (a
+     * Kubernetes Service URL or a Nomad allocation address). The lane config
+     * renders it as the load-balancer server verbatim.
+     */
+    z.object({
+        kind: z.literal('url'),
+        url: routeUrlSchema,
     }),
 ])
 export type SupervisedRouteTarget = z.infer<typeof supervisedRouteTargetSchema>
@@ -156,6 +167,27 @@ function activeCanaryWindow(
     if (!parsed.success) return null
     const until = Date.parse(parsed.data.until)
     return Number.isFinite(until) && until > now ? parsed.data : null
+}
+
+/**
+ * The external URL a runner published on the deployment row (`metadata.routeTarget`,
+ * stored as `{ kind: 'url', url }`, or a plain `metadata.routeUrl`). An invalid URL
+ * is treated as absent: a hand-edited row must never put a non-http backend in the
+ * ingress configuration.
+ */
+export function deploymentRouteUrl(metadata: unknown): string | null {
+    if (typeof metadata !== 'object' || metadata === null) return null
+    const record = metadata as Record<string, unknown>
+    const target = record.routeTarget
+    if (typeof target === 'string') return parseRouteUrl(target)
+    if (typeof target === 'object' && target !== null) {
+        const targetRecord = target as Record<string, unknown>
+        if (targetRecord.kind === 'url') {
+            const parsed = parseRouteUrl(targetRecord.url)
+            if (parsed !== null) return parsed
+        }
+    }
+    return parseRouteUrl(record.routeUrl)
 }
 
 /**
@@ -414,6 +446,18 @@ export class PlatformRoutesSource extends Context.Service<
                         continue
                     }
 
+                    // A Kubernetes/Nomad runner publishes a URL target instead of a
+                    // Docker container. It wins over the container target: there is
+                    // no container name for this deployment.
+                    const routeUrl = deploymentRouteUrl(deployment.metadata)
+                    if (routeUrl !== null) {
+                        routes.push({
+                            ...base,
+                            target: { kind: 'url', url: routeUrl },
+                        })
+                        continue
+                    }
+
                     const containerName = deployment.containerName?.trim()
                     if (!containerName || port === null || port < 1) {
                         continue
@@ -472,9 +516,24 @@ export class PlatformRoutesSource extends Context.Service<
                 for (const { deployment, service } of rows) {
                     const containerName = deployment.containerName?.trim()
                     const port = service.port
-                    if (!containerName || port === null || port < 1) continue
+                    const routeUrl = deploymentRouteUrl(deployment.metadata)
                     const label = dnsLabel(`d-${deployment.id}`)
                     const sleeping = isPreviewSleeping(deployment.metadata)
+                    let target: SupervisedRoute['target']
+                    if (sleeping) {
+                        target = previewGatewayTarget()
+                    } else if (routeUrl !== null) {
+                        target = { kind: 'url', url: routeUrl }
+                    } else {
+                        if (!containerName || port === null || port < 1) {
+                            continue
+                        }
+                        target = {
+                            kind: 'container',
+                            name: containerName,
+                            port,
+                        }
+                    }
                     routes.push({
                         name: routeNameFromHost(label),
                         label,
@@ -482,13 +541,7 @@ export class PlatformRoutesSource extends Context.Service<
                         basePath: null,
                         visibility: 'private',
                         source: 'deployment',
-                        target: sleeping
-                            ? previewGatewayTarget()
-                            : {
-                                  kind: 'container',
-                                  name: containerName,
-                                  port,
-                              },
+                        target,
                     })
                 }
                 return routes
@@ -551,12 +604,25 @@ export class PlatformRoutesSource extends Context.Service<
                     claimed.add(mapping.id)
                     const containerName = deployment.containerName?.trim()
                     const port = service.port
-                    if (!containerName || port === null || port < 1) continue
+                    const routeUrl = deploymentRouteUrl(deployment.metadata)
                     const host =
                         mapping.subdomain === null
                             ? domain.domain
                             : `${mapping.subdomain}.${domain.domain}`
                     const basePath = normalizeBasePath(mapping.basePath)
+                    let target: SupervisedRoute['target']
+                    if (routeUrl !== null) {
+                        target = { kind: 'url', url: routeUrl }
+                    } else {
+                        if (!containerName || port === null || port < 1) {
+                            continue
+                        }
+                        target = {
+                            kind: 'container',
+                            name: containerName,
+                            port,
+                        }
+                    }
                     routes.push({
                         name: routeNameFromHost(`${host}${basePath ?? ''}`),
                         label: null,
@@ -564,11 +630,7 @@ export class PlatformRoutesSource extends Context.Service<
                         basePath,
                         visibility: serviceVisibility(service.network),
                         source: 'custom-domain',
-                        target: {
-                            kind: 'container',
-                            name: containerName,
-                            port,
-                        },
+                        target,
                     })
                 }
                 return routes
@@ -609,16 +671,30 @@ export class PlatformRoutesSource extends Context.Service<
                 for (const { preview, deployment, service } of rows) {
                     const containerName = deployment.containerName?.trim()
                     const port = service.port
+                    const routeUrl = deploymentRouteUrl(deployment.metadata)
                     const host = hostnameOf(preview.fullDomain)
+                    if (host === null) continue
                     if (
-                        !containerName ||
-                        port === null ||
-                        port < 1 ||
-                        host === null
+                        routeUrl === null &&
+                        (!containerName || port === null || port < 1)
                     )
                         continue
 
                     const sleeping = isPreviewSleeping(deployment.metadata)
+                    let target: SupervisedRoute['target']
+                    if (sleeping) {
+                        target = previewGatewayTarget()
+                    } else if (routeUrl !== null) {
+                        target = { kind: 'url', url: routeUrl }
+                    } else if (containerName && port !== null && port >= 1) {
+                        target = {
+                            kind: 'container',
+                            name: containerName,
+                            port,
+                        }
+                    } else {
+                        continue
+                    }
                     routes.push({
                         name: routeNameFromHost(host),
                         // One local lane per preview. The subdomain is unique in
@@ -630,13 +706,7 @@ export class PlatformRoutesSource extends Context.Service<
                         basePath: null,
                         visibility: serviceVisibility(service.network),
                         source: 'preview',
-                        target: sleeping
-                            ? previewGatewayTarget()
-                            : {
-                                  kind: 'container',
-                                  name: containerName,
-                                  port,
-                              },
+                        target,
                     })
                 }
                 return routes

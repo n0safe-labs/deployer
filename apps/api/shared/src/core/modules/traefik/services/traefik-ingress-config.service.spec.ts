@@ -277,6 +277,35 @@ describe('TraefikIngressConfigService', () => {
         )
     })
 
+    it('renders an external URL route target as a load-balancer server', async () => {
+        const routes: SupervisedRoute[] = [
+            {
+                name: 'deploy-k8s',
+                label: 'k8s-app',
+                hosts: [],
+                visibility: 'private',
+                source: 'deployment',
+                basePath: null,
+                target: {
+                    kind: 'url',
+                    url: 'https://apps.example.com/k8s-app',
+                },
+            },
+        ]
+        const { http } = await (
+            await makeService({ routes })
+        ).buildDynamicConfig()
+
+        expect(http.routers['deploy-k8s-local']?.rule).toBe(
+            'Host(`k8s-app.deployer.localhost`)'
+        )
+        expect(http.services['deploy-k8s-svc']).toEqual({
+            loadBalancer: {
+                servers: [{ url: 'https://apps.example.com/k8s-app' }],
+            },
+        })
+    })
+
     it('renders a weighted canary route as a Traefik weighted service', async () => {
         const routes: SupervisedRoute[] = [
             {

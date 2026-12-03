@@ -388,6 +388,78 @@ describe('resolveDeploymentRequest (DEPLOY-002)', () => {
         }
     })
 
+    it('keeps the explicit kubernetes runner and seals its cluster options', () => {
+        const settings = resolveDeploymentRequest({
+            service: {
+                ...savedService(),
+                builderId: 'kubernetes',
+                builderConfig: {
+                    ...savedService().builderConfig,
+                    namespace: 'workloads',
+                    deploymentName: 'web',
+                    serviceAccountName: 'deployer-workloads',
+                },
+            },
+        })
+
+        expect(settings.builder).toBe('dockerfile')
+        expect(settings.runner).toBe('kubernetes')
+        expect(settings.runtimeRunnerOptions).toMatchObject({
+            runner: 'kubernetes',
+            kubernetes: {
+                namespace: 'workloads',
+                deploymentName: 'web',
+                serviceAccountName: 'deployer-workloads',
+            },
+        })
+    })
+
+    it('keeps the explicit nomad runner and seals its job options', () => {
+        const settings = resolveDeploymentRequest({
+            service: {
+                ...savedService(),
+                builderId: 'nomad',
+                providerConfig: {
+                    ...savedService().providerConfig,
+                    dockerfilePath: '',
+                },
+                builderConfig: {
+                    ...savedService().builderConfig,
+                    jobName: 'web',
+                    datacenter: 'eu',
+                    nomadNamespace: 'prod',
+                },
+            },
+        })
+
+        // No Dockerfile pinned: the artifact builder auto-detects one; the
+        // runner choice is still the explicit nomad kind.
+        expect(settings.builder).toBeNull()
+        expect(settings.runner).toBe('nomad')
+        expect(settings.runtimeRunnerOptions).toMatchObject({
+            runner: 'nomad',
+            nomad: {
+                jobName: 'web',
+                datacenter: 'eu',
+                nomadNamespace: 'prod',
+            },
+        })
+    })
+
+    it('never defaults an unset runner to kubernetes or nomad', () => {
+        const settings = resolveDeploymentRequest({
+            service: {
+                ...savedService(),
+                providerConfig: {
+                    ...savedService().providerConfig,
+                    dockerfilePath: '',
+                },
+            },
+        })
+        expect(settings.runner).toBeNull()
+        expect(settings.runtimeRunnerOptions?.runner).toBe('docker')
+    })
+
     it('keeps the compose runner for a registry image when the service saved it', () => {
         const settings = resolveDeploymentRequest({
             service: {
@@ -1225,12 +1297,7 @@ describe('saved runner/provider vocabulary (PROJ-041)', () => {
     })
 
     it('refuses a runner id nothing executes instead of deploying it as docker', () => {
-        for (const builderId of [
-            'kubernetes',
-            'nomad',
-            'worker-runtime',
-            'mock',
-        ] as const) {
+        for (const builderId of ['worker-runtime', 'mock'] as const) {
             expect(
                 () =>
                     resolveDeploymentRequest({

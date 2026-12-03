@@ -53,6 +53,10 @@ export type {
     EdgeStatus,
 } from './edge-providers.schema'
 
+export { parseRouteUrl, routeUrlSchema } from './route-url.schema'
+
+export type { RouteUrl } from './route-url.schema'
+
 export {
     joinEntryPointKindSchema,
     INGRESS_JOIN_ENTRY_POINTS,

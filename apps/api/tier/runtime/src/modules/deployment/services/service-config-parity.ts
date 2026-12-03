@@ -233,17 +233,15 @@ export const SERVICE_CONFIG_PARITY: Readonly<
         'runtime configuration accessor -> desired replicas'
     ),
 
-    // ── builderConfig.* of runners the executor registry marks unavailable ─
-    // PROJ-041 refuses the runner id on write (a legacy row keeps its stored
-    // config, which nothing can change), so no per-runner field can be added.
-    'builderConfig.namespace': refused(
-        'the kubernetes runner is unavailable (PROJ-041): no Kubernetes runner is registered'
+    // ── builderConfig.* of the cluster-API runners ──────────────────────────
+    'builderConfig.namespace': plan(
+        'runtimeRunnerOptions.kubernetes.namespace -> Kubernetes target namespace'
     ),
-    'builderConfig.deploymentName': refused(
-        'the kubernetes runner is unavailable (PROJ-041)'
+    'builderConfig.deploymentName': plan(
+        'runtimeRunnerOptions.kubernetes.deploymentName -> Deployment/Service name'
     ),
-    'builderConfig.serviceAccountName': refused(
-        'the kubernetes runner is unavailable (PROJ-041)'
+    'builderConfig.serviceAccountName': plan(
+        'runtimeRunnerOptions.kubernetes.serviceAccountName -> pod service account'
     ),
     'builderConfig.queueName': refused(
         'the worker-runtime runner is unavailable (PROJ-041)'
@@ -254,14 +252,14 @@ export const SERVICE_CONFIG_PARITY: Readonly<
     'builderConfig.maxRetries': refused(
         'the worker-runtime runner is unavailable (PROJ-041)'
     ),
-    'builderConfig.jobName': refused(
-        'the nomad runner is unavailable (PROJ-041)'
+    'builderConfig.jobName': plan(
+        'runtimeRunnerOptions.nomad.jobName -> Nomad job id'
     ),
-    'builderConfig.datacenter': refused(
-        'the nomad runner is unavailable (PROJ-041)'
+    'builderConfig.datacenter': plan(
+        'runtimeRunnerOptions.nomad.datacenter -> Nomad datacenter'
     ),
-    'builderConfig.nomadNamespace': refused(
-        'the nomad runner is unavailable (PROJ-041)'
+    'builderConfig.nomadNamespace': plan(
+        'runtimeRunnerOptions.nomad.nomadNamespace -> Nomad namespace'
     ),
     'builderConfig.buildCommand': plan(
         'runtimeRunnerOptions.staticSite.buildCommand -> generated Dockerfile'

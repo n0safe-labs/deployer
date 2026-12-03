@@ -4,6 +4,8 @@ import {
     parseDebugScopes,
     trimTrailingSlash,
 } from '@deployer/env/utils'
+
+export * from './deployer'
 import {
     LOCAL_APP_FALLBACK,
     LOCAL_API_FALLBACK,
@@ -297,6 +299,26 @@ export const apiEnvSchema = zod.object({
      * names its own network here instead, because its ingress joins that one.
      */
     DEPLOYER_RUNTIME_NETWORK: zod.string().trim().min(1).optional(),
+    // ─── Kubernetes / Nomad runtime runners ───────────────────────────────
+    // Explicit cluster API (in-cluster mode uses the injected KUBERNETES_SERVICE_*).
+    KUBERNETES_API_URL: zod.string().trim().min(1).optional(),
+    KUBERNETES_TOKEN: zod.string().optional(),
+    KUBERNETES_CA_FILE: zod.string().trim().min(1).optional(),
+    // Overrides the namespace saved on the runner config when both exist.
+    KUBERNETES_NAMESPACE: zod.string().trim().min(1).optional(),
+    // An ingress/LB URL the platform Traefik can dial; absent uses the in-cluster
+    // Service DNS name (only reachable from inside the Kubernetes cluster).
+    KUBERNETES_ROUTE_BASE_URL: zod.string().trim().min(1).optional(),
+    // Injected by Kubernetes into every pod; read for in-cluster credentials.
+    KUBERNETES_SERVICE_HOST: zod.string().trim().min(1).optional(),
+    KUBERNETES_SERVICE_PORT: zod.string().trim().min(1).optional(),
+    // Nomad HTTP API (required to deploy with the nomad runner).
+    NOMAD_ADDR: zod.string().trim().min(1).optional(),
+    NOMAD_TOKEN: zod.string().optional(),
+    NOMAD_NAMESPACE: zod.string().trim().min(1).optional(),
+    NOMAD_DATACENTER: zod.string().trim().min(1).optional(),
+    // An ingress/LB URL Traefik can dial; absent uses the allocation's node address.
+    NOMAD_ROUTE_BASE_URL: zod.string().trim().min(1).optional(),
     // Dev side-by-side marker: a web app is already running outside the
     // API's supervision (dev:local, dev:web). The API must NOT spawn its
     // own managed web container and must NOT serve the /manage/web-app page.

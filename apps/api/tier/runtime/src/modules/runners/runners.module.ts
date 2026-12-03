@@ -23,11 +23,13 @@ import { RuntimeDatabaseModule } from '../../core/database/database.module'
 import { DeploymentRepositoryPort } from '../deployment/deployment.ports'
 import { DeploymentRepository } from '../deployment/repositories/deployment.repository'
 
-import { RegistryCredentials } from './registry-credentials.service'
+import { ComposeRuntimeRunner } from './compose/compose-runtime-runner.service'
 import { DockerRuntimeRunner } from './docker/docker-runtime-runner.service'
+import { KubernetesRuntimeRunner } from './kubernetes/kubernetes-runtime-runner.service'
+import { NomadRuntimeRunner } from './nomad/nomad-runtime-runner.service'
+import { RegistryCredentials } from './registry-credentials.service'
 import { RunnerEnvPort } from './runners.ports'
 import { RuntimeRunnerRegistry } from './runtime-runner-registry.service'
-import { ComposeRuntimeRunner } from './compose/compose-runtime-runner.service'
 import { SwarmComposeRealizer } from './swarm/swarm-compose-realizer.service'
 import { SwarmRuntimeRunner } from './swarm/swarm-runtime-runner.service'
 
@@ -67,6 +69,13 @@ export class RunnersDomainModule extends createModuleContext({
         },
         { provide: DockerRuntimeRunner, useClass: DockerRuntimeRunner.live },
         { provide: SwarmRuntimeRunner, useClass: SwarmRuntimeRunner.live },
+        // The cluster-API runners publish a URL route target; they never create a
+        // Docker container, and they require their own cluster configuration.
+        {
+            provide: KubernetesRuntimeRunner,
+            useClass: KubernetesRuntimeRunner.live,
+        },
+        { provide: NomadRuntimeRunner, useClass: NomadRuntimeRunner.live },
         // DEPLOY-047: the compose runner realizes the project as a swarm stack instead of
         // delegating to the single-container runner.
         { provide: ComposeRuntimeRunner, useClass: ComposeRuntimeRunner.live },

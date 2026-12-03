@@ -466,6 +466,36 @@ function resolveBuilderAndRunner(
         }
     }
 
+    // A runner with no dedicated builder (kubernetes, nomad) still deploys an
+    // IMAGE: honor an explicit toolchain or a Dockerfile path, else let the
+    // artifact builder auto-detect one. The runner choice itself is explicit.
+    if (execution?.status === 'executable' && execution.runner !== null) {
+        const explicitRunnerBuilder = stringField(
+            service.builderConfig,
+            'builder'
+        )
+        if (
+            explicitRunnerBuilder === 'nixpacks' ||
+            explicitRunnerBuilder === 'railpack' ||
+            explicitRunnerBuilder === 'buildpack' ||
+            explicitRunnerBuilder === 'dockerfile'
+        ) {
+            return {
+                builder: explicitRunnerBuilder,
+                runner: execution.runner,
+                dockerfilePath,
+            }
+        }
+        if (dockerfilePath) {
+            return {
+                builder: 'dockerfile',
+                runner: execution.runner,
+                dockerfilePath,
+            }
+        }
+        return { builder: null, runner: execution.runner, dockerfilePath }
+    }
+
     // A manual service may pin a toolchain explicitly (`builder: 'nixpacks'`).
     // Detection picks nixpacks anyway for a language manifest, but this is what
     // lets the operator choose railpack/buildpack or force the Dockerfile path.
@@ -843,6 +873,42 @@ function resolveStaticSite(
     }
 }
 
+function resolveKubernetesRunnerOptions(
+    builderConfig: Record<string, unknown> | null
+): {
+    namespace: string | null
+    deploymentName: string | null
+    serviceAccountName: string | null
+} | null {
+    const namespace = stringField(builderConfig, 'namespace')
+    const deploymentName = stringField(builderConfig, 'deploymentName')
+    const serviceAccountName = stringField(builderConfig, 'serviceAccountName')
+    if (
+        namespace === null &&
+        deploymentName === null &&
+        serviceAccountName === null
+    ) {
+        return null
+    }
+    return { namespace, deploymentName, serviceAccountName }
+}
+
+function resolveNomadRunnerOptions(
+    builderConfig: Record<string, unknown> | null
+): {
+    jobName: string | null
+    datacenter: string | null
+    nomadNamespace: string | null
+} | null {
+    const jobName = stringField(builderConfig, 'jobName')
+    const datacenter = stringField(builderConfig, 'datacenter')
+    const nomadNamespace = stringField(builderConfig, 'nomadNamespace')
+    if (jobName === null && datacenter === null && nomadNamespace === null) {
+        return null
+    }
+    return { jobName, datacenter, nomadNamespace }
+}
+
 function resolveRuntimeRunnerOptions(input: {
     runner: RuntimeRunnerKind | null
     startCommand: string | null
@@ -868,6 +934,16 @@ function resolveRuntimeRunnerOptions(input: {
     updateConfig: Record<string, unknown> | null
     mounts: NonNullable<RuntimeRunnerOptions['mounts']>
     placement: NonNullable<RuntimeRunnerOptions['placement']> | null
+    kubernetes: {
+        namespace: string | null
+        deploymentName: string | null
+        serviceAccountName: string | null
+    } | null
+    nomad: {
+        jobName: string | null
+        datacenter: string | null
+        nomadNamespace: string | null
+    } | null
 }): RuntimeRunnerOptions | null {
     const runner = input.runner ?? 'docker'
     const allowedNetworkModes = new Set(['bridge', 'host', 'overlay'])
@@ -911,6 +987,41 @@ function resolveRuntimeRunnerOptions(input: {
             ? {}
             : { autoscaling: input.autoscaling }),
         ...(input.staticSite === null ? {} : { staticSite: input.staticSite }),
+        ...(runner === 'kubernetes' && input.kubernetes !== null
+            ? {
+                  kubernetes: {
+                      ...(input.kubernetes.namespace === null
+                          ? {}
+                          : { namespace: input.kubernetes.namespace }),
+                      ...(input.kubernetes.deploymentName === null
+                          ? {}
+                          : {
+                                deploymentName: input.kubernetes.deploymentName,
+                            }),
+                      ...(input.kubernetes.serviceAccountName === null
+                          ? {}
+                          : {
+                                serviceAccountName:
+                                    input.kubernetes.serviceAccountName,
+                            }),
+                  },
+              }
+            : {}),
+        ...(runner === 'nomad' && input.nomad !== null
+            ? {
+                  nomad: {
+                      ...(input.nomad.jobName === null
+                          ? {}
+                          : { jobName: input.nomad.jobName }),
+                      ...(input.nomad.datacenter === null
+                          ? {}
+                          : { datacenter: input.nomad.datacenter }),
+                      ...(input.nomad.nomadNamespace === null
+                          ? {}
+                          : { nomadNamespace: input.nomad.nomadNamespace }),
+                  },
+              }
+            : {}),
         ...(runner !== 'docker_compose' ||
         (input.composeFile === null && input.composeProfiles.length === 0)
             ? {}
@@ -1249,6 +1360,8 @@ export function resolveDeploymentRequest(input: {
                 : null,
             mounts: parseVolumeMounts(builderConfig),
             placement: parsePlacement(builderConfig),
+            kubernetes: resolveKubernetesRunnerOptions(builderConfig),
+            nomad: resolveNomadRunnerOptions(builderConfig),
         }),
         lifecycleCommands,
         effectiveConfig: resolveEffectiveConfig({

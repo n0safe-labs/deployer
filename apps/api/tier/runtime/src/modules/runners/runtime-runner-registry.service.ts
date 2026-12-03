@@ -17,7 +17,9 @@ import {
     type DockerRuntimeRunnerRequirements,
 } from './docker/docker-runtime-runner.service'
 import { prepareDockerfileExecutionInput } from './dockerfile/dockerfile-runtime-runner.service'
+import { KubernetesRuntimeRunner } from './kubernetes/kubernetes-runtime-runner.service'
 import { prepareNixpacksExecutionInput } from './nixpacks/nixpacks-runtime-runner.service'
+import { NomadRuntimeRunner } from './nomad/nomad-runtime-runner.service'
 import { prepareRailpackExecutionInput } from './railpack/railpack-runtime-runner.service'
 import {
     RegistryCredentials,
@@ -58,6 +60,8 @@ export type RunnerRegistryServices =
     | ComposeRuntimeRunner
     | ComposeRunnerServices
     | SwarmComposeRealizer
+    | KubernetesRuntimeRunner
+    | NomadRuntimeRunner
     | DockerEngine
     | TraefikService
     | SwarmCluster
@@ -79,6 +83,8 @@ export class RuntimeRunnerRegistry extends Context.Service<
                 const docker = yield* DockerRuntimeRunner
                 const swarm = yield* SwarmRuntimeRunner
                 const compose = yield* ComposeRuntimeRunner
+                const kubernetes = yield* KubernetesRuntimeRunner
+                const nomad = yield* NomadRuntimeRunner
                 const normalizedRunner = yield* resolveRunnerKind(runnerKind)
                 const all: readonly DeploymentRuntimeRunner<RunnerRegistryServices>[] =
                     [
@@ -110,6 +116,8 @@ export class RuntimeRunnerRegistry extends Context.Service<
                             prepareStaticSiteExecutionInput
                         ),
                         swarm,
+                        kubernetes,
+                        nomad,
                     ]
                 const selectedRunner = all.find(
                     (runner) => runner.runnerType === normalizedRunner

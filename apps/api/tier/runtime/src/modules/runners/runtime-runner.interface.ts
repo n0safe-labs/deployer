@@ -64,6 +64,17 @@ export type HealthGateMode =
     | 'container_running'
     /** Swarm tasks converged (their Docker healthcheck, when configured, said healthy). */
     | 'swarm_task'
+    /** A Kubernetes Deployment reached its available-replica target (readiness probes included). */
+    | 'kubernetes_rollout'
+    /** A Nomad deployment/allocation reached its healthy target. */
+    | 'nomad_allocation'
+
+/** The externally reachable backend a runner publishes instead of a Docker container. */
+export type RuntimeRouteTarget = {
+    readonly kind: 'url'
+    /** Absolute http/https URL, no credentials (validated by `routeUrlSchema`). */
+    readonly url: string
+}
 
 export type HealthGateResult = {
     passed: boolean
@@ -102,6 +113,12 @@ export type RuntimeDeploymentContext = {
     deploymentContainerName: string | null
     deploymentContainerImage: string | null
     healthCheckUrl: string | null
+    /**
+     * The service's own published port. Separate from the probe port: a service
+     * may save a dedicated health-check port, and a URL route target must publish
+     * the SERVICE port, not the probe's.
+     */
+    servicePort?: number | null
     cpuShares?: number
     memoryLimitBytes?: number
     /** PROJ-042: the reservation the scheduler counts, when it differs from the cap. */
@@ -179,6 +196,12 @@ export type RuntimeExecutionResult = {
     serviceId?: string | null
     serviceName?: string | null
     taskIds?: string[]
+    /**
+     * Where the platform ingress should send this deployment's traffic when the runner
+     * created no Docker container (Kubernetes Service URL, Nomad service address). The
+     * route source prefers this over the container target.
+     */
+    routeTarget?: RuntimeRouteTarget
     routeVerification: {
         applied: boolean
         syncResult: {

@@ -117,12 +117,7 @@ describe('service executor registry (PROJ-041)', () => {
     })
 
     it('refuses the runner ids the deploy pipeline has no executor for', () => {
-        for (const id of [
-            'kubernetes',
-            'nomad',
-            'worker-runtime',
-            'mock',
-        ] as const) {
+        for (const id of ['worker-runtime', 'mock'] as const) {
             expect(
                 SERVICE_RUNNER_EXECUTIONS[id].status,
                 `runner '${id}' must not be offered`
@@ -137,10 +132,25 @@ describe('service executor registry (PROJ-041)', () => {
     it('offers exactly the canonical ids that have an executor', () => {
         expect(
             SERVICE_RUNNER_TYPES.filter((id) => isServiceRunnerOffered(id))
-        ).toEqual(['manual', 'compose', 'static'])
+        ).toEqual(['manual', 'compose', 'kubernetes', 'nomad', 'static'])
         expect(
             SERVICE_PROVIDER_TYPES.filter((id) => isServiceProviderOffered(id))
         ).toEqual(['github', 'gitlab', 'container-registry'])
+    })
+
+    it('reports the Kubernetes and Nomad runners executable with their own runner kind', () => {
+        expect(SERVICE_RUNNER_EXECUTIONS.kubernetes).toEqual({
+            status: 'executable',
+            builder: null,
+            runner: 'kubernetes',
+            aliasOf: null,
+        })
+        expect(SERVICE_RUNNER_EXECUTIONS.nomad).toEqual({
+            status: 'executable',
+            builder: null,
+            runner: 'nomad',
+            aliasOf: null,
+        })
     })
 
     it('keeps the runner vocabulary a single list', () => {

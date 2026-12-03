@@ -10,9 +10,17 @@ variables, manifests) is in `20-service-settings-model.md` and
 A saved service stores a **builder** and a **runner**. The resolver maps the
 stored ids through `SERVICE_RUNNER_EXECUTIONS` (`contracts-entities`): `manual`
 lets the artifact builder auto-detect a Dockerfile, `compose` realizes a pod or a
-compose stack, and `static` builds a publish directory and serves it through
-nginx. A stored id with no executor is refused at plan time with the registry's
-reason instead of silently becoming a docker container.
+compose stack, `static` builds a publish directory and serves it through nginx,
+and `kubernetes`/`nomad` submit the built image to their clusters as a Deployment
+
+- Service or a Nomad job. A stored id with no executor is refused at plan time
+  with the registry's reason instead of silently becoming a docker container.
+
+`kubernetes` and `nomad` are never chosen by default: `null`/`undefined`/`docker`
+keep resolving to swarm (on a swarm) or docker. A service must explicitly save
+`builderId: 'kubernetes'` or `'nomad'`; the platform will not silently move a
+workload to another cluster. The builder still produces an image (Dockerfile or
+toolchain detection) — these runners only replace the execution step.
 
 The compose runner has two execution paths:
 
@@ -348,6 +356,111 @@ Previews can be put to sleep and started on demand, Railway-style:
   release without a build. The dev compose passes both knobs through as
   `PREVIEW_IDLE_TIMEOUT_SECONDS` / `PREVIEW_SWEEP_INTERVAL_SECONDS`.
 
+## Kubernetes and Nomad runners
+
+Both runners turn the prepared image into a workload on another scheduler and
+publish a **URL route target** instead of a Docker container name. They are
+explicit choices (`builderId: 'kubernetes' | 'nomad'`); the platform default
+remains swarm/docker.
+
+### Kubernetes
+
+The runner builds a `apps/v1` Deployment and a `v1` Service from the execution
+input (image, startup command as `/bin/sh -c`, env, service port, replicas,
+requests/limits, managed labels, readiness/liveness probes, service account),
+then applies both with server-side apply (`fieldManager=deployer`, `force=true`).
+It polls the Deployment until `observedGeneration >= generation`,
+`updatedReplicas` and `availableReplicas` reach the desired count, respecting
+`progressDeadlineSeconds`. Only after that does it list the previous release's
+objects by the managed labels (`deployer.managed`, `deployer.service_id`,
+`deployer.runtime_runner`, `deployer.environment`) and delete the ones whose name
+is not the current Deployment/Service.
+
+The probes come from the saved service health check: a plain `GET` becomes an
+`httpGet` probe; a command, non-GET method, expected status or expected body
+becomes an `exec` probe using the same shell expression as the Docker workload
+healthcheck. The probe port is the dedicated probe port, else the service port.
+
+Configuration:
+
+| Variable                    | Meaning                                                                                  |
+| --------------------------- | ---------------------------------------------------------------------------------------- |
+| `KUBERNETES_API_URL`        | Explicit API server URL (`https://...`). Wins over in-cluster discovery.                 |
+| `KUBERNETES_TOKEN`          | Bearer token for the explicit API URL.                                                   |
+| `KUBERNETES_CA_FILE`        | Optional CA bundle for an explicit HTTPS API URL.                                        |
+| `KUBERNETES_SERVICE_HOST`   | Injected by Kubernetes; with the port, used when no explicit URL is set.                 |
+| `KUBERNETES_SERVICE_PORT`   | Injected by Kubernetes; defaults to `443`.                                               |
+| `KUBERNETES_NAMESPACE`      | Default namespace; the runner config (`namespace`) wins, then the mounted SA namespace.  |
+| `KUBERNETES_ROUTE_BASE_URL` | A reachable ingress/LB URL. Absent returns `http://<svc>.<ns>.svc.cluster.local:<port>`. |
+
+In-cluster credentials are the mounted
+`/var/run/secrets/kubernetes.io/serviceaccount/{token,ca.crt,namespace}` files.
+With neither an explicit URL/token nor the in-cluster host, the runner fails with
+a `RuntimeInvalid` naming both options.
+
+Runner config (`builderConfig`): `namespace`, `deploymentName`,
+`serviceAccountName`, plus the shared `replicas`/`strategy` fields.
+
+### Nomad
+
+The runner builds one service job (`Type: "service"`, one task, Docker driver)
+with a bridge network and a dynamic `http` port, a `nomad` service stanza (no
+Consul required), a native HTTP check or a script check, `RestartPolicy`,
+resources and managed labels as job/group meta and service tags. It submits via
+`POST /v1/jobs`, polls the job's deployment until `successful`/`healthy` (or
+counts running allocations when Nomad exposes no deployment), and returns the
+allocated node address + mapped host port as the route URL.
+
+Configuration:
+
+| Variable               | Meaning                                                                           |
+| ---------------------- | --------------------------------------------------------------------------------- |
+| `NOMAD_ADDR`           | Nomad HTTP API, e.g. `http://nomad.service.consul:4646`. Required.                |
+| `NOMAD_TOKEN`          | Sent as `X-Nomad-Token`; optional only when ACLs are disabled.                    |
+| `NOMAD_NAMESPACE`      | Namespace default; the runner config (`nomadNamespace`) wins.                     |
+| `NOMAD_DATACENTER`     | Datacenter default; the runner config (`datacenter`) wins, then `dc1`.            |
+| `NOMAD_ROUTE_BASE_URL` | A reachable ingress URL. Absent uses `http://<node address>:<dynamic host port>`. |
+
+Runner config (`builderConfig`): `jobName`, `datacenter`, `nomadNamespace`, plus
+the shared `replicas`/`strategy` fields. `jobName` must stay stable between
+releases: Nomad replaces the job in place, and a renamed job is a new job (the
+old one is not removed).
+
+### Routing model and the reachability limitation
+
+The runner returns `result.routeTarget: { kind: 'url', url }`. The execution
+workflow persists it as `metadata.routeTarget` on the deployment row.
+`PlatformRoutesSource` prefers that URL over the container target for the service
+lane, deployment-access lane, verified custom domains and previews; an invalid or
+credentialed URL is ignored. `TraefikIngressConfigService` renders it as the
+load-balancer server (no `http://<name>:<port>` rewriting), and the lane config
+emits exactly one server per route.
+
+**This is the integration boundary:** the platform's Docker Traefik cannot
+resolve Kubernetes `*.svc.cluster.local` names or a Nomad bridge allocation IP.
+The default URLs are correct from inside their cluster only. To make a workload
+reachable through the platform ingress, set `KUBERNETES_ROUTE_BASE_URL` or
+`NOMAD_ROUTE_BASE_URL` to an ingress/LB address the platform containers can dial
+(and that routes to the workload). The platform does not create that ingress, and
+it does not verify the URL beyond the workload's rollout health. The override is
+platform-wide: point it at one ingress that can route every workload, or leave it
+unset when the platform shares the scheduler's network.
+
+Other current limits: neither runner implements storage bindings or
+user-declared mounts (the deploy is refused instead of silently losing data);
+sidecars/config files are refused by the single-container pod guard; image pull
+credentials are not generated (the workload must be pullable by the cluster or
+scheduler); Kubernetes `expectedStatus`/`expectedText`/method probes run as `exec`
+probes and therefore need `sh` + the probe tools in the image; Nomad has no hard
+"never restart" policy, so `restartPolicy: 'none'` maps to one bounded restart.
+Both runners use their scheduler's native rolling update; the platform's
+recreate/blue-green/canary windows are not orchestrated by them yet —
+`progressDeadlineSeconds` bounds the rollout. Kubernetes always restarts pods
+(Deployment semantics), so the saved restart policy is not mapped there; Nomad
+maps it to `RestartPolicy`. Preview teardown/sleep, the orphan sweep and the
+autoscaler still speak Docker; they do not scale a Kubernetes Deployment or stop
+a Nomad job, so those lifecycle actions are not available for these runners yet.
+
 ## Horizontal autoscaling
 
 Autoscaling is a service-level policy stored in `builderConfig.autoscaling`
@@ -378,7 +491,10 @@ the task limit. The pure decision:
   then records `metadata.autoscaling` (`lastScaleAt`, desired count, direction,
   reason) for the next cooldown check.
 
-There is deliberately no Kubernetes/Nomad implementation.
+Autoscaling remains swarm-only: the Kubernetes and Nomad runners are real, but
+they do not read this policy, and a non-swarm runner still reports it
+**unsupported** rather than pretending to scale. Cluster autoscaling belongs to
+the cluster (HPA / Nomad scaling) or to a later runner implementation.
 
 ## Buildpack toolchains
 

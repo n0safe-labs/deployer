@@ -74,12 +74,16 @@ export const SERVICE_RUNNER_EXECUTIONS = {
         aliasOf: null,
     },
     kubernetes: {
-        status: 'unavailable',
-        reason: 'No Kubernetes runner is registered; a service saved with it would deploy as a docker container.',
+        status: 'executable',
+        builder: null,
+        runner: 'kubernetes',
+        aliasOf: null,
     },
     nomad: {
-        status: 'unavailable',
-        reason: 'No Nomad runner is registered; a service saved with it would deploy as a docker container.',
+        status: 'executable',
+        builder: null,
+        runner: 'nomad',
+        aliasOf: null,
     },
     'worker-runtime': {
         status: 'unavailable',

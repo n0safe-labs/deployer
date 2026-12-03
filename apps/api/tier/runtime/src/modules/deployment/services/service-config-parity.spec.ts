@@ -141,6 +141,23 @@ function withStatic(key: string, value: unknown): SavedServiceConfig {
     }
 }
 
+/** A Kubernetes/Nomad service; the runner must be explicit for its options to reach the plan. */
+function withRunnerOption(
+    builderId: 'kubernetes' | 'nomad',
+    key: string,
+    value: unknown
+): SavedServiceConfig {
+    const service = baseline()
+    return {
+        ...service,
+        builderId,
+        builderConfig: {
+            ...(service.builderConfig ?? {}),
+            [key]: value,
+        },
+    }
+}
+
 const baselinePlan = planOf(baseline())
 
 /** A mutation for every field whose verdict is `plan`. */
@@ -238,6 +255,17 @@ const PLAN_CASES: Readonly<Record<string, () => SavedServiceConfig>> = {
         withNested('builderConfig', 'preDeployCommand', 'bun run migrate'),
     'builderConfig.postDeployCommand': () =>
         withNested('builderConfig', 'postDeployCommand', 'bun run notify'),
+    'builderConfig.namespace': () =>
+        withRunnerOption('kubernetes', 'namespace', 'workloads'),
+    'builderConfig.deploymentName': () =>
+        withRunnerOption('kubernetes', 'deploymentName', 'web'),
+    'builderConfig.serviceAccountName': () =>
+        withRunnerOption('kubernetes', 'serviceAccountName', 'workloads'),
+    'builderConfig.jobName': () => withRunnerOption('nomad', 'jobName', 'web'),
+    'builderConfig.datacenter': () =>
+        withRunnerOption('nomad', 'datacenter', 'eu'),
+    'builderConfig.nomadNamespace': () =>
+        withRunnerOption('nomad', 'nomadNamespace', 'prod'),
     'builderConfig.buildCommand': () => withStatic('buildCommand', 'false'),
     'builderConfig.outputDir': () => withStatic('outputDir', 'out'),
     'builderConfig.indexFile': () => withStatic('indexFile', 'app.html'),

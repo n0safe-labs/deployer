@@ -119,13 +119,15 @@ const toLaneRoute = (
             ? apiBackendUrl
             : route.target.kind === 'container'
               ? `http://${route.target.name}:${String(route.target.port)}`
-              : {
-                    weighted: route.target.servers.map((server, index) => ({
-                        name: `${service}-${String(index)}`,
-                        url: `http://${server.name}:${String(server.port)}`,
-                        weight: server.weight,
-                    })),
-                }
+              : route.target.kind === 'url'
+                ? route.target.url
+                : {
+                      weighted: route.target.servers.map((server, index) => ({
+                          name: `${service}-${String(index)}`,
+                          url: `http://${server.name}:${String(server.port)}`,
+                          weight: server.weight,
+                      })),
+                  }
     return {
         service,
         backend,

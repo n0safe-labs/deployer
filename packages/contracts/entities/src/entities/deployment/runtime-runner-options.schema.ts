@@ -322,6 +322,28 @@ const swarmAdvancedSchema = z
     })
     .strict()
 
+const kubernetesAdvancedSchema = z
+    .object({
+        /** Target namespace; `KUBERNETES_NAMESPACE` wins when both are set. */
+        namespace: z.string().min(1).optional(),
+        /** Deployment/Service name; absent derives a stable name from service + environment. */
+        deploymentName: z.string().min(1).optional(),
+        /** ServiceAccount the pod runs as. */
+        serviceAccountName: z.string().min(1).optional(),
+    })
+    .strict()
+
+const nomadAdvancedSchema = z
+    .object({
+        /** Stable Nomad job id; absent derives one from service + environment. */
+        jobName: z.string().min(1).optional(),
+        /** Nomad datacenter; absent uses `NOMAD_DATACENTER`, then `dc1`. */
+        datacenter: z.string().min(1).optional(),
+        /** Nomad namespace; absent uses `NOMAD_NAMESPACE`, then Nomad's `default`. */
+        nomadNamespace: z.string().min(1).optional(),
+    })
+    .strict()
+
 // ─── Union members — one per runner kind (plain objects, NO .extend()) ─────
 
 export const dockerRuntimeRunnerOptionsSchema = z
@@ -387,6 +409,22 @@ export const swarmRuntimeRunnerOptionsSchema = z
     })
     .strict()
 
+export const kubernetesRuntimeRunnerOptionsSchema = z
+    .object({
+        runner: z.literal('kubernetes'),
+        ...executionLevelOptionsShape,
+        kubernetes: kubernetesAdvancedSchema.optional(),
+    })
+    .strict()
+
+export const nomadRuntimeRunnerOptionsSchema = z
+    .object({
+        runner: z.literal('nomad'),
+        ...executionLevelOptionsShape,
+        nomad: nomadAdvancedSchema.optional(),
+    })
+    .strict()
+
 // ─── The discriminated union — SSOT dispatch type ──────────────────────────
 
 export const runtimeRunnerOptionsSchema = z.discriminatedUnion('runner', [
@@ -398,6 +436,8 @@ export const runtimeRunnerOptionsSchema = z.discriminatedUnion('runner', [
     railpackRuntimeRunnerOptionsSchema,
     staticRuntimeRunnerOptionsSchema,
     swarmRuntimeRunnerOptionsSchema,
+    kubernetesRuntimeRunnerOptionsSchema,
+    nomadRuntimeRunnerOptionsSchema,
 ])
 
 export type RuntimeRunnerOptions = z.infer<typeof runtimeRunnerOptionsSchema>
@@ -411,6 +451,8 @@ export const RUNTIME_RUNNER_KINDS = [
     'railpack',
     'static',
     'swarm',
+    'kubernetes',
+    'nomad',
 ] as const
 export type RuntimeRunnerKind = (typeof RUNTIME_RUNNER_KINDS)[number]
 

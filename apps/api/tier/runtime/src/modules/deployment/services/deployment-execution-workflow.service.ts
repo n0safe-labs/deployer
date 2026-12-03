@@ -1462,6 +1462,9 @@ export function makeDeploymentExecutionWorkflow(
                     healthCheckUrl:
                         runtimeRunnerOptions?.healthCheckUrl ??
                         deployment.healthCheckUrl,
+                    // The port Traefik must dial for a URL route target. The probe
+                    // port is separate; the saved service port wins.
+                    servicePort: resolveServicePort(deployment),
                     networkMode:
                         runtimeRunnerOptions?.networkMode ??
                         getResultString(result, 'networkMode') ??
@@ -1763,6 +1766,9 @@ export function makeDeploymentExecutionWorkflow(
                       }
                     : {}),
                 routeVerification: runtimeResult.routeVerification,
+                ...(runtimeResult.routeTarget === undefined
+                    ? {}
+                    : { routeTarget: runtimeResult.routeTarget }),
                 healthGate: runtimeResult.healthGate,
                 convergencePolicy: {
                     ...convergenceResolution.config,
@@ -1881,7 +1887,9 @@ export function makeDeploymentExecutionWorkflow(
             const endpointVerified =
                 healthGate.mode === 'http' ||
                 healthGate.mode === 'container_healthcheck' ||
-                (healthGate.mode === 'swarm_task' &&
+                ((healthGate.mode === 'swarm_task' ||
+                    healthGate.mode === 'kubernetes_rollout' ||
+                    healthGate.mode === 'nomad_allocation') &&
                     healthGate.healthCheckPath !== null)
             await appendLog(deploymentId, {
                 level: endpointVerified ? 'info' : 'warn',
@@ -2104,6 +2112,23 @@ export function makeDeploymentExecutionWorkflow(
      * HTTP GET `/health` on 127.0.0.1, every 30s with a 10s timeout, 3 retries
      * and no start period.
      */
+    /**
+     * The service's published port from the sealed effective config. The probe
+     * port is separate (`resolveServiceHealthCheck`); a Kubernetes/Nomad route
+     * target must dial the service port.
+     */
+    function resolveServicePort(deployment: {
+        releaseManifest?: unknown
+    }): number | null {
+        const manifest = isRecord(deployment.releaseManifest)
+            ? deployment.releaseManifest
+            : null
+        const effectiveConfig = isRecord(manifest?.effectiveConfig)
+            ? manifest.effectiveConfig
+            : null
+        return validPort(getResultNumber(effectiveConfig, 'port'))
+    }
+
     function resolveServiceHealthCheck(deployment: {
         releaseManifest?: unknown
     }): ServiceHealthCheckConfig {
@@ -2691,6 +2716,10 @@ function describeHealthGateMode(mode: HealthGateMode): string {
             return 'container healthcheck'
         case 'swarm_task':
             return 'task level'
+        case 'kubernetes_rollout':
+            return 'Kubernetes rollout'
+        case 'nomad_allocation':
+            return 'Nomad allocation'
         default:
             return 'container level'
     }
