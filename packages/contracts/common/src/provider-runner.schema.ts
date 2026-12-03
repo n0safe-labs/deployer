@@ -92,17 +92,77 @@ export type PerEnvironmentStrategy = z.infer<
     typeof perEnvironmentStrategySchema
 >
 
+/** A local clock time in 24-hour `HH:MM` form. */
+export const AUTO_SLEEP_CLOCK_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/
+
+/**
+ * True when `value` names an IANA time zone the host's `Intl` understands.
+ * `Intl` is the same source the sweeper evaluates the window with, so a zone
+ * this accepts is a zone the sweep can read.
+ */
+export function isValidAutoSleepTimeZone(value: string): boolean {
+    if (value.trim() === '') return false
+    try {
+        new Intl.DateTimeFormat('en-US', { timeZone: value })
+        return true
+    } catch {
+        return false
+    }
+}
+
+/**
+ * AUTO-SLEEP SCHEDULE — an optional local-time window for the idle sweeper.
+ *
+ * The window is a SLEEP window: while the preview's local clock is inside it,
+ * the sweeper sleeps the preview on its next pass even if it was recently
+ * visited. Outside the window the regular `idleSeconds` timeout applies
+ * unchanged. `start === end` is the whole day. When `start > end` the window
+ * spans midnight; `days` names the local day the window STARTS on, so
+ * `days: [1]` with `start: '22:00'`, `end: '06:00'` runs Monday 22:00 through
+ * Tuesday 06:00.
+ *
+ * `days` are ISO-8601 weekdays: 1 = Monday … 7 = Sunday. Absent means every
+ * day. An invalid zone or clock value makes the schedule ineligible (the
+ * sweeper falls back to the regular idle timeout) rather than stopping the
+ * deployment.
+ */
+export const autoSleepScheduleSchema = z
+    .object({
+        /** IANA zone, such as `Europe/Paris` or `UTC`. */
+        timezone: z.string().trim().min(1).refine(isValidAutoSleepTimeZone, {
+            message:
+                'timezone must be an IANA time zone name such as Europe/Paris or UTC',
+        }),
+        /** Local start of the sleep window, inclusive (`HH:MM`, 24-hour). */
+        start: z.string().regex(AUTO_SLEEP_CLOCK_PATTERN, {
+            message: 'start must be a local HH:MM time (00:00-23:59)',
+        }),
+        /** Local end of the sleep window, exclusive (`HH:MM`, 24-hour). */
+        end: z.string().regex(AUTO_SLEEP_CLOCK_PATTERN, {
+            message: 'end must be a local HH:MM time (00:00-23:59)',
+        }),
+        /**
+         * ISO-8601 weekdays the window starts on: 1 = Monday … 7 = Sunday.
+         * Absent means every day.
+         */
+        days: z.array(z.int().min(1).max(7)).min(1).max(7).optional(),
+    })
+    .strict()
+export type AutoSleepSchedule = z.infer<typeof autoSleepScheduleSchema>
+
 /**
  * AUTO-SLEEP POLICY.
  * A workload can be scaled to zero after it has been idle for `idleSeconds`.
  * `enabled` defaults to true because previews are expected to sleep; a service
  * that must stay warm declares `enabled: false`. `idleSeconds` absent means the
- * platform default (the runtime's `PREVIEW_IDLE_TIMEOUT_SECONDS`).
+ * platform default (the runtime's `PREVIEW_IDLE_TIMEOUT_SECONDS`). `schedule`
+ * adds an optional sleep window; absent keeps the plain idle timeout.
  */
 export const autoSleepPolicySchema = z
     .object({
         enabled: z.boolean().default(true),
         idleSeconds: z.int().positive().max(604_800).optional(),
+        schedule: autoSleepScheduleSchema.optional(),
     })
     .strict()
 export type AutoSleepPolicy = z.infer<typeof autoSleepPolicySchema>

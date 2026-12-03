@@ -37,7 +37,7 @@ describe('static runner preparation', () => {
             'svc-1-static-runtime'
         )
         expect(prepared.executorOptions?.labels).toMatchObject({
-            'deployer.runner.type': 'static',
+            'static.runner': 'true',
         })
     })
 
@@ -51,7 +51,7 @@ describe('static runner preparation', () => {
             })
         )
         expect(prepared.executorOptions?.labels).toMatchObject({
-            'deployer.runner.static_index': 'app.html',
+            'static.index': 'app.html',
         })
     })
 

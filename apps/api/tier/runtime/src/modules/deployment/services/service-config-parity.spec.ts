@@ -103,6 +103,44 @@ function withNested(
     } as SavedServiceConfig
 }
 
+/** A static service with every static option set, so each field can be varied alone. */
+function staticService(): SavedServiceConfig {
+    return {
+        ...baseline(),
+        builderId: 'static',
+        builderConfig: {
+            strategy: 'recreate',
+            networkMode: 'bridge',
+            gracefulShutdownSeconds: 30,
+            buildCommand: 'true',
+            outputDir: 'dist',
+            indexFile: 'index.html',
+            errorPage: '404.html',
+            buildImage: 'node:22-alpine',
+            spaFallback: true,
+            trailingSlash: 'ignore',
+            cleanUrls: false,
+            cacheControl: {
+                default: 'public, max-age=0, must-revalidate',
+                assets: 'public, max-age=31536000, immutable',
+            },
+            headers: { 'X-Frame-Options': 'DENY' },
+            redirects: [{ from: '/old', to: '/new', status: 301 }],
+        },
+    }
+}
+
+function withStatic(key: string, value: unknown): SavedServiceConfig {
+    const service = staticService()
+    return {
+        ...service,
+        builderConfig: {
+            ...(service.builderConfig ?? {}),
+            [key]: value,
+        },
+    }
+}
+
 const baselinePlan = planOf(baseline())
 
 /** A mutation for every field whose verdict is `plan`. */
@@ -164,6 +202,19 @@ const PLAN_CASES: Readonly<Record<string, () => SavedServiceConfig>> = {
         withNested('providerConfig', 'image', 'ghcr.io/acme/app:1.2.3'),
     'providerConfig.watchPaths': () =>
         withNested('providerConfig', 'watchPaths', ['apps/api/**']),
+    'builderConfig.strategy': () =>
+        withNested('builderConfig', 'strategy', 'canary'),
+    'builderConfig.strategyOptions': () =>
+        withNested('builderConfig', 'strategyOptions', {
+            canaryPauseSeconds: 30,
+        }),
+    'builderConfig.autoSleep': () =>
+        withNested('builderConfig', 'autoSleep', {
+            enabled: true,
+            idleSeconds: 60,
+        }),
+    'builderConfig.builder': () =>
+        withNested('builderConfig', 'builder', 'nixpacks'),
     'builderConfig.startCommand': () =>
         withNested('builderConfig', 'startCommand', 'bun run serve'),
     'builderConfig.args': () =>
@@ -179,6 +230,21 @@ const PLAN_CASES: Readonly<Record<string, () => SavedServiceConfig>> = {
         withNested('builderConfig', 'preDeployCommand', 'bun run migrate'),
     'builderConfig.postDeployCommand': () =>
         withNested('builderConfig', 'postDeployCommand', 'bun run notify'),
+    'builderConfig.buildCommand': () => withStatic('buildCommand', 'false'),
+    'builderConfig.outputDir': () => withStatic('outputDir', 'out'),
+    'builderConfig.indexFile': () => withStatic('indexFile', 'app.html'),
+    'builderConfig.errorPage': () => withStatic('errorPage', 'missing.html'),
+    'builderConfig.buildImage': () =>
+        withStatic('buildImage', 'node:20-alpine'),
+    'builderConfig.spaFallback': () => withStatic('spaFallback', false),
+    'builderConfig.trailingSlash': () => withStatic('trailingSlash', 'always'),
+    'builderConfig.cleanUrls': () => withStatic('cleanUrls', true),
+    'builderConfig.cacheControl': () =>
+        withStatic('cacheControl', { default: 'no-store' }),
+    'builderConfig.headers': () =>
+        withStatic('headers', { 'X-Robots-Tag': 'noindex' }),
+    'builderConfig.redirects': () =>
+        withStatic('redirects', [{ from: '/old', to: '/newer', status: 308 }]),
 }
 
 /** Fields that must be irrelevant to the plan (their consumer is elsewhere). */
@@ -200,6 +266,14 @@ const NOT_PLAN_CASES: Readonly<Record<string, () => SavedServiceConfig>> = {
         withNested('providerConfig', 'providerAppId', 'app_123'),
     'providerConfig.authSecretRef': () =>
         withNested('providerConfig', 'authSecretRef', 'platform-github'),
+    'builderConfig.environmentStrategies': () =>
+        withNested('builderConfig', 'environmentStrategies', {
+            production: 'canary',
+        }),
+    'builderConfig.environmentAutoSleep': () =>
+        withNested('builderConfig', 'environmentAutoSleep', {
+            production: { enabled: false },
+        }),
     'builderConfig.buildArgs': () =>
         withNested('builderConfig', 'buildArgs', { VERSION: '2' }),
     'builderConfig.buildSecrets': () =>

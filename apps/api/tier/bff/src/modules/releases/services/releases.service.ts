@@ -42,6 +42,7 @@ import {
     toReleaseRow,
     type ReleaseNames,
 } from '../release-mappers'
+import { compareReleases } from '../release-comparison'
 import {
     ReleaseNotFoundError,
     ReleaseServiceNotFoundError,
@@ -146,7 +147,10 @@ class ReleasesServiceImpl {
                 | { operator: 'in'; value: string[] }
                 | null = null
             if (query.serviceId !== undefined) {
-                if (nameMatches !== null && !nameMatches.includes(query.serviceId)) {
+                if (
+                    nameMatches !== null &&
+                    !nameMatches.includes(query.serviceId)
+                ) {
                     return empty([])
                 }
                 serviceFilter = { operator: 'eq', value: query.serviceId }
@@ -212,7 +216,9 @@ class ReleasesServiceImpl {
             }
 
             const list: ReleaseList = {
-                items: runs.map((run) => toReleaseRow(run, nameOf(run.serviceId))),
+                items: runs.map((run) =>
+                    toReleaseRow(run, nameOf(run.serviceId))
+                ),
                 total: page.meta.total,
                 service:
                     query.serviceId === undefined
@@ -248,7 +254,11 @@ class ReleasesServiceImpl {
             const sections: Section[] = []
             const [service, approval, successes, history] = yield* Effect.all(
                 [
-                    optional(sections, 'services', reads.findService(run.serviceId)),
+                    optional(
+                        sections,
+                        'services',
+                        reads.findService(run.serviceId)
+                    ),
                     optional(
                         sections,
                         'approval',
@@ -317,6 +327,12 @@ class ReleasesServiceImpl {
                 projectName: project?.name ?? null,
             }
             const runStart = Date.parse(run.createdAt)
+            const previousSuccess =
+                (successes?.data ?? []).find(
+                    (candidate) =>
+                        candidate.id !== run.id &&
+                        Date.parse(candidate.createdAt) < runStart
+                ) ?? null
 
             const detail: ReleaseDetail = {
                 ...toReleaseRow(run, names),
@@ -358,6 +374,7 @@ class ReleasesServiceImpl {
                         commit: candidate.sourceConfig?.commitSha ?? null,
                         createdAt: iso(candidate.createdAt),
                     })),
+                comparison: compareReleases(run, previousSuccess),
                 rollbacks: (history?.rollbacks ?? []).map((entry) => ({
                     id: entry.id,
                     fromReleaseId: entry.fromDeploymentId,
@@ -403,8 +420,12 @@ class ReleasesServiceImpl {
                     offset: 0,
                     tail: true,
                     includeRetrySummary: false,
-                    ...(query.level === undefined ? {} : { level: query.level }),
-                    ...(query.phase === undefined ? {} : { phase: query.phase }),
+                    ...(query.level === undefined
+                        ? {}
+                        : { level: query.level }),
+                    ...(query.phase === undefined
+                        ? {}
+                        : { phase: query.phase }),
                 },
             })
             const lines = page.logs
@@ -487,7 +508,8 @@ class ReleasesServiceImpl {
                 }
                 const fresh = lines.filter((line) => !seen.has(line.id))
                 for (const line of fresh) seen.add(line.id)
-                if (fresh.length > 0) cursor = fresh[fresh.length - 1]?.id ?? cursor
+                if (fresh.length > 0)
+                    cursor = fresh[fresh.length - 1]?.id ?? cursor
                 return fresh
             }).pipe(
                 // A missed beat is not the end of the log: the next tick retries from the
@@ -746,7 +768,8 @@ class ReleasesServiceImpl {
                 items: rows.map((row) => ({
                     id: row.id,
                     releaseId: row.deploymentId,
-                    serviceName: services.records.get(row.serviceId)?.name ?? null,
+                    serviceName:
+                        services.records.get(row.serviceId)?.name ?? null,
                     environment: row.environment,
                     requestedByName:
                         row.requestedBy === null
@@ -1065,10 +1088,7 @@ class ReleasesServiceImpl {
     }
 
     /** Put a dead-lettered job back on the queue. The runtime owns what a replay may do. */
-    queueReplayDeadLetter(
-        deadLetterJobId: string,
-        reason: string | undefined
-    ) {
+    queueReplayDeadLetter(deadLetterJobId: string, reason: string | undefined) {
         return Effect.gen(function* () {
             const clients = yield* ReleasesClientsPort
             const deployments = clients.effectFor('runtime', deploymentContract)

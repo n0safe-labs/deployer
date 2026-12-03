@@ -25,10 +25,12 @@ import { useMutationToast } from '@/lib/use-mutation-toast'
 
 import { validateLimits } from './model'
 
-import type {
-    ServiceRuntimeOverview,
-    ServiceRuntimePlacement,
-    ServiceRuntimeSaveBody,
+import {
+    serviceRuntimeAutoSleepScheduleSchema,
+    type ServiceRuntimeAutoSleepSchedule,
+    type ServiceRuntimeOverview,
+    type ServiceRuntimePlacement,
+    type ServiceRuntimeSaveBody,
 } from '@deployer/bff-contracts'
 
 const runtimeKey = (serviceId: string) =>
@@ -206,11 +208,25 @@ export interface RuntimeProcessDraft {
     memoryLimit: string
 }
 
+/** The editable form of a scheduled sleep window. */
+export interface RuntimeAutoSleepScheduleDraft {
+    /** IANA zone, such as `UTC` or `Europe/Paris`. */
+    timezone: string
+    /** Local start, inclusive (`HH:MM`, 24-hour). */
+    start: string
+    /** Local end, exclusive (`HH:MM`, 24-hour). */
+    end: string
+    /** ISO-8601 weekdays: 1 = Monday … 7 = Sunday. */
+    days: number[]
+}
+
 /** A per-environment override; `enabled: null` inherits the service policy. */
 export interface RuntimeAutoSleepDraft {
     enabled: boolean | null
     /** 0 means the service default, or the platform default when none is set. */
     idleSeconds: number
+    /** Null inherits the service schedule; otherwise it replaces it. */
+    schedule: RuntimeAutoSleepScheduleDraft | null
 }
 
 export interface RuntimeDraft {
@@ -239,6 +255,13 @@ export interface RuntimeDraft {
     autoSleepEnabled: boolean
     /** 0 means the platform default idle timeout. */
     autoSleepIdleSeconds: number
+    /** Whether the service saves a scheduled sleep window. */
+    autoSleepScheduleEnabled: boolean
+    autoSleepScheduleTimezone: string
+    autoSleepScheduleStart: string
+    autoSleepScheduleEnd: string
+    /** ISO-8601 weekdays: 1 = Monday … 7 = Sunday. */
+    autoSleepScheduleDays: number[]
     /** Environment name → override, or `enabled: null` to inherit. */
     environmentAutoSleep: Record<string, RuntimeAutoSleepDraft>
     /** Empty keeps the image's single implicit process. */
@@ -257,10 +280,38 @@ export interface RuntimeDraftErrors {
     canaryWeight?: string
     surge?: string
     autoSleep?: string
+    autoSleepSchedule?: string
     processes?: string
 }
 
 const PROCESS_NAME = /^[a-z][a-z0-9_-]*$/
+
+/**
+ * The contract owns the schedule rules (IANA zone, `HH:MM`, ISO weekdays), so
+ * the screen parses the draft with the same schema the server uses instead of
+ * duplicating them.
+ */
+function validateAutoSleepSchedule(
+    schedule: RuntimeAutoSleepScheduleDraft,
+    label: string
+): string | undefined {
+    const parsed = serviceRuntimeAutoSleepScheduleSchema.safeParse(schedule)
+    if (parsed.success) return undefined
+    const issue = parsed.error.issues[0]
+    return `${label}: ${issue?.message ?? 'enter a valid sleep window'}`
+}
+
+/** The draft's window as the contract shape, with a stable day order. */
+function autoSleepScheduleBody(
+    schedule: RuntimeAutoSleepScheduleDraft
+): ServiceRuntimeAutoSleepSchedule {
+    return {
+        timezone: schedule.timezone.trim(),
+        start: schedule.start.trim(),
+        end: schedule.end.trim(),
+        days: [...schedule.days].sort((left, right) => left - right),
+    }
+}
 
 function environmentText(variables: Record<string, string>): string {
     return Object.entries(variables)
@@ -399,6 +450,16 @@ export function draftFromOverview(
         ),
         autoSleepEnabled: overview.autoSleep.policy.enabled,
         autoSleepIdleSeconds: overview.autoSleep.policy.idleSeconds ?? 0,
+        autoSleepScheduleEnabled: overview.autoSleep.policy.schedule !== null,
+        autoSleepScheduleTimezone:
+            overview.autoSleep.policy.schedule?.timezone ?? 'UTC',
+        autoSleepScheduleStart:
+            overview.autoSleep.policy.schedule?.start ?? '22:00',
+        autoSleepScheduleEnd:
+            overview.autoSleep.policy.schedule?.end ?? '07:00',
+        autoSleepScheduleDays: overview.autoSleep.policy.schedule?.days ?? [
+            1, 2, 3, 4, 5, 6, 7,
+        ],
         environmentAutoSleep: Object.fromEntries(
             ['production', 'staging', 'preview', 'development'].map(
                 (environment) => {
@@ -409,6 +470,18 @@ export function draftFromOverview(
                         {
                             enabled: policy?.enabled ?? null,
                             idleSeconds: policy?.idleSeconds ?? 0,
+                            schedule:
+                                policy?.schedule === undefined ||
+                                policy.schedule === null
+                                    ? null
+                                    : {
+                                          timezone: policy.schedule.timezone,
+                                          start: policy.schedule.start,
+                                          end: policy.schedule.end,
+                                          days: policy.schedule.days ?? [
+                                              1, 2, 3, 4, 5, 6, 7,
+                                          ],
+                                      },
                         },
                     ]
                 }
@@ -470,6 +543,20 @@ export function validateRuntimeDraft(draft: RuntimeDraft): RuntimeDraftErrors {
         errors.autoSleep =
             'Enter an idle timeout between 0 and 604800 seconds (0 uses the platform default)'
     }
+    if (draft.autoSleepScheduleEnabled) {
+        const scheduleError = validateAutoSleepSchedule(
+            {
+                timezone: draft.autoSleepScheduleTimezone,
+                start: draft.autoSleepScheduleStart,
+                end: draft.autoSleepScheduleEnd,
+                days: draft.autoSleepScheduleDays,
+            },
+            'Sleep schedule'
+        )
+        if (scheduleError !== undefined) {
+            errors.autoSleepSchedule = scheduleError
+        }
+    }
     for (const [environment, policy] of Object.entries(
         draft.environmentAutoSleep
     )) {
@@ -480,6 +567,16 @@ export function validateRuntimeDraft(draft: RuntimeDraft): RuntimeDraftErrors {
         if (policy.enabled === null && policy.idleSeconds > 0) {
             errors.autoSleep = `${environment} needs a sleep choice before it can set an idle timeout`
             break
+        }
+        if (policy.schedule !== null) {
+            const scheduleError = validateAutoSleepSchedule(
+                policy.schedule,
+                `${environment} sleep schedule`
+            )
+            if (scheduleError !== undefined) {
+                errors.autoSleepSchedule = scheduleError
+                break
+            }
         }
     }
     const processes = validateRuntimeProcesses(draft.processes)
@@ -572,6 +669,16 @@ export function draftToSaveBody(draft: RuntimeDraft): ServiceRuntimeSaveBody {
                 ...(draft.autoSleepIdleSeconds > 0
                     ? { idleSeconds: draft.autoSleepIdleSeconds }
                     : {}),
+                ...(draft.autoSleepScheduleEnabled
+                    ? {
+                          schedule: autoSleepScheduleBody({
+                              timezone: draft.autoSleepScheduleTimezone,
+                              start: draft.autoSleepScheduleStart,
+                              end: draft.autoSleepScheduleEnd,
+                              days: draft.autoSleepScheduleDays,
+                          }),
+                      }
+                    : {}),
             },
             environmentAutoSleep: Object.fromEntries(
                 Object.entries(draft.environmentAutoSleep)
@@ -591,6 +698,13 @@ export function draftToSaveBody(draft: RuntimeDraft): ServiceRuntimeSaveBody {
                                 policy.idleSeconds > 0
                                     ? policy.idleSeconds
                                     : null,
+                            ...(policy.schedule === null
+                                ? {}
+                                : {
+                                      schedule: autoSleepScheduleBody(
+                                          policy.schedule
+                                      ),
+                                  }),
                         },
                     ])
             ),

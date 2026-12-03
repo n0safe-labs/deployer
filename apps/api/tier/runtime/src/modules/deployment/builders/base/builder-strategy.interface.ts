@@ -146,12 +146,28 @@ export type StaticSiteBuildInput = {
     readonly buildCommand?: string | undefined
     /** Directory the build writes, relative to the context. Defaults to `dist`. */
     readonly outputDir?: string | undefined
-    /** SPA fallback document. Defaults to `index.html`. */
+    /**
+     * Directory index document and the SPA fallback target. Defaults to
+     * `index.html`.
+     */
     readonly indexFile?: string | undefined
     /** File in the publish directory served for a 404 (e.g. `404.html`). */
     readonly errorPage?: string | undefined
     /** Toolchain image the build command runs in. Defaults to `node:22-alpine`. */
     readonly buildImage?: string | undefined
+    /** Serve `indexFile` for unknown paths. Defaults to true. */
+    readonly spaFallback?: boolean | undefined
+    /** Canonical trailing slash. Defaults to `ignore`. */
+    readonly trailingSlash?: 'always' | 'never' | 'ignore' | undefined
+    /** Serve `/about` from `/about.html`. Defaults to false. */
+    readonly cleanUrls?: boolean | undefined
+    /** Cache-Control for the default and `/assets/` response classes. */
+    readonly cacheControl?:
+        | {
+              readonly default?: string | undefined
+              readonly assets?: string | undefined
+          }
+        | undefined
     /** Global response headers. */
     readonly headers?: Readonly<Record<string, string>> | undefined
     /** Exact-path redirects served before the SPA fallback. */

@@ -177,9 +177,19 @@ export const SERVICE_CONFIG_PARITY: Readonly<
     ),
 
     // ── builderConfig.* shared execution fields ────────────────────────────
-    'builderConfig.strategy': pending(
-        'DEPLOY-065',
-        'the runner ignores it; rollout strategy is policy-only today'
+    'builderConfig.strategy': plan('options.deploymentStrategy.mode'),
+    'builderConfig.strategyOptions': plan(
+        'options.deploymentStrategy numeric knobs'
+    ),
+    'builderConfig.environmentStrategies': deployOther(
+        'the target environment override is selected at resolution; the service default is the plan baseline'
+    ),
+    'builderConfig.autoSleep': plan('options.autoSleep'),
+    'builderConfig.environmentAutoSleep': deployOther(
+        'the target environment policy is merged into options.autoSleep at resolution'
+    ),
+    'builderConfig.builder': plan(
+        'the explicit toolchain for a manual service changes the builder and runner'
     ),
     'builderConfig.startCommand': plan(
         'effectiveConfig.startCommand + options.startupCommand'
@@ -252,14 +262,38 @@ export const SERVICE_CONFIG_PARITY: Readonly<
     'builderConfig.nomadNamespace': refused(
         'the nomad runner is unavailable (PROJ-041)'
     ),
-    'builderConfig.outputDir': refused(
-        'the static runner is unavailable (PROJ-041): no static builder produces its image'
+    'builderConfig.buildCommand': plan(
+        'runtimeRunnerOptions.staticSite.buildCommand -> generated Dockerfile'
     ),
-    'builderConfig.indexFile': refused(
-        'the static runner is unavailable (PROJ-041)'
+    'builderConfig.outputDir': plan(
+        'runtimeRunnerOptions.staticSite.outputDir -> generated Dockerfile'
     ),
-    'builderConfig.errorPage': refused(
-        'the static runner is unavailable (PROJ-041)'
+    'builderConfig.indexFile': plan(
+        'runtimeRunnerOptions.staticSite.indexFile -> directory index + SPA fallback'
+    ),
+    'builderConfig.errorPage': plan(
+        'runtimeRunnerOptions.staticSite.errorPage -> generated nginx 404'
+    ),
+    'builderConfig.buildImage': plan(
+        'runtimeRunnerOptions.staticSite.buildImage -> generated Dockerfile'
+    ),
+    'builderConfig.spaFallback': plan(
+        'runtimeRunnerOptions.staticSite.spaFallback -> generated nginx fallback'
+    ),
+    'builderConfig.trailingSlash': plan(
+        'runtimeRunnerOptions.staticSite.trailingSlash -> generated nginx rewrite'
+    ),
+    'builderConfig.cleanUrls': plan(
+        'runtimeRunnerOptions.staticSite.cleanUrls -> generated nginx try_files'
+    ),
+    'builderConfig.cacheControl': plan(
+        'runtimeRunnerOptions.staticSite.cacheControl -> generated nginx Cache-Control'
+    ),
+    'builderConfig.headers': plan(
+        'runtimeRunnerOptions.staticSite.headers -> generated nginx add_header'
+    ),
+    'builderConfig.redirects': plan(
+        'runtimeRunnerOptions.staticSite.redirects -> generated nginx redirects'
     ),
     'builderConfig.appName': pending(
         'PROJ-040',

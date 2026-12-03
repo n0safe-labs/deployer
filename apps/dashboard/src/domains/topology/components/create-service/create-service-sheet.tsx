@@ -6,29 +6,66 @@ import { useMemo, useRef, useState } from 'react'
 
 import { useCreateServiceInGroup } from '@/domains/services/hooks'
 import { useSourceConnections } from '@/domains/source/hooks'
-import { apiSourceOf, emptySource, needsBuild, providerKind, type BuilderKind } from '@/domains/source/model'
+import {
+    apiSourceOf,
+    emptySource,
+    needsBuild,
+    providerKind,
+    type BuilderKind,
+} from '@/domains/source/model'
 import { realProjectOf } from '@/domains/tree/components/path-crumbs'
 import { useReadiness } from '@/domains/tree/components/setup/use-readiness'
 import { markDraft } from '@/domains/tree/drafts-store'
 import { visibleEnvironments } from '@/domains/tree/environments'
-import { groupById, nameProblem as slotProblemOf, rootGroup, slugOf } from '@/domains/tree/path'
-import { blockers, needsBadge, readiness, type Intent } from '@/domains/tree/readiness'
+import {
+    groupById,
+    nameProblem as slotProblemOf,
+    rootGroup,
+    slugOf,
+} from '@/domains/tree/path'
+import {
+    blockers,
+    needsBadge,
+    readiness,
+    type Intent,
+} from '@/domains/tree/readiness'
 import { resolveSetting } from '@/domains/tree/settings'
-import { assignService, setServiceEnvironments, treeId } from '@/domains/tree/state'
+import {
+    assignService,
+    setServiceEnvironments,
+    treeId,
+} from '@/domains/tree/state'
 import { useTree } from '@/domains/tree/store'
 
 import { Button, cn, Sheet, SheetContent } from '@deployer/ui/dashboard'
 
 import { addCreatedService } from '../../create'
-import { draftProblems, proposeLinks, specFromDrafts, stackProblems, type ComponentDraft, type LinkDraft } from '../../create-draft'
+import {
+    draftProblems,
+    proposeLinks,
+    specFromDrafts,
+    stackProblems,
+    type ComponentDraft,
+    type LinkDraft,
+} from '../../create-draft'
 import { renderManifest, TIERS, type Tier } from '../../manifest'
 import { topologyStore } from '../../store'
 import { primitiveInfo } from '../../types'
 
 import { ComponentsStep } from './components-step'
-import { groupDefaults, retargetDraft, startDraft, type Tracked } from './group-defaults'
+import {
+    groupDefaults,
+    retargetDraft,
+    startDraft,
+    type Tracked,
+} from './group-defaults'
 import { intentOfDrafts } from './intent'
-import { draftsFor, LaunchStep, type Launch, type LaunchBadges } from './launch-step'
+import {
+    draftsFor,
+    LaunchStep,
+    type Launch,
+    type LaunchBadges,
+} from './launch-step'
 import { NameStep } from './name-step'
 import { reachChoices } from './ports-editor'
 import { SetupBox } from './setup-box'
@@ -43,17 +80,26 @@ const STEPS: readonly { id: Step; label: string }[] = [
     { id: 'wiring', label: 'Wiring' },
 ]
 
-type CreateBody = Parameters<ReturnType<typeof useCreateServiceInGroup>['mutate']>[0]
+type CreateBody = Parameters<
+    ReturnType<typeof useCreateServiceInGroup>['mutate']
+>[0]
 
 /** The dashboard calls the buildpacks builder `buildpacks`; the create input calls it `buildpack`. */
-function apiBuilderOf(builder: BuilderKind): NonNullable<CreateBody['builder']> {
+function apiBuilderOf(
+    builder: BuilderKind
+): NonNullable<CreateBody['builder']> {
     return builder === 'buildpacks' ? 'buildpack' : builder
 }
 
 /** What the API row needs from the first component. The rest of the model goes to the topology. */
 function bodyOf(name: string, draft: ComponentDraft): CreateBody {
     const info = primitiveInfo(draft.primitive)
-    const kind = info.kind === 'database' ? 'database' : info.kind === 'worker' || info.kind === 'job' ? 'worker' : 'application'
+    const kind =
+        info.kind === 'database'
+            ? 'database'
+            : info.kind === 'worker' || info.kind === 'job'
+              ? 'worker'
+              : 'application'
     // The API understands a git URL or an image. A source the API cannot store yet (an
     // archive, a template, an empty quick-create) becomes its placeholder image instead
     // of a `source: git` row with no URL, which the API rejects.
@@ -66,13 +112,17 @@ function bodyOf(name: string, draft: ComponentDraft): CreateBody {
     const builder = apiBuilderOf(draft.build.builder)
     const staticSite = builder === 'static'
     const composeBuild = builder === 'compose'
+    const cacheControlDefault = draft.build.cacheControlDefault.trim()
+    const cacheControlAssets = draft.build.cacheControlAssets.trim()
     return {
         name,
         kind,
         source: api.source,
         ...(image === '' ? {} : { image }),
         ...(repository === '' ? {} : { repositoryUrl: repository }),
-        ...(repository !== '' && api.branch !== undefined && api.branch !== '' ? { branch: api.branch } : {}),
+        ...(repository !== '' && api.branch !== undefined && api.branch !== ''
+            ? { branch: api.branch }
+            : {}),
         // Without the app id a private repository cannot be cloned: the credential resolver has no
         // installation to mint a token for.
         ...(repository !== '' && draft.source.connectionId !== null
@@ -81,30 +131,91 @@ function bodyOf(name: string, draft: ComponentDraft): CreateBody {
         ...(builds
             ? {
                   builder,
-                  ...(builder === 'dockerfile' && draft.build.dockerfilePath.trim() !== '' ? { dockerfilePath: draft.build.dockerfilePath.trim() } : {}),
+                  ...(builder === 'dockerfile' &&
+                  draft.build.dockerfilePath.trim() !== ''
+                      ? { dockerfilePath: draft.build.dockerfilePath.trim() }
+                      : {}),
                   ...(staticSite
                       ? {
-                            ...(draft.build.buildCommand.trim() === '' ? {} : { buildCommand: draft.build.buildCommand.trim() }),
-                            ...(draft.build.outputDirectory.trim() === '' ? {} : { outputDir: draft.build.outputDirectory.trim() }),
-                            ...(draft.build.indexFile.trim() === '' ? {} : { indexFile: draft.build.indexFile.trim() }),
-                            ...(draft.build.errorPage.trim() === '' ? {} : { errorPage: draft.build.errorPage.trim() }),
-                            ...(draft.build.buildImage.trim() === '' ? {} : { buildImage: draft.build.buildImage.trim() }),
+                            ...(draft.build.buildCommand.trim() === ''
+                                ? {}
+                                : {
+                                      buildCommand:
+                                          draft.build.buildCommand.trim(),
+                                  }),
+                            ...(draft.build.outputDirectory.trim() === ''
+                                ? {}
+                                : {
+                                      outputDir:
+                                          draft.build.outputDirectory.trim(),
+                                  }),
+                            ...(draft.build.indexFile.trim() === ''
+                                ? {}
+                                : { indexFile: draft.build.indexFile.trim() }),
+                            ...(draft.build.errorPage.trim() === ''
+                                ? {}
+                                : { errorPage: draft.build.errorPage.trim() }),
+                            ...(draft.build.buildImage.trim() === ''
+                                ? {}
+                                : {
+                                      buildImage: draft.build.buildImage.trim(),
+                                  }),
+                            spaFallback: draft.build.spaFallback,
+                            trailingSlash: draft.build.trailingSlash,
+                            cleanUrls: draft.build.cleanUrls,
+                            ...(cacheControlDefault === '' &&
+                            cacheControlAssets === ''
+                                ? {}
+                                : {
+                                      cacheControl: {
+                                          ...(cacheControlDefault === ''
+                                              ? {}
+                                              : {
+                                                    default:
+                                                        cacheControlDefault,
+                                                }),
+                                          ...(cacheControlAssets === ''
+                                              ? {}
+                                              : { assets: cacheControlAssets }),
+                                      },
+                                  }),
                         }
                       : {}),
                   ...(composeBuild
                       ? {
-                            ...(draft.build.composeFile.trim() === '' ? {} : { composeFile: draft.build.composeFile.trim() }),
-                            ...(draft.build.composeProfiles.length === 0 ? {} : { composeProfiles: draft.build.composeProfiles }),
+                            ...(draft.build.composeFile.trim() === ''
+                                ? {}
+                                : {
+                                      composeFile:
+                                          draft.build.composeFile.trim(),
+                                  }),
+                            ...(draft.build.composeProfiles.length === 0
+                                ? {}
+                                : {
+                                      composeProfiles:
+                                          draft.build.composeProfiles,
+                                  }),
                         }
                       : {}),
               }
             : {}),
         ...(port !== undefined && Number.isInteger(port) ? { port } : {}),
-        ...(runner.health.type === 'http' && runner.health.path.trim() !== '' ? { healthCheckPath: runner.health.path.trim() } : {}),
-        ...(runner.command.trim() === '' ? {} : { startCommand: runner.command.trim() }),
-        ...(runner.memory.trim() === '' ? {} : { memoryLimit: runner.memory.trim() }),
+        ...(runner.health.type === 'http' && runner.health.path.trim() !== ''
+            ? { healthCheckPath: runner.health.path.trim() }
+            : {}),
+        ...(runner.command.trim() === ''
+            ? {}
+            : { startCommand: runner.command.trim() }),
+        ...(runner.memory.trim() === ''
+            ? {}
+            : { memoryLimit: runner.memory.trim() }),
         ...(runner.cpu.trim() === '' ? {} : { cpuLimit: runner.cpu.trim() }),
-        restartPolicy: runner.restart === 'always' ? 'any' : runner.restart === 'never' ? 'none' : 'on-failure',
+        restartPolicy:
+            runner.restart === 'always'
+                ? 'any'
+                : runner.restart === 'never'
+                  ? 'none'
+                  : 'on-failure',
     }
 }
 
@@ -122,7 +233,15 @@ interface Submitted {
  * to) its components and what they share. The quick path stops after the name; the rest is finished
  * later on the service page.
  */
-export function CreateServiceSheet({ open, onOpenChange, groupId }: { open: boolean; onOpenChange: (open: boolean) => void; groupId?: string }) {
+export function CreateServiceSheet({
+    open,
+    onOpenChange,
+    groupId,
+}: {
+    open: boolean
+    onOpenChange: (open: boolean) => void
+    groupId?: string
+}) {
     const { state, apply } = useTree()
     const router = useRouter()
     const { connections } = useSourceConnections()
@@ -143,7 +262,9 @@ export function CreateServiceSheet({ open, onOpenChange, groupId }: { open: bool
 
     const fallback = useMemo(() => {
         const rootId = rootGroup(state)?.id
-        const top = state.groups.filter((entry) => entry.parentId === rootId && !entry.reserved)
+        const top = state.groups.filter(
+            (entry) => entry.parentId === rootId && !entry.reserved
+        )
         return (top.find((entry) => entry.projectId !== null) ?? top[0])?.id
     }, [state])
     const group = picked ?? groupId ?? fallback ?? ''
@@ -151,21 +272,57 @@ export function CreateServiceSheet({ open, onOpenChange, groupId }: { open: bool
     const projectId = project?.projectId ?? null
 
     const environments = visibleEnvironments(state, group)
-    const chosenNames = environments.filter((entry) => !off.has(entry.name)).map((entry) => entry.name)
-    const declarationIds = environments.filter((entry) => !off.has(entry.name)).flatMap((entry) => entry.declarationIds)
+    const chosenNames = environments
+        .filter((entry) => !off.has(entry.name))
+        .map((entry) => entry.name)
+    const declarationIds = environments
+        .filter((entry) => !off.has(entry.name))
+        .flatMap((entry) => entry.declarationIds)
     const inheritedTier = resolveSetting(state, group, 'ownership.tier')?.value
-    const inheritedOwner = resolveSetting(state, group, 'ownership.owner')?.value
-    const tier: Tier = tierEdit ?? TIERS.find((entry) => entry.value === inheritedTier)?.value ?? 'standard'
-    const owner = ownerEdit ?? (typeof inheritedOwner === 'string' ? inheritedOwner : '')
-    const choices = reachChoices(state, groupById(state, group)?.parentId ?? group)
-    const projectServices = state.services.filter((entry) => projectId !== null && entry.projectId === projectId).map((entry) => ({ id: entry.id, name: entry.name }))
+    const inheritedOwner = resolveSetting(
+        state,
+        group,
+        'ownership.owner'
+    )?.value
+    const tier: Tier =
+        tierEdit ??
+        TIERS.find((entry) => entry.value === inheritedTier)?.value ??
+        'standard'
+    const owner =
+        ownerEdit ?? (typeof inheritedOwner === 'string' ? inheritedOwner : '')
+    const choices = reachChoices(
+        state,
+        groupById(state, group)?.parentId ?? group
+    )
+    const projectServices = state.services
+        .filter((entry) => projectId !== null && entry.projectId === projectId)
+        .map((entry) => ({ id: entry.id, name: entry.name }))
 
     const slug = slugOf(name)
-    const slotProblem = slug === '' ? 'Enter a name.' : group === '' ? 'Choose a group.' : slotProblemOf(state, group, slug)
-    const componentProblems = [...drafts.flatMap((entry) => draftProblems(entry, connections, { environments: chosenNames })), ...stackProblems(drafts, links)]
+    const slotProblem =
+        slug === ''
+            ? 'Enter a name.'
+            : group === ''
+              ? 'Choose a group.'
+              : slotProblemOf(state, group, slug)
+    const componentProblems = [
+        ...drafts.flatMap((entry) =>
+            draftProblems(entry, connections, { environments: chosenNames })
+        ),
+        ...stackProblems(drafts, links),
+    ]
     const quick = launch?.kind === 'app' || launch?.kind === 'template'
 
-    const manifest = renderManifest({ name: name.trim(), scope: 'project', environments: chosenNames, tier, owner, drafts, links, dependencies: [] })
+    const manifest = renderManifest({
+        name: name.trim(),
+        scope: 'project',
+        environments: chosenNames,
+        tier,
+        owner,
+        drafts,
+        links,
+        dependencies: [],
+    })
 
     // What is about to be created decides what the group still needs. It follows the launch, a source
     // switched to an image and any port made public, and is asked again for another group.
@@ -179,15 +336,37 @@ export function CreateServiceSheet({ open, onOpenChange, groupId }: { open: bool
     /** A quiet word on each launch choice: what it needs in this group, or "ready". */
     const badges = useMemo<LaunchBadges>(() => {
         if (!checked || group === '') return {}
-        const wordFor = (launchChoice: Launch) => needsBadge(readiness(state, group, readinessContext, intentOfDrafts(draftsFor(launchChoice))))
-        return { app: wordFor({ kind: 'app' }), template: wordFor({ kind: 'template' }), database: wordFor({ kind: 'primitive', primitive: 'database', preset: 'postgres' }) }
+        const wordFor = (launchChoice: Launch) =>
+            needsBadge(
+                readiness(
+                    state,
+                    group,
+                    readinessContext,
+                    intentOfDrafts(draftsFor(launchChoice))
+                )
+            )
+        return {
+            app: wordFor({ kind: 'app' }),
+            template: wordFor({ kind: 'template' }),
+            database: wordFor({
+                kind: 'primitive',
+                primitive: 'database',
+                preset: 'postgres',
+            }),
+        }
     }, [checked, group, state, readinessContext])
 
     /** The other way in when there is no git host: a public image needs none. */
     const startFromImage =
         launch?.kind === 'app'
             ? () => {
-                  setDrafts((current) => current.map((entry) => (providerKind(entry.source.provider).family === 'git' ? { ...entry, source: emptySource('docker-hub') } : entry)))
+                  setDrafts((current) =>
+                      current.map((entry) =>
+                          providerKind(entry.source.provider).family === 'git'
+                              ? { ...entry, source: emptySource('docker-hub') }
+                              : entry
+                      )
+                  )
               }
             : null
 
@@ -196,11 +375,32 @@ export function CreateServiceSheet({ open, onOpenChange, groupId }: { open: bool
             const sent = submitted.current
             if (sent === null) return
             submitted.current = null
-            topologyStore(sent.projectId).update((current) => addCreatedService(current, { ...sent.spec, serviceId: service.id }))
-            if (sent.draft !== null) markDraft(service.id, sent.draft.unmet, sent.draft.intent)
+            topologyStore(sent.projectId).update((current) =>
+                addCreatedService(current, {
+                    ...sent.spec,
+                    serviceId: service.id,
+                })
+            )
+            if (sent.draft !== null)
+                markDraft(service.id, sent.draft.unmet, sent.draft.intent)
             apply(
-                (current) => setServiceEnvironments(assignService(current, { id: service.id, name: service.name, projectId: sent.projectId }, sent.groupId), service.id, sent.declarationIds),
-                sent.draft === null ? `Added service ${service.name}` : `Saved service ${service.name} as a draft`
+                (current) =>
+                    setServiceEnvironments(
+                        assignService(
+                            current,
+                            {
+                                id: service.id,
+                                name: service.name,
+                                projectId: sent.projectId,
+                            },
+                            sent.groupId
+                        ),
+                        service.id,
+                        sent.declarationIds
+                    ),
+                sent.draft === null
+                    ? `Added service ${service.name}`
+                    : `Saved service ${service.name} as a draft`
             )
             reset()
             onOpenChange(false)
@@ -230,15 +430,30 @@ export function CreateServiceSheet({ open, onOpenChange, groupId }: { open: bool
 
     function pick(choice: Launch) {
         const defaults = groupDefaults(state, group)
-        const started = draftsFor(choice).map((entry) => startDraft(entry, defaults))
-        tracked.current = Object.fromEntries(started.map((entry) => [entry.draft.key, entry.tracked]))
+        const started = draftsFor(choice).map((entry) =>
+            startDraft(entry, defaults)
+        )
+        tracked.current = Object.fromEntries(
+            started.map((entry) => [entry.draft.key, entry.tracked])
+        )
         const next = started.map((entry) => entry.draft)
         setLaunch(choice)
         setDrafts(next)
         if (choice.kind === 'compose' && choice.links !== undefined) {
             // A compose name may be slugged for the component; carry the wires to the new names.
-            const nameOf = new Map(choice.components.map((component, index) => [component.name, next[index]?.name ?? component.name]))
-            setLinks(choice.links.map((link) => ({ ...link, from: nameOf.get(link.from) ?? link.from, to: nameOf.get(link.to) ?? link.to })))
+            const nameOf = new Map(
+                choice.components.map((component, index) => [
+                    component.name,
+                    next[index]?.name ?? component.name,
+                ])
+            )
+            setLinks(
+                choice.links.map((link) => ({
+                    ...link,
+                    from: nameOf.get(link.from) ?? link.from,
+                    to: nameOf.get(link.to) ?? link.to,
+                }))
+            )
         } else {
             setLinks(proposeLinks(next))
         }
@@ -250,10 +465,13 @@ export function CreateServiceSheet({ open, onOpenChange, groupId }: { open: bool
         const defaults = groupDefaults(state, next)
         const retargeted = drafts.map((entry) => {
             const before = tracked.current[entry.key]
-            return before === undefined ? { draft: entry, tracked: null } : retargetDraft(entry, before, defaults)
+            return before === undefined
+                ? { draft: entry, tracked: null }
+                : retargetDraft(entry, before, defaults)
         })
         for (const entry of retargeted) {
-            if (entry.tracked !== null) tracked.current[entry.draft.key] = entry.tracked
+            if (entry.tracked !== null)
+                tracked.current[entry.draft.key] = entry.tracked
         }
         setDrafts(retargeted.map((entry) => entry.draft))
         setPicked(next)
@@ -274,20 +492,49 @@ export function CreateServiceSheet({ open, onOpenChange, groupId }: { open: bool
         if (projectId === null) {
             if (!asDraft) return
             const id = treeId('svc')
-            apply((current) => setServiceEnvironments(assignService(current, { id, name: name.trim(), projectId: null }, group), id, declarationIds), `Saved ${name.trim()} as a draft`)
+            apply(
+                (current) =>
+                    setServiceEnvironments(
+                        assignService(
+                            current,
+                            { id, name: name.trim(), projectId: null },
+                            group
+                        ),
+                        id,
+                        declarationIds
+                    ),
+                `Saved ${name.trim()} as a draft`
+            )
             markDraft(id, unmet, intent)
             reset()
             onOpenChange(false)
             return
         }
         const compose = launch?.kind === 'compose' ? launch.compose : undefined
-        const spec = specFromDrafts(drafts, links, { projectId, name: name.trim(), scope: 'project', environments: chosenNames, dependencies: [], baseDomain: null, tier, owner, ...(compose === undefined ? {} : { compose }) })
-        submitted.current = { spec, projectId, groupId: group, declarationIds, draft: asDraft ? { unmet, intent } : null }
+        const spec = specFromDrafts(drafts, links, {
+            projectId,
+            name: name.trim(),
+            scope: 'project',
+            environments: chosenNames,
+            dependencies: [],
+            baseDomain: null,
+            tier,
+            owner,
+            ...(compose === undefined ? {} : { compose }),
+        })
+        submitted.current = {
+            spec,
+            projectId,
+            groupId: group,
+            declarationIds,
+            draft: asDraft ? { unmet, intent } : null,
+        }
         created.mutate(bodyOf(name.trim(), first))
     }
 
     const index = STEPS.findIndex((entry) => entry.id === step)
-    const canCreate = slotProblem === null && drafts.length > 0 && !view.isPending
+    const canCreate =
+        slotProblem === null && drafts.length > 0 && !view.isPending
 
     const setupBox = (
         <SetupBox
@@ -331,7 +578,12 @@ export function CreateServiceSheet({ open, onOpenChange, groupId }: { open: bool
                     >
                         Customise components
                     </Button>
-                    <Button type="submit" variant="primary" loading={created.pending} disabled={!canCreate}>
+                    <Button
+                        type="submit"
+                        variant="primary"
+                        loading={created.pending}
+                        disabled={!canCreate}
+                    >
                         {blocked ? 'Create as draft' : 'Create now'}
                     </Button>
                 </>
@@ -342,7 +594,12 @@ export function CreateServiceSheet({ open, onOpenChange, groupId }: { open: bool
                 </Button>
             ) : null}
             {step === 'wiring' ? (
-                <Button type="submit" variant="primary" loading={created.pending} disabled={!canCreate}>
+                <Button
+                    type="submit"
+                    variant="primary"
+                    loading={created.pending}
+                    disabled={!canCreate}
+                >
                     {blocked ? 'Create as draft' : 'Create service'}
                 </Button>
             ) : null}
@@ -367,17 +624,39 @@ export function CreateServiceSheet({ open, onOpenChange, groupId }: { open: bool
                     }
                 }}
             >
-                <ol aria-label="Steps" className="mb-5 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+                <ol
+                    aria-label="Steps"
+                    className="mb-5 flex flex-wrap gap-x-4 gap-y-1 text-sm"
+                >
                     {STEPS.map((entry, at) => (
-                        <li key={entry.id} aria-current={entry.id === step ? 'step' : undefined} className={cn('inline-flex items-center gap-1.5', entry.id === step ? 'font-medium' : 'text-muted-foreground')}>
-                            {at < index ? <Check aria-hidden className="size-4" /> : <span aria-hidden>{String(at + 1)}.</span>}
+                        <li
+                            key={entry.id}
+                            aria-current={
+                                entry.id === step ? 'step' : undefined
+                            }
+                            className={cn(
+                                'inline-flex items-center gap-1.5',
+                                entry.id === step
+                                    ? 'font-medium'
+                                    : 'text-muted-foreground'
+                            )}
+                        >
+                            {at < index ? (
+                                <Check aria-hidden className="size-4" />
+                            ) : (
+                                <span aria-hidden>{String(at + 1)}.</span>
+                            )}
                             {entry.label}
-                            {at < index ? <span className="sr-only"> (done)</span> : null}
+                            {at < index ? (
+                                <span className="sr-only"> (done)</span>
+                            ) : null}
                         </li>
                     ))}
                 </ol>
 
-                {step === 'launch' ? <LaunchStep onPick={pick} badges={badges} /> : null}
+                {step === 'launch' ? (
+                    <LaunchStep onPick={pick} badges={badges} />
+                ) : null}
 
                 {step === 'name' ? (
                     <NameStep

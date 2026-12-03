@@ -63,6 +63,60 @@ describe('defaultSecretProviders', () => {
         ])
     })
 
+    it('adds the vault backend only when address and token are both set', () => {
+        expect(
+            defaultSecretProviders({ VAULT_ADDR: 'https://vault.test' }).map(
+                (entry) => entry.id
+            )
+        ).toEqual(['env', 'file'])
+        expect(
+            defaultSecretProviders({ VAULT_TOKEN: 'token' }).map(
+                (entry) => entry.id
+            )
+        ).toEqual(['env', 'file'])
+        expect(
+            defaultSecretProviders({
+                VAULT_ADDR: 'https://vault.test',
+                VAULT_TOKEN: 'token',
+            }).map((entry) => entry.id)
+        ).toEqual(['env', 'file', 'vault'])
+    })
+
+    it('adds the aws backend only when region and both credentials are set', () => {
+        expect(
+            defaultSecretProviders({
+                AWS_REGION: 'eu-west-1',
+                AWS_ACCESS_KEY_ID: 'access',
+            }).map((entry) => entry.id)
+        ).toEqual(['env', 'file'])
+        expect(
+            defaultSecretProviders({
+                AWS_REGION: 'eu-west-1',
+                AWS_ACCESS_KEY_ID: 'access',
+                AWS_SECRET_ACCESS_KEY: 'secret',
+                AWS_SESSION_TOKEN: 'session',
+            }).map((entry) => entry.id)
+        ).toEqual(['env', 'file', 'aws'])
+    })
+
+    it('adds every configured backend in a stable order', () => {
+        const providers = defaultSecretProviders({
+            DEPLOYER_GCP_PROJECT: 'regulated-prod',
+            VAULT_ADDR: 'https://vault.test',
+            VAULT_TOKEN: 'token',
+            AWS_REGION: 'eu-west-1',
+            AWS_ACCESS_KEY_ID: 'access',
+            AWS_SECRET_ACCESS_KEY: 'secret',
+        })
+        expect(providers.map((entry) => entry.id)).toEqual([
+            'env',
+            'file',
+            'gcp',
+            'vault',
+            'aws',
+        ])
+    })
+
     it('refuses a gcp reference with no credentials instead of starting blank', async () => {
         const error = await resolveSecretEnvironment(
             { API_TOKEN: 'secret://gcp/payments-token' },
@@ -72,6 +126,26 @@ describe('defaultSecretProviders', () => {
         expect(error).toBeInstanceOf(RuntimeInvalid)
         expect((error as RuntimeInvalid).publicMessage()).toContain(
             'GOOGLE_OAUTH_ACCESS_TOKEN'
+        )
+    })
+
+    it('refuses vault and aws references when their providers are not configured', async () => {
+        const vaultError = await resolveSecretEnvironment(
+            { API_TOKEN: 'secret://vault/prod/db#password' },
+            defaultSecretProviders({})
+        ).catch((caught: unknown) => caught)
+        expect(vaultError).toBeInstanceOf(RuntimeInvalid)
+        expect((vaultError as RuntimeInvalid).publicMessage()).toContain(
+            "no provider 'vault'"
+        )
+
+        const awsError = await resolveSecretEnvironment(
+            { API_TOKEN: 'secret://aws/prod/app#token' },
+            defaultSecretProviders({})
+        ).catch((caught: unknown) => caught)
+        expect(awsError).toBeInstanceOf(RuntimeInvalid)
+        expect((awsError as RuntimeInvalid).publicMessage()).toContain(
+            "no provider 'aws'"
         )
     })
 })

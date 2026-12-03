@@ -309,7 +309,9 @@ export const nomadRunnerConfigSchema = z
 
 export const staticRunnerConfigSchema = z
     .object({
-        strategy: serviceRunnerStrategySchema,
+        // A static site has no running old version to roll beside; the form
+        // pins this value and the runtime runner has no rolling sequence.
+        strategy: z.literal('recreate'),
         strategyOptions: z
             .object({
                 progressDeadlineSeconds: z.int().positive().optional(),
@@ -332,12 +334,27 @@ export const staticRunnerConfigSchema = z
         networkMode: runnerNetworkModeSchema,
         gracefulShutdownSeconds: z.int().min(0),
         outputDir: z.string().min(1).optional(),
+        /** Directory index document. Defaults to `index.html`. */
         indexFile: z.string().min(1).optional(),
         errorPage: z.string().optional(),
         /** Shell command that produces `outputDir` (required to build). */
         buildCommand: z.string().min(1).optional(),
         /** Toolchain image the build command runs in. */
         buildImage: z.string().min(1).optional(),
+        /** Serve `indexFile` for unknown paths. Defaults to true. */
+        spaFallback: z.boolean().optional(),
+        /** Canonical trailing slash. Defaults to `ignore`. */
+        trailingSlash: z.enum(['always', 'never', 'ignore']).optional(),
+        /** Serve `/about` from `/about.html`. Defaults to false. */
+        cleanUrls: z.boolean().optional(),
+        /** Cache-Control for the default and `/assets/` response classes. */
+        cacheControl: z
+            .object({
+                default: z.string().min(1).optional(),
+                assets: z.string().min(1).optional(),
+            })
+            .strict()
+            .optional(),
         /** Global response headers. */
         headers: z.record(z.string().min(1), z.string()).optional(),
         /** Exact-path redirects. */

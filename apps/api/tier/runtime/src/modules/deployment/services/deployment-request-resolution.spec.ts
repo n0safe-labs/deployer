@@ -660,6 +660,142 @@ describe('resolveDeploymentRequest auto-sleep policy', () => {
             idleSeconds: 900,
         })
     })
+
+    it('seals the service schedule into the plan', () => {
+        const settings = resolveDeploymentRequest({
+            service: {
+                ...savedService(),
+                builderConfig: {
+                    ...savedService().builderConfig,
+                    autoSleep: {
+                        enabled: true,
+                        idleSeconds: 1800,
+                        schedule: {
+                            timezone: 'Europe/Paris',
+                            start: '22:00',
+                            end: '06:00',
+                            days: [1, 2, 3, 4, 5],
+                        },
+                    },
+                },
+            },
+            environment: 'preview',
+        })
+
+        expect(settings.runtimeRunnerOptions?.autoSleep).toEqual({
+            enabled: true,
+            idleSeconds: 1800,
+            schedule: {
+                timezone: 'Europe/Paris',
+                start: '22:00',
+                end: '06:00',
+                days: [1, 2, 3, 4, 5],
+            },
+        })
+    })
+
+    it('merges an environment schedule field by field over the service schedule', () => {
+        const settings = resolveDeploymentRequest({
+            service: {
+                ...savedService(),
+                builderConfig: {
+                    ...savedService().builderConfig,
+                    autoSleep: {
+                        enabled: true,
+                        idleSeconds: 1800,
+                        schedule: {
+                            timezone: 'Europe/Paris',
+                            start: '22:00',
+                            end: '06:00',
+                            days: [1, 2, 3, 4, 5],
+                        },
+                    },
+                    environmentAutoSleep: {
+                        preview: {
+                            enabled: true,
+                            schedule: {
+                                timezone: 'America/New_York',
+                                start: '20:00',
+                                end: '08:00',
+                            },
+                        },
+                    },
+                },
+            },
+            environment: 'preview',
+        })
+
+        // The environment names the zone and hours; the service day list survives.
+        expect(settings.runtimeRunnerOptions?.autoSleep).toEqual({
+            enabled: true,
+            idleSeconds: 1800,
+            schedule: {
+                timezone: 'America/New_York',
+                start: '20:00',
+                end: '08:00',
+                days: [1, 2, 3, 4, 5],
+            },
+        })
+    })
+
+    it('keeps the service schedule when only the environment idle window changes', () => {
+        const settings = resolveDeploymentRequest({
+            service: {
+                ...savedService(),
+                builderConfig: {
+                    ...savedService().builderConfig,
+                    autoSleep: {
+                        enabled: true,
+                        schedule: {
+                            timezone: 'UTC',
+                            start: '00:00',
+                            end: '06:00',
+                        },
+                    },
+                    environmentAutoSleep: {
+                        preview: { enabled: true, idleSeconds: 300 },
+                    },
+                },
+            },
+            environment: 'preview',
+        })
+
+        expect(settings.runtimeRunnerOptions?.autoSleep).toEqual({
+            enabled: true,
+            idleSeconds: 300,
+            schedule: {
+                timezone: 'UTC',
+                start: '00:00',
+                end: '06:00',
+            },
+        })
+    })
+
+    it('drops an unreadable schedule and keeps the idle policy', () => {
+        const settings = resolveDeploymentRequest({
+            service: {
+                ...savedService(),
+                builderConfig: {
+                    ...savedService().builderConfig,
+                    autoSleep: {
+                        enabled: true,
+                        idleSeconds: 600,
+                        schedule: {
+                            timezone: 'Mars/Olympus_Mons',
+                            start: '25:00',
+                            end: '06:00',
+                        },
+                    },
+                },
+            },
+            environment: 'preview',
+        })
+
+        expect(settings.runtimeRunnerOptions?.autoSleep).toEqual({
+            enabled: true,
+            idleSeconds: 600,
+        })
+    })
 })
 
 describe('applyResolvedExecutionRules (DEPLOY-060/061)', () => {
@@ -1012,6 +1148,66 @@ describe('saved runner/provider vocabulary (PROJ-041)', () => {
                 outputDir: 'dist',
             },
         })
+    })
+
+    it('resolves the static hosting options, keeping explicit false values', () => {
+        const resolved = resolveDeploymentRequest({
+            service: {
+                ...savedService(),
+                builderId: 'static',
+                builderConfig: {
+                    strategy: 'recreate',
+                    networkMode: 'bridge',
+                    gracefulShutdownSeconds: 30,
+                    buildCommand: 'true',
+                    spaFallback: false,
+                    cleanUrls: true,
+                    trailingSlash: 'always',
+                    cacheControl: {
+                        default: 'public, max-age=0, must-revalidate',
+                        assets: 'public, max-age=3600',
+                    },
+                    headers: { 'X-Frame-Options': 'DENY' },
+                    redirects: [{ from: '/old', to: '/new', status: 308 }],
+                },
+            },
+        })
+        expect(resolved.runtimeRunnerOptions).toMatchObject({
+            runner: 'static',
+            staticSite: {
+                buildCommand: 'true',
+                spaFallback: false,
+                cleanUrls: true,
+                trailingSlash: 'always',
+                cacheControl: {
+                    default: 'public, max-age=0, must-revalidate',
+                    assets: 'public, max-age=3600',
+                },
+                headers: { 'X-Frame-Options': 'DENY' },
+                redirects: [{ from: '/old', to: '/new', status: 308 }],
+            },
+        })
+    })
+
+    it('ignores an unknown trailing-slash value instead of forwarding it', () => {
+        const resolved = resolveDeploymentRequest({
+            service: {
+                ...savedService(),
+                builderId: 'static',
+                builderConfig: {
+                    strategy: 'recreate',
+                    networkMode: 'bridge',
+                    gracefulShutdownSeconds: 30,
+                    buildCommand: 'true',
+                    trailingSlash: 'sometimes',
+                },
+            },
+        })
+        expect(
+            resolved.runtimeRunnerOptions?.runner === 'static'
+                ? resolved.runtimeRunnerOptions.staticSite
+                : null
+        ).not.toHaveProperty('trailingSlash')
     })
 
     it('refuses the provider id with no source resolver', () => {

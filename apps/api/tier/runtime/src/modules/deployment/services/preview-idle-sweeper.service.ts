@@ -5,6 +5,10 @@ import type { ServiceLifecycleShape } from '@deployer/nest-effect'
 import { DeploymentRepositoryPort } from '../deployment.ports'
 
 import {
+    isInsideAutoSleepWindow,
+    parseAutoSleepSchedule,
+} from './auto-sleep-window'
+import {
     DeploymentPreviewService,
     type DeploymentPreviewRequirements,
 } from './deployment-preview.service'
@@ -18,11 +22,14 @@ function defaultIdleTimeoutSeconds(): number {
 /**
  * The sealed release's auto-sleep policy. A preview deployed before the policy
  * existed has no field: it keeps the platform default (enabled, default idle).
- * `enabled: false` is the service/environment opting out.
+ * `enabled: false` is the service/environment opting out. An optional schedule
+ * turns the plain idle timer into a sleep window; an unreadable stored schedule
+ * is dropped, so the preview keeps the idle timer rather than never sleeping.
  */
 function autoSleepPolicy(manifest: unknown): {
     enabled: boolean
     idleSeconds: number | null
+    schedule: ReturnType<typeof parseAutoSleepSchedule>
 } {
     const plan =
         isRecord(manifest) && isRecord(manifest.plan) ? manifest.plan : null
@@ -43,6 +50,7 @@ function autoSleepPolicy(manifest: unknown): {
     return {
         enabled: typeof policy?.enabled === 'boolean' ? policy.enabled : true,
         idleSeconds,
+        schedule: parseAutoSleepSchedule(policy?.schedule),
     }
 }
 
@@ -59,6 +67,11 @@ function sweepIntervalMs(): number {
  * sweep sleeps the deployment (stops containers, keeps the image) and the
  * gateway wakes it on the next request. Only previews are swept: a stable
  * production release is never put to sleep behind the operator's back.
+ *
+ * A policy may also declare a local sleep window. Inside the window the preview
+ * is slept on the next sweep regardless of `lastAccessedAt` (the window is the
+ * operator explicitly asking for it to be down); outside the window the regular
+ * `idleSeconds` timeout applies. `enabled: false` still wins over both.
  */
 export type PreviewIdleSweeperRequirements =
     | DeploymentRepositoryPort
@@ -112,6 +125,7 @@ export class PreviewIdleSweeper extends Context.Service<
                     repository.listActivePreviewsWithDeployments()
                 )
                 const defaultIdleSeconds = defaultIdleTimeoutSeconds()
+                const now = new Date()
                 let slept = 0
                 for (const row of rows) {
                     const metadata = isRecord(row.deployment.metadata)
@@ -127,14 +141,20 @@ export class PreviewIdleSweeper extends Context.Service<
                         row.deployment.releaseManifest
                     )
                     if (!policy.enabled) continue
-                    const cutoff =
-                        Date.now() -
-                        (policy.idleSeconds ?? defaultIdleSeconds) * 1000
-                    const lastAccess =
-                        row.preview.metadata?.lastAccessedAt ??
-                        row.preview.createdAt.toISOString()
-                    const last = Date.parse(lastAccess)
-                    if (Number.isFinite(last) && last > cutoff) continue
+                    // Inside the sleep window the operator asked for the
+                    // preview to be down; the regular idle test is skipped.
+                    // Outside it (or with no readable schedule), only a preview
+                    // idle for longer than its timeout is slept.
+                    if (!isInsideAutoSleepWindow(policy.schedule, now)) {
+                        const cutoff =
+                            now.getTime() -
+                            (policy.idleSeconds ?? defaultIdleSeconds) * 1000
+                        const lastAccess =
+                            row.preview.metadata?.lastAccessedAt ??
+                            row.preview.createdAt.toISOString()
+                        const last = Date.parse(lastAccess)
+                        if (Number.isFinite(last) && last > cutoff) continue
+                    }
                     const requester = row.deployment.triggeredBy
                     if (requester === null) continue
                     const outcome = yield* previews

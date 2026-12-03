@@ -1,10 +1,16 @@
 import {
+    awsSecretConfigFromEnv,
+    awsSecretProvider,
+    DEFAULT_VAULT_MOUNT,
     envSecretProvider,
     fileSecretProvider,
     gcpAccessTokenFromEnv,
     gcpSecretProvider,
     resolveSecretRefs,
     SECRET_REF_PREFIX,
+    VAULT_ADDR_ENV,
+    VAULT_TOKEN_ENV,
+    vaultSecretProvider,
 } from '@deployer/capabilities'
 import type { SecretProvider } from '@deployer/capabilities'
 
@@ -29,9 +35,16 @@ export const DEFAULT_SECRET_FILE_ROOT = '/run/secrets'
 export const SECRET_GCP_PROJECT_ENV = 'DEPLOYER_GCP_PROJECT'
 
 /**
- * The providers a deployment can reference today. `env` and `file` are always present; `gcp` is
- * added only when its project is configured. Adding Vault/AWS is one more entry here — the
- * resolution below and the runner path stay untouched.
+ * The KV v2 mount `secret://vault/<path>` reads from. Defaults to `secret`; the address and token
+ * are the standard `VAULT_ADDR` / `VAULT_TOKEN`. Vault is registered only when BOTH are set, so an
+ * unrelated Vault token on the host does not make `vault` references resolvable.
+ */
+export const SECRET_VAULT_MOUNT_ENV = 'DEPLOYER_VAULT_MOUNT'
+
+/**
+ * The providers a deployment can reference today. `env` and `file` are always present; `gcp`,
+ * `vault` and `aws` are added only when their credentials are configured. Adding a backend is one
+ * more entry here — the resolution below and the runner path stay untouched.
  */
 export function defaultSecretProviders(
     env: Record<string, string | undefined> = process.env
@@ -57,11 +70,39 @@ export function defaultSecretProviders(
         )
     }
 
+    const vaultAddress = env[VAULT_ADDR_ENV]?.trim()
+    const vaultToken = env[VAULT_TOKEN_ENV]?.trim()
+    if (
+        vaultAddress !== undefined &&
+        vaultAddress.length > 0 &&
+        vaultToken !== undefined &&
+        vaultToken.length > 0
+    ) {
+        const vaultMount = env[SECRET_VAULT_MOUNT_ENV]?.trim()
+        providers.push(
+            vaultSecretProvider({
+                address: vaultAddress,
+                token: vaultToken,
+                mount:
+                    vaultMount !== undefined && vaultMount.length > 0
+                        ? vaultMount
+                        : DEFAULT_VAULT_MOUNT,
+            })
+        )
+    }
+
+    // The config helper refuses a partial credential set; a deployment on a host with no AWS
+    // configuration simply has no `aws` provider, which surfaces as `unknown-provider` on use.
+    const aws = awsSecretConfigFromEnv(env)
+    if (aws !== null) {
+        providers.push(awsSecretProvider(aws))
+    }
+
     return providers
 }
 
 /**
- * The deploy-time env assembly: every `secret://<provider>/<key>[#<version>]` value is replaced by
+ * The deploy-time env assembly: every `secret://<provider>/<key>[#<label>]` value is replaced by
  * the provider's secret, in memory, right before the runner receives the map.
  *
  * An unresolvable reference refuses the deployment with the env key, provider and secret key named.

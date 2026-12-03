@@ -44,6 +44,14 @@ describe('parseSecretRef', () => {
         })
     })
 
+    it('keeps @ in a provider-defined label', () => {
+        expect(parseSecretRef('secret://vault/prod/db#password@3')).toEqual({
+            provider: 'vault',
+            key: 'prod/db',
+            version: 'password@3',
+        })
+    })
+
     it.each([
         'plain-value',
         '',

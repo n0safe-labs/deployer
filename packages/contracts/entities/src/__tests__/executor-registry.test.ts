@@ -121,7 +121,6 @@ describe('service executor registry (PROJ-041)', () => {
             'kubernetes',
             'nomad',
             'worker-runtime',
-            'static',
             'mock',
         ] as const) {
             expect(
@@ -138,7 +137,7 @@ describe('service executor registry (PROJ-041)', () => {
     it('offers exactly the canonical ids that have an executor', () => {
         expect(
             SERVICE_RUNNER_TYPES.filter((id) => isServiceRunnerOffered(id))
-        ).toEqual(['manual', 'compose'])
+        ).toEqual(['manual', 'compose', 'static'])
         expect(
             SERVICE_PROVIDER_TYPES.filter((id) => isServiceProviderOffered(id))
         ).toEqual(['github', 'gitlab', 'container-registry'])

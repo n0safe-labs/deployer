@@ -1,9 +1,13 @@
 /**
- * External secret references in environment values: `secret://<provider>/<key>[#<version>]`.
+ * External secret references in environment values: `secret://<provider>/<key>[#<label>]`.
  *
  * A value is a reference ONLY when it parses as one; every other string is a literal and is passed
  * through untouched. Resolution is provider-agnostic: the runtime owns the provider list, so a new
  * backend (GCP Secret Manager, Vault, AWS) is added there without touching this module.
+ *
+ * The `#` label is provider-defined: GCP reads it as a secret version, Vault as a KV field with an
+ * optional `@<version>` suffix, AWS as a JSON field, and `env`/`file` ignore it. Keeping one
+ * grammar here means a provider can add its own selector without a parser fork.
  *
  * Like the rest of this package it is framework-free — a provider returns a value or a Promise of
  * one, never an Effect. A missing secret is an issue, never an empty string: an empty env value is
@@ -14,7 +18,7 @@ export const SECRET_REF_PREFIX = 'secret://'
 
 export type MaybePromise<T> = T | Promise<T>
 
-/** A parsed `secret://<provider>/<key>[#<version>]`. The version is optional. */
+/** A parsed `secret://<provider>/<key>[#<label>]`. The provider-defined label is optional. */
 export type SecretRef = {
     readonly provider: string
     readonly key: string
@@ -49,10 +53,11 @@ export type SecretRefResolution = {
 }
 
 // provider: a stable id (`env`, `file`, `gcp`…). key: a path-safe name, so a nested key such as
-// `prod/db` is legal and a provider decides what it means. version: a label after `#`.
+// `prod/db` is legal and a provider decides what it means. label: whatever follows `#`; `@` is
+// legal there so Vault can spell `#<field>@<version>` without a second parser.
 // No whitespace or control character is legal in any part: a value with those is a literal.
 const SECRET_REF_PATTERN =
-    /^secret:\/\/([A-Za-z0-9][A-Za-z0-9._-]*)\/([A-Za-z0-9._/-]+)(?:#([A-Za-z0-9._-]+))?$/
+    /^secret:\/\/([A-Za-z0-9][A-Za-z0-9._-]*)\/([A-Za-z0-9._/-]+)(?:#([A-Za-z0-9._@-]+))?$/
 
 /** `secret://env/API_TOKEN` → `{ provider: 'env', key: 'API_TOKEN', version: null }`; anything else → `null`. */
 export function parseSecretRef(value: unknown): SecretRef | null {

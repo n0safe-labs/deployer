@@ -22,6 +22,8 @@ import {
     useSleepPreview,
     useWakePreview,
     validateRuntimeDraft,
+    type RuntimeAutoSleepDraft,
+    type RuntimeAutoSleepScheduleDraft,
     type RuntimeDraft,
     type RuntimeProcessDraft,
 } from '@/domains/service-config/runtime-hooks'
@@ -29,6 +31,7 @@ import { AppLink } from '@/lib/app-link'
 
 import {
     Button,
+    Checkbox,
     ConfirmDialog,
     DataTable,
     Disclosure,
@@ -116,6 +119,17 @@ const AUTO_SLEEP_OVERRIDE_OPTIONS = [
     },
     ...AUTO_SLEEP_OPTIONS,
 ]
+
+/** ISO-8601 weekday numbers: 1 = Monday … 7 = Sunday. */
+const WEEKDAY_OPTIONS = [
+    { value: 1, label: 'Mon' },
+    { value: 2, label: 'Tue' },
+    { value: 3, label: 'Wed' },
+    { value: 4, label: 'Thu' },
+    { value: 5, label: 'Fri' },
+    { value: 6, label: 'Sat' },
+    { value: 7, label: 'Sun' },
+] as const
 
 const RESTART_OPTIONS = [
     {
@@ -477,6 +491,11 @@ function RuntimeEditor({
                         {errors.autoSleep}
                     </InlineAlert>
                 ) : null}
+                {errors.autoSleepSchedule ? (
+                    <InlineAlert tone="danger" title="Fix the sleep schedule">
+                        {errors.autoSleepSchedule}
+                    </InlineAlert>
+                ) : null}
                 <div className="mt-6 grid gap-4 sm:grid-cols-2">
                     <Field
                         label="Auto-sleep"
@@ -503,6 +522,36 @@ function RuntimeEditor({
                         />
                     </Field>
                 </div>
+                <div className="mt-6 space-y-4 rounded-lg border border-border p-4">
+                    <Checkbox
+                        checked={runtime.autoSleepScheduleEnabled}
+                        onCheckedChange={(checked) => {
+                            set('autoSleepScheduleEnabled', checked)
+                        }}
+                        label="Sleep on a schedule"
+                        description="Only applies while auto-sleep is on. Inside the window the preview sleeps on the next sweep, even if it was just visited; outside it the idle timeout still applies."
+                    />
+                    {runtime.autoSleepScheduleEnabled ? (
+                        <AutoSleepScheduleFields
+                            schedule={{
+                                timezone: runtime.autoSleepScheduleTimezone,
+                                start: runtime.autoSleepScheduleStart,
+                                end: runtime.autoSleepScheduleEnd,
+                                days: runtime.autoSleepScheduleDays,
+                            }}
+                            onChange={(schedule) => {
+                                update((current) => ({
+                                    ...current,
+                                    autoSleepScheduleTimezone:
+                                        schedule.timezone,
+                                    autoSleepScheduleStart: schedule.start,
+                                    autoSleepScheduleEnd: schedule.end,
+                                    autoSleepScheduleDays: schedule.days,
+                                }))
+                            }}
+                        />
+                    ) : null}
+                </div>
                 <div className="mt-6 space-y-3">
                     <p className="text-muted-foreground text-sm">
                         Per-environment overrides. A deploy reads the policy for
@@ -518,66 +567,109 @@ function RuntimeEditor({
                         ].map((environment) => {
                             const policy =
                                 runtime.environmentAutoSleep[environment]
+                            const updatePolicy = (
+                                patch: Partial<RuntimeAutoSleepDraft>
+                            ) => {
+                                set('environmentAutoSleep', {
+                                    ...runtime.environmentAutoSleep,
+                                    [environment]: {
+                                        enabled: policy?.enabled ?? null,
+                                        idleSeconds: policy?.idleSeconds ?? 0,
+                                        schedule: policy?.schedule ?? null,
+                                        ...patch,
+                                    },
+                                })
+                            }
                             return (
-                                <Field
+                                <div
                                     key={environment}
-                                    label={
-                                        environment.charAt(0).toUpperCase() +
-                                        environment.slice(1)
-                                    }
-                                    hint="0 inherits the service or platform idle timeout."
+                                    className="space-y-4 rounded-lg border border-border p-4"
                                 >
-                                    <div className="flex gap-2">
-                                        <Select
-                                            value={
-                                                policy?.enabled === null ||
-                                                policy?.enabled === undefined
-                                                    ? ''
-                                                    : policy.enabled
-                                                      ? 'sleep'
-                                                      : 'never'
-                                            }
-                                            options={
-                                                AUTO_SLEEP_OVERRIDE_OPTIONS
-                                            }
-                                            onValueChange={(next) => {
-                                                set('environmentAutoSleep', {
-                                                    ...runtime.environmentAutoSleep,
-                                                    [environment]: {
+                                    <Field
+                                        label={
+                                            environment
+                                                .charAt(0)
+                                                .toUpperCase() +
+                                            environment.slice(1)
+                                        }
+                                        hint="0 inherits the service or platform idle timeout."
+                                    >
+                                        <div className="flex gap-2">
+                                            <Select
+                                                value={
+                                                    policy?.enabled === null ||
+                                                    policy?.enabled ===
+                                                        undefined
+                                                        ? ''
+                                                        : policy.enabled
+                                                          ? 'sleep'
+                                                          : 'never'
+                                                }
+                                                options={
+                                                    AUTO_SLEEP_OVERRIDE_OPTIONS
+                                                }
+                                                onValueChange={(next) => {
+                                                    updatePolicy({
                                                         enabled:
                                                             next === ''
                                                                 ? null
                                                                 : next ===
                                                                   'sleep',
-                                                        idleSeconds:
-                                                            policy?.idleSeconds ??
-                                                            0,
-                                                    },
-                                                })
-                                            }}
-                                        />
-                                        <NumberField
-                                            integer
-                                            aria-label={`${environment} idle timeout`}
-                                            value={policy?.idleSeconds ?? 0}
-                                            disabled={
-                                                policy?.enabled === null ||
-                                                policy?.enabled === undefined
-                                            }
-                                            onValueChange={(next) => {
-                                                set('environmentAutoSleep', {
-                                                    ...runtime.environmentAutoSleep,
-                                                    [environment]: {
-                                                        enabled:
-                                                            policy?.enabled ??
-                                                            null,
+                                                    })
+                                                }}
+                                            />
+                                            <NumberField
+                                                integer
+                                                aria-label={`${environment} idle timeout`}
+                                                value={policy?.idleSeconds ?? 0}
+                                                disabled={
+                                                    policy?.enabled === null ||
+                                                    policy?.enabled ===
+                                                        undefined
+                                                }
+                                                onValueChange={(next) => {
+                                                    updatePolicy({
                                                         idleSeconds: next,
-                                                    },
-                                                })
+                                                    })
+                                                }}
+                                            />
+                                        </div>
+                                    </Field>
+                                    <Checkbox
+                                        checked={
+                                            policy?.schedule !== null &&
+                                            policy?.schedule !== undefined
+                                        }
+                                        onCheckedChange={(checked) => {
+                                            updatePolicy({
+                                                schedule: checked
+                                                    ? {
+                                                          timezone:
+                                                              runtime.autoSleepScheduleTimezone.trim() ===
+                                                              ''
+                                                                  ? 'UTC'
+                                                                  : runtime.autoSleepScheduleTimezone,
+                                                          start: runtime.autoSleepScheduleStart,
+                                                          end: runtime.autoSleepScheduleEnd,
+                                                          days: [
+                                                              ...runtime.autoSleepScheduleDays,
+                                                          ],
+                                                      }
+                                                    : null,
+                                            })
+                                        }}
+                                        label="Custom sleep schedule"
+                                        description="Off inherits the service window."
+                                    />
+                                    {policy?.schedule ? (
+                                        <AutoSleepScheduleFields
+                                            schedule={policy.schedule}
+                                            onChange={(schedule) => {
+                                                updatePolicy({ schedule })
                                             }}
                                         />
-                                    </div>
-                                </Field>
+                                    ) : null}
+                                </div>
                             )
                         })}
                     </div>
@@ -779,6 +871,85 @@ function RuntimeEditor({
                     : {})}
             />
         </>
+    )
+}
+
+// ── auto-sleep schedule ──────────────────────────────────────────────────────
+
+function AutoSleepScheduleFields({
+    schedule,
+    onChange,
+}: {
+    schedule: RuntimeAutoSleepScheduleDraft
+    onChange: (next: RuntimeAutoSleepScheduleDraft) => void
+}) {
+    const toggleDay = (day: number, checked: boolean) => {
+        onChange({
+            ...schedule,
+            days: checked
+                ? [...schedule.days, day].sort((left, right) => left - right)
+                : schedule.days.filter((entry) => entry !== day),
+        })
+    }
+    return (
+        <div className="grid gap-4 sm:grid-cols-2">
+            <Field
+                label="Timezone"
+                hint="An IANA zone, such as UTC or Europe/Paris."
+            >
+                <TextInput
+                    mono
+                    autoComplete="off"
+                    placeholder="Europe/Paris"
+                    value={schedule.timezone}
+                    onChange={(event) => {
+                        onChange({
+                            ...schedule,
+                            timezone: event.target.value,
+                        })
+                    }}
+                />
+            </Field>
+            <Field
+                label="Days"
+                hint="ISO weekdays: Monday is 1, Sunday is 7. An overnight window belongs to the day it starts."
+                group
+            >
+                <div className="flex flex-wrap gap-x-4 gap-y-2">
+                    {WEEKDAY_OPTIONS.map((day) => (
+                        <Checkbox
+                            key={day.value}
+                            label={day.label}
+                            checked={schedule.days.includes(day.value)}
+                            onCheckedChange={(checked) => {
+                                toggleDay(day.value, checked)
+                            }}
+                        />
+                    ))}
+                </div>
+            </Field>
+            <Field label="Starts" hint="Local 24-hour time, inclusive.">
+                <TextInput
+                    type="time"
+                    value={schedule.start}
+                    onChange={(event) => {
+                        onChange({ ...schedule, start: event.target.value })
+                    }}
+                />
+            </Field>
+            <Field
+                label="Ends"
+                hint="Local 24-hour time, exclusive. Earlier than the start means the window spans midnight."
+            >
+                <TextInput
+                    type="time"
+                    value={schedule.end}
+                    onChange={(event) => {
+                        onChange({ ...schedule, end: event.target.value })
+                    }}
+                />
+            </Field>
+        </div>
     )
 }
 

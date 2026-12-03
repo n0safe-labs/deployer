@@ -25,7 +25,8 @@ import type { ReleasePolicy } from './rules'
 
 // ── providers ────────────────────────────────────────────────────────────────
 
-export type ProviderFamily = 'git' | 'registry' | 'archive' | 'template' | 'platform'
+export type ProviderFamily =
+    'git' | 'registry' | 'archive' | 'template' | 'platform'
 
 export type ProviderValue =
     | 'github'
@@ -66,23 +67,184 @@ export interface ProviderKind {
 }
 
 export const PROVIDERS: readonly ProviderKind[] = [
-    { value: 'github', family: 'git', label: 'GitHub', hint: 'A repository your GitHub app or token can read. Pushes start releases.', connection: 'github', connectionRequired: true, host: 'github.com', yields: 'code' },
-    { value: 'gitlab', family: 'git', label: 'GitLab', hint: 'A project on gitlab.com or your own GitLab.', connection: 'gitlab', connectionRequired: true, host: 'gitlab.com', yields: 'code' },
-    { value: 'bitbucket', family: 'git', label: 'Bitbucket', hint: 'A Bitbucket Cloud repository, through an access token.', connection: null, connectionRequired: false, host: 'bitbucket.org', yields: 'code' },
-    { value: 'gitea', family: 'git', label: 'Gitea or Forgejo', hint: 'A self-hosted Gitea, Forgejo or Codeberg repository.', connection: null, connectionRequired: false, host: null, yields: 'code' },
-    { value: 'git-url', family: 'git', label: 'Any git server', hint: 'A repository by URL, read with a deploy key or a token you paste.', connection: null, connectionRequired: false, host: null, yields: 'code' },
-    { value: 'docker-hub', family: 'registry', label: 'Docker Hub', hint: 'A public or private image on Docker Hub.', connection: 'registry', registryTypes: ['dockerhub'], connectionRequired: false, host: 'docker.io', yields: 'image' },
-    { value: 'ghcr', family: 'registry', label: 'GitHub Container Registry', hint: 'An image published to ghcr.io.', connection: 'registry', registryTypes: ['ghcr'], connectionRequired: false, host: 'ghcr.io', yields: 'image' },
-    { value: 'gitlab-registry', family: 'registry', label: 'GitLab Container Registry', hint: 'An image in a GitLab project registry.', connection: 'registry', registryTypes: ['gitlab'], connectionRequired: false, host: 'registry.gitlab.com', yields: 'image' },
-    { value: 'quay', family: 'registry', label: 'Quay', hint: 'An image on quay.io.', connection: 'registry', registryTypes: ['quay'], connectionRequired: false, host: 'quay.io', yields: 'image' },
-    { value: 'ecr', family: 'registry', label: 'Amazon ECR', hint: 'An image in an AWS Elastic Container Registry.', connection: 'registry', registryTypes: ['custom'], connectionRequired: true, host: null, yields: 'image' },
-    { value: 'gar', family: 'registry', label: 'Google Artifact Registry', hint: 'An image in Google Artifact Registry or gcr.io.', connection: 'registry', registryTypes: ['custom'], connectionRequired: true, host: null, yields: 'image' },
-    { value: 'acr', family: 'registry', label: 'Azure Container Registry', hint: 'An image in an Azure container registry.', connection: 'registry', registryTypes: ['custom'], connectionRequired: true, host: null, yields: 'image' },
-    { value: 'registry-url', family: 'registry', label: 'Private registry', hint: 'Any registry that speaks the Docker registry API.', connection: 'registry', registryTypes: ['custom'], connectionRequired: true, host: null, yields: 'image' },
-    { value: 'upload', family: 'archive', label: 'Uploaded archive', hint: 'A .zip or .tar.gz of your project, uploaded now. No repository needed.', connection: null, connectionRequired: false, host: null, yields: 'code' },
-    { value: 'archive-url', family: 'archive', label: 'Archive from a URL', hint: 'A tarball or zip downloaded at each release.', connection: null, connectionRequired: false, host: null, yields: 'code' },
-    { value: 'template', family: 'template', label: 'Template', hint: 'Start from a platform template: its code and its settings.', connection: null, connectionRequired: false, host: null, yields: 'code' },
-    { value: 'service', family: 'platform', label: 'Another service', hint: 'Run the image another service in this project builds. Releases follow it.', connection: null, connectionRequired: false, host: null, yields: 'image' },
+    {
+        value: 'github',
+        family: 'git',
+        label: 'GitHub',
+        hint: 'A repository your GitHub app or token can read. Pushes start releases.',
+        connection: 'github',
+        connectionRequired: true,
+        host: 'github.com',
+        yields: 'code',
+    },
+    {
+        value: 'gitlab',
+        family: 'git',
+        label: 'GitLab',
+        hint: 'A project on gitlab.com or your own GitLab.',
+        connection: 'gitlab',
+        connectionRequired: true,
+        host: 'gitlab.com',
+        yields: 'code',
+    },
+    {
+        value: 'bitbucket',
+        family: 'git',
+        label: 'Bitbucket',
+        hint: 'A Bitbucket Cloud repository, through an access token.',
+        connection: null,
+        connectionRequired: false,
+        host: 'bitbucket.org',
+        yields: 'code',
+    },
+    {
+        value: 'gitea',
+        family: 'git',
+        label: 'Gitea or Forgejo',
+        hint: 'A self-hosted Gitea, Forgejo or Codeberg repository.',
+        connection: null,
+        connectionRequired: false,
+        host: null,
+        yields: 'code',
+    },
+    {
+        value: 'git-url',
+        family: 'git',
+        label: 'Any git server',
+        hint: 'A repository by URL, read with a deploy key or a token you paste.',
+        connection: null,
+        connectionRequired: false,
+        host: null,
+        yields: 'code',
+    },
+    {
+        value: 'docker-hub',
+        family: 'registry',
+        label: 'Docker Hub',
+        hint: 'A public or private image on Docker Hub.',
+        connection: 'registry',
+        registryTypes: ['dockerhub'],
+        connectionRequired: false,
+        host: 'docker.io',
+        yields: 'image',
+    },
+    {
+        value: 'ghcr',
+        family: 'registry',
+        label: 'GitHub Container Registry',
+        hint: 'An image published to ghcr.io.',
+        connection: 'registry',
+        registryTypes: ['ghcr'],
+        connectionRequired: false,
+        host: 'ghcr.io',
+        yields: 'image',
+    },
+    {
+        value: 'gitlab-registry',
+        family: 'registry',
+        label: 'GitLab Container Registry',
+        hint: 'An image in a GitLab project registry.',
+        connection: 'registry',
+        registryTypes: ['gitlab'],
+        connectionRequired: false,
+        host: 'registry.gitlab.com',
+        yields: 'image',
+    },
+    {
+        value: 'quay',
+        family: 'registry',
+        label: 'Quay',
+        hint: 'An image on quay.io.',
+        connection: 'registry',
+        registryTypes: ['quay'],
+        connectionRequired: false,
+        host: 'quay.io',
+        yields: 'image',
+    },
+    {
+        value: 'ecr',
+        family: 'registry',
+        label: 'Amazon ECR',
+        hint: 'An image in an AWS Elastic Container Registry.',
+        connection: 'registry',
+        registryTypes: ['custom'],
+        connectionRequired: true,
+        host: null,
+        yields: 'image',
+    },
+    {
+        value: 'gar',
+        family: 'registry',
+        label: 'Google Artifact Registry',
+        hint: 'An image in Google Artifact Registry or gcr.io.',
+        connection: 'registry',
+        registryTypes: ['custom'],
+        connectionRequired: true,
+        host: null,
+        yields: 'image',
+    },
+    {
+        value: 'acr',
+        family: 'registry',
+        label: 'Azure Container Registry',
+        hint: 'An image in an Azure container registry.',
+        connection: 'registry',
+        registryTypes: ['custom'],
+        connectionRequired: true,
+        host: null,
+        yields: 'image',
+    },
+    {
+        value: 'registry-url',
+        family: 'registry',
+        label: 'Private registry',
+        hint: 'Any registry that speaks the Docker registry API.',
+        connection: 'registry',
+        registryTypes: ['custom'],
+        connectionRequired: true,
+        host: null,
+        yields: 'image',
+    },
+    {
+        value: 'upload',
+        family: 'archive',
+        label: 'Uploaded archive',
+        hint: 'A .zip or .tar.gz of your project, uploaded now. No repository needed.',
+        connection: null,
+        connectionRequired: false,
+        host: null,
+        yields: 'code',
+    },
+    {
+        value: 'archive-url',
+        family: 'archive',
+        label: 'Archive from a URL',
+        hint: 'A tarball or zip downloaded at each release.',
+        connection: null,
+        connectionRequired: false,
+        host: null,
+        yields: 'code',
+    },
+    {
+        value: 'template',
+        family: 'template',
+        label: 'Template',
+        hint: 'Start from a platform template: its code and its settings.',
+        connection: null,
+        connectionRequired: false,
+        host: null,
+        yields: 'code',
+    },
+    {
+        value: 'service',
+        family: 'platform',
+        label: 'Another service',
+        hint: 'Run the image another service in this project builds. Releases follow it.',
+        connection: null,
+        connectionRequired: false,
+        host: null,
+        yields: 'image',
+    },
 ]
 
 export const PROVIDER_FAMILY_LABEL: Record<ProviderFamily, string> = {
@@ -94,7 +256,10 @@ export const PROVIDER_FAMILY_LABEL: Record<ProviderFamily, string> = {
 }
 
 export function providerKind(value: ProviderValue): ProviderKind {
-    return PROVIDERS.find((entry) => entry.value === value) ?? (PROVIDERS[0] as ProviderKind)
+    return (
+        PROVIDERS.find((entry) => entry.value === value) ??
+        (PROVIDERS[0] as ProviderKind)
+    )
 }
 
 export function providersOf(family: ProviderFamily): ProviderKind[] {
@@ -114,35 +279,59 @@ export interface SourceConnection {
 }
 
 /** The connected accounts that can serve this provider. */
-export function connectionsFor(provider: ProviderValue, all: readonly SourceConnection[]): SourceConnection[] {
+export function connectionsFor(
+    provider: ProviderValue,
+    all: readonly SourceConnection[]
+): SourceConnection[] {
     const kind = providerKind(provider)
     if (kind.connection === null) return []
     return all.filter((entry) => {
         if (entry.kind !== kind.connection) return false
         if (kind.connection !== 'registry') return true
-        if (!(kind.registryTypes ?? []).includes(entry.registryType ?? '')) return false
+        if (!(kind.registryTypes ?? []).includes(entry.registryType ?? ''))
+            return false
         // A custom registry is one account for several providers; its host tells them apart.
         if (provider === 'ecr') return /\.dkr\.ecr\./.test(entry.detail)
-        if (provider === 'gar') return /(^|\.)(gcr\.io|pkg\.dev)$/.test(entry.detail)
+        if (provider === 'gar')
+            return /(^|\.)(gcr\.io|pkg\.dev)$/.test(entry.detail)
         if (provider === 'acr') return /\.azurecr\.io$/.test(entry.detail)
-        if (provider === 'registry-url') return !/\.dkr\.ecr\.|gcr\.io|pkg\.dev|\.azurecr\.io/.test(entry.detail)
+        if (provider === 'registry-url')
+            return !/\.dkr\.ecr\.|gcr\.io|pkg\.dev|\.azurecr\.io/.test(
+                entry.detail
+            )
         return true
     })
 }
 
 // ── the source ───────────────────────────────────────────────────────────────
 
-export type RefType = 'branch' | 'tag' | 'commit' | 'version' | 'digest' | 'pattern' | 'latest'
+export type RefType =
+    'branch' | 'tag' | 'commit' | 'version' | 'digest' | 'pattern' | 'latest'
 
 /** What starts a release. */
 export type Trigger = 'push' | 'tag' | 'new-image' | 'upstream' | 'manual'
 
 export const TRIGGERS: Record<Trigger, { label: string; hint: string }> = {
-    push: { label: 'Every push to the branch', hint: 'The platform builds and releases on each commit.' },
-    tag: { label: 'Every new tag', hint: 'A release starts when a tag matching the pattern is pushed.' },
-    'new-image': { label: 'When the tag gets a new image', hint: 'The platform watches the tag and releases when its digest changes.' },
-    upstream: { label: 'When the other service releases', hint: 'Follows the service this one runs the image of.' },
-    manual: { label: 'Only when I start it', hint: 'Nothing happens until you press Release.' },
+    push: {
+        label: 'Every push to the branch',
+        hint: 'The platform builds and releases on each commit.',
+    },
+    tag: {
+        label: 'Every new tag',
+        hint: 'A release starts when a tag matching the pattern is pushed.',
+    },
+    'new-image': {
+        label: 'When the tag gets a new image',
+        hint: 'The platform watches the tag and releases when its digest changes.',
+    },
+    upstream: {
+        label: 'When the other service releases',
+        hint: 'Follows the service this one runs the image of.',
+    },
+    manual: {
+        label: 'Only when I start it',
+        hint: 'Nothing happens until you press Release.',
+    },
 }
 
 export type TargetPlatform = 'auto' | 'linux/amd64' | 'linux/arm64'
@@ -178,12 +367,29 @@ export function emptySource(provider: ProviderValue): SourceDecl {
         connectionId: null,
         location: '',
         host: '',
-        refType: kind.family === 'git' ? 'branch' : kind.family === 'registry' ? 'version' : 'latest',
-        ref: kind.family === 'git' ? 'main' : kind.family === 'registry' ? 'latest' : '',
+        refType:
+            kind.family === 'git'
+                ? 'branch'
+                : kind.family === 'registry'
+                  ? 'version'
+                  : 'latest',
+        ref:
+            kind.family === 'git'
+                ? 'main'
+                : kind.family === 'registry'
+                  ? 'latest'
+                  : '',
         rootDirectory: '',
         watchPaths: [],
         submodules: false,
-        trigger: kind.family === 'git' ? 'push' : kind.family === 'registry' ? 'manual' : kind.family === 'platform' ? 'upstream' : 'manual',
+        trigger:
+            kind.family === 'git'
+                ? 'push'
+                : kind.family === 'registry'
+                  ? 'manual'
+                  : kind.family === 'platform'
+                    ? 'upstream'
+                    : 'manual',
         platform: 'auto',
     }
 }
@@ -194,38 +400,74 @@ export function emptySource(provider: ProviderValue): SourceDecl {
  * does, because a repository path is not an image name. The connected account never carries over:
  * an account belongs to one provider.
  */
-export function switchProvider(source: SourceDecl, provider: ProviderValue): SourceDecl {
+export function switchProvider(
+    source: SourceDecl,
+    provider: ProviderValue
+): SourceDecl {
     const next = emptySource(provider)
-    if (providerKind(provider).family !== providerKind(source.provider).family) return next
+    if (providerKind(provider).family !== providerKind(source.provider).family)
+        return next
     return {
         ...next,
         location: source.location,
-        refType: refTypesFor(provider).some((entry) => entry.value === source.refType) ? source.refType : next.refType,
+        refType: refTypesFor(provider).some(
+            (entry) => entry.value === source.refType
+        )
+            ? source.refType
+            : next.refType,
         ref: source.ref,
         rootDirectory: source.rootDirectory,
         watchPaths: source.watchPaths,
         submodules: source.submodules,
-        trigger: triggersFor(provider).includes(source.trigger) ? source.trigger : next.trigger,
+        trigger: triggersFor(provider).includes(source.trigger)
+            ? source.trigger
+            : next.trigger,
         platform: source.platform,
         ...(source.release === undefined ? {} : { release: source.release }),
     }
 }
 
 /** Reference kinds that make sense for a provider, in the order a form lists them. */
-export function refTypesFor(provider: ProviderValue): { value: RefType; label: string; hint: string }[] {
+export function refTypesFor(
+    provider: ProviderValue
+): { value: RefType; label: string; hint: string }[] {
     const family = providerKind(provider).family
     if (family === 'git') {
         return [
-            { value: 'branch', label: 'Branch', hint: 'Follows the newest commit of the branch.' },
-            { value: 'tag', label: 'Tag', hint: 'Stays on one tag, such as v2.4.0.' },
-            { value: 'commit', label: 'Commit', hint: 'Pinned to one commit. Nothing moves until you change it.' },
+            {
+                value: 'branch',
+                label: 'Branch',
+                hint: 'Follows the newest commit of the branch.',
+            },
+            {
+                value: 'tag',
+                label: 'Tag',
+                hint: 'Stays on one tag, such as v2.4.0.',
+            },
+            {
+                value: 'commit',
+                label: 'Commit',
+                hint: 'Pinned to one commit. Nothing moves until you change it.',
+            },
         ]
     }
     if (family === 'registry') {
         return [
-            { value: 'version', label: 'Tag', hint: 'A tag such as 16-alpine or v2.4.0.' },
-            { value: 'pattern', label: 'Newest tag matching', hint: 'A pattern like 2.* or v1.x; the newest match is used.' },
-            { value: 'digest', label: 'Digest', hint: 'Pinned to the exact bytes: sha256:…. It can never change under you.' },
+            {
+                value: 'version',
+                label: 'Tag',
+                hint: 'A tag such as 16-alpine or v2.4.0.',
+            },
+            {
+                value: 'pattern',
+                label: 'Newest tag matching',
+                hint: 'A pattern like 2.* or v1.x; the newest match is used.',
+            },
+            {
+                value: 'digest',
+                label: 'Digest',
+                hint: 'Pinned to the exact bytes: sha256:…. It can never change under you.',
+            },
         ]
     }
     return []
@@ -273,7 +515,13 @@ export function splitImage(reference: string): ImageParts {
         ref = rest.slice(colon + 1)
         rest = rest.slice(0, colon)
     }
-    return { host: host === 'docker.io' || host === 'registry-1.docker.io' ? '' : host, location: rest, refType, ref }
+    return {
+        host:
+            host === 'docker.io' || host === 'registry-1.docker.io' ? '' : host,
+        location: rest,
+        refType,
+        ref,
+    }
 }
 
 /** Which provider an image reference's host points at. */
@@ -292,7 +540,13 @@ export function providerFromHost(host: string): ProviderValue {
 export function sourceFromImage(reference: string): SourceDecl {
     const parts = splitImage(reference)
     const provider = providerFromHost(parts.host)
-    return { ...emptySource(provider), location: parts.location, host: parts.host, refType: parts.refType, ref: parts.ref }
+    return {
+        ...emptySource(provider),
+        location: parts.location,
+        host: parts.host,
+        refType: parts.refType,
+        ref: parts.ref,
+    }
 }
 
 /** The image a registry source pulls, or null when the source yields code. */
@@ -300,7 +554,12 @@ export function imageRefOf(source: SourceDecl): string | null {
     const kind = providerKind(source.provider)
     if (kind.family !== 'registry') return null
     if (source.location.trim() === '') return ''
-    const host = source.host.trim() !== '' ? source.host.trim() : kind.host !== null && kind.host !== 'docker.io' ? kind.host : ''
+    const host =
+        source.host.trim() !== ''
+            ? source.host.trim()
+            : kind.host !== null && kind.host !== 'docker.io'
+              ? kind.host
+              : ''
     const name = `${host === '' ? '' : `${host}/`}${source.location.trim()}`
     if (source.refType === 'digest') return `${name}@${source.ref.trim()}`
     const ref = source.ref.trim() === '' ? 'latest' : source.ref.trim()
@@ -313,16 +572,55 @@ export function imageRefOf(source: SourceDecl): string | null {
 
 // ── building ─────────────────────────────────────────────────────────────────
 
-export type BuilderKind = 'auto' | 'dockerfile' | 'nixpacks' | 'railpack' | 'buildpacks' | 'static' | 'compose'
+export type BuilderKind =
+    | 'auto'
+    | 'dockerfile'
+    | 'nixpacks'
+    | 'railpack'
+    | 'buildpacks'
+    | 'static'
+    | 'compose'
 
-export const BUILDER_KINDS: readonly { value: BuilderKind; label: string; hint: string }[] = [
-    { value: 'auto', label: 'Detect', hint: 'The platform looks for a Dockerfile, then a known framework, and picks the builder. You see its choice in the build log.' },
-    { value: 'dockerfile', label: 'Dockerfile', hint: 'Builds the Dockerfile you wrote. Full control; you own the base image and its updates.' },
-    { value: 'nixpacks', label: 'Nixpacks', hint: 'Reads your language and package files and builds an image without a Dockerfile.' },
-    { value: 'railpack', label: 'Railpack', hint: 'The successor to Nixpacks: reads your language and package files, builds a smaller image, no Dockerfile.' },
-    { value: 'buildpacks', label: 'Cloud Native Buildpacks', hint: 'Heroku-style builds from a builder image of your choice.' },
-    { value: 'static', label: 'Static site', hint: 'Runs a build command, then serves a folder of files. No server code.' },
-    { value: 'compose', label: 'Docker Compose', hint: 'Builds the services of a compose file. Use the compose import to split them.' },
+export const BUILDER_KINDS: readonly {
+    value: BuilderKind
+    label: string
+    hint: string
+}[] = [
+    {
+        value: 'auto',
+        label: 'Detect',
+        hint: 'The platform looks for a Dockerfile, then a known framework, and picks the builder. You see its choice in the build log.',
+    },
+    {
+        value: 'dockerfile',
+        label: 'Dockerfile',
+        hint: 'Builds the Dockerfile you wrote. Full control; you own the base image and its updates.',
+    },
+    {
+        value: 'nixpacks',
+        label: 'Nixpacks',
+        hint: 'Reads your language and package files and builds an image without a Dockerfile.',
+    },
+    {
+        value: 'railpack',
+        label: 'Railpack',
+        hint: 'The successor to Nixpacks: reads your language and package files, builds a smaller image, no Dockerfile.',
+    },
+    {
+        value: 'buildpacks',
+        label: 'Cloud Native Buildpacks',
+        hint: 'Heroku-style builds from a builder image of your choice.',
+    },
+    {
+        value: 'static',
+        label: 'Static site',
+        hint: 'Runs a build command, then serves a folder of files. No server code.',
+    },
+    {
+        value: 'compose',
+        label: 'Docker Compose',
+        hint: 'Builds the services of a compose file. Use the compose import to split them.',
+    },
 ]
 
 export interface BuildArgDecl {
@@ -339,6 +637,8 @@ export interface BuildSecretDecl {
 }
 
 export type BuildNetwork = 'default' | 'host' | 'none'
+
+export type TrailingSlash = 'always' | 'never' | 'ignore'
 
 export interface BuildDecl {
     builder: BuilderKind
@@ -360,7 +660,16 @@ export interface BuildDecl {
     errorPage: string
     /** For static sites: the toolchain image the build command runs in. Empty uses the platform's default. */
     buildImage: string
+    /** For static sites: serve indexFile for unknown paths, so client-side routes reload. */
     spaFallback: boolean
+    /** For static sites: canonical trailing slash. Ignore serves both forms. */
+    trailingSlash: TrailingSlash
+    /** For static sites: serve /about from /about.html. */
+    cleanUrls: boolean
+    /** For static sites: Cache-Control for HTML and files outside /assets/. Empty sends none. */
+    cacheControlDefault: string
+    /** For static sites: Cache-Control for /assets/. Empty keeps the immutable default. */
+    cacheControlAssets: string
     /** For buildpacks. */
     builderImage: string
     /** For compose: the profiles activated for the stack. */
@@ -386,9 +695,21 @@ export interface BuildDecl {
     args: BuildArgDecl[]
 }
 
-export const BUILD_PLACES: readonly { value: BuildDecl['runsOn']; label: string; hint: string }[] = [
-    { value: 'shared', label: 'The shared builder', hint: 'Fine for most services. Builds queue behind other projects at busy times.' },
-    { value: 'dedicated', label: 'A dedicated builder', hint: 'A builder only your organization uses: no queue, and layer cache stays warm.' },
+export const BUILD_PLACES: readonly {
+    value: BuildDecl['runsOn']
+    label: string
+    hint: string
+}[] = [
+    {
+        value: 'shared',
+        label: 'The shared builder',
+        hint: 'Fine for most services. Builds queue behind other projects at busy times.',
+    },
+    {
+        value: 'dedicated',
+        label: 'A dedicated builder',
+        hint: 'A builder only your organization uses: no queue, and layer cache stays warm.',
+    },
 ]
 
 export function defaultBuild(staticSite = false): BuildDecl {
@@ -406,6 +727,10 @@ export function defaultBuild(staticSite = false): BuildDecl {
         errorPage: '',
         buildImage: '',
         spaFallback: staticSite,
+        trailingSlash: 'ignore',
+        cleanUrls: false,
+        cacheControlDefault: '',
+        cacheControlAssets: '',
         builderImage: 'paketobuildpacks/builder-jammy-base',
         composeProfiles: [],
         runImage: '',
@@ -422,7 +747,10 @@ export function defaultBuild(staticSite = false): BuildDecl {
 }
 
 /** A build written by an older form still reads: every missing field falls back to the default. */
-export function normalizeBuild(build: Partial<BuildDecl> | null | undefined, staticSite = false): BuildDecl {
+export function normalizeBuild(
+    build: Partial<BuildDecl> | null | undefined,
+    staticSite = false
+): BuildDecl {
     const merged = { ...defaultBuild(staticSite), ...(build ?? {}) }
     return {
         ...merged,
@@ -447,6 +775,10 @@ export type BuildField =
     | 'buildCommand'
     | 'outputDirectory'
     | 'spaFallback'
+    | 'trailingSlash'
+    | 'cleanUrls'
+    | 'cacheControlDefault'
+    | 'cacheControlAssets'
     | 'builderImage'
     | 'runImage'
     | 'args'
@@ -457,7 +789,15 @@ export type BuildField =
     | 'cacheFrom'
     | 'ssh'
 
-const COMMON_BUILD_FIELDS: readonly BuildField[] = ['args', 'secrets', 'platform', 'network', 'pull', 'cacheFrom', 'ssh']
+const COMMON_BUILD_FIELDS: readonly BuildField[] = [
+    'args',
+    'secrets',
+    'platform',
+    'network',
+    'pull',
+    'cacheFrom',
+    'ssh',
+]
 
 /** The fields each builder reads, so the form shows exactly those. */
 export const BUILDER_FIELDS: Record<BuilderKind, readonly BuildField[]> = {
@@ -466,7 +806,17 @@ export const BUILDER_FIELDS: Record<BuilderKind, readonly BuildField[]> = {
     nixpacks: ['installCommand', 'buildCommand', ...COMMON_BUILD_FIELDS],
     railpack: ['installCommand', 'buildCommand', ...COMMON_BUILD_FIELDS],
     buildpacks: ['builderImage', 'runImage', ...COMMON_BUILD_FIELDS],
-    static: ['installCommand', 'buildCommand', 'outputDirectory', 'spaFallback', 'platform'],
+    static: [
+        'installCommand',
+        'buildCommand',
+        'outputDirectory',
+        'spaFallback',
+        'trailingSlash',
+        'cleanUrls',
+        'cacheControlDefault',
+        'cacheControlAssets',
+        'platform',
+    ],
     compose: ['composeFile', 'composeService', ...COMMON_BUILD_FIELDS],
 }
 
@@ -477,78 +827,222 @@ const OWNER_REPO = /^[\w.-]+(\/[\w.-]+)+$/
 const REGISTRY_HOST = /^[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]{1,5})?$/
 const BRANCH_NAME = /^[A-Za-z0-9._/-]+$/
 
-export function sourceProblems(source: SourceDecl, connections: readonly SourceConnection[], who = 'The source'): string[] {
+export function sourceProblems(
+    source: SourceDecl,
+    connections: readonly SourceConnection[],
+    who = 'The source'
+): string[] {
     const kind = providerKind(source.provider)
     const problems: string[] = []
     const location = source.location.trim()
     if (kind.family === 'git') {
         const url = source.provider === 'git-url' || source.provider === 'gitea'
-        if (location === '') problems.push(`${who} needs ${url ? 'the repository URL' : 'a repository, like acme/api'}.`)
-        else if (url && !GIT_URL.test(location)) problems.push(`${who}: the repository URL should start with https://, git@ or ssh://.`)
+        if (location === '')
+            problems.push(
+                `${who} needs ${url ? 'the repository URL' : 'a repository, like acme/api'}.`
+            )
+        else if (url && !GIT_URL.test(location))
+            problems.push(
+                `${who}: the repository URL should start with https://, git@ or ssh://.`
+            )
         else if (!url) {
-            const segments = location.split('/').filter((segment) => segment !== '')
-            if (location.includes('..')) problems.push(`${who}: the repository path cannot contain ...`)
-            else if (!OWNER_REPO.test(location)) problems.push(`${who}: write the repository as owner/name, like acme/api.`)
-            else if ((source.provider === 'github' || source.provider === 'bitbucket') && segments.length !== 2) problems.push(`${who}: ${providerKind(source.provider).label} repositories are exactly owner/name.`)
+            const segments = location
+                .split('/')
+                .filter((segment) => segment !== '')
+            if (location.includes('..'))
+                problems.push(`${who}: the repository path cannot contain ...`)
+            else if (!OWNER_REPO.test(location))
+                problems.push(
+                    `${who}: write the repository as owner/name, like acme/api.`
+                )
+            else if (
+                (source.provider === 'github' ||
+                    source.provider === 'bitbucket') &&
+                segments.length !== 2
+            )
+                problems.push(
+                    `${who}: ${providerKind(source.provider).label} repositories are exactly owner/name.`
+                )
         }
-        if (source.ref.trim() === '') problems.push(`${who} needs a ${source.refType}.`)
-        else if (source.refType === 'branch' && (!BRANCH_NAME.test(source.ref.trim()) || source.ref.trim().includes('..'))) problems.push(`${who}: a branch is letters, digits, dots, dashes, underscores and slashes, without ...`)
-        else if (source.refType === 'commit' && !/^[0-9a-f]{7,64}$/i.test(source.ref.trim())) problems.push(`${who}: a commit is 7 to 64 hexadecimal characters.`)
-        else if (source.refType === 'tag' && /\s/.test(source.ref.trim())) problems.push(`${who}: a tag has no spaces.`)
+        if (source.ref.trim() === '')
+            problems.push(`${who} needs a ${source.refType}.`)
+        else if (
+            source.refType === 'branch' &&
+            (!BRANCH_NAME.test(source.ref.trim()) ||
+                source.ref.trim().includes('..'))
+        )
+            problems.push(
+                `${who}: a branch is letters, digits, dots, dashes, underscores and slashes, without ...`
+            )
+        else if (
+            source.refType === 'commit' &&
+            !/^[0-9a-f]{7,64}$/i.test(source.ref.trim())
+        )
+            problems.push(`${who}: a commit is 7 to 64 hexadecimal characters.`)
+        else if (source.refType === 'tag' && /\s/.test(source.ref.trim()))
+            problems.push(`${who}: a tag has no spaces.`)
     }
     if (kind.family === 'registry') {
-        if (location === '') problems.push(`${who} needs an image name, like acme/api.`)
-        else if (/\s/.test(location) || /[A-Z]/.test(location)) problems.push(`${who}: an image name is lowercase with no spaces.`)
-        else if (location.startsWith('/') || location.endsWith('/')) problems.push(`${who}: an image name does not start or end with a slash.`)
+        if (location === '')
+            problems.push(`${who} needs an image name, like acme/api.`)
+        else if (/\s/.test(location) || /[A-Z]/.test(location))
+            problems.push(`${who}: an image name is lowercase with no spaces.`)
+        else if (location.startsWith('/') || location.endsWith('/'))
+            problems.push(
+                `${who}: an image name does not start or end with a slash.`
+            )
         const host = source.host.trim()
         if (host !== '') {
-            if (/^[a-z]+:\/\//i.test(host)) problems.push(`${who}: the registry host has no scheme; write registry.example.com.`)
-            else if (host.endsWith('/')) problems.push(`${who}: the registry host has no trailing slash.`)
-            else if (!REGISTRY_HOST.test(host)) problems.push(`${who}: the registry host is lowercase, like registry.example.com or localhost:5000.`)
+            if (/^[a-z]+:\/\//i.test(host))
+                problems.push(
+                    `${who}: the registry host has no scheme; write registry.example.com.`
+                )
+            else if (host.endsWith('/'))
+                problems.push(
+                    `${who}: the registry host has no trailing slash.`
+                )
+            else if (!REGISTRY_HOST.test(host))
+                problems.push(
+                    `${who}: the registry host is lowercase, like registry.example.com or localhost:5000.`
+                )
         }
-        if (kind.host === null && host === '') problems.push(`${who} needs the registry host, like registry.example.com.`)
-        if (source.refType === 'digest' && !/^sha(256|512):[0-9a-f]{64,128}$/i.test(source.ref.trim())) problems.push(`${who}: a digest looks like sha256: followed by 64 hexadecimal characters (or sha512: with 128).`)
-        if (source.refType !== 'digest' && source.ref.trim() === '') problems.push(`${who} needs a tag.`)
+        if (kind.host === null && host === '')
+            problems.push(
+                `${who} needs the registry host, like registry.example.com.`
+            )
+        if (
+            source.refType === 'digest' &&
+            !/^sha(256|512):[0-9a-f]{64,128}$/i.test(source.ref.trim())
+        )
+            problems.push(
+                `${who}: a digest looks like sha256: followed by 64 hexadecimal characters (or sha512: with 128).`
+            )
+        if (source.refType !== 'digest' && source.ref.trim() === '')
+            problems.push(`${who} needs a tag.`)
     }
-    if (source.provider === 'archive-url' && !/^https?:\/\/\S+\.(zip|tar|tgz|tar\.gz)(\?\S*)?$/i.test(location)) problems.push(`${who} needs the address of a .zip or .tar.gz file.`)
+    if (
+        source.provider === 'archive-url' &&
+        !/^https?:\/\/\S+\.(zip|tar|tgz|tar\.gz)(\?\S*)?$/i.test(location)
+    )
+        problems.push(`${who} needs the address of a .zip or .tar.gz file.`)
     if (source.provider === 'upload') {
-        if (location === '') problems.push(`${who} needs an archive. Choose a file to upload.`)
-        else if (!/\.(zip|tar|tgz|gz)$/i.test(location)) problems.push(`${who}: the archive is a .zip or .tar.gz file.`)
+        if (location === '')
+            problems.push(`${who} needs an archive. Choose a file to upload.`)
+        else if (!/\.(zip|tar|tgz|gz)$/i.test(location))
+            problems.push(`${who}: the archive is a .zip or .tar.gz file.`)
     }
-    if (source.provider === 'template' && location === '') problems.push(`${who} needs a template.`)
-    if (source.provider === 'service' && location === '') problems.push(`${who} needs the service whose image it runs.`)
+    if (source.provider === 'template' && location === '')
+        problems.push(`${who} needs a template.`)
+    if (source.provider === 'service' && location === '')
+        problems.push(`${who} needs the service whose image it runs.`)
     if (kind.connectionRequired && source.connectionId === null) {
         const available = connectionsFor(source.provider, connections)
-        problems.push(available.length === 0 ? `${who} needs a connected ${kind.label} account. Connect one in Settings, then come back.` : `${who} needs a ${kind.label} account chosen.`)
+        problems.push(
+            available.length === 0
+                ? `${who} needs a connected ${kind.label} account. Connect one in Settings, then come back.`
+                : `${who} needs a ${kind.label} account chosen.`
+        )
     }
-    if (source.connectionId !== null && !connections.some((entry) => entry.id === source.connectionId)) problems.push(`${who}: the connected account no longer exists.`)
-    const registryAccount = connections.find((entry) => entry.id === source.connectionId && entry.kind === 'registry')
-    if (registryAccount !== undefined && registryAccount.detail.trim() !== '' && source.host.trim() !== '' && source.host.trim() !== registryAccount.detail.trim()) {
-        problems.push(`${who}: the registry host is ${registryAccount.detail.trim()}, the host the chosen account authenticates to.`)
+    if (
+        source.connectionId !== null &&
+        !connections.some((entry) => entry.id === source.connectionId)
+    )
+        problems.push(`${who}: the connected account no longer exists.`)
+    const registryAccount = connections.find(
+        (entry) => entry.id === source.connectionId && entry.kind === 'registry'
+    )
+    if (
+        registryAccount !== undefined &&
+        registryAccount.detail.trim() !== '' &&
+        source.host.trim() !== '' &&
+        source.host.trim() !== registryAccount.detail.trim()
+    ) {
+        problems.push(
+            `${who}: the registry host is ${registryAccount.detail.trim()}, the host the chosen account authenticates to.`
+        )
     }
     return problems
 }
 
-export function buildProblems(build: BuildDecl, source: SourceDecl, who = 'The build'): string[] {
+export function buildProblems(
+    build: BuildDecl,
+    source: SourceDecl,
+    who = 'The build'
+): string[] {
     if (!needsBuild(source)) return []
     const problems: string[] = []
     const fields = BUILDER_FIELDS[build.builder]
-    if (fields.includes('dockerfilePath') && build.dockerfilePath.trim() === '') problems.push(`${who} needs the Dockerfile path.`)
-    if (fields.includes('composeFile') && build.composeFile.trim() === '') problems.push(`${who} needs the compose file.`)
-    if (fields.includes('outputDirectory') && build.outputDirectory.trim() === '') problems.push(`${who} needs the folder the site is built into.`)
-    if (fields.includes('builderImage') && build.builderImage.trim() === '') problems.push(`${who} needs a buildpack builder image.`)
-    if (fields.includes('target') && /\s/.test(build.target.trim())) problems.push(`${who}: a target stage has no spaces.`)
-    const usedArgs = build.args.filter((arg) => arg.key.trim() !== '' || arg.value.trim() !== '' || arg.secret)
-    if (usedArgs.some((arg) => arg.key.trim() === '' || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(arg.key.trim()))) problems.push(`${who}: a build argument name is letters, digits and underscores, not starting with a digit.`)
+    if (fields.includes('dockerfilePath') && build.dockerfilePath.trim() === '')
+        problems.push(`${who} needs the Dockerfile path.`)
+    if (fields.includes('composeFile') && build.composeFile.trim() === '')
+        problems.push(`${who} needs the compose file.`)
+    if (
+        fields.includes('outputDirectory') &&
+        build.outputDirectory.trim() === ''
+    )
+        problems.push(`${who} needs the folder the site is built into.`)
+    if (fields.includes('builderImage') && build.builderImage.trim() === '')
+        problems.push(`${who} needs a buildpack builder image.`)
+    if (fields.includes('target') && /\s/.test(build.target.trim()))
+        problems.push(`${who}: a target stage has no spaces.`)
+    const usedArgs = build.args.filter(
+        (arg) => arg.key.trim() !== '' || arg.value.trim() !== '' || arg.secret
+    )
+    if (
+        usedArgs.some(
+            (arg) =>
+                arg.key.trim() === '' ||
+                !/^[A-Za-z_][A-Za-z0-9_]*$/.test(arg.key.trim())
+        )
+    )
+        problems.push(
+            `${who}: a build argument name is letters, digits and underscores, not starting with a digit.`
+        )
     const keys = usedArgs.map((arg) => arg.key.trim().toUpperCase())
-    if (new Set(keys).size !== keys.length) problems.push(`${who} has two build arguments with the same name.`)
-    if (build.secrets.some((secret) => secret.name.trim() === '' || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(secret.name.trim()))) problems.push(`${who}: a service secret name is letters, digits and underscores, not starting with a digit.`)
-    const secretNames = build.secrets.map((secret) => secret.name.trim().toUpperCase())
-    if (new Set(secretNames).size !== secretNames.length) problems.push(`${who} has two service secrets with the same name.`)
-    if (secretNames.some((name) => keys.includes(name))) problems.push(`${who}: a name is both a build argument and a service secret.`)
-    if (build.cacheFrom.some((image) => image.trim() === '' || /\s/.test(image) || /[A-Z]/.test(image))) problems.push(`${who}: a cache image is a lowercase image reference without spaces.`)
-    if (build.platform !== 'auto' && build.platform !== 'linux/amd64' && build.platform !== 'linux/arm64') problems.push(`${who}: the build platform is auto, linux/amd64 or linux/arm64.`)
-    if (build.network !== 'default' && build.network !== 'host' && build.network !== 'none') problems.push(`${who}: the build network is default, host or none.`)
+    if (new Set(keys).size !== keys.length)
+        problems.push(`${who} has two build arguments with the same name.`)
+    if (
+        build.secrets.some(
+            (secret) =>
+                secret.name.trim() === '' ||
+                !/^[A-Za-z_][A-Za-z0-9_]*$/.test(secret.name.trim())
+        )
+    )
+        problems.push(
+            `${who}: a service secret name is letters, digits and underscores, not starting with a digit.`
+        )
+    const secretNames = build.secrets.map((secret) =>
+        secret.name.trim().toUpperCase()
+    )
+    if (new Set(secretNames).size !== secretNames.length)
+        problems.push(`${who} has two service secrets with the same name.`)
+    if (secretNames.some((name) => keys.includes(name)))
+        problems.push(
+            `${who}: a name is both a build argument and a service secret.`
+        )
+    if (
+        build.cacheFrom.some(
+            (image) =>
+                image.trim() === '' || /\s/.test(image) || /[A-Z]/.test(image)
+        )
+    )
+        problems.push(
+            `${who}: a cache image is a lowercase image reference without spaces.`
+        )
+    if (
+        build.platform !== 'auto' &&
+        build.platform !== 'linux/amd64' &&
+        build.platform !== 'linux/arm64'
+    )
+        problems.push(
+            `${who}: the build platform is auto, linux/amd64 or linux/arm64.`
+        )
+    if (
+        build.network !== 'default' &&
+        build.network !== 'host' &&
+        build.network !== 'none'
+    )
+        problems.push(`${who}: the build network is default, host or none.`)
     return problems
 }
 
@@ -557,17 +1051,29 @@ export function buildProblems(build: BuildDecl, source: SourceDecl, who = 'The b
 /** "acme/api @ main on GitHub", "postgres:16-alpine from Docker Hub". */
 export function describeSource(source: SourceDecl): string {
     const kind = providerKind(source.provider)
-    if (kind.family === 'registry') return `${imageRefOf(source) ?? ''} from ${kind.label}`
-    if (kind.family === 'git') return `${source.location.trim() === '' ? 'No repository yet' : source.location.trim()} @ ${source.ref.trim() === '' ? '…' : source.ref.trim()} on ${kind.label}`
-    if (source.provider === 'upload') return source.location.trim() === '' ? 'No archive yet' : `${source.location.trim()} (uploaded)`
-    if (source.provider === 'archive-url') return source.location.trim() === '' ? 'No address yet' : source.location.trim()
-    if (source.provider === 'template') return `Template ${source.location.trim() === '' ? '…' : source.location.trim()}`
+    if (kind.family === 'registry')
+        return `${imageRefOf(source) ?? ''} from ${kind.label}`
+    if (kind.family === 'git')
+        return `${source.location.trim() === '' ? 'No repository yet' : source.location.trim()} @ ${source.ref.trim() === '' ? '…' : source.ref.trim()} on ${kind.label}`
+    if (source.provider === 'upload')
+        return source.location.trim() === ''
+            ? 'No archive yet'
+            : `${source.location.trim()} (uploaded)`
+    if (source.provider === 'archive-url')
+        return source.location.trim() === ''
+            ? 'No address yet'
+            : source.location.trim()
+    if (source.provider === 'template')
+        return `Template ${source.location.trim() === '' ? '…' : source.location.trim()}`
     return `The image of ${source.location.trim() === '' ? 'another service' : source.location.trim()}`
 }
 
 export function describeBuilder(build: BuildDecl, source: SourceDecl): string {
-    if (!needsBuild(source)) return 'Nothing to build: the image is pulled as it is.'
-    const label = BUILDER_KINDS.find((entry) => entry.value === build.builder)?.label ?? build.builder
+    if (!needsBuild(source))
+        return 'Nothing to build: the image is pulled as it is.'
+    const label =
+        BUILDER_KINDS.find((entry) => entry.value === build.builder)?.label ??
+        build.builder
     return `${label} on ${build.runsOn === 'dedicated' ? 'a dedicated builder' : 'the shared builder'}${build.cache ? ', with layer cache' : ', without cache'}`
 }
 
@@ -583,13 +1089,43 @@ export interface PipelineStep {
  * The chain a release goes through, in words, for the form's summary and the Build tab:
  * provider, builder, image, runner. `runs` is how many copies; `runner` is how they are executed.
  */
-export function pipeline(source: SourceDecl, build: BuildDecl, runs: string, runner?: RunnerDecl): PipelineStep[] {
+export function pipeline(
+    source: SourceDecl,
+    build: BuildDecl,
+    runs: string,
+    runner?: RunnerDecl
+): PipelineStep[] {
     const builds = needsBuild(source)
     return [
-        { id: 'source', title: 'Provider', detail: describeSource(source), skipped: false },
-        { id: 'build', title: 'Builder', detail: describeBuilder(build, source), skipped: !builds },
-        { id: 'image', title: 'Image', detail: builds ? 'Stored by the platform, one per release.' : (imageRefOf(source) ?? ''), skipped: false },
-        { id: 'run', title: 'Runner', detail: runner === undefined ? runs : `${describeRunner(runner)}. ${runs}`, skipped: false },
+        {
+            id: 'source',
+            title: 'Provider',
+            detail: describeSource(source),
+            skipped: false,
+        },
+        {
+            id: 'build',
+            title: 'Builder',
+            detail: describeBuilder(build, source),
+            skipped: !builds,
+        },
+        {
+            id: 'image',
+            title: 'Image',
+            detail: builds
+                ? 'Stored by the platform, one per release.'
+                : (imageRefOf(source) ?? ''),
+            skipped: false,
+        },
+        {
+            id: 'run',
+            title: 'Runner',
+            detail:
+                runner === undefined
+                    ? runs
+                    : `${describeRunner(runner)}. ${runs}`,
+            skipped: false,
+        },
     ]
 }
 
@@ -598,20 +1134,27 @@ export function describeTrigger(source: SourceDecl): string {
     if (release !== undefined) {
         if (release.mode === 'push') {
             const branch = release.branch.trim()
-            const watch = source.watchPaths.length > 0 ? `, only for changes in ${source.watchPaths.join(', ')}` : ''
+            const watch =
+                source.watchPaths.length > 0
+                    ? `, only for changes in ${source.watchPaths.join(', ')}`
+                    : ''
             return `${TRIGGERS.push.label}${branch === '' ? '' : ` (${branch})`}${watch}`
         }
         if (release.mode === 'tag') {
             return `Every tag matching ${release.tag.trim() === '' ? 'any pattern' : release.tag.trim()}`
         }
         if (release.mode === 'image') return `When the tag gets a new image`
-        if (release.mode === 'rules') return `When one of ${String(release.rules.filter((rule) => rule.enabled).length)} release rules matches`
-        if (release.mode === 'webhook') return `When a webhook calls in (${String(release.webhooks.length)})`
-        if (release.mode === 'schedule') return `On the schedule ${release.schedule.trim()} (${release.timezone})`
+        if (release.mode === 'rules')
+            return `When one of ${String(release.rules.filter((rule) => rule.enabled).length)} release rules matches`
+        if (release.mode === 'webhook')
+            return `When a webhook calls in (${String(release.webhooks.length)})`
+        if (release.mode === 'schedule')
+            return `On the schedule ${release.schedule.trim()} (${release.timezone})`
         return TRIGGERS.manual.label
     }
     const base = TRIGGERS[source.trigger].label
-    if (source.trigger === 'push' && source.watchPaths.length > 0) return `${base}, only for changes in ${source.watchPaths.join(', ')}`
+    if (source.trigger === 'push' && source.watchPaths.length > 0)
+        return `${base}, only for changes in ${source.watchPaths.join(', ')}`
     return base
 }
 
@@ -633,15 +1176,38 @@ const GIT_HOSTS: Partial<Record<ProviderValue, string>> = {
 }
 
 /** The part of the source the project API stores: a git repository or an image. Everything richer lives in the topology. */
-export function apiSourceOf(source: SourceDecl, serviceName: string): ApiSource {
+export function apiSourceOf(
+    source: SourceDecl,
+    serviceName: string
+): ApiSource {
     const kind = providerKind(source.provider)
     // Nothing chosen yet (a service added by name only): a placeholder row, finished on the service page.
-    if (source.location.trim() === '') return { source: 'image', image: `${serviceName}:pending`, native: false }
+    if (source.location.trim() === '')
+        return {
+            source: 'image',
+            image: `${serviceName}:pending`,
+            native: false,
+        }
     if (kind.family === 'git') {
         const base = GIT_HOSTS[source.provider]
-        const url = base !== undefined ? `${base}${source.location.trim()}` : source.location.trim()
-        return { source: 'git', repositoryUrl: url, ...(source.refType === 'branch' && source.ref.trim() !== '' ? { branch: source.ref.trim() } : {}), native: true }
+        const url =
+            base !== undefined
+                ? `${base}${source.location.trim()}`
+                : source.location.trim()
+        return {
+            source: 'git',
+            repositoryUrl: url,
+            ...(source.refType === 'branch' && source.ref.trim() !== ''
+                ? { branch: source.ref.trim() }
+                : {}),
+            native: true,
+        }
     }
-    if (kind.family === 'registry') return { source: 'image', image: imageRefOf(source) ?? '', native: true }
+    if (kind.family === 'registry')
+        return {
+            source: 'image',
+            image: imageRefOf(source) ?? '',
+            native: true,
+        }
     return { source: 'image', image: `${serviceName}:pending`, native: false }
 }

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 
 import type {
+    AutoSleepSchedule,
     DeploymentBuilderKind,
     DeploymentStrategyOptions,
     EnvVariableScope,
@@ -14,6 +15,7 @@ import type {
 import {
     SERVICE_PROVIDER_EXECUTIONS,
     SERVICE_RUNNER_EXECUTIONS,
+    autoSleepScheduleSchema,
     runtimeRunnerOptionsSchema,
     serviceConfigFilesSchema,
     servicePodIssues,
@@ -144,6 +146,14 @@ function numberField(
 ): number | null {
     const value = record?.[key]
     return typeof value === 'number' && Number.isFinite(value) ? value : null
+}
+
+function booleanField(
+    record: Record<string, unknown> | null,
+    key: string
+): boolean | null {
+    const value = record?.[key]
+    return typeof value === 'boolean' ? value : null
 }
 
 function stringArrayField(
@@ -538,14 +548,61 @@ const DEPLOYMENT_STRATEGY_MODES = new Set([
 export type ResolvedAutoSleepPolicy = {
     readonly enabled: boolean
     readonly idleSeconds?: number
+    readonly schedule?: AutoSleepSchedule
+}
+
+/**
+ * Merge an auto-sleep schedule field by field: the environment override wins
+ * for every key it names, while keys it omits keep the service default. A
+ * `null` override clears the inherited schedule. The merged value is re-parsed
+ * so a legacy or hand-edited row cannot put an unreadable window in a plan; an
+ * invalid schedule is dropped and the regular idle timeout applies.
+ */
+function resolveAutoSleepSchedule(
+    base: unknown,
+    override: unknown
+): AutoSleepSchedule | null {
+    if (override === null) return null
+    const baseRecord = isRecord(base) ? base : null
+    const overrideRecord = isRecord(override) ? override : null
+    if (baseRecord === null && overrideRecord === null) return null
+
+    const stringFieldOrBase = (key: 'timezone' | 'start' | 'end') => {
+        const fromOverride = overrideRecord?.[key]
+        if (typeof fromOverride === 'string') return fromOverride
+        const fromBase = baseRecord?.[key]
+        return typeof fromBase === 'string' ? fromBase : undefined
+    }
+    const overrideDays = overrideRecord?.days
+    const baseDays = baseRecord?.days
+    const days = Array.isArray(overrideDays)
+        ? overrideDays.filter(
+              (entry): entry is number => typeof entry === 'number'
+          )
+        : Array.isArray(baseDays)
+          ? baseDays.filter(
+                (entry): entry is number => typeof entry === 'number'
+            )
+          : undefined
+    const timezone = stringFieldOrBase('timezone')
+    const start = stringFieldOrBase('start')
+    const end = stringFieldOrBase('end')
+
+    const parsed = autoSleepScheduleSchema.safeParse({
+        ...(timezone === undefined ? {} : { timezone }),
+        ...(start === undefined ? {} : { start }),
+        ...(end === undefined ? {} : { end }),
+        ...(days === undefined ? {} : { days }),
+    })
+    return parsed.success ? parsed.data : null
 }
 
 /**
  * The scale-to-zero policy for ONE deployment: the environment override wins
  * over the service default, field by field, so an environment can change only
- * the idle window. Absent means the platform default (previews sleep; the
- * sweeper supplies the idle timeout). An explicit `enabled: false` keeps the
- * workload warm.
+ * the idle window or only the schedule. Absent means the platform default
+ * (previews sleep; the sweeper supplies the idle timeout). An explicit
+ * `enabled: false` keeps the workload warm.
  */
 function resolveAutoSleepPolicy(
     builderConfig: Record<string, unknown> | null,
@@ -562,13 +619,20 @@ function resolveAutoSleepPolicy(
         environmentName !== '' && isRecord(overrides)
             ? overrides[environmentName]
             : undefined
+    const overrideRecord = isRecord(override) ? override : null
     const merged = {
         ...(base ?? {}),
-        ...(isRecord(override) ? override : {}),
+        ...(overrideRecord ?? {}),
     }
     if (Object.keys(merged).length === 0) return null
 
     const idleSeconds = numberField(merged, 'idleSeconds')
+    const schedule = resolveAutoSleepSchedule(
+        base?.schedule,
+        overrideRecord !== null && Object.hasOwn(overrideRecord, 'schedule')
+            ? overrideRecord.schedule
+            : undefined
+    )
     return {
         enabled: typeof merged.enabled === 'boolean' ? merged.enabled : true,
         ...(idleSeconds !== null &&
@@ -576,6 +640,7 @@ function resolveAutoSleepPolicy(
         idleSeconds > 0
             ? { idleSeconds }
             : {}),
+        ...(schedule === null ? {} : { schedule }),
     }
 }
 
@@ -650,6 +715,13 @@ function resolveStaticSite(
     indexFile?: string
     errorPage?: string
     buildImage?: string
+    spaFallback?: boolean
+    trailingSlash?: 'always' | 'never' | 'ignore'
+    cleanUrls?: boolean
+    cacheControl?: {
+        default?: string
+        assets?: string
+    }
     headers?: Record<string, string>
     redirects?: {
         from: string
@@ -663,6 +735,27 @@ function resolveStaticSite(
     const indexFile = stringField(builderConfig, 'indexFile')
     const errorPage = stringField(builderConfig, 'errorPage')
     const buildImage = stringField(builderConfig, 'buildImage')
+    const spaFallback = booleanField(builderConfig, 'spaFallback')
+    const cleanUrls = booleanField(builderConfig, 'cleanUrls')
+    const declaredTrailingSlash = stringField(builderConfig, 'trailingSlash')
+    const trailingSlash =
+        declaredTrailingSlash === 'always' ||
+        declaredTrailingSlash === 'never' ||
+        declaredTrailingSlash === 'ignore'
+            ? declaredTrailingSlash
+            : null
+    const rawCacheControl = isRecord(builderConfig?.cacheControl)
+        ? builderConfig.cacheControl
+        : null
+    const cacheDefault = stringField(rawCacheControl, 'default')
+    const cacheAssets = stringField(rawCacheControl, 'assets')
+    const cacheControl =
+        rawCacheControl === null
+            ? null
+            : {
+                  ...(cacheDefault === null ? {} : { default: cacheDefault }),
+                  ...(cacheAssets === null ? {} : { assets: cacheAssets }),
+              }
     const rawHeaders = isRecord(builderConfig?.headers)
         ? builderConfig.headers
         : null
@@ -700,6 +793,10 @@ function resolveStaticSite(
         indexFile === null &&
         errorPage === null &&
         buildImage === null &&
+        spaFallback === null &&
+        trailingSlash === null &&
+        cleanUrls === null &&
+        (cacheControl === null || Object.keys(cacheControl).length === 0) &&
         (headers === null || Object.keys(headers).length === 0) &&
         redirects.length === 0
     ) {
@@ -711,6 +808,12 @@ function resolveStaticSite(
         ...(indexFile === null ? {} : { indexFile }),
         ...(errorPage === null ? {} : { errorPage }),
         ...(buildImage === null ? {} : { buildImage }),
+        ...(spaFallback === null ? {} : { spaFallback }),
+        ...(trailingSlash === null ? {} : { trailingSlash }),
+        ...(cleanUrls === null ? {} : { cleanUrls }),
+        ...(cacheControl === null || Object.keys(cacheControl).length === 0
+            ? {}
+            : { cacheControl }),
         ...(headers === null || Object.keys(headers).length === 0
             ? {}
             : { headers }),

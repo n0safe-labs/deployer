@@ -445,8 +445,8 @@ class ProjectsWriteServiceImpl {
         return Effect.gen(function* () {
             const projectId = yield* self.serviceProject(serviceId)
             const projects = yield* ProjectReadsPort
-            const list = yield* projects.effect.project
-                .listEnvironmentVariables({
+            const list =
+                yield* projects.effect.project.listEnvironmentVariables({
                     params: { id: projectId, environmentId },
                 })
             const row = list.variables.find(
@@ -473,8 +473,8 @@ class ProjectsWriteServiceImpl {
         return Effect.gen(function* () {
             const projectId = yield* self.serviceProject(serviceId)
             const projects = yield* ProjectReadsPort
-            const list = yield* projects.effect.project
-                .listEnvironmentVariables({
+            const list =
+                yield* projects.effect.project.listEnvironmentVariables({
                     params: { id: projectId, environmentId },
                 })
             const row = list.variables.find(
@@ -526,7 +526,12 @@ class ProjectsWriteServiceImpl {
                 input.buildCommand !== undefined ||
                 input.outputDir !== undefined ||
                 input.indexFile !== undefined ||
-                input.buildImage !== undefined
+                input.errorPage !== undefined ||
+                input.buildImage !== undefined ||
+                input.spaFallback !== undefined ||
+                input.trailingSlash !== undefined ||
+                input.cleanUrls !== undefined ||
+                input.cacheControl !== undefined
             const current = touchesConfiguration
                 ? yield* reads.findService(serviceId)
                 : null
@@ -655,6 +660,21 @@ class ProjectsWriteServiceImpl {
                 ...(input.buildImage === undefined || input.buildImage === null
                     ? {}
                     : { buildImage: input.buildImage }),
+                ...(input.spaFallback === undefined ||
+                input.spaFallback === null
+                    ? {}
+                    : { spaFallback: input.spaFallback }),
+                ...(input.trailingSlash === undefined ||
+                input.trailingSlash === null
+                    ? {}
+                    : { trailingSlash: input.trailingSlash }),
+                ...(input.cleanUrls === undefined || input.cleanUrls === null
+                    ? {}
+                    : { cleanUrls: input.cleanUrls }),
+                ...(input.cacheControl === undefined ||
+                input.cacheControl === null
+                    ? {}
+                    : { cacheControl: input.cacheControl }),
             }
             const composeFieldPatch: Record<string, unknown> = {
                 ...(input.composeFile === undefined ||
@@ -723,9 +743,7 @@ class ProjectsWriteServiceImpl {
             // so the owner keeps the stored object instead of replacing it with {}.
             const builderConfig = hasBuilderPatch
                 ? merged<'builderConfig'>(
-                      builderSwitch
-                          ? builderDefaults
-                          : current?.builderConfig,
+                      builderSwitch ? builderDefaults : current?.builderConfig,
                       builderPatch
                   )
                 : undefined
@@ -738,6 +756,10 @@ class ProjectsWriteServiceImpl {
                     'indexFile',
                     'errorPage',
                     'buildImage',
+                    'spaFallback',
+                    'trailingSlash',
+                    'cleanUrls',
+                    'cacheControl',
                     'composeFile',
                 ] as const) {
                     if (input[key] === null) delete builderConfig[key]

@@ -1,20 +1,21 @@
 import { Context, Effect } from 'effect'
 
+import {
+    serviceRuntimeAutoSleepScheduleSchema,
+    type ServiceRuntimeAutoSleepSchedule,
+    type ServiceRuntimeOverview,
+    type ServiceRuntimePlacement,
+    type ServiceRuntimePlacementNode,
+    type ServiceRuntimeResources,
+    type ServiceRuntimeRestartResult,
+    type ServiceRuntimeSaveBody,
+    type ServiceRuntimeScaleResult,
+} from '@deployer/bff-contracts'
 import { clusterContract } from '@deployer/fleet-contracts'
 import {
     deploymentContract,
     deploymentPeerContract,
 } from '@deployer/runtime-contracts'
-
-import type {
-    ServiceRuntimeOverview,
-    ServiceRuntimePlacement,
-    ServiceRuntimePlacementNode,
-    ServiceRuntimeResources,
-    ServiceRuntimeRestartResult,
-    ServiceRuntimeSaveBody,
-    ServiceRuntimeScaleResult,
-} from '@deployer/bff-contracts'
 
 import { ProjectServiceNotFoundError } from '../../projects/projects.errors'
 import {
@@ -29,10 +30,20 @@ import { ServiceRuntimeClientsPort } from '../service-runtime.ports'
 const isRecord = (value: unknown): value is Record<string, unknown> =>
     typeof value === 'object' && value !== null && !Array.isArray(value)
 
-/** A stored auto-sleep policy, or null when the row carries no valid object. */
-function autoSleepPolicy(
+/** A stored sleep window, or null when it is absent or unreadable. */
+function autoSleepSchedule(
     value: unknown
-): { enabled: boolean; idleSeconds: number | null } | null {
+): ServiceRuntimeAutoSleepSchedule | null {
+    const parsed = serviceRuntimeAutoSleepScheduleSchema.safeParse(value)
+    return parsed.success ? parsed.data : null
+}
+
+/** A stored auto-sleep policy, or null when the row carries no valid object. */
+function autoSleepPolicy(value: unknown): {
+    enabled: boolean
+    idleSeconds: number | null
+    schedule: ServiceRuntimeAutoSleepSchedule | null
+} | null {
     if (!isRecord(value)) return null
     return {
         enabled: typeof value.enabled === 'boolean' ? value.enabled : true,
@@ -42,6 +53,7 @@ function autoSleepPolicy(
             value.idleSeconds > 0
                 ? value.idleSeconds
                 : null,
+        schedule: autoSleepSchedule(value.schedule),
     }
 }
 
@@ -284,6 +296,16 @@ function toServicePatch(body: ServiceRuntimeSaveBody): ServicePatch {
                                             .idleSeconds,
                                 }
                               : {}),
+                          // A null/absent schedule clears it: the owner
+                          // replaces the whole `autoSleep` object.
+                          ...(body.builderConfig.autoSleep.schedule ===
+                              undefined ||
+                          body.builderConfig.autoSleep.schedule === null
+                              ? {}
+                              : {
+                                    schedule:
+                                        body.builderConfig.autoSleep.schedule,
+                                }),
                       },
                   }),
             ...(body.builderConfig.environmentAutoSleep === undefined
@@ -299,6 +321,10 @@ function toServicePatch(body: ServiceRuntimeSaveBody): ServicePatch {
                                   ...(typeof policy.idleSeconds === 'number'
                                       ? { idleSeconds: policy.idleSeconds }
                                       : {}),
+                                  ...(policy.schedule === undefined ||
+                                  policy.schedule === null
+                                      ? {}
+                                      : { schedule: policy.schedule }),
                               },
                           ])
                       ),
@@ -355,6 +381,7 @@ class ServiceRuntimeServiceImpl {
             const autoSleep = autoSleepPolicy(runner.autoSleep) ?? {
                 enabled: true,
                 idleSeconds: null,
+                schedule: null,
             }
             const environmentAutoSleep = isRecord(runner.environmentAutoSleep)
                 ? Object.fromEntries(

@@ -1,7 +1,10 @@
 import { oc } from '@orpc/contract'
 import z from 'zod/v4'
 
-import { serviceProcessSchema } from '@deployer/contracts-entities'
+import {
+    autoSleepScheduleSchema,
+    serviceProcessSchema,
+} from '@deployer/contracts-entities'
 import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 
 import { releaseStatusSchema } from './board'
@@ -110,16 +113,40 @@ export type ServiceRuntimeStrategy = z.output<
 >
 
 /**
+ * A local sleep window for previews. While local time is inside it the sweeper
+ * sleeps the preview on its next pass; outside it the idle timeout applies.
+ * Overnight windows (`start > end`) span midnight and `days` names the local
+ * day the window STARTS. `days` are ISO-8601 weekdays: 1 = Monday … 7 = Sunday.
+ */
+export const serviceRuntimeAutoSleepScheduleSchema = autoSleepScheduleSchema
+export type ServiceRuntimeAutoSleepSchedule = z.output<
+    typeof serviceRuntimeAutoSleepScheduleSchema
+>
+
+/**
  * Scale-to-zero policy for previews. `idleSeconds: null` means the platform
- * default; `enabled: false` keeps the workload warm.
+ * default; `enabled: false` keeps the workload warm. `schedule: null` means no
+ * sleep window; in a per-environment entry it clears the inherited service
+ * window.
  */
 export const serviceRuntimeAutoSleepPolicySchema = z.object({
     enabled: z.boolean(),
     idleSeconds: z.number().int().positive().nullable(),
+    schedule: serviceRuntimeAutoSleepScheduleSchema.nullable(),
 })
 export type ServiceRuntimeAutoSleepPolicy = z.output<
     typeof serviceRuntimeAutoSleepPolicySchema
 >
+
+/**
+ * The save form of a policy: the idle window and schedule are optional. An
+ * omitted or `null` schedule clears the stored window.
+ */
+const serviceRuntimeAutoSleepPolicyInputSchema =
+    serviceRuntimeAutoSleepPolicySchema.partial({
+        idleSeconds: true,
+        schedule: true,
+    })
 
 export const serviceRuntimeAutoSleepSchema = z.object({
     /** The service default; an environment override below wins at deploy time. */
@@ -374,12 +401,10 @@ export const serviceRuntimeSaveBodySchema = z.object({
                 .record(z.string(), serviceRuntimeStrategyModeSchema)
                 .optional(),
             /** The service's scale-to-zero policy. Omit to keep it unchanged. */
-            autoSleep: serviceRuntimeAutoSleepPolicySchema
-                .partial({ idleSeconds: true })
-                .optional(),
+            autoSleep: serviceRuntimeAutoSleepPolicyInputSchema.optional(),
             /** Per-environment overrides; an empty object clears them. */
             environmentAutoSleep: z
-                .record(z.string(), serviceRuntimeAutoSleepPolicySchema)
+                .record(z.string(), serviceRuntimeAutoSleepPolicyInputSchema)
                 .optional(),
         })
         .optional(),

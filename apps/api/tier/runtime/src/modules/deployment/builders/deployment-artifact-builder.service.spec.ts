@@ -800,6 +800,8 @@ describe('DeploymentArtifactBuilder', () => {
         const reason = (failure as RuntimeInvalid).reason
         expect(reason).toContain('No builder could be detected')
         expect(reason).toContain('package.json')
+        expect(reason).toContain('pnpm-lock.yaml')
+        expect(reason).toContain('*.csproj/*.fsproj')
     })
 
     it('fails naming the detected language when the builder it implies cannot run here', async () => {

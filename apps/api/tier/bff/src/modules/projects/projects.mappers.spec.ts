@@ -198,6 +198,42 @@ describe('buildServiceCreate', () => {
         })
     })
 
+    it('stores the static hosting options on the static builder config', () => {
+        const input = buildServiceCreate('p1', {
+            name: 'site',
+            source: 'git',
+            repositoryUrl: 'https://example.com/site.git',
+            builder: 'static',
+            buildCommand: 'npm run build',
+            outputDir: 'dist',
+            indexFile: 'app.html',
+            errorPage: '404.html',
+            buildImage: 'node:20-alpine',
+            spaFallback: false,
+            trailingSlash: 'always',
+            cleanUrls: true,
+            cacheControl: {
+                default: 'public, max-age=0, must-revalidate',
+                assets: 'public, max-age=3600',
+            },
+        })
+        expect(input.builderId).toBe('static')
+        expect(input.builderConfig).toMatchObject({
+            buildCommand: 'npm run build',
+            outputDir: 'dist',
+            indexFile: 'app.html',
+            errorPage: '404.html',
+            buildImage: 'node:20-alpine',
+            spaFallback: false,
+            trailingSlash: 'always',
+            cleanUrls: true,
+            cacheControl: {
+                default: 'public, max-age=0, must-revalidate',
+                assets: 'public, max-age=3600',
+            },
+        })
+    })
+
     it('keeps the manual runner when no pod is declared', () => {
         const input = buildServiceCreate('p1', {
             name: 'api',

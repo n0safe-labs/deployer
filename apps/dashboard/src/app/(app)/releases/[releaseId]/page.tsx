@@ -17,10 +17,15 @@ import {
     useRollbackRelease,
 } from '@/domains/releases/hooks'
 import { PromoteRelease } from '@/domains/insights/components/promote-release'
-import { releaseTitle, shortCommit, sourceLabel } from '@/domains/releases/models'
+import {
+    releaseTitle,
+    shortCommit,
+    sourceLabel,
+} from '@/domains/releases/models'
 import { AppLink } from '@/lib/app-link'
 
 import {
+    Badge,
     Breadcrumbs,
     Button,
     ConfirmDialog,
@@ -54,6 +59,7 @@ import {
 } from '@deployer/ui/dashboard'
 
 import type {
+    ReleaseComparison,
     ReleaseDetail,
     ReleasePhase,
 } from '@deployer/bff-contracts'
@@ -107,7 +113,10 @@ export default function ReleasePage() {
                     breadcrumbs={
                         <Breadcrumbs
                             link={AppLink}
-                            items={[{ label: 'Releases', href: '/releases' }, { label: 'Release' }]}
+                            items={[
+                                { label: 'Releases', href: '/releases' },
+                                { label: 'Release' },
+                            ]}
                         />
                     }
                 />
@@ -117,7 +126,9 @@ export default function ReleasePage() {
                         hint="It may have been removed, or you may not have access to its project."
                         action={
                             <Button asChild variant="primary">
-                                <AppLink href="/releases">Back to releases</AppLink>
+                                <AppLink href="/releases">
+                                    Back to releases
+                                </AppLink>
                             </Button>
                         }
                     />
@@ -169,12 +180,15 @@ function ReleaseView({
 
     const rejectForm = useFormState({
         initial: { reason: '' },
-        rules: { reason: [rules.required('Say why you are rejecting this release')] },
+        rules: {
+            reason: [rules.required('Say why you are rejecting this release')],
+        },
     })
 
     const rollbackTargets = release.rollbackTargets
     const chosenTarget =
-        rollbackTargets.find((target) => target.id === targetId) ?? rollbackTargets[0]
+        rollbackTargets.find((target) => target.id === targetId) ??
+        rollbackTargets[0]
     const rollbackUnread = release.notChecked.includes('rollbackTargets')
     const canRollBack = !release.inFlight && chosenTarget !== undefined
 
@@ -200,11 +214,17 @@ function ReleaseView({
         { label: 'Branch', value: release.branch },
         {
             label: 'Commit',
-            value: release.commit === null ? null : <MonoId value={release.commit} short={7} />,
+            value:
+                release.commit === null ? null : (
+                    <MonoId value={release.commit} short={7} />
+                ),
         },
         {
             label: 'Pull request',
-            value: release.pullRequestNumber === null ? null : `#${String(release.pullRequestNumber)}`,
+            value:
+                release.pullRequestNumber === null
+                    ? null
+                    : `#${String(release.pullRequestNumber)}`,
             hidden: release.pullRequestNumber === null,
         },
         {
@@ -258,11 +278,17 @@ function ReleaseView({
         { label: 'Started', value: <Time value={release.createdAt} /> },
         {
             label: 'Finished',
-            value: release.finishedAt === null ? null : <Time value={release.finishedAt} />,
+            value:
+                release.finishedAt === null ? null : (
+                    <Time value={release.finishedAt} />
+                ),
         },
         {
             label: 'Took',
-            value: release.durationMs === null ? null : <Duration ms={release.durationMs} />,
+            value:
+                release.durationMs === null ? null : (
+                    <Duration ms={release.durationMs} />
+                ),
         },
     ]
 
@@ -283,7 +309,10 @@ function ReleaseView({
                 breadcrumbs={
                     <Breadcrumbs
                         link={AppLink}
-                        items={[{ label: 'Releases', href: '/releases' }, { label: title }]}
+                        items={[
+                            { label: 'Releases', href: '/releases' },
+                            { label: title },
+                        ]}
                     />
                 }
                 actions={
@@ -298,17 +327,27 @@ function ReleaseView({
                             </Button>
                         ) : null}
                         {canRollBack ? (
-                            <Button variant="secondary" onClick={() => setRollbackOpen(true)}>
+                            <Button
+                                variant="secondary"
+                                onClick={() => setRollbackOpen(true)}
+                            >
                                 {`Roll back to ${chosenTarget.name}`}
                             </Button>
                         ) : null}
-                        {release.status === 'success' && release.projectId !== null ? (
-                            <Button variant="secondary" onClick={() => setPromoteOpen(true)}>
+                        {release.status === 'success' &&
+                        release.projectId !== null ? (
+                            <Button
+                                variant="secondary"
+                                onClick={() => setPromoteOpen(true)}
+                            >
                                 Promote to…
                             </Button>
                         ) : null}
                         {release.canCancel ? (
-                            <Button variant="danger" onClick={() => setCancelOpen(true)}>
+                            <Button
+                                variant="danger"
+                                onClick={() => setCancelOpen(true)}
+                            >
                                 Cancel release
                             </Button>
                         ) : null}
@@ -359,11 +398,17 @@ function ReleaseView({
                         ? 'The failed release was replaced without a build. '
                         : `${release.autoRollback.reason ?? 'No reason was recorded.'} `}
                     {release.autoRollback.targetDeploymentId !== null ? (
-                        <AppLink href={`/releases/${release.autoRollback.targetDeploymentId}`}>
+                        <AppLink
+                            href={`/releases/${release.autoRollback.targetDeploymentId}`}
+                        >
                             Open the restored release
                         </AppLink>
                     ) : null}
                 </InlineAlert>
+            ) : null}
+
+            {release.comparison !== null ? (
+                <ReleaseComparisonPanel comparison={release.comparison} />
             ) : null}
 
             {approval !== null ? (
@@ -405,18 +450,22 @@ function ReleaseView({
                                             tone={
                                                 approval.status === 'approved'
                                                     ? 'live'
-                                                    : approval.status === 'pending'
+                                                    : approval.status ===
+                                                        'pending'
                                                       ? 'motion'
-                                                      : approval.status === 'rejected'
+                                                      : approval.status ===
+                                                          'rejected'
                                                         ? 'fault'
                                                         : 'idle'
                                             }
                                             word={
                                                 approval.status === 'pending'
                                                     ? 'Waiting for a decision'
-                                                    : approval.status === 'approved'
+                                                    : approval.status ===
+                                                        'approved'
                                                       ? 'Approved'
-                                                      : approval.status === 'rejected'
+                                                      : approval.status ===
+                                                          'rejected'
                                                         ? 'Rejected'
                                                         : 'Expired'
                                             }
@@ -429,12 +478,23 @@ function ReleaseView({
                                         ? 'You'
                                         : approval.requestedByName,
                                 },
-                                { label: 'Needs the role', value: approval.requiredRole },
-                                { label: 'Asked', value: <Time value={approval.createdAt} /> },
-                                { label: 'Expires', value: <Time value={approval.expiresAt} /> },
+                                {
+                                    label: 'Needs the role',
+                                    value: approval.requiredRole,
+                                },
+                                {
+                                    label: 'Asked',
+                                    value: <Time value={approval.createdAt} />,
+                                },
+                                {
+                                    label: 'Expires',
+                                    value: <Time value={approval.expiresAt} />,
+                                },
                                 {
                                     label: 'Decided by',
-                                    value: approval.decidedByName ?? approval.decidedBy,
+                                    value:
+                                        approval.decidedByName ??
+                                        approval.decidedBy,
                                     hidden: approval.decidedAt === null,
                                 },
                                 {
@@ -455,9 +515,10 @@ function ReleaseView({
                         {awaitingDecision && approval.requestedByYou ? (
                             <div className="border-border rounded-lg border border-dashed px-3 py-2 text-sm">
                                 <p>
-                                    You asked for this release, so a different person with the{' '}
-                                    {approval.requiredRole} role (or a platform operator) has to approve it. You
-                                    can still reject it yourself.
+                                    You asked for this release, so a different
+                                    person with the {approval.requiredRole} role
+                                    (or a platform operator) has to approve it.
+                                    You can still reject it yourself.
                                 </p>
                                 <p className="text-muted-foreground mt-1">
                                     Nobody else on the project?{' '}
@@ -467,8 +528,10 @@ function ReleaseView({
                                     >
                                         Invite a second approver
                                     </AppLink>
-                                    . The platform allows a sole member to approve their own release, but this
-                                    screen cannot yet tell that case apart, so it stays disabled.
+                                    . The platform allows a sole member to
+                                    approve their own release, but this screen
+                                    cannot yet tell that case apart, so it stays
+                                    disabled.
                                 </p>
                             </div>
                         ) : null}
@@ -479,7 +542,8 @@ function ReleaseView({
             <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
                 <Panel title="Details" padded>
                     <div className="space-y-4">
-                        {release.inFlight && release.progressPercent !== null ? (
+                        {release.inFlight &&
+                        release.progressPercent !== null ? (
                             <ProgressBar
                                 value={release.progressPercent}
                                 label="Release progress"
@@ -499,7 +563,9 @@ function ReleaseView({
                                     className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-3"
                                 >
                                     <div className="min-w-0">
-                                        <p className="font-medium">{phase.label}</p>
+                                        <p className="font-medium">
+                                            {phase.label}
+                                        </p>
                                         {phase.detail === null ? null : (
                                             <p className="text-muted-foreground text-sm">
                                                 {phase.detail}
@@ -509,12 +575,21 @@ function ReleaseView({
                                     <div className="flex items-center gap-4 text-sm">
                                         {phase.durationMs === null ? null : (
                                             <span className="text-muted-foreground">
-                                                took <Duration ms={phase.durationMs} />
+                                                took{' '}
+                                                <Duration
+                                                    ms={phase.durationMs}
+                                                />
                                             </span>
                                         )}
                                         {phaseTime(phase) === null ? null : (
                                             <span className="text-muted-foreground">
-                                                <Time value={phaseTime(phase) as string} />
+                                                <Time
+                                                    value={
+                                                        phaseTime(
+                                                            phase
+                                                        ) as string
+                                                    }
+                                                />
                                             </span>
                                         )}
                                         <StatusMark
@@ -535,7 +610,9 @@ function ReleaseView({
                                 <Button
                                     variant="secondary"
                                     loading={probe.pending}
-                                    onClick={() => probe.mutate({ id: release.id })}
+                                    onClick={() =>
+                                        probe.mutate({ id: release.id })
+                                    }
                                 >
                                     Check health
                                 </Button>
@@ -555,24 +632,51 @@ function ReleaseView({
                                         label: 'Last check',
                                         value: (
                                             <StatusMark
-                                                tone={release.verification.ok ? 'live' : 'fault'}
-                                                word={release.verification.ok ? 'Answered' : 'Did not answer'}
+                                                tone={
+                                                    release.verification.ok
+                                                        ? 'live'
+                                                        : 'fault'
+                                                }
+                                                word={
+                                                    release.verification.ok
+                                                        ? 'Answered'
+                                                        : 'Did not answer'
+                                                }
                                             />
                                         ),
                                     },
-                                    { label: 'Checked', value: <Time value={release.verification.checkedAt} /> },
+                                    {
+                                        label: 'Checked',
+                                        value: (
+                                            <Time
+                                                value={
+                                                    release.verification
+                                                        .checkedAt
+                                                }
+                                            />
+                                        ),
+                                    },
                                     {
                                         label: 'Status code',
                                         value:
-                                            release.verification.statusCode === null
+                                            release.verification.statusCode ===
+                                            null
                                                 ? null
-                                                : String(release.verification.statusCode),
+                                                : String(
+                                                      release.verification
+                                                          .statusCode
+                                                  ),
                                     },
-                                    { label: 'Address', value: release.verification.url, mono: true },
+                                    {
+                                        label: 'Address',
+                                        value: release.verification.url,
+                                        mono: true,
+                                    },
                                     {
                                         label: 'Problem',
                                         value: release.verification.error,
-                                        hidden: release.verification.error === null,
+                                        hidden:
+                                            release.verification.error === null,
                                     },
                                 ]}
                             />
@@ -593,7 +697,10 @@ function ReleaseView({
             >
                 {release.notChecked.includes('rollbacks') ? (
                     <div className="p-4">
-                        <NotChecked sources={['rollback history']} onRetry={refresh} />
+                        <NotChecked
+                            sources={['rollback history']}
+                            onRetry={refresh}
+                        />
                     </div>
                 ) : release.rollbacks.length === 0 ? (
                     <EmptyState
@@ -631,10 +738,14 @@ function ReleaseView({
                                         </AppLink>
                                     </p>
                                     {entry.reason === null ? null : (
-                                        <p className="text-muted-foreground text-sm">{entry.reason}</p>
+                                        <p className="text-muted-foreground text-sm">
+                                            {entry.reason}
+                                        </p>
                                     )}
                                     {entry.errorMessage === null ? null : (
-                                        <p className="text-sm">{entry.errorMessage}</p>
+                                        <p className="text-sm">
+                                            {entry.errorMessage}
+                                        </p>
                                     )}
                                 </div>
                                 <div className="flex items-center gap-4">
@@ -658,7 +769,8 @@ function ReleaseView({
                                                   ? 'Failed'
                                                   : entry.status === 'cancelled'
                                                     ? 'Cancelled'
-                                                    : entry.status === 'in_progress'
+                                                    : entry.status ===
+                                                        'in_progress'
                                                       ? 'In progress'
                                                       : 'Pending'
                                         }
@@ -682,16 +794,24 @@ function ReleaseView({
                 onConfirm={() =>
                     cancel.mutateAsync({
                         id: release.id,
-                        ...(cancelReason.trim() === '' ? {} : { reason: cancelReason.trim() }),
+                        ...(cancelReason.trim() === ''
+                            ? {}
+                            : { reason: cancelReason.trim() }),
                     })
                 }
                 pending={cancel.pending}
             >
-                <Field label="Reason" optional hint="Stored with the cancellation, so the record says why it stopped.">
+                <Field
+                    label="Reason"
+                    optional
+                    hint="Stored with the cancellation, so the record says why it stopped."
+                >
                     <Textarea
                         rows={3}
                         value={cancelReason}
-                        onChange={(event) => setCancelReason(event.target.value)}
+                        onChange={(event) =>
+                            setCancelReason(event.target.value)
+                        }
                     />
                 </Field>
             </ConfirmDialog>
@@ -709,12 +829,19 @@ function ReleaseView({
                                   : ` (commit ${shortCommit(chosenTarget.commit) ?? ''})`
                           }, which was started ${new Date(chosenTarget.createdAt).toUTCString()}. Rolling forward again means releasing again.`
                 }
-                confirmLabel={chosenTarget === undefined ? 'Roll back' : `Roll back to ${chosenTarget.name}`}
+                confirmLabel={
+                    chosenTarget === undefined
+                        ? 'Roll back'
+                        : `Roll back to ${chosenTarget.name}`
+                }
                 destructive={false}
                 onConfirm={() =>
                     chosenTarget === undefined
                         ? undefined
-                        : rollback.mutateAsync({ id: release.id, targetId: chosenTarget.id })
+                        : rollback.mutateAsync({
+                              id: release.id,
+                              targetId: chosenTarget.id,
+                          })
                 }
                 pending={rollback.pending}
             >
@@ -728,7 +855,12 @@ function ReleaseView({
                                 label: target.name,
                                 ...(sourceLabel(null, target.commit) === null
                                     ? {}
-                                    : { description: sourceLabel(null, target.commit) as string }),
+                                    : {
+                                          description: sourceLabel(
+                                              null,
+                                              target.commit
+                                          ) as string,
+                                      }),
                             }))}
                         />
                     </Field>
@@ -764,12 +896,23 @@ function ReleaseView({
                 description="The release is stopped and recorded as rejected, with your reason."
                 submitLabel="Reject release"
                 pending={reject.pending}
-                error={reject.error === null ? undefined : errorMessage(reject.error)}
+                error={
+                    reject.error === null
+                        ? undefined
+                        : errorMessage(reject.error)
+                }
                 onSubmit={rejectForm.submit((values) => {
-                    reject.mutate({ id: release.id, reason: values.reason.trim() })
+                    reject.mutate({
+                        id: release.id,
+                        reason: values.reason.trim(),
+                    })
                 })}
             >
-                <Field label="Reason" error={rejectForm.error('reason')} required>
+                <Field
+                    label="Reason"
+                    error={rejectForm.error('reason')}
+                    required
+                >
                     <Textarea rows={4} {...rejectForm.bind('reason')} />
                 </Field>
             </FormSheet>
@@ -778,7 +921,13 @@ function ReleaseView({
 }
 
 /** A running release's usage, streamed while it rolls out (never polled). */
-function LiveUsage({ containerId, live }: { containerId: string | null; live: boolean }) {
+function LiveUsage({
+    containerId,
+    live,
+}: {
+    containerId: string | null
+    live: boolean
+}) {
     const usage = useLiveUsage(containerId, live)
     if (!live || containerId === null) return null
     const tone = usage.streaming ? 'bg-emerald-500' : 'bg-muted-foreground/40'
@@ -801,13 +950,21 @@ const LEVEL_OPTIONS = [
 ] as const
 
 /** The release's output. Re-read every two seconds while the release moves; the last read stays when it settles. */
-function LogsPanel({ releaseId, inFlight }: { releaseId: string; inFlight: boolean }) {
+function LogsPanel({
+    releaseId,
+    inFlight,
+}: {
+    releaseId: string
+    inFlight: boolean
+}) {
     const [level, setLevel] = useState('all')
     const [phase, setPhase] = useState('all')
     const [search, setSearch] = useState('')
 
     const filter = {
-        ...(level === 'all' ? {} : { level: level as 'debug' | 'info' | 'warn' | 'error' }),
+        ...(level === 'all'
+            ? {}
+            : { level: level as 'debug' | 'info' | 'warn' | 'error' }),
         ...(phase === 'all' ? {} : { phase }),
     }
     // A live release is a stream, not a poll: the connection stays open and appends.
@@ -899,7 +1056,10 @@ function LogsPanel({ releaseId, inFlight }: { releaseId: string; inFlight: boole
             {!inFlight && history.isPending ? (
                 <SkeletonRows rows={6} />
             ) : !inFlight && history.isError && data === undefined ? (
-                <ReadError what="the logs" onRetry={() => void history.refetch()} />
+                <ReadError
+                    what="the logs"
+                    onRetry={() => void history.refetch()}
+                />
             ) : (
                 <LogViewer
                     label="Release logs"
@@ -915,6 +1075,135 @@ function LogsPanel({ releaseId, inFlight }: { releaseId: string; inFlight: boole
                     className="rounded-none border-0"
                 />
             )}
+        </Panel>
+    )
+}
+
+function ReleaseComparisonPanel({
+    comparison,
+}: {
+    comparison: ReleaseComparison
+}) {
+    const environmentRows = [
+        {
+            label: 'Added',
+            keys: comparison.environment.added,
+            className: 'border-live/40 text-live',
+        },
+        {
+            label: 'Removed',
+            keys: comparison.environment.removed,
+            className: 'border-fault/40 text-fault',
+        },
+        {
+            label: 'Changed',
+            keys: comparison.environment.changed,
+            className: 'border-motion/40 text-motion',
+        },
+    ].filter((row) => row.keys.length > 0)
+
+    return (
+        <Panel
+            title="Changes since the previous release"
+            description="What this release changed against the last successful release in the same environment."
+            padded
+            actions={
+                <AppLink
+                    href={`/releases/${comparison.previousReleaseId}`}
+                    className="text-sm font-medium underline underline-offset-2"
+                >
+                    Open previous
+                </AppLink>
+            }
+        >
+            <div className="grid gap-6 lg:grid-cols-2">
+                <KeyValueList
+                    items={[
+                        {
+                            label: 'Commit',
+                            value:
+                                comparison.commit === null ? (
+                                    'No commit recorded'
+                                ) : (
+                                    <span className="inline-flex flex-wrap items-center gap-2">
+                                        {comparison.commit.from === null ? (
+                                            <span className="text-muted-foreground">
+                                                unknown
+                                            </span>
+                                        ) : (
+                                            <MonoId
+                                                value={comparison.commit.from}
+                                                short={7}
+                                            />
+                                        )}
+                                        <span className="text-muted-foreground">
+                                            →
+                                        </span>
+                                        {comparison.commit.to === null ? (
+                                            <span className="text-muted-foreground">
+                                                unknown
+                                            </span>
+                                        ) : (
+                                            <MonoId
+                                                value={comparison.commit.to}
+                                                short={7}
+                                            />
+                                        )}
+                                    </span>
+                                ),
+                        },
+                        {
+                            label: 'Branch',
+                            value: comparison.branch.changed
+                                ? `${comparison.branch.from ?? 'unknown'} → ${comparison.branch.to ?? 'unknown'}`
+                                : (comparison.branch.to ?? 'Same branch'),
+                        },
+                        {
+                            label: 'Image',
+                            value: comparison.image.changed
+                                ? 'Changed'
+                                : 'Unchanged',
+                        },
+                        {
+                            label: 'Sealed plan',
+                            value: comparison.planHash.changed
+                                ? 'Plan hash changed'
+                                : 'Plan hash unchanged',
+                        },
+                    ]}
+                />
+                <div>
+                    <p className="text-muted-foreground mb-2 text-xs font-medium tracking-wide uppercase">
+                        Environment keys
+                    </p>
+                    {environmentRows.length === 0 ? (
+                        <p className="text-muted-foreground text-sm">
+                            No environment key changes.
+                        </p>
+                    ) : (
+                        <div className="space-y-3">
+                            {environmentRows.map((row) => (
+                                <div
+                                    key={row.label}
+                                    className="flex flex-wrap items-center gap-2"
+                                >
+                                    <span className="text-muted-foreground w-16 text-xs">
+                                        {row.label}
+                                    </span>
+                                    {row.keys.map((key) => (
+                                        <Badge
+                                            key={`${row.label}-${key}`}
+                                            className={row.className}
+                                        >
+                                            {key}
+                                        </Badge>
+                                    ))}
+                                </div>
+                            ))}
+                        </div>
+                    )}
+                </div>
+            </div>
         </Panel>
     )
 }

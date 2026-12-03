@@ -37,12 +37,16 @@ import {
     type BuilderSelection,
 } from './detect/builder-detection'
 
-/** Nothing in the checkout names a builder; the reason lists every signal detection looked for. */
+/** Nothing in the checkout names a builder; the reason names the signal families it looked for. */
 const NO_BUILDABLE_SIGNAL =
     'No builder could be detected: the repository root has no Dockerfile, compose file, ' +
-    'nixpacks/railpack config, or recognised language manifest (package.json, requirements.txt, ' +
-    'pyproject.toml, Pipfile, go.mod, Cargo.toml). Add a Dockerfile, choose a builder explicitly, ' +
-    'or provide a prebuilt container image.'
+    'railpack/nixpacks config, Cloud Native Buildpacks descriptor, or recognised language ' +
+    'manifest, package-manager lockfile, runtime version pin, or workspace config (such as ' +
+    'package.json, pnpm-lock.yaml, yarn.lock, package-lock.json, bun.lock, .nvmrc, ' +
+    'pnpm-workspace.yaml, requirements.txt, pyproject.toml, Pipfile, go.mod, go.work, ' +
+    'Cargo.toml, composer.json, Gemfile, .ruby-version, mix.exs, deno.json, global.json, or ' +
+    '*.csproj/*.fsproj). Add a Dockerfile, choose a builder explicitly, or provide a prebuilt ' +
+    'container image.'
 
 type CliEnablement = {
     node?: boolean
@@ -882,7 +886,11 @@ function assertBuilderContextGuards(
                 return
             }
             const named = options?.dockerfilePath?.trim() ?? ''
-            if (!existsSync(path.join(contextPath, named === '' ? 'Dockerfile' : named))) {
+            if (
+                !existsSync(
+                    path.join(contextPath, named === '' ? 'Dockerfile' : named)
+                )
+            ) {
                 return yield* new RuntimeInvalid({
                     reason:
                         named === ''

@@ -88,6 +88,11 @@ export const deploymentSchema = z.object({
     deployStartedAt: z.string().nullable(),
     deployCompletedAt: z.string().nullable(),
     metadata: z.record(z.string(), z.unknown()).nullable(),
+    /**
+     * The sealed release plan. It carries env REFS and hashes, never values, so
+     * the console can diff two releases without touching a secret.
+     */
+    releaseManifest: z.record(z.string(), z.unknown()).nullable().optional(),
     createdAt: z.string(),
     updatedAt: z.string(),
 })

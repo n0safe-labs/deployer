@@ -16,6 +16,10 @@ import {
     autoSleepPolicySchema,
     runnerNetworkModeSchema,
 } from '@deployer/contracts-common'
+export {
+    autoSleepScheduleSchema,
+    type AutoSleepSchedule,
+} from '@deployer/contracts-common'
 import {
     servicePortMappingSchema,
     serviceProcessSchema,
@@ -219,18 +223,60 @@ const railpackAdvancedSchema = z
     })
     .strict()
 
+/**
+ * `Cache-Control` for the two classes of response a static site serves. Other
+ * response headers stay in `headers`; this exists because the nginx `add_header`
+ * inheritance rule makes a path-specific cache header awkward to express there.
+ */
+const staticCacheControlSchema = z
+    .object({
+        /**
+         * Sent for HTML and every file outside `/assets/`. Absent sends no
+         * `Cache-Control` (the browser's default heuristic applies).
+         */
+        default: z.string().min(1).optional(),
+        /**
+         * Sent for files under `/assets/`. Absent keeps the platform default,
+         * a one-year immutable cache for hashed assets.
+         */
+        assets: z.string().min(1).optional(),
+    })
+    .strict()
+
 const staticSiteAdvancedSchema = z
     .object({
         /** Shell command that produces the publish directory. */
         buildCommand: z.string().min(1).optional(),
         /** Directory the build writes, relative to the context. Defaults to `dist`. */
         outputDir: z.string().min(1).optional(),
-        /** Document served for unknown paths (SPA fallback). */
+        /**
+         * Directory index document. Defaults to `index.html`. It is also the
+         * document unknown paths receive while `spaFallback` is on.
+         */
         indexFile: z.string().min(1).optional(),
         /** File in the publish directory served for a 404 (e.g. `404.html`). */
         errorPage: z.string().min(1).optional(),
         /** Toolchain image the build command runs in. Defaults to `node:22-alpine`. */
         buildImage: z.string().min(1).optional(),
+        /**
+         * Serve `indexFile` for paths with no matching file, so client-side
+         * routes survive a reload. Defaults to true. When false, an unknown
+         * path is a 404 and `errorPage` is served when one is configured.
+         */
+        spaFallback: z.boolean().optional(),
+        /**
+         * Canonical trailing slash. `always` redirects extensionless paths to
+         * their slash form, `never` strips it, `ignore` (default) adds no
+         * rewrite and leaves nginx's normal directory redirect alone.
+         */
+        trailingSlash: z.enum(['always', 'never', 'ignore']).optional(),
+        /**
+         * Serve `/about` from `/about.html`. Defaults to false. Directory
+         * indexes (`/about/` → `/about/index.html`) always work.
+         */
+        cleanUrls: z.boolean().optional(),
+        /** Cache-Control for the default and `/assets/` response classes. */
+        cacheControl: staticCacheControlSchema.optional(),
         /** Global response headers, e.g. `{ "X-Frame-Options": "DENY" }`. */
         headers: z.record(z.string().min(1), z.string()).optional(),
         /** Exact-path redirects served before the SPA fallback. */

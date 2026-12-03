@@ -9,19 +9,19 @@ reversible (rollback or unset). Anything less is marked partial.
 
 ## Status at this build
 
-| # | Capability | Status |
-|---|---|---|
-| 1 | Scheduled workloads | **implemented** — schema 0069, multi-step runs, cron/interval + DST + overlap, Docker + Swarm one-shot executors, leader-lease loop, runtime API, console screen |
-| 2 | Groups in config-as-code | **implemented** — schema, plan/diff/generate, transactional apply, non-empty removal refused |
-| 3 | Per-environment image | **implemented** — `runtime.image` (environment scope) + runtime mapping + tests |
-| 4 | External secret stores | **partial** — `secret://` refs resolved at deploy via `env`/`file`/`gcp` (GSM REST) providers; Vault adapters + provider storage pending |
-| 5 | Metrics scrape config | **implemented** — settings + pure descriptor + `GET /observability/scrape`; no BFF screen |
-| 6 | Per-environment group settings | **implemented** — read query, patch body, UI selector |
-| 7 | Namespace isolation | **decided** — Kubernetes namespaces in the repo carry no NetworkPolicy, so logical groups are faithful; per-group networks are optional hardening |
-| 8 | Sidecars | **implemented** — sidecars + config-file mounts on the compose path; single-container runners refuse them; multi-node needs shared storage for files |
-| 9 | UDP routes | **implemented** — compiler `udp` document, route protocol, migration 0068, fleet publish, BFF contract |
-| 10 | Split-route UI | **implemented** — `/network/routes` with weighted split editor + external origins |
-| 11 | Chat/webhook notifications | **implemented** — operator-wide webhook (env-configured, HMAC, bounded retry/dedupe) on deployment success/failure and schedule failure; project Slack/webhook settings unchanged |
+| #   | Capability                     | Status                                                                                                                                                                            |
+| --- | ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | Scheduled workloads            | **implemented** — schema 0069, multi-step runs, cron/interval + DST + overlap, Docker + Swarm one-shot executors, leader-lease loop, runtime API, console screen                  |
+| 2   | Groups in config-as-code       | **implemented** — schema, plan/diff/generate, transactional apply, non-empty removal refused                                                                                      |
+| 3   | Per-environment image          | **implemented** — `runtime.image` (environment scope) + runtime mapping + tests                                                                                                   |
+| 4   | External secret stores         | **partial** — `secret://` refs resolved at deploy via `env`/`file`/`gcp`/`vault`/`aws` providers; provider storage pending                                                        |
+| 5   | Metrics scrape config          | **implemented** — settings + pure descriptor + `GET /observability/scrape`; no BFF screen                                                                                         |
+| 6   | Per-environment group settings | **implemented** — read query, patch body, UI selector                                                                                                                             |
+| 7   | Namespace isolation            | **decided** — Kubernetes namespaces in the repo carry no NetworkPolicy, so logical groups are faithful; per-group networks are optional hardening                                 |
+| 8   | Sidecars                       | **implemented** — sidecars + config-file mounts on the compose path; single-container runners refuse them; multi-node needs shared storage for files                              |
+| 9   | UDP routes                     | **implemented** — compiler `udp` document, route protocol, migration 0068, fleet publish, BFF contract                                                                            |
+| 10  | Split-route UI                 | **implemented** — `/network/routes` with weighted split editor + external origins                                                                                                 |
+| 11  | Chat/webhook notifications     | **implemented** — operator-wide webhook (env-configured, HMAC, bounded retry/dedupe) on deployment success/failure and schedule failure; project Slack/webhook settings unchanged |
 
 ## 1. Scheduled workloads
 
@@ -91,9 +91,19 @@ Design:
   the JWT `exp` claim. The provider is registered by `defaultSecretProviders` only when
   `DEPLOYER_GCP_PROJECT` is set; errors name provider/secret/version, never the value or token.
   See `packages/capabilities/src/gcp-secret-provider.ts`.
+- Vault is `secret://vault/<path>#<field>[@<version>]`, reading KV v2
+  `GET <VAULT_ADDR>/v1/<mount>/data/<path>[?version=N]` (`DEPLOYER_VAULT_MOUNT`, default
+  `secret`); the field defaults to `value`. AWS Secrets Manager is
+  `secret://aws/<secretId>#<field>` (no field = the raw `SecretString`), calling `GetSecretValue`
+  with SigV4 signed by WebCrypto from `AWS_REGION`/`AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY`
+  and optional `AWS_SESSION_TOKEN`. Both providers are registered only when their configuration
+  is complete. Errors name provider/secret/field/status, never a value or credential.
+  See `packages/capabilities/src/vault-secret-provider.ts` and
+  `packages/capabilities/src/aws-secret-provider.ts`.
 - Providers ship incrementally: `env` and `file` first (real, testable, implemented), GCP Secret
-  Manager next (implemented, REST + OAuth token), then Vault/AWS. A new backend is one more
-  provider in `defaultSecretProviders`; the runtime path does not change.
+  Manager next (implemented, REST + OAuth token), then Vault and AWS (implemented, REST + token /
+  SigV4). A new backend is one more provider in `defaultSecretProviders`; the runtime path does
+  not change.
 - Acceptance: the 412 Affluences secret env keys reference GSM; a missing key fails the plan with
   provider/key named; rotation is a redeploy with a diff; no value appears in logs or reads.
 

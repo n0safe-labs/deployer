@@ -107,7 +107,9 @@ export const releaseListSchema = z.object({
     /** Every release matching the filters, not only this page. */
     total: z.number(),
     /** The service the list is narrowed to, when it is. */
-    service: z.object({ id: z.string(), name: z.string().nullable() }).nullable(),
+    service: z
+        .object({ id: z.string(), name: z.string().nullable() })
+        .nullable(),
     /** `services`: names could not be read, so rows may lack them (and a name search could not run). */
     notChecked: z.array(z.enum(['releases', 'services', 'projects'])),
     generatedAt: z.string(),
@@ -166,7 +168,13 @@ export const releaseRollbackEntrySchema = z.object({
     id: z.string(),
     fromReleaseId: z.string(),
     toReleaseId: z.string(),
-    status: z.enum(['pending', 'in_progress', 'completed', 'failed', 'cancelled']),
+    status: z.enum([
+        'pending',
+        'in_progress',
+        'completed',
+        'failed',
+        'cancelled',
+    ]),
     reason: z.string().nullable(),
     errorMessage: z.string().nullable(),
     createdAt: z.string(),
@@ -200,6 +208,43 @@ export const releaseAutoRollbackSchema = z.object({
 })
 export type ReleaseAutoRollback = z.output<typeof releaseAutoRollbackSchema>
 
+/**
+ * What changed between this release and the previous successful one. The
+ * environment is compared by KEY and manifest hash, never by value.
+ */
+export const releaseComparisonSchema = z.object({
+    previousReleaseId: z.string(),
+    previousCreatedAt: z.string(),
+    commit: z
+        .object({
+            from: z.string().nullable(),
+            to: z.string().nullable(),
+            repositoryUrl: z.string().nullable(),
+        })
+        .nullable(),
+    branch: z.object({
+        from: z.string().nullable(),
+        to: z.string().nullable(),
+        changed: z.boolean(),
+    }),
+    image: z.object({
+        from: z.string().nullable(),
+        to: z.string().nullable(),
+        changed: z.boolean(),
+    }),
+    planHash: z.object({
+        from: z.string().nullable(),
+        to: z.string().nullable(),
+        changed: z.boolean(),
+    }),
+    environment: z.object({
+        added: z.array(z.string()),
+        removed: z.array(z.string()),
+        changed: z.array(z.string()),
+    }),
+})
+export type ReleaseComparison = z.output<typeof releaseComparisonSchema>
+
 export const releaseDetailSchema = releaseRowSchema.extend({
     image: z.string().nullable(),
     imageDigest: z.string().nullable(),
@@ -219,9 +264,17 @@ export const releaseDetailSchema = releaseRowSchema.extend({
     verification: releaseVerificationSchema.nullable(),
     /** The automatic restore a failed release attempted, when it attempted one. */
     autoRollback: releaseAutoRollbackSchema.nullable(),
+    /** What changed against the previous successful release, when there is one. */
+    comparison: releaseComparisonSchema.nullable(),
     /** Blocks that could not be read are empty above and named here. */
     notChecked: z.array(
-        z.enum(['services', 'projects', 'approval', 'rollbackTargets', 'rollbacks'])
+        z.enum([
+            'services',
+            'projects',
+            'approval',
+            'rollbackTargets',
+            'rollbacks',
+        ])
     ),
     generatedAt: z.string(),
 })
@@ -314,11 +367,16 @@ export const releaseLogsFileSchema = z.object({
 })
 export type ReleaseLogsFile = z.output<typeof releaseLogsFileSchema>
 
-const releaseLogsFileOps = standard.zod(releaseLogsFileSchema, 'releaseLogsFile')
+const releaseLogsFileOps = standard.zod(
+    releaseLogsFileSchema,
+    'releaseLogsFile'
+)
 
 export const releaseLogsDownloadContract = releaseLogsFileOps
     .read({ idFieldName: 'id', idSchema: z.uuid() })
-    .input((b) => b.params((p) => p`/releases/run/${p('id', z.uuid())}/logs/download`))
+    .input((b) =>
+        b.params((p) => p`/releases/run/${p('id', z.uuid())}/logs/download`)
+    )
     .output(releaseLogsFileSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
@@ -353,7 +411,10 @@ export const releaseTriggerResultSchema = z.object({
 })
 export type ReleaseTriggerResult = z.output<typeof releaseTriggerResultSchema>
 
-const releaseTriggerOps = standard.zod(releaseTriggerResultSchema, 'releaseTrigger')
+const releaseTriggerOps = standard.zod(
+    releaseTriggerResultSchema,
+    'releaseTrigger'
+)
 
 /** Starts a release of one service, from the source the service is configured with. */
 export const releaseTriggerContract = releaseTriggerOps
@@ -372,14 +433,19 @@ export const releaseCancelResultSchema = z.object({
 })
 export type ReleaseCancelResult = z.output<typeof releaseCancelResultSchema>
 
-const releaseCancelOps = standard.zod(releaseCancelResultSchema, 'releaseCancel')
+const releaseCancelOps = standard.zod(
+    releaseCancelResultSchema,
+    'releaseCancel'
+)
 
 export const releaseCancelContract = releaseCancelOps
     .create()
     .input((b) =>
         b
             .params((p) => p`/releases/run/${p('id', z.uuid())}/cancel`)
-            .body(z.object({ reason: z.string().max(500).optional() }).optional())
+            .body(
+                z.object({ reason: z.string().max(500).optional() }).optional()
+            )
     )
     .output(releaseCancelResultSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
@@ -456,20 +522,30 @@ export const releaseDecisionResultSchema = z.object({
 })
 export type ReleaseDecisionResult = z.output<typeof releaseDecisionResultSchema>
 
-const releaseApproveOps = standard.zod(releaseDecisionResultSchema, 'releaseApprove')
+const releaseApproveOps = standard.zod(
+    releaseDecisionResultSchema,
+    'releaseApprove'
+)
 
 export const releaseApproveContract = releaseApproveOps
     .create()
     .input((b) =>
         b
             .params((p) => p`/releases/run/${p('id', z.uuid())}/approve`)
-            .body(z.object({ comment: z.string().max(2000).optional() }).optional())
+            .body(
+                z
+                    .object({ comment: z.string().max(2000).optional() })
+                    .optional()
+            )
     )
     .output(releaseDecisionResultSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
-const releaseRejectOps = standard.zod(releaseDecisionResultSchema, 'releaseReject')
+const releaseRejectOps = standard.zod(
+    releaseDecisionResultSchema,
+    'releaseReject'
+)
 
 export const releaseRejectContract = releaseRejectOps
     .create()
@@ -509,7 +585,9 @@ export const releasePendingApprovalSchema = z.object({
     createdAt: z.string(),
     expiresAt: z.string(),
 })
-export type ReleasePendingApproval = z.output<typeof releasePendingApprovalSchema>
+export type ReleasePendingApproval = z.output<
+    typeof releasePendingApprovalSchema
+>
 
 export const releaseApprovalsSchema = z.object({
     items: z.array(releasePendingApprovalSchema),
@@ -518,7 +596,10 @@ export const releaseApprovalsSchema = z.object({
 })
 export type ReleaseApprovals = z.output<typeof releaseApprovalsSchema>
 
-const releaseApprovalsOps = standard.zod(releaseApprovalsSchema, 'releaseApprovals')
+const releaseApprovalsOps = standard.zod(
+    releaseApprovalsSchema,
+    'releaseApprovals'
+)
 
 export const releaseApprovalsContract = releaseApprovalsOps
     .list()
@@ -560,12 +641,17 @@ export const releasePreviewListSchema = z.object({
 })
 export type ReleasePreviewList = z.output<typeof releasePreviewListSchema>
 
-const releasePreviewListOps = standard.zod(releasePreviewListSchema, 'releasePreviewList')
+const releasePreviewListOps = standard.zod(
+    releasePreviewListSchema,
+    'releasePreviewList'
+)
 
 export const releasePreviewListContract = releasePreviewListOps
     .list()
     .path('/releases/previews')
-    .input((b) => b.query(z.object({ projectId: z.uuid().optional() }).optional()))
+    .input((b) =>
+        b.query(z.object({ projectId: z.uuid().optional() }).optional())
+    )
     .output(releasePreviewListSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
@@ -578,20 +664,37 @@ export const releasePreviewResultSchema = z.object({
 })
 export type ReleasePreviewResult = z.output<typeof releasePreviewResultSchema>
 
-const releasePreviewExtendOps = standard.zod(releasePreviewResultSchema, 'releasePreviewExtend')
+const releasePreviewExtendOps = standard.zod(
+    releasePreviewResultSchema,
+    'releasePreviewExtend'
+)
 
 export const releasePreviewExtendContract = releasePreviewExtendOps
     .create()
     .input((b) =>
         b
             .params((p) => p`/releases/previews/${p('id', z.uuid())}/extend`)
-            .body(z.object({ hours: z.number().int().min(1).max(24 * 90).default(24) }).optional())
+            .body(
+                z
+                    .object({
+                        hours: z
+                            .number()
+                            .int()
+                            .min(1)
+                            .max(24 * 90)
+                            .default(24),
+                    })
+                    .optional()
+            )
     )
     .output(releasePreviewResultSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
-const releasePreviewDestroyOps = standard.zod(releasePreviewResultSchema, 'releasePreviewDestroy')
+const releasePreviewDestroyOps = standard.zod(
+    releasePreviewResultSchema,
+    'releasePreviewDestroy'
+)
 
 /** The dashboard confirms before calling; the fleet service also demands `confirm: true`, which the BFF sets. */
 export const releasePreviewDestroyContract = releasePreviewDestroyOps
@@ -599,7 +702,11 @@ export const releasePreviewDestroyContract = releasePreviewDestroyOps
     .input((b) =>
         b
             .params((p) => p`/releases/previews/${p('id', z.uuid())}/destroy`)
-            .body(z.object({ reason: z.string().min(1).max(200).optional() }).optional())
+            .body(
+                z
+                    .object({ reason: z.string().min(1).max(200).optional() })
+                    .optional()
+            )
     )
     .output(releasePreviewResultSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
@@ -607,7 +714,13 @@ export const releasePreviewDestroyContract = releasePreviewDestroyOps
 
 // ── Insights (the old Analytics, narrowed to releases) ──────────────────────
 
-export const releaseInsightsRangeSchema = z.enum(['1d', '3d', '7d', '30d', '90d'])
+export const releaseInsightsRangeSchema = z.enum([
+    '1d',
+    '3d',
+    '7d',
+    '30d',
+    '90d',
+])
 
 export const releaseInsightTotalsSchema = z.object({
     releases: z.number(),
@@ -640,19 +753,26 @@ export const releaseInsightsSchema = z.object({
             rollbacks: z.number(),
         })
     ),
-    failureReasons: z.array(z.object({ reason: z.string(), count: z.number() })),
+    failureReasons: z.array(
+        z.object({ reason: z.string(), count: z.number() })
+    ),
     /** `analytics`: identity did not answer, or has no connected source. */
     notChecked: z.array(z.enum(['analytics'])),
     generatedAt: z.string(),
 })
 export type ReleaseInsights = z.output<typeof releaseInsightsSchema>
 
-const releaseInsightsOps = standard.zod(releaseInsightsSchema, 'releaseInsights')
+const releaseInsightsOps = standard.zod(
+    releaseInsightsSchema,
+    'releaseInsights'
+)
 
 export const releaseInsightsContract = releaseInsightsOps
     .list()
     .path('/releases/insights')
-    .input((b) => b.query(z.object({ range: releaseInsightsRangeSchema.default('7d') })))
+    .input((b) =>
+        b.query(z.object({ range: releaseInsightsRangeSchema.default('7d') }))
+    )
     .output(releaseInsightsSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
@@ -750,12 +870,7 @@ export const releaseQueuePolicySchema = z.object({
     label: z.string(),
     jobType: releaseQueueJobTypeSchema.nullable(),
     maxAttempts: z.number().int(),
-    strategy: z.enum([
-        'fixed',
-        'linear',
-        'exponential',
-        'exponential_jitter',
-    ]),
+    strategy: z.enum(['fixed', 'linear', 'exponential', 'exponential_jitter']),
     initialBackoffMs: z.number().int(),
     maxBackoffMs: z.number().int(),
     multiplier: z.number(),
@@ -923,7 +1038,9 @@ export const releaseQueueReplayDeadLetterContract = releaseQueueReplayOps
                 (p) =>
                     p`/releases/queue/dead-letters/${p('deadLetterJobId', z.uuid())}/replay`
             )
-            .body(z.object({ reason: z.string().max(500).optional() }).optional())
+            .body(
+                z.object({ reason: z.string().max(500).optional() }).optional()
+            )
     )
     .output(releaseQueueReplayResultSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])

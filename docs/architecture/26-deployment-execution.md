@@ -105,20 +105,51 @@ process, so a legacy row cannot widen the plan.
 
 `builderId: 'static'` builds `buildCommand` inside `buildImage` (default
 `node:22-alpine`), copies `outputDir` (default `dist`) into an nginx image and
-serves it with an SPA fallback (`indexFile`, default `index.html`) and immutable
-cache headers for `/assets/`. The static runner reuses the docker runner over
-that image, so ports, health checks, strategies and lanes work unchanged.
+serves it. The static runner reuses the docker runner over that image, so ports,
+health checks, strategies and lanes work unchanged.
 
 The saved fields live in `builderConfig`: `buildCommand`, `outputDir`,
-`indexFile`, `errorPage`, `buildImage`, plus two response-shaping knobs:
+`indexFile`, `errorPage`, `buildImage`, and these hosting controls:
 
+- `spaFallback` — default `true`. When on, an unknown path renders `indexFile`
+  (default `index.html`), so client-side routes survive a reload. When off, an
+  unknown path is a 404; `errorPage` is served if configured. `indexFile` is
+  still the directory index either way, so `/` and `/docs/` work.
+- `trailingSlash` — `always | never | ignore`, default `ignore`. `always`
+  redirects an extensionless path without a slash to its slash form (`/docs` →
+  `/docs/`). `never` strips it (`/docs/` → `/docs`) and serves the directory
+  index at the slashless URL, so nginx's own slash redirect cannot loop it.
+  `ignore` adds no rewrite: files and SPA routes keep whatever form was
+  requested, while a real directory requested without a slash gets nginx's
+  usual redirect to its slash form. With `cleanUrls` on, the directory index is
+  resolved directly (the internal slash trim must not loop back to a redirect).
+  Paths whose last segment contains a dot are left alone, so a file such as
+  `/app.js` is never rewritten.
+- `cleanUrls` — default `false`. When on, an extensionless path tries
+  `<path>.html` before the directory and SPA fallback (`/about` serves
+  `/about.html`), and `/about/` is trimmed internally to the same file. It does
+  not redirect `.html` requests, so an explicitly linked file keeps working,
+  and the SPA fallback still wins for a path with no matching file.
+- `cacheControl` — optional `{ default?, assets? }`. `default` is the
+  `Cache-Control` for HTML and every file outside `/assets/` (absent sends no
+  cache header). `assets` overrides `/assets/`, which defaults to
+  `public, max-age=31536000, immutable`. A `Cache-Control` entry in `headers`
+  is treated as the default value, so an older saved config keeps its meaning.
 - `headers` — a name → value map emitted as `add_header … always` on every
-  response (for example `X-Frame-Options: DENY`);
+  response (for example `X-Frame-Options: DENY`). The generated `/assets/`
+  location repeats the saved headers, because nginx replaces the inherited set
+  once a location declares its own header.
 - `redirects` — exact-path redirects (`{ from, to, status }`, status 301/302/307/308)
   emitted before the SPA fallback. Values containing nginx delimiters are refused
   rather than injected into the generated config.
 - `errorPage` — a file in the publish directory served for a 404
   (`error_page 404 /404.html`).
+
+The generated server sets `absolute_redirect off`, so nginx and the
+trailing-slash redirects return a relative `Location` and the ingress keeps
+ownership of TLS and the public port. The create-service form exposes the same
+controls on its static builder card. Older stored configs remain valid: every
+new field is optional and the generator applies the defaults above.
 
 Saved service build args are declared as `ARG`/`ENV` in the generated Dockerfile
 and passed to the image build, so a build command like `vite build` can bake a
@@ -166,6 +197,46 @@ environment-wide row through it is refused (`ProjectVariableScopeError`) rather
 than silently changing every sibling. The resolver (`resolveForService`) loads
 only rows where `service_id IS NULL OR service_id = <the workload's service>`,
 so a scoped row cannot reach another service's release manifest.
+
+### Secret references in environment values
+
+An environment value is a reference only when the WHOLE string parses as
+`secret://<provider>/<key>[#<label>]`; every other string is a literal. The `#`
+label is provider-defined, so the same grammar serves a GCP version, a Vault
+field, and an AWS JSON field:
+
+| Provider | Reference                                     | Meaning                                                                                                   |
+| -------- | --------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `env`    | `secret://env/API_TOKEN`                      | `process.env.API_TOKEN`; a `#label` is ignored                                                            |
+| `file`   | `secret://file/prod/db`                       | `<DEPLOYER_SECRET_FILE_ROOT>/prod/db` (default `/run/secrets`); a trailing newline is stripped            |
+| `gcp`    | `secret://gcp/<secret>[#<version>]`           | GCP Secret Manager; the version defaults to `latest`                                                      |
+| `vault`  | `secret://vault/<path>[#<field>[@<version>]]` | Vault KV v2 `data.data.<field>`; field defaults to `value`, version to the latest                         |
+| `aws`    | `secret://aws/<secretId>[#<field>]`           | AWS Secrets Manager `SecretString`; no field returns the raw string, a field selects a top-level JSON key |
+
+Resolution happens in `resolveSecretEnvironment` when the runtime assembles the
+workload environment: the stored row and the release snapshot keep the
+reference, and only the resolved value reaches the container. An unresolvable
+reference fails the deployment naming the env key, provider, secret key/field
+and HTTP status; a missing secret is never replaced by `''`, and no secret
+value or credential is included in the message.
+
+The optional backends are registered by `defaultSecretProviders` only when
+their configuration is present, so an unrelated host credential cannot make a
+reference resolvable by accident:
+
+- **Vault** (`packages/capabilities/src/vault-secret-provider.ts`): requires
+  both `VAULT_ADDR` and `VAULT_TOKEN`. Reads
+  `GET <VAULT_ADDR>/v1/<mount>/data/<path>[?version=N]` with
+  `X-Vault-Token`; `DEPLOYER_VAULT_MOUNT` selects the KV v2 mount (default
+  `secret`). The reference's `#<field>@<version>` form pins a KV version; a
+  404 is a missing secret, every other non-2xx is an error.
+- **AWS Secrets Manager** (`packages/capabilities/src/aws-secret-provider.ts`):
+  requires `AWS_REGION`, `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`
+  (`AWS_SESSION_TOKEN` is optional). Calls `GetSecretValue` with a SigV4
+  request signed by WebCrypto, so no AWS SDK is added. `ResourceNotFoundException`
+  is a missing secret; every other error, invalid JSON, a missing field and a
+  binary secret are reported truthfully. Secret ids are names, not ARNs: the
+  reference key has no `:`.
 
 ## Compose-file deployments (git source)
 
@@ -228,20 +299,36 @@ Previews can be put to sleep and started on demand, Railway-style:
   refreshes the ingress and reports `awake`; a failed replay leaves the preview
   asleep so the page can offer another wake.
 - Auto-sleep is a per-environment policy, not only a global timer. The service
-  saves `builderConfig.autoSleep` (`enabled`, optional `idleSeconds`) and
-  `builderConfig.environmentAutoSleep.<env>`; the target environment's object
-  wins field by field. The resolved policy is sealed into
+  saves `builderConfig.autoSleep` (`enabled`, optional `idleSeconds`, optional
+  `schedule`) and `builderConfig.environmentAutoSleep.<env>`; the target
+  environment's object wins field by field, and a `schedule` in the override is
+  itself merged key by key (a named `timezone`/`start`/`end`/`days` wins, the
+  rest is inherited). The resolved policy is sealed into
   `releaseManifest.plan.runtimeRunnerOptions.autoSleep`, so a rollback or a
   preview wake replays the policy that deployment was created with.
+- `schedule` is a local SLEEP window:
+  `{ timezone: IANA, start: 'HH:MM', end: 'HH:MM', days?: number[] }`. `days`
+  are ISO-8601 weekdays (1 = Monday … 7 = Sunday; absent = every day).
+  `start < end` is a same-day window; `start > end` spans midnight and `days`
+  names the day the window STARTS (Monday 22:00–06:00 covers Monday night and
+  Tuesday morning); `start === end` is the whole day. An unknown zone or a
+  malformed clock value is dropped during resolution, so a legacy or
+  hand-edited row keeps the regular idle timeout instead of stopping every
+  deployment.
 - The idle sweeper runs in the runtime every `PREVIEW_SWEEP_INTERVAL_SECONDS`
-  (default 60). A preview last accessed more than its policy's `idleSeconds`
-  (falling back to `PREVIEW_IDLE_TIMEOUT_SECONDS`, default 900; creation time
-  when it was never visited) is slept. `enabled: false` keeps the workload warm.
-  The gateway updates `lastAccessedAt` on every visit. Stable production
+  (default 60). Inside the sleep window the preview is slept on the next sweep
+  regardless of `lastAccessedAt` — the window is the operator asking for it to
+  be down. Outside the window (or with no readable schedule) a preview last
+  accessed more than its policy's `idleSeconds` (falling back to
+  `PREVIEW_IDLE_TIMEOUT_SECONDS`, default 900; creation time when it was never
+  visited) is slept. `enabled: false` wins over both and keeps the workload
+  warm. The gateway updates `lastAccessedAt` on every visit. Stable production
   releases are never auto-slept.
-- The service Runtime tab has **Sleep now** / **Wake now** and explains that
-  waking replays the sealed release without a build. The dev compose passes both
-  knobs through as `PREVIEW_IDLE_TIMEOUT_SECONDS` / `PREVIEW_SWEEP_INTERVAL_SECONDS`.
+- The service Runtime tab has **Sleep now** / **Wake now**, an auto-sleep
+  policy editor with an optional scheduled window (timezone, start/end, ISO
+  weekdays) and per-environment overrides, and explains that waking replays the
+  sealed release without a build. The dev compose passes both knobs through as
+  `PREVIEW_IDLE_TIMEOUT_SECONDS` / `PREVIEW_SWEEP_INTERVAL_SECONDS`.
 
 ## Buildpack toolchains
 

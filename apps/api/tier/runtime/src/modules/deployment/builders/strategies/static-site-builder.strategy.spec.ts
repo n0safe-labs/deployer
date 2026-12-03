@@ -46,10 +46,84 @@ describe('static site builder', () => {
         ).toThrow(/relative path inside the repository/)
     })
 
-    it('uses SPA fallback and immutable asset caching', () => {
+    it('uses SPA fallback and immutable asset caching by default', () => {
         const config = renderStaticSiteNginxConfig({ indexFile: 'index.html' })
+        expect(config).toContain('absolute_redirect off;')
         expect(config).toContain('try_files $uri $uri/ /index.html;')
-        expect(config).toContain('max-age=31536000, immutable')
+        expect(config).toContain(
+            'add_header Cache-Control "public, max-age=31536000, immutable" always;'
+        )
+    })
+
+    it('serves a 404 instead of the entry document when SPA fallback is off', () => {
+        const config = renderStaticSiteNginxConfig({
+            indexFile: 'app.html',
+            spaFallback: false,
+            errorPage: '404.html',
+        })
+        expect(config).toContain('error_page 404 /404.html;')
+        expect(config).toContain('try_files $uri $uri/ =404;')
+        expect(config).not.toContain('try_files $uri $uri/ /app.html;')
+    })
+
+    it('tries the .html file first when clean URLs are on', () => {
+        const config = renderStaticSiteNginxConfig({ cleanUrls: true })
+        expect(config).toContain('rewrite ^(.+)/$ $1 break;')
+        expect(config).toContain(
+            'try_files $uri $uri.html $uri/index.html /index.html;'
+        )
+    })
+
+    it('renders the canonical trailing-slash redirect it was asked for', () => {
+        expect(
+            renderStaticSiteNginxConfig({ trailingSlash: 'always' })
+        ).toContain('rewrite ^((?:.*/)?[^/.]+)$ $1/ permanent;')
+        expect(
+            renderStaticSiteNginxConfig({ trailingSlash: 'never' })
+        ).toContain('rewrite ^((?:.*/)?[^/.]+)/$ $1 permanent;')
+        expect(
+            renderStaticSiteNginxConfig({ trailingSlash: 'never' })
+        ).toContain('try_files $uri $uri/index.html /index.html;')
+        expect(
+            renderStaticSiteNginxConfig({ trailingSlash: 'ignore' })
+        ).not.toContain('rewrite ^((?:.*/)?[^/.]+)$ $1/ permanent;')
+    })
+
+    it('applies cache-control to the default and asset responses without dropping saved headers', () => {
+        const config = renderStaticSiteNginxConfig({
+            headers: { 'X-Frame-Options': 'DENY' },
+            cacheControl: {
+                default: 'public, max-age=0, must-revalidate',
+                assets: 'public, max-age=60',
+            },
+        })
+        expect(config).toContain(
+            'add_header Cache-Control "public, max-age=0, must-revalidate" always;'
+        )
+        expect(config).toContain(
+            'add_header Cache-Control "public, max-age=60" always;'
+        )
+        expect(
+            config.match(/add_header X-Frame-Options "DENY" always;/g)
+        ).toHaveLength(2)
+    })
+
+    it('keeps a saved Cache-Control header as the default when no cache option is set', () => {
+        const config = renderStaticSiteNginxConfig({
+            headers: { 'Cache-Control': 'no-store' },
+        })
+        expect(config).toContain('add_header Cache-Control "no-store" always;')
+        expect(config).toContain(
+            'add_header Cache-Control "public, max-age=31536000, immutable" always;'
+        )
+    })
+
+    it('refuses a header value that would end the directive early', () => {
+        expect(() =>
+            renderStaticSiteNginxConfig({
+                headers: { 'X-Test': 'a\nb' },
+            })
+        ).toThrow(/contains a newline/)
     })
 
     it('writes the generated files into the context and builds an image', async () => {
@@ -69,6 +143,10 @@ describe('static site builder', () => {
                     buildCommand: 'npm run build',
                     outputDir: 'build',
                     indexFile: 'index.html',
+                    spaFallback: false,
+                    trailingSlash: 'always',
+                    cleanUrls: true,
+                    cacheControl: { default: 'no-cache' },
                 },
             })
         )
@@ -80,6 +158,15 @@ describe('static site builder', () => {
         await expect(
             readFile(path.join(dir, STATIC_SITE_DOCKERFILE), 'utf8')
         ).resolves.toContain('COPY --from=build /app/build')
+        const config = await readFile(
+            path.join(dir, STATIC_SITE_NGINX_CONF),
+            'utf8'
+        )
+        expect(config).toContain(
+            'try_files $uri $uri.html $uri/index.html =404;'
+        )
+        expect(config).toContain('rewrite ^((?:.*/)?[^/.]+)$ $1/ permanent;')
+        expect(config).toContain('add_header Cache-Control "no-cache" always;')
     })
 
     it('refuses to run without static inputs', async () => {

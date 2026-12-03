@@ -126,10 +126,25 @@ export const componentBuildSchema = z
         installCommand: z.string().default(''),
         buildCommand: z.string().default(''),
         outputDirectory: z.string().default(''),
+        /** Serve the index document for unknown paths. */
         spaFallback: z.boolean().default(false),
+        /** Canonical trailing slash. */
+        trailingSlash: z.enum(['always', 'never', 'ignore']).default('ignore'),
+        /** Serve `/about` from `/about.html`. */
+        cleanUrls: z.boolean().default(false),
+        /** Cache-Control for HTML and for `/assets/`. */
+        cacheControl: z
+            .object({
+                default: z.string().optional(),
+                assets: z.string().optional(),
+            })
+            .strict()
+            .default({}),
         builderImage: z.string().default('paketobuildpacks/builder-jammy-base'),
         runImage: z.string().default(''),
-        platform: z.enum(['auto', 'linux/amd64', 'linux/arm64']).default('auto'),
+        platform: z
+            .enum(['auto', 'linux/amd64', 'linux/arm64'])
+            .default('auto'),
         network: z.enum(['default', 'host', 'none']).default('default'),
         pull: z.boolean().default(false),
         ssh: z.boolean().default(false),
@@ -211,7 +226,9 @@ export const componentRunnerSchema = z
         entrypoint: z.string().default(''),
         workingDir: z.string().default(''),
         user: z.string().default(''),
-        restart: z.enum(['on-failure', 'always', 'never']).default('on-failure'),
+        restart: z
+            .enum(['on-failure', 'always', 'never'])
+            .default('on-failure'),
         stopSignal: z.enum(['SIGTERM', 'SIGINT', 'SIGQUIT']).default('SIGTERM'),
         graceSeconds: z.int().min(0).max(3600).default(30),
         health: componentHealthProbeSchema.default(
@@ -285,7 +302,9 @@ export type ComponentRunner = z.infer<typeof componentRunnerSchema>
 
 export const componentPlacementSchema = z
     .object({
-        mode: z.enum(['replicated', 'global', 'stateful']).default('replicated'),
+        mode: z
+            .enum(['replicated', 'global', 'stateful'])
+            .default('replicated'),
         replicas: z.int().min(0).default(1),
         nodeSelector: z.record(z.string(), z.string()).default({}),
         spread: z
@@ -305,7 +324,9 @@ export const componentPlacementSchema = z
             )
             .default([]),
         minAvailable: z.int().min(0).default(0),
-        priority: z.enum(['low', 'normal', 'high', 'critical']).default('normal'),
+        priority: z
+            .enum(['low', 'normal', 'high', 'critical'])
+            .default('normal'),
     })
     .strict()
 export type ComponentPlacement = z.infer<typeof componentPlacementSchema>
@@ -334,7 +355,9 @@ export const componentPortSchema = z
     .object({
         name: z.string().min(1),
         number: z.int().min(1).max(65535),
-        protocol: z.enum(['http', 'https', 'grpc', 'tcp', 'udp']).default('http'),
+        protocol: z
+            .enum(['http', 'https', 'grpc', 'tcp', 'udp'])
+            .default('http'),
         exposure: z
             .enum(['process', 'service', 'project', 'global', 'public'])
             .default('service'),
@@ -441,7 +464,9 @@ export const COMPONENT_RELEASE_ACTIONS = [
     'follow',
 ] as const
 export const componentReleaseActionSchema = z.enum(COMPONENT_RELEASE_ACTIONS)
-export type ComponentReleaseAction = z.infer<typeof componentReleaseActionSchema>
+export type ComponentReleaseAction = z.infer<
+    typeof componentReleaseActionSchema
+>
 
 export const componentReleaseStatusSchema = z.enum([
     'planned',
@@ -451,7 +476,9 @@ export const componentReleaseStatusSchema = z.enum([
     'skipped',
     'rolled_back',
 ])
-export type ComponentReleaseStatus = z.infer<typeof componentReleaseStatusSchema>
+export type ComponentReleaseStatus = z.infer<
+    typeof componentReleaseStatusSchema
+>
 
 /** One step of a service release: what happens to one component, and the image it ends up on. */
 export const componentReleaseStepSchema = z

@@ -224,6 +224,15 @@ export interface ServiceCreateFields {
     indexFile?: string | undefined
     errorPage?: string | undefined
     buildImage?: string | undefined
+    spaFallback?: boolean | undefined
+    trailingSlash?: 'always' | 'never' | 'ignore' | undefined
+    cleanUrls?: boolean | undefined
+    cacheControl?:
+        | {
+              default?: string | undefined
+              assets?: string | undefined
+          }
+        | undefined
 }
 
 /** True when the fields carry what the chosen source needs. */
@@ -359,6 +368,18 @@ export function buildServiceCreate(
               ...(fields.buildImage?.trim()
                   ? { buildImage: fields.buildImage.trim() }
                   : {}),
+              ...(fields.spaFallback === undefined
+                  ? {}
+                  : { spaFallback: fields.spaFallback }),
+              ...(fields.trailingSlash === undefined
+                  ? {}
+                  : { trailingSlash: fields.trailingSlash }),
+              ...(fields.cleanUrls === undefined
+                  ? {}
+                  : { cleanUrls: fields.cleanUrls }),
+              ...(fields.cacheControl === undefined
+                  ? {}
+                  : { cacheControl: fields.cacheControl }),
           }
         : null
     const composeConfig: Record<string, unknown> | null = isCompose
@@ -402,8 +423,7 @@ export function buildServiceCreate(
                   networkMode: 'bridge',
                   gracefulShutdownSeconds: 30,
                   args: [],
-                  ports:
-                      fields.port === undefined ? [] : [fields.port],
+                  ports: fields.port === undefined ? [] : [fields.port],
                   volumeMounts: [],
                   secretRefs: [],
                   ...(toolchain === null ? {} : { builder: toolchain }),

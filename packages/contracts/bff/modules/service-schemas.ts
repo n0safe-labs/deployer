@@ -426,6 +426,16 @@ export type ProjectDeploymentStrategyInput = z.infer<
     typeof projectDeploymentStrategyInputSchema
 >
 
+const staticTrailingSlashSchema = z.enum(['always', 'never', 'ignore'])
+const staticCacheControlInputSchema = z
+    .object({
+        /** `Cache-Control` for HTML and files outside `/assets/`. */
+        default: z.string().trim().min(1).max(300).optional(),
+        /** `Cache-Control` for `/assets/`; absent keeps the immutable default. */
+        assets: z.string().trim().min(1).max(300).optional(),
+    })
+    .strict()
+
 export const projectServiceCreateInputSchema = z.object({
     name: nameSchema,
     description: z.string().trim().max(500).optional(),
@@ -509,12 +519,20 @@ export const projectServiceCreateInputSchema = z.object({
     buildCommand: z.string().trim().min(1).max(2000).optional(),
     /** Static builder: directory the build writes (defaults to `dist`). */
     outputDir: z.string().trim().min(1).max(300).optional(),
-    /** Static builder: SPA fallback document (defaults to `index.html`). */
+    /** Static builder: directory index and SPA fallback document (defaults to `index.html`). */
     indexFile: z.string().trim().min(1).max(200).optional(),
     /** Static builder: document served for a 404 (e.g. `404.html`). */
     errorPage: z.string().trim().min(1).max(200).optional(),
     /** Static builder: toolchain image the build command runs in. */
     buildImage: z.string().trim().min(1).max(300).optional(),
+    /** Static builder: serve `indexFile` for unknown paths (default true). */
+    spaFallback: z.boolean().optional(),
+    /** Static builder: canonical trailing slash (default `ignore`). */
+    trailingSlash: staticTrailingSlashSchema.optional(),
+    /** Static builder: serve `/about` from `/about.html` (default false). */
+    cleanUrls: z.boolean().optional(),
+    /** Static builder: Cache-Control for the default and `/assets/` classes. */
+    cacheControl: staticCacheControlInputSchema.optional(),
 })
 export const projectServiceUpdateInputSchema = z.object({
     name: nameSchema.optional(),
@@ -601,6 +619,10 @@ export const projectServiceUpdateInputSchema = z.object({
     indexFile: z.string().trim().min(1).max(200).nullable().optional(),
     errorPage: z.string().trim().min(1).max(200).nullable().optional(),
     buildImage: z.string().trim().min(1).max(300).nullable().optional(),
+    spaFallback: z.boolean().nullable().optional(),
+    trailingSlash: staticTrailingSlashSchema.nullable().optional(),
+    cleanUrls: z.boolean().nullable().optional(),
+    cacheControl: staticCacheControlInputSchema.nullable().optional(),
 })
 export const projectDomainAddInputSchema = z.object({
     domain: z.string().trim().min(1).max(255),

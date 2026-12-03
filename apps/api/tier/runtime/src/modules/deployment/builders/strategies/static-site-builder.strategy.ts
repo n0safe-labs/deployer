@@ -73,9 +73,37 @@ function quoteHeaderValue(value: string): string {
     return value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')
 }
 
+function headerLine(name: string, value: string, indent: string): string {
+    assertNginxToken(name, 'header')
+    // A newline would end the directive (or the response header) early.
+    if (/[\r\n]/.test(value)) {
+        throw new RuntimeInvalid({
+            reason: `Static header '${name}' contains a newline`,
+        })
+    }
+    return `${indent}add_header ${name} "${quoteHeaderValue(value)}" always;`
+}
+
+/** `/about` → `/about/`, `/about/` → `/about`; root and file-looking paths stay put. */
+const TRAILING_SLASH_REWRITES = {
+    always: 'rewrite ^((?:.*/)?[^/.]+)$ $1/ permanent;',
+    never: 'rewrite ^((?:.*/)?[^/.]+)/$ $1 permanent;',
+} as const
+
+const DEFAULT_ASSET_CACHE_CONTROL = 'public, max-age=31536000, immutable'
+
 export function renderStaticSiteNginxConfig(input: {
     indexFile?: string | undefined
     errorPage?: string | undefined
+    spaFallback?: boolean | undefined
+    trailingSlash?: 'always' | 'never' | 'ignore' | undefined
+    cleanUrls?: boolean | undefined
+    cacheControl?:
+        | {
+              readonly default?: string | undefined
+              readonly assets?: string | undefined
+          }
+        | undefined
     headers?: Readonly<Record<string, string>> | undefined
     redirects?:
         | readonly {
@@ -85,14 +113,50 @@ export function renderStaticSiteNginxConfig(input: {
           }[]
         | undefined
 }): string {
-    const indexFile = (input.indexFile ?? 'index.html').replace(/^\/+/, '')
-    const errorPage = (input.errorPage ?? '').replace(/^\/+/, '')
-    const headerLines = Object.entries(input.headers ?? {}).map(
-        ([name, value]) => {
-            assertNginxToken(name, 'header')
-            return `    add_header ${name} "${quoteHeaderValue(value)}" always;`
-        }
+    const indexFile = (input.indexFile ?? 'index.html')
+        .trim()
+        .replace(/^\/+/, '')
+    if (indexFile === '') {
+        throw new RuntimeInvalid({
+            reason: "Static index file cannot be empty; use 'index.html'",
+        })
+    }
+    assertNginxToken(indexFile, 'index file')
+    const rawErrorPage = (input.errorPage ?? '').trim().replace(/^\/+/, '')
+    if (rawErrorPage !== '') assertNginxToken(rawErrorPage, 'error page')
+    const errorPage = rawErrorPage
+    const spaFallback = input.spaFallback ?? true
+    const trailingSlash = input.trailingSlash ?? 'ignore'
+    const cleanUrls = input.cleanUrls ?? false
+
+    // `headers` remains the general map. `Cache-Control` is handled with the
+    // cache-control option so the `/assets/` override cannot produce a duplicate
+    // header (nginx replaces every parent `add_header` once a location declares one).
+    const headerEntries = Object.entries(input.headers ?? {})
+    const declaredCacheControl = headerEntries.find(
+        ([name]) => name.toLowerCase() === 'cache-control'
+    )?.[1]
+    const staticHeaders = headerEntries.filter(
+        ([name]) => name.toLowerCase() !== 'cache-control'
     )
+    const defaultCacheControl =
+        input.cacheControl?.default ?? declaredCacheControl
+    const assetCacheControl =
+        input.cacheControl?.assets ?? DEFAULT_ASSET_CACHE_CONTROL
+    const serverHeaderLines = [
+        ...staticHeaders.map(([name, value]) =>
+            headerLine(name, value, '    ')
+        ),
+        ...(defaultCacheControl === undefined
+            ? []
+            : [headerLine('Cache-Control', defaultCacheControl, '    ')]),
+    ]
+    const assetHeaderLines = [
+        ...staticHeaders.map(([name, value]) =>
+            headerLine(name, value, '        ')
+        ),
+        headerLine('Cache-Control', assetCacheControl, '        '),
+    ]
     const redirectLines = (input.redirects ?? []).map((redirect) => {
         assertNginxToken(redirect.from, 'redirect source')
         assertNginxToken(redirect.to, 'redirect target')
@@ -101,30 +165,71 @@ export function renderStaticSiteNginxConfig(input: {
             : `/${redirect.from}`
         return `    location = ${from} { return ${String(redirect.status)} ${redirect.to}; }`
     })
+    const trailingSlashRewrite =
+        trailingSlash === 'ignore'
+            ? undefined
+            : TRAILING_SLASH_REWRITES[trailingSlash]
+    // `$uri/` makes nginx answer a directory without a slash with its own 301 to
+    // the slash form. `never` must not have that redirect (it would undo the 301
+    // above and loop), and `cleanUrls` trims the slash internally first (it would
+    // redirect back to the slash form). Both name the index file explicitly.
+    const directoryProbe =
+        trailingSlash === 'never' || cleanUrls ? `$uri/${indexFile}` : '$uri/'
+    const tryFiles = [
+        '$uri',
+        ...(cleanUrls ? ['$uri.html'] : []),
+        directoryProbe,
+        spaFallback ? `/${indexFile}` : '=404',
+    ].join(' ')
     return [
         'server {',
         '    listen 80;',
+        '    # Location headers stay relative, so a proxy (TLS, custom port) owns the URL.',
+        '    absolute_redirect off;',
         '    root /usr/share/nginx/html;',
         `    index ${indexFile};`,
-        ...(errorPage === ''
-            ? []
-            : [`    error_page 404 /${errorPage};`, '']),
+        ...(errorPage === '' ? [] : [`    error_page 404 /${errorPage};`]),
         '',
-        ...(headerLines.length > 0
-            ? ['    # Saved static response headers.', ...headerLines, '']
+        ...(serverHeaderLines.length > 0
+            ? ['    # Saved static response headers.', ...serverHeaderLines, '']
             : []),
         ...(redirectLines.length > 0
-            ? ['    # Exact-path redirects, before the SPA fallback.', ...redirectLines, '']
+            ? [
+                  '    # Exact-path redirects, before the SPA fallback.',
+                  ...redirectLines,
+                  '',
+              ]
             : []),
         '    # Hashed assets never change under the same name.',
         '    location /assets/ {',
         '        try_files $uri =404;',
-        '        add_header Cache-Control "public, max-age=31536000, immutable";',
+        ...assetHeaderLines,
         '    }',
         '',
-        '    # SPA fallback: unknown paths render the entry document.',
+        ...(cleanUrls
+            ? ['    # Clean URLs: an extensionless path serves <path>.html.']
+            : []),
+        ...(spaFallback
+            ? ['    # SPA fallback: unknown paths render the entry document.']
+            : [
+                  '    # Unknown paths are 404s; the error page is served when configured.',
+              ]),
         '    location / {',
-        `        try_files $uri $uri/ /${indexFile};`,
+        ...(trailingSlashRewrite === undefined
+            ? []
+            : [
+                  '        # Canonical trailing slash.',
+                  `        ${trailingSlashRewrite}`,
+                  '',
+              ]),
+        ...(cleanUrls
+            ? [
+                  '        # Clean URLs also resolve /about/ to about.html.',
+                  '        rewrite ^(.+)/$ $1 break;',
+                  '',
+              ]
+            : []),
+        `        try_files ${tryFiles};`,
         '    }',
         '}',
         '',
@@ -144,8 +249,9 @@ export class StaticSiteBuilderStrategy implements BuilderStrategy {
 
     isAvailable(): boolean {
         // The deploy path now carries `staticSite` (build command, publish dir,
-        // index document, toolchain image) and the static runner reuses the docker
-        // runner over the nginx image this strategy produces.
+        // index document, toolchain image and hosting controls) and the static
+        // runner reuses the docker runner over the nginx image this strategy
+        // produces.
         return true
     }
 
@@ -171,6 +277,10 @@ export class StaticSiteBuilderStrategy implements BuilderStrategy {
             const nginxConfig = renderStaticSiteNginxConfig({
                 indexFile: staticSite.indexFile,
                 errorPage: staticSite.errorPage,
+                spaFallback: staticSite.spaFallback,
+                trailingSlash: staticSite.trailingSlash,
+                cleanUrls: staticSite.cleanUrls,
+                cacheControl: staticSite.cacheControl,
                 headers: staticSite.headers,
                 redirects: staticSite.redirects,
             })
