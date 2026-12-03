@@ -7,6 +7,8 @@ import { accessDelegated, procedure } from '@deployer/nest-effect'
 import { ProjectReadsPort } from '@/clients/service-clients.ports'
 import { requireAuth } from '@/core/modules/auth/orpc/middlewares'
 
+import { recordServiceVariableChange } from '../platform-audit/services/platform-audit.recorded-events'
+
 import { ProjectsReadService } from '../projects/services/projects-read.service'
 import { ProjectsWriteService } from '../projects/services/projects-write.service'
 
@@ -103,13 +105,24 @@ export class ServicesController {
         return procedure(contract.createVariable)
             .use(requireAuth())
             .use(accessDelegated(DELEGATED))
-            .effect(function* ({ input }) {
+            .effect(function* ({ context, input }) {
                 const writes = yield* ProjectsWriteService
-                return yield* writes.serviceVariableCreate(
+                const { user } = context.auth.requireAuth()
+                const result = yield* writes.serviceVariableCreate(
                     input.params.serviceId,
                     input.params.environmentId,
                     input.body
                 )
+                yield* recordServiceVariableChange({
+                    kind: 'create',
+                    serviceId: input.params.serviceId,
+                    key: input.body.key,
+                    method: 'POST',
+                    path: `/services/${input.params.serviceId}/environments/${input.params.environmentId}/variables`,
+                    actorUserId: user.id,
+                    actorLabel: user.name?.trim() || user.email || user.id,
+                })
+                return result
             })
     }
 
@@ -118,14 +131,26 @@ export class ServicesController {
         return procedure(contract.updateVariable)
             .use(requireAuth())
             .use(accessDelegated(DELEGATED))
-            .effect(function* ({ input }) {
+            .effect(function* ({ context, input }) {
                 const writes = yield* ProjectsWriteService
-                return yield* writes.serviceVariableUpdate(
+                const { user } = context.auth.requireAuth()
+                const result = yield* writes.serviceVariableUpdate(
                     input.params.serviceId,
                     input.params.environmentId,
                     input.params.variableId,
                     input.body ?? {}
                 )
+                yield* recordServiceVariableChange({
+                    kind: 'update',
+                    serviceId: input.params.serviceId,
+                    variableId: input.params.variableId,
+                    key: input.body?.key ?? null,
+                    method: 'PATCH',
+                    path: `/services/${input.params.serviceId}/environments/${input.params.environmentId}/variables/${input.params.variableId}`,
+                    actorUserId: user.id,
+                    actorLabel: user.name?.trim() || user.email || user.id,
+                })
+                return result
             })
     }
 
@@ -134,13 +159,24 @@ export class ServicesController {
         return procedure(contract.removeVariable)
             .use(requireAuth())
             .use(accessDelegated(DELEGATED))
-            .effect(function* ({ input }) {
+            .effect(function* ({ context, input }) {
                 const writes = yield* ProjectsWriteService
-                return yield* writes.serviceVariableRemove(
+                const { user } = context.auth.requireAuth()
+                const result = yield* writes.serviceVariableRemove(
                     input.params.serviceId,
                     input.params.environmentId,
                     input.params.variableId
                 )
+                yield* recordServiceVariableChange({
+                    kind: 'delete',
+                    serviceId: input.params.serviceId,
+                    variableId: input.params.variableId,
+                    method: 'DELETE',
+                    path: `/services/${input.params.serviceId}/environments/${input.params.environmentId}/variables/${input.params.variableId}`,
+                    actorUserId: user.id,
+                    actorLabel: user.name?.trim() || user.email || user.id,
+                })
+                return result
             })
     }
 

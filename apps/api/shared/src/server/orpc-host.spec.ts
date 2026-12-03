@@ -10,7 +10,7 @@ class Snapshot extends Context.Service<Snapshot, { readonly n: number }>()(
     'test/Snapshot'
 ) {}
 
-type Config = { context: unknown }
+type Config = { context: unknown; interceptors?: unknown[] }
 type Factory = (
     request: unknown,
     auth: unknown,
@@ -113,5 +113,25 @@ describe('createOrpcModule extraContext', () => {
 
         expect(context.request).toBe(request)
         expect(context.auth).toBe(auth)
+    })
+
+    it('appends the app-contributed oRPC interceptors', async () => {
+        const marker = async () => ({
+            status: 200,
+            headers: {},
+            body: undefined,
+        })
+        const resolve = vi.fn(() => [marker])
+        const factory = configFactory({
+            interceptors: { inject: [], resolve },
+        })
+
+        const config = await factory(
+            { createEmptyAuthUtils: () => ({}), instance: {} },
+            {}
+        )
+
+        expect(resolve).toHaveBeenCalledOnce()
+        expect(config.interceptors).toContain(marker)
     })
 })

@@ -5,6 +5,7 @@ import { bffContract } from '@deployer/bff-contracts'
 import { accessDelegated, procedure } from '@deployer/nest-effect'
 
 import { requireAuth } from '@/core/modules/auth/orpc/middlewares'
+import { recordDeployTrigger } from '../../platform-audit/services/platform-audit.recorded-events'
 
 import { ReleaseInsightsService } from '../services/release-insights.service'
 import { ReleasePreviewsService } from '../services/release-previews.service'
@@ -98,9 +99,18 @@ export class ReleasesController {
         return procedure(bffContract.releases.trigger)
             .use(requireAuth())
             .use(accessDelegated(RUNTIME_REASON))
-            .effect(function* ({ input }) {
+            .effect(function* ({ context, input }) {
                 const releases = yield* ReleasesService
-                return yield* releases.trigger(input)
+                const { user } = context.auth.requireAuth()
+                const started = yield* releases.trigger(input)
+                yield* recordDeployTrigger({
+                    serviceId: input.serviceId,
+                    releaseId: started.releaseId,
+                    actorUserId: user.id,
+                    actorLabel: user.name?.trim() || user.email || user.id,
+                    path: '/releases',
+                })
+                return started
             })
     }
 
@@ -176,7 +186,10 @@ export class ReleasesController {
             .use(accessDelegated(RUNTIME_REASON))
             .effect(function* ({ input }) {
                 const releases = yield* ReleasesService
-                return yield* releases.reject(input.params.id, input.body.reason)
+                return yield* releases.reject(
+                    input.params.id,
+                    input.body.reason
+                )
             })
     }
 

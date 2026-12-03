@@ -28,6 +28,7 @@ standalone but assumes the vocabulary of the previous.
 | 14 | [The boot orchestrator](./14-orchestrator.md) | Who decides setup vs tier, owns the phase, and gates every app |
 | 15 | [Configurator](./15-configurator.md) | Hosted UI + outbound tunnel; what the relay may and may not see |
 | 16 | [Web data](./16-web-data.md) | Server loader → hydration → cacheComponents cache policy |
+| 28 | [Platform audit log](./28-platform-audit.md) | What privileged mutations are recorded, how the hash chain works, and what it does not cover |
 | — | [Access requirements](./access-requirements.md) | How a procedure declares and proves what it needs: typed `accessRequired` in the controller, resources as plugins, roles as data, one policy writer |
 | — | [Effect + oRPC conventions](./effect-orpc-conventions.md) | Services, middleware, errors, lifecycle: how to write each Nest concept in Effect |
 | — | [Scheduled workloads](./scheduled-workloads.md) | One-shot jobs on a cron/interval clock: image/env resolution, overlap, TTL, the leader-only tick |

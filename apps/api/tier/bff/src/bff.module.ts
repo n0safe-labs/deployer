@@ -35,6 +35,8 @@ import { FleetModule } from './modules/fleet/fleet.module'
 import { IngressModule } from './modules/ingress/ingress.module'
 import { NetworkModule } from './modules/network/network.module'
 import { AccessModule } from './modules/access/access.module'
+import { PlatformAuditInterceptor } from './modules/platform-audit/interceptors/platform-audit.interceptor'
+import { PlatformAuditModule } from './modules/platform-audit/platform-audit.module'
 import { SettingsModule } from './modules/settings/settings.module'
 import { UsageModule } from './modules/usage/usage.module'
 import { RegistriesModule } from './modules/registries/registries.module'
@@ -110,6 +112,13 @@ export class BffModule extends createModuleContext({
                     ),
                 }),
             },
+            // One row per mutating request, with the actor and the route. The
+            // explicit recorders add subjects that live only in a validated body;
+            // the interceptor skips those paths so nothing is written twice.
+            interceptors: {
+                inject: [PlatformAuditInterceptor] as const,
+                resolve: (interceptor) => [interceptor.intercept],
+            },
         }),
         EffectRuntimeModule,
 
@@ -162,6 +171,7 @@ export class BffModule extends createModuleContext({
         NetworkModule,
         IngressModule,
         AccessModule,
+        PlatformAuditModule,
         SettingsModule,
         UsageModule,
         RegistriesModule,

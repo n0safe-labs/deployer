@@ -1,0 +1,525 @@
+'use client'
+
+import { ShieldCheck } from 'lucide-react'
+import { useMemo, useState } from 'react'
+
+import {
+    usePlatformAudit,
+    useVerifyPlatformAudit,
+} from '@/domains/platform-audit/hooks'
+import { param } from '@/lib/url-state'
+import { useUrlState } from '@/lib/use-url-state'
+
+import {
+    Badge,
+    Button,
+    DataTable,
+    EmptyState,
+    Field,
+    InlineAlert,
+    KeyValueList,
+    PageFrame,
+    PageHeader,
+    ReadError,
+    SearchInput,
+    Sheet,
+    SheetClose,
+    SheetContent,
+    StatusMark,
+    TextInput,
+    Time,
+} from '@deployer/ui/dashboard'
+
+import type { PlatformAuditEvent } from '@deployer/bff-contracts'
+
+const FILTERS = {
+    q: param.string(),
+    action: param.string(),
+    actor: param.string(),
+    resource: param.string(),
+    project: param.string(),
+    service: param.string(),
+    from: param.string(),
+    to: param.string(),
+}
+
+function resultOf(event: PlatformAuditEvent): {
+    tone: 'live' | 'fault'
+    word: string
+} {
+    const status = event.metadata.status
+    if (typeof status === 'number' && status >= 400) {
+        return { tone: 'fault', word: `Refused (${String(status)})` }
+    }
+    return {
+        tone: 'live',
+        word: typeof status === 'number' ? `Done (${String(status)})` : 'Done',
+    }
+}
+
+/**
+ * The platform audit log: a tamper-evident list of the privileged mutations the platform
+ * performed, with a detail sheet that shows only the safe metadata and the chain hashes.
+ *
+ * The values a request carried — bodies, headers, variable values — are not rendered because they
+ * are not stored; the "changed keys" line is the only field-name-level detail there is.
+ */
+export default function PlatformAuditPage() {
+    const { state, set, reset } = useUrlState(FILTERS)
+    const query = usePlatformAudit({
+        from: state.from,
+        to: state.to,
+        actor: state.actor,
+        action: state.action,
+        resourceType: state.resource,
+        projectId: state.project,
+        serviceId: state.service,
+        text: state.q,
+    })
+    const verify = useVerifyPlatformAudit()
+    const [open, setOpen] = useState<PlatformAuditEvent | null>(null)
+
+    const rows = useMemo(
+        () => query.data?.pages.flatMap((page) => page.items) ?? [],
+        [query.data]
+    )
+    const filtered =
+        state.q !== '' ||
+        state.action !== '' ||
+        state.actor !== '' ||
+        state.resource !== '' ||
+        state.project !== '' ||
+        state.service !== '' ||
+        state.from !== '' ||
+        state.to !== ''
+    const retry = () => void query.refetch()
+
+    return (
+        <PageFrame>
+            <PageHeader
+                title="Audit"
+                description="Every privileged change the platform made, in order, with a hash chain that makes an altered row visible."
+                actions={
+                    <Button
+                        variant="secondary"
+                        loading={verify.isPending}
+                        onClick={() => {
+                            verify.mutate({ limit: 5000 })
+                        }}
+                    >
+                        <ShieldCheck aria-hidden />
+                        Verify chain
+                    </Button>
+                }
+            />
+
+            {verify.data ? (
+                <InlineAlert
+                    tone={verify.data.ok ? 'info' : 'danger'}
+                    title={
+                        verify.data.ok
+                            ? 'The chain verifies'
+                            : 'The chain is broken'
+                    }
+                >
+                    {verify.data.ok ? (
+                        <>
+                            Checked {verify.data.checked} event
+                            {verify.data.checked === 1 ? '' : 's'} in the
+                            selected window. No row was changed or removed.
+                        </>
+                    ) : verify.data.broken === null ? (
+                        <>
+                            A row did not verify, but the verifier named no
+                            event.
+                        </>
+                    ) : (
+                        <>
+                            Event{' '}
+                            <span className="font-mono">
+                                {verify.data.broken.id}
+                            </span>{' '}
+                            ({verify.data.broken.action}) failed with{' '}
+                            <span className="font-mono">
+                                {verify.data.broken.reason}
+                            </span>
+                            . Everything before it verified.
+                        </>
+                    )}
+                </InlineAlert>
+            ) : null}
+            {verify.error ? (
+                <InlineAlert tone="danger" title="Could not verify the chain">
+                    {verify.error instanceof Error
+                        ? verify.error.message
+                        : 'The API did not answer.'}
+                </InlineAlert>
+            ) : null}
+
+            <DataTable
+                caption="Platform audit log"
+                rows={rows}
+                getRowId={(event) => String(event.id)}
+                minWidth={860}
+                maxHeight="none"
+                columns={[
+                    {
+                        id: 'summary',
+                        header: 'What changed',
+                        primary: true,
+                        cell: (event) => (
+                            <button
+                                type="button"
+                                className="text-left hover:underline"
+                                onClick={() => setOpen(event)}
+                            >
+                                {event.summary}
+                            </button>
+                        ),
+                    },
+                    {
+                        id: 'action',
+                        header: 'Action',
+                        hideBelow: 'sm',
+                        cell: (event) => (
+                            <span className="font-mono text-xs">
+                                {event.action}
+                            </span>
+                        ),
+                    },
+                    {
+                        id: 'actor',
+                        header: 'Who',
+                        hideBelow: 'md',
+                        cell: (event) => (
+                            <span className="block max-w-48 truncate">
+                                {event.actorLabel}
+                            </span>
+                        ),
+                    },
+                    {
+                        id: 'resource',
+                        header: 'Resource',
+                        hideBelow: 'lg',
+                        cell: (event) => (
+                            <span className="flex flex-wrap items-center gap-1">
+                                <Badge>{event.resourceType}</Badge>
+                                {event.resourceId ? (
+                                    <span className="font-mono text-xs">
+                                        {event.resourceId.slice(0, 12)}
+                                        {event.resourceId.length > 12
+                                            ? '…'
+                                            : ''}
+                                    </span>
+                                ) : null}
+                            </span>
+                        ),
+                    },
+                    {
+                        id: 'result',
+                        header: 'Result',
+                        hideBelow: 'sm',
+                        cell: (event) => {
+                            const result = resultOf(event)
+                            return (
+                                <StatusMark
+                                    tone={result.tone}
+                                    word={result.word}
+                                />
+                            )
+                        },
+                    },
+                    {
+                        id: 'when',
+                        header: 'When',
+                        align: 'end',
+                        cell: (event) => <Time value={event.occurredAt} />,
+                    },
+                ]}
+                toolbar={
+                    <div className="space-y-3">
+                        <div className="flex flex-wrap items-end gap-3">
+                            <Field label="Search" hideLabel>
+                                <SearchInput
+                                    className="w-64"
+                                    value={state.q}
+                                    onValueChange={(q) => set({ q })}
+                                    placeholder="Summary, actor or id"
+                                    debounceMs={300}
+                                />
+                            </Field>
+                            <Field label="Action">
+                                <SearchInput
+                                    className="w-44"
+                                    value={state.action}
+                                    onValueChange={(action) => set({ action })}
+                                    placeholder="service.create"
+                                    debounceMs={300}
+                                />
+                            </Field>
+                            <Field label="Actor id">
+                                <SearchInput
+                                    className="w-44"
+                                    value={state.actor}
+                                    onValueChange={(actor) => set({ actor })}
+                                    placeholder="user id"
+                                    debounceMs={300}
+                                />
+                            </Field>
+                            <Field label="Resource type">
+                                <SearchInput
+                                    className="w-40"
+                                    value={state.resource}
+                                    onValueChange={(resource) =>
+                                        set({ resource })
+                                    }
+                                    placeholder="service"
+                                    debounceMs={300}
+                                />
+                            </Field>
+                        </div>
+                        <div className="flex flex-wrap items-end gap-3">
+                            <Field label="Project id">
+                                <SearchInput
+                                    className="w-44"
+                                    value={state.project}
+                                    onValueChange={(project) =>
+                                        set({ project })
+                                    }
+                                    placeholder="project id"
+                                    debounceMs={300}
+                                />
+                            </Field>
+                            <Field label="Service id">
+                                <SearchInput
+                                    className="w-44"
+                                    value={state.service}
+                                    onValueChange={(service) =>
+                                        set({ service })
+                                    }
+                                    placeholder="service id"
+                                    debounceMs={300}
+                                />
+                            </Field>
+                            <Field label="From">
+                                <TextInput
+                                    type="date"
+                                    className="w-40"
+                                    value={state.from}
+                                    {...(state.to === ''
+                                        ? {}
+                                        : { max: state.to })}
+                                    onChange={(event) =>
+                                        set({ from: event.target.value })
+                                    }
+                                />
+                            </Field>
+                            <Field label="To">
+                                <TextInput
+                                    type="date"
+                                    className="w-40"
+                                    value={state.to}
+                                    {...(state.from === ''
+                                        ? {}
+                                        : { min: state.from })}
+                                    onChange={(event) =>
+                                        set({ to: event.target.value })
+                                    }
+                                />
+                            </Field>
+                            {filtered ? (
+                                <Button variant="quiet" onClick={reset}>
+                                    Clear filters
+                                </Button>
+                            ) : null}
+                        </div>
+                    </div>
+                }
+                loading={query.isPending}
+                error={
+                    query.isError && query.data === undefined ? (
+                        <ReadError
+                            what="the platform audit log"
+                            onRetry={retry}
+                        />
+                    ) : undefined
+                }
+                empty={
+                    <EmptyState
+                        title={
+                            filtered
+                                ? 'No event matches'
+                                : 'No privileged change recorded yet'
+                        }
+                        hint={
+                            filtered
+                                ? 'Widen the filters or clear the search. New events appear as they happen.'
+                                : 'Creating a service, changing a variable or deploying a release writes the first row.'
+                        }
+                        action={
+                            filtered ? (
+                                <Button variant="secondary" onClick={reset}>
+                                    Clear filters
+                                </Button>
+                            ) : undefined
+                        }
+                    />
+                }
+                footer={
+                    <div className="flex items-center justify-between gap-3 px-4 py-3">
+                        <p className="text-muted-foreground text-sm">
+                            {rows.length} event{rows.length === 1 ? '' : 's'}{' '}
+                            loaded.
+                        </p>
+                        {query.hasNextPage ? (
+                            <Button
+                                variant="secondary"
+                                loading={query.isFetchingNextPage}
+                                onClick={() => void query.fetchNextPage()}
+                            >
+                                Load older events
+                            </Button>
+                        ) : null}
+                    </div>
+                }
+            />
+
+            {open ? (
+                <Sheet
+                    open
+                    onOpenChange={(next) => {
+                        if (!next) setOpen(null)
+                    }}
+                >
+                    <SheetContent
+                        size="lg"
+                        title={open.action}
+                        description={open.summary}
+                        footer={
+                            <SheetClose asChild>
+                                <Button variant="secondary">Close</Button>
+                            </SheetClose>
+                        }
+                    >
+                        <div className="space-y-6">
+                            <KeyValueList
+                                items={[
+                                    {
+                                        label: 'When',
+                                        value: (
+                                            <Time
+                                                value={open.occurredAt}
+                                                mode="absolute"
+                                            />
+                                        ),
+                                    },
+                                    { label: 'Actor', value: open.actorLabel },
+                                    {
+                                        label: 'Actor id',
+                                        value: open.actorUserId,
+                                        mono: true,
+                                    },
+                                    {
+                                        label: 'Resource type',
+                                        value: open.resourceType,
+                                    },
+                                    {
+                                        label: 'Resource id',
+                                        value: open.resourceId,
+                                        mono: true,
+                                    },
+                                    {
+                                        label: 'Project id',
+                                        value: open.projectId,
+                                        mono: true,
+                                    },
+                                    {
+                                        label: 'Service id',
+                                        value: open.serviceId,
+                                        mono: true,
+                                    },
+                                    { label: 'IP', value: open.ip },
+                                    {
+                                        label: 'User agent',
+                                        value: open.userAgent,
+                                    },
+                                ]}
+                            />
+
+                            <div className="space-y-2">
+                                <h2 className="text-sm font-medium">
+                                    Safe metadata
+                                </h2>
+                                <p className="text-muted-foreground text-sm">
+                                    Only the request method, path, status and
+                                    changed field names are recorded. Bodies,
+                                    headers and values are not.
+                                </p>
+                                <KeyValueList
+                                    items={[
+                                        {
+                                            label: 'Method',
+                                            value: open.metadata.method,
+                                        },
+                                        {
+                                            label: 'Path',
+                                            value: open.metadata.path,
+                                            mono: true,
+                                        },
+                                        {
+                                            label: 'Status',
+                                            value: open.metadata.status,
+                                        },
+                                        {
+                                            label: 'Changed keys',
+                                            value:
+                                                open.metadata.changedKeys ===
+                                                    undefined ||
+                                                open.metadata.changedKeys
+                                                    .length === 0
+                                                    ? null
+                                                    : open.metadata.changedKeys.join(
+                                                          ', '
+                                                      ),
+                                        },
+                                    ]}
+                                />
+                            </div>
+
+                            <div className="space-y-2">
+                                <h2 className="text-sm font-medium">
+                                    Hash chain
+                                </h2>
+                                <p className="text-muted-foreground text-sm">
+                                    Each row hashes its own fields together with
+                                    the previous row&apos;s hash. Editing or
+                                    removing a row breaks the next link; “Verify
+                                    chain” reports the first event that no
+                                    longer matches.
+                                </p>
+                                <KeyValueList
+                                    items={[
+                                        {
+                                            label: 'Event id',
+                                            value: open.id,
+                                        },
+                                        {
+                                            label: 'Previous hash',
+                                            value: open.prevHash,
+                                            mono: true,
+                                        },
+                                        {
+                                            label: 'Hash',
+                                            value: open.hash,
+                                            mono: true,
+                                        },
+                                    ]}
+                                />
+                            </div>
+                        </div>
+                    </SheetContent>
+                </Sheet>
+            ) : null}
+        </PageFrame>
+    )
+}

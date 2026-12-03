@@ -206,6 +206,7 @@ export const TABLE_OWNERSHIP: Readonly<Record<string, TableOwner>> = {
     // ── platform: app-wide facts and schema bookkeeping ─────────────────────
     app_config: 'platform',
     app_instances: 'platform',
+    platform_audit_events: 'platform',
     schema_version: 'platform',
     seed_version: 'platform',
     core_event_streams: 'platform',

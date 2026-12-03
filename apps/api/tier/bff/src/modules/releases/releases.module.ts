@@ -1,7 +1,11 @@
 import { createModuleContext } from '@deployer/nest-effect'
+import { DatabasePort } from '@deployer/shared/core/modules/database/storage'
 
 import { ServiceClientRegistry } from '@/clients/service-registry'
 
+import { PlatformAuditModule } from '../platform-audit/platform-audit.module'
+import { PlatformAuditRepository } from '../platform-audit/repositories/platform-audit.repository'
+import { PlatformAuditService } from '../platform-audit/services/platform-audit.service'
 import { ScreenReadService } from '../shared/services/screen-read.service'
 
 import { ReleasesController } from './controllers/releases.controller'
@@ -18,13 +22,28 @@ import { ReleasesService } from './services/releases.service'
  * `ServiceClientsModule`; the port names the one registry member the screens call through.
  * Nothing here touches the platform database: every fact lives in a service.
  */
-export class ReleasesModule extends createModuleContext({
-    controllers: [ReleasesController],
-    providers: [
-        { provide: ScreenReadService, useClass: ScreenReadService.live },
-        { provide: ReleasesClientsPort, useExisting: ServiceClientRegistry },
-        { provide: ReleasesService, useClass: ReleasesService.live },
-        { provide: ReleasePreviewsService, useClass: ReleasePreviewsService.live },
-        { provide: ReleaseInsightsService, useClass: ReleaseInsightsService.live },
-    ],
-}) {}
+export class ReleasesModule extends createModuleContext(
+    {
+        imports: [PlatformAuditModule],
+        controllers: [ReleasesController],
+        providers: [
+            { provide: ScreenReadService, useClass: ScreenReadService.live },
+            {
+                provide: ReleasesClientsPort,
+                useExisting: ServiceClientRegistry,
+            },
+            { provide: ReleasesService, useClass: ReleasesService.live },
+            {
+                provide: ReleasePreviewsService,
+                useClass: ReleasePreviewsService.live,
+            },
+            {
+                provide: ReleaseInsightsService,
+                useClass: ReleaseInsightsService.live,
+            },
+        ],
+    },
+    DatabasePort,
+    PlatformAuditRepository,
+    PlatformAuditService
+) {}

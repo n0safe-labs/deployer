@@ -9,6 +9,7 @@ import { inboxContract } from './modules/inbox'
 import { ingressContract } from './modules/ingress'
 import { integrationsContract } from './modules/integrations'
 import { networkContract } from './modules/network'
+import { platformAuditContract } from './modules/platform-audit'
 import { projectsContract } from './modules/projects'
 import { registriesContract } from './modules/registries'
 import { releasesContract } from './modules/releases'
@@ -49,6 +50,7 @@ type BffContractShape = {
     ingress: typeof ingressContract
     network: typeof networkContract
     access: typeof accessContract
+    audit: typeof platformAuditContract
     settings: typeof settingsContract
     inbox: typeof inboxContract
     integrations: typeof integrationsContract
@@ -72,6 +74,7 @@ export const bffContract: BffContractShape = oc.router({
     ingress: ingressContract,
     network: networkContract,
     access: accessContract,
+    audit: platformAuditContract,
     settings: settingsContract,
     inbox: inboxContract,
     integrations: integrationsContract,
@@ -99,6 +102,7 @@ export * from './modules/fleet'
 export * from './modules/ingress'
 export * from './modules/network'
 export * from './modules/access'
+export * from './modules/platform-audit'
 export * from './modules/settings'
 export * from './modules/inbox'
 export * from './modules/integrations'

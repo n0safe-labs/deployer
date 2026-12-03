@@ -25,6 +25,7 @@ import {
 import type { ORPCGlobalContext } from '../core/modules/auth/orpc/orpc-context'
 import type { DynamicModule, ExecutionContext } from '@nestjs/common'
 import type { DefaultInitialContext, Router } from '@orpc/server'
+import type { StandardHandlerInterceptor } from '@orpc/server/standard'
 
 /**
  * The ONE oRPC configuration shared by the BFF and every service.
@@ -86,7 +87,24 @@ type ExtraContext<D extends ExtraTokens> = {
     ) => Promise<Record<string, unknown>> | Record<string, unknown>
 }
 
-export type CreateOrpcModuleOptions<ExtraD extends ExtraTokens = []> = {
+/**
+ * oRPC handler interceptors an app contributes, with their DI tokens.
+ *
+ * This is the supported seam for cross-cutting request work (an audit trail, a metric). It is an
+ * oRPC interceptor, not a Nest one: it sees the routed procedure, the decoded response and the raw
+ * request, and it runs after routing, so a GET and an unmatched path cost nothing.
+ */
+type ExtraInterceptors<D extends ExtraTokens> = {
+    readonly inject: D
+    readonly resolve: (
+        ...deps: ExtraInstances<D>
+    ) => readonly StandardHandlerInterceptor<DefaultInitialContext>[]
+}
+
+export type CreateOrpcModuleOptions<
+    ExtraD extends ExtraTokens = [],
+    InterceptorD extends ExtraTokens = [],
+> = {
     /**
      * Extra initial-context fields resolved from DI per request.
      *
@@ -99,16 +117,24 @@ export type CreateOrpcModuleOptions<ExtraD extends ExtraTokens = []> = {
      */
     extraContext?: ExtraContext<ExtraD>
     /**
+     * Cross-cutting oRPC handler interceptors, resolved from DI. They run for every procedure the
+     * app mounts; return an empty list to add none.
+     */
+    interceptors?: ExtraInterceptors<InterceptorD>
+    /**
      * The request boundary of this app's `.effect()` handlers: defect log prefix, whether non-domain typed failures reach
      * the host's interceptors, and where refusals are reported. Controllers wrap nothing themselves.
      */
     boundary?: BoundaryOptions
 }
 
-export function createOrpcModule<ExtraD extends ExtraTokens = []>(
-    options: CreateOrpcModuleOptions<ExtraD> = {}
-): DynamicModule {
+export function createOrpcModule<
+    ExtraD extends ExtraTokens = [],
+    InterceptorD extends ExtraTokens = [],
+>(options: CreateOrpcModuleOptions<ExtraD, InterceptorD> = {}): DynamicModule {
     const extra = options.extraContext
+    const extraTokens = extra?.inject ?? []
+    const interceptorTokens = options.interceptors?.inject ?? []
 
     // Authorization is configured once, here, so every `.effect()` procedure in the app gets the gate from `procedure()`.
     // The policy is LIVE: `off` decides nothing, and a per-area flip in `authz.mode.<area>` takes effect without a
@@ -119,8 +145,15 @@ export function createOrpcModule<ExtraD extends ExtraTokens = []>(
     return ORPCModule.forRootAsync({
         useFactory: (
             authCoreService: AuthCoreServiceShape,
-            ...deps: ExtraInstances<ExtraD>
+            ...deps: unknown[]
         ) => {
+            const extraDeps = deps.slice(
+                0,
+                extraTokens.length
+            ) as ExtraInstances<ExtraD>
+            const interceptorDeps = deps.slice(
+                extraTokens.length
+            ) as ExtraInstances<InterceptorD>
             const emptyAuthUtils = authCoreService.createEmptyAuthUtils()
             const internalErrorInsightService =
                 new InternalErrorInsightService()
@@ -144,7 +177,7 @@ export function createOrpcModule<ExtraD extends ExtraTokens = []>(
                     .switchToHttp()
                     .getRequest<Request>()
                 const resolved = extra
-                    ? await extra.resolve(executionContext, ...deps)
+                    ? await extra.resolve(executionContext, ...extraDeps)
                     : {}
                 const effectContext = (
                     resolved as {
@@ -185,6 +218,10 @@ export function createOrpcModule<ExtraD extends ExtraTokens = []>(
                     // Innermost, so a thrown `DomainError` (Promise-based services) is already its oRPC error
                     // by kind when the translation and logging interceptors above see it.
                     domainErrorInterceptor(),
+                    // App-contributed cross-cutting work (the BFF's audit trail). Last so it sees the
+                    // response after the error translation above has run.
+                    ...(options.interceptors?.resolve(...interceptorDeps) ??
+                        []),
                 ],
                 plugins: [
                     // Request compression is symmetric with the web app's
@@ -236,7 +273,7 @@ export function createOrpcModule<ExtraD extends ExtraTokens = []>(
                 context,
             }
         },
-        inject: [AuthCoreService, ...(extra?.inject ?? [])],
+        inject: [AuthCoreService, ...extraTokens, ...interceptorTokens],
     })
 }
 
