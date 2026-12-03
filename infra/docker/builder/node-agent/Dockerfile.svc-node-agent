@@ -75,6 +75,15 @@ RUN --mount=type=bind,target=/src \
 FROM base AS builder
 COPY --from=pruner-full /app/out/full/ .
 
+# Install against the ORIGINAL root manifest, not prune's rewrite: the original
+# bun.lock records the original `workspaces` and `patchedDependencies`, so
+# `bun ci` fails on the pruned manifest with "lockfile had changes". Keep the
+# pruned manifest for the turbo build below, which expects prune's workspace set.
+RUN cp package.json /tmp/pruned-package.json
+# The ORIGINAL root manifest lives in the pruner stage that copied it from
+# the build context; `base` is only the toolchain stage and has no package.json.
+COPY --from=pruner-json /app/package.json ./package.json
+
 # ── THE ORG MIRROR, WHICH PRUNE CANNOT SEE ─────────────────────────────
 # `vendor/` is git-ignored (it is a synced mirror of the org packages), and `turbo prune`
 # only copies files git knows. The pruned manifests still declare those packages as
@@ -102,7 +111,9 @@ COPY scripts ./scripts
 # `patchedDependencies` in the root package.json: bun refuses to install when
 # the patch file it names is not in the build context.
 COPY patches ./patches
-RUN --mount=type=cache,id=deployer-bun-downloads,target=/root/.bun/install/cache,sharing=shared bun install --frozen-lockfile || bun install
+RUN --mount=type=cache,id=deployer-bun-downloads,target=/root/.bun/install/cache,sharing=shared \
+    bun ci && \
+    cp /tmp/pruned-package.json ./package.json
 # The workspace packages publish `dist/` and their `exports` point at it, so they
 # are built here; the agent itself is NOT built — it runs from `src/` (see the
 # header). Same filter shape as `Dockerfile.app.dev`'s `baked` mode.
