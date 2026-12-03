@@ -1,5 +1,6 @@
 import z from 'zod/v4'
 import {
+    autoscalingPolicySchema,
     autoSleepPolicySchema,
     perEnvironmentAutoSleepSchema,
     perEnvironmentStrategySchema,
@@ -36,6 +37,12 @@ export const composeStackRunnerConfigSchema = z
         environmentStrategies: perEnvironmentStrategySchema.optional(),
         networkMode: runnerNetworkModeSchema,
         gracefulShutdownSeconds: z.int().min(0),
+        /**
+         * Service-level horizontal autoscaling. The runtime only enforces it on
+         * an active swarm; this runner keeps the saved policy and reports it
+         * unsupported.
+         */
+        autoscaling: autoscalingPolicySchema.optional(),
         /** Compose project name (docker compose -p). */
         appName: z.string().min(1).optional(),
         /** Path to the compose file inside the repository. */
@@ -121,6 +128,11 @@ const executionShape = {
     autoSleep: autoSleepPolicySchema.optional(),
     /** Per-environment auto-sleep override; the target environment wins. */
     environmentAutoSleep: perEnvironmentAutoSleepSchema.optional(),
+    /**
+     * Service-level horizontal autoscaling. The runtime enforces it only on an
+     * active swarm; every other runner reports it unsupported.
+     */
+    autoscaling: autoscalingPolicySchema.optional(),
     startCommand: z.string().optional(),
     args: z.array(z.string()).default([]),
     ports: z.array(z.int().positive()).default([]),
@@ -264,6 +276,12 @@ export const orchestratorRunnerConfigSchema = z
         strategy: serviceRunnerStrategySchema,
         networkMode: runnerNetworkModeSchema,
         gracefulShutdownSeconds: z.int().min(0),
+        /**
+         * Service-level horizontal autoscaling. The runtime only enforces it on
+         * an active swarm; this runner keeps the saved policy and reports it
+         * unsupported.
+         */
+        autoscaling: autoscalingPolicySchema.optional(),
         composeFile: z.string().min(1).optional(),
         composeProjectName: z.string().optional(),
         profiles: z.array(z.string().min(1)).default([]),
@@ -333,6 +351,11 @@ export const staticRunnerConfigSchema = z
         secretRefs: z.array(z.string()).default([]),
         networkMode: runnerNetworkModeSchema,
         gracefulShutdownSeconds: z.int().min(0),
+        /**
+         * Service-level horizontal autoscaling. A static site has no replicas;
+         * the runtime reports it unsupported and never scales it.
+         */
+        autoscaling: autoscalingPolicySchema.optional(),
         outputDir: z.string().min(1).optional(),
         /** Directory index document. Defaults to `index.html`. */
         indexFile: z.string().min(1).optional(),

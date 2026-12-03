@@ -13,11 +13,16 @@
  */
 import z from 'zod/v4'
 import {
+    autoscalingPolicySchema,
     autoSleepPolicySchema,
     runnerNetworkModeSchema,
 } from '@deployer/contracts-common'
 export {
+    autoscalingPolicySchema,
+    autoSleepApplyToSchema,
     autoSleepScheduleSchema,
+    type AutoscalingPolicy,
+    type AutoSleepApplyTo,
     type AutoSleepSchedule,
 } from '@deployer/contracts-common'
 import {
@@ -137,6 +142,11 @@ const executionLevelOptionsShape = {
      * `enabled: false` keeps the workload warm.
      */
     autoSleep: autoSleepPolicySchema.optional(),
+    /**
+     * The resolved horizontal autoscaling policy. Sealed so a replayed release
+     * carries the same bounds; only the swarm runner can honour it.
+     */
+    autoscaling: autoscalingPolicySchema.optional(),
     /**
      * PROJ-048: extra container ports and host-port mappings the runner must
      * publish (one entry per published port, validated unique upstream).

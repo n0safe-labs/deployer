@@ -213,6 +213,14 @@ const PLAN_CASES: Readonly<Record<string, () => SavedServiceConfig>> = {
             enabled: true,
             idleSeconds: 60,
         }),
+    'builderConfig.autoscaling': () =>
+        withNested('builderConfig', 'autoscaling', {
+            enabled: true,
+            minReplicas: 2,
+            maxReplicas: 8,
+            targetCpuPercent: 70,
+            cooldownSeconds: 120,
+        }),
     'builderConfig.builder': () =>
         withNested('builderConfig', 'builder', 'nixpacks'),
     'builderConfig.startCommand': () =>

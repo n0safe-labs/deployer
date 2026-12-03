@@ -616,6 +616,7 @@ describe('resolveDeploymentRequest auto-sleep policy', () => {
         expect(settings.runtimeRunnerOptions?.autoSleep).toEqual({
             enabled: true,
             idleSeconds: 1800,
+            applyTo: 'previews',
         })
     })
 
@@ -637,6 +638,7 @@ describe('resolveDeploymentRequest auto-sleep policy', () => {
         expect(settings.runtimeRunnerOptions?.autoSleep).toEqual({
             enabled: true,
             idleSeconds: 300,
+            applyTo: 'previews',
         })
     })
 
@@ -658,6 +660,7 @@ describe('resolveDeploymentRequest auto-sleep policy', () => {
         expect(settings.runtimeRunnerOptions?.autoSleep).toEqual({
             enabled: false,
             idleSeconds: 900,
+            applyTo: 'previews',
         })
     })
 
@@ -691,6 +694,7 @@ describe('resolveDeploymentRequest auto-sleep policy', () => {
                 end: '06:00',
                 days: [1, 2, 3, 4, 5],
             },
+            applyTo: 'previews',
         })
     })
 
@@ -735,6 +739,7 @@ describe('resolveDeploymentRequest auto-sleep policy', () => {
                 end: '08:00',
                 days: [1, 2, 3, 4, 5],
             },
+            applyTo: 'previews',
         })
     })
 
@@ -768,6 +773,68 @@ describe('resolveDeploymentRequest auto-sleep policy', () => {
                 start: '00:00',
                 end: '06:00',
             },
+            applyTo: 'previews',
+        })
+    })
+
+    it('seals the environment applyTo scope into the plan', () => {
+        const settings = resolveDeploymentRequest({
+            service: {
+                ...savedService(),
+                builderConfig: {
+                    ...savedService().builderConfig,
+                    autoSleep: { enabled: true, applyTo: 'all' },
+                    environmentAutoSleep: {
+                        staging: { enabled: true, applyTo: 'previews' },
+                    },
+                },
+            },
+            environment: 'production',
+        })
+
+        expect(settings.runtimeRunnerOptions?.autoSleep).toEqual({
+            enabled: true,
+            applyTo: 'all',
+        })
+
+        const staging = resolveDeploymentRequest({
+            service: {
+                ...savedService(),
+                builderConfig: {
+                    ...savedService().builderConfig,
+                    autoSleep: { enabled: true, applyTo: 'all' },
+                    environmentAutoSleep: {
+                        staging: { enabled: true, applyTo: 'previews' },
+                    },
+                },
+            },
+            environment: 'staging',
+        })
+        expect(staging.runtimeRunnerOptions?.autoSleep).toEqual({
+            enabled: true,
+            applyTo: 'previews',
+        })
+    })
+
+    it('inherits the service scope when an environment omits applyTo', () => {
+        const settings = resolveDeploymentRequest({
+            service: {
+                ...savedService(),
+                builderConfig: {
+                    ...savedService().builderConfig,
+                    autoSleep: { enabled: true, applyTo: 'all' },
+                    environmentAutoSleep: {
+                        staging: { enabled: true, idleSeconds: 300 },
+                    },
+                },
+            },
+            environment: 'staging',
+        })
+
+        expect(settings.runtimeRunnerOptions?.autoSleep).toEqual({
+            enabled: true,
+            idleSeconds: 300,
+            applyTo: 'all',
         })
     })
 
@@ -794,7 +861,55 @@ describe('resolveDeploymentRequest auto-sleep policy', () => {
         expect(settings.runtimeRunnerOptions?.autoSleep).toEqual({
             enabled: true,
             idleSeconds: 600,
+            applyTo: 'previews',
         })
+    })
+})
+
+describe('resolveDeploymentRequest autoscaling policy', () => {
+    it('seals the resolved policy with schema defaults', () => {
+        const settings = resolveDeploymentRequest({
+            service: {
+                ...savedService(),
+                builderConfig: {
+                    ...savedService().builderConfig,
+                    autoscaling: {
+                        enabled: true,
+                        minReplicas: 2,
+                        maxReplicas: 8,
+                        targetCpuPercent: 70,
+                    },
+                },
+            },
+            environment: 'production',
+        })
+
+        expect(settings.runtimeRunnerOptions?.autoscaling).toEqual({
+            enabled: true,
+            minReplicas: 2,
+            maxReplicas: 8,
+            targetCpuPercent: 70,
+            cooldownSeconds: 300,
+        })
+    })
+
+    it('drops an impossible stored policy instead of sealing it', () => {
+        const settings = resolveDeploymentRequest({
+            service: {
+                ...savedService(),
+                builderConfig: {
+                    ...savedService().builderConfig,
+                    autoscaling: {
+                        enabled: true,
+                        minReplicas: 9,
+                        maxReplicas: 2,
+                    },
+                },
+            },
+            environment: 'production',
+        })
+
+        expect(settings.runtimeRunnerOptions).not.toHaveProperty('autoscaling')
     })
 })
 

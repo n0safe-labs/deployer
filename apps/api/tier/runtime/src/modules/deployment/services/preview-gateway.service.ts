@@ -19,8 +19,7 @@ import {
  * a short-lived wake token. The token is an HMAC of the deployment id; it
  * cannot be used to wake anything but the deployment whose state issued it.
  */
-const WAKE_SECRET =
-    process.env.PREVIEW_WAKE_SECRET?.trim() || randomUUID()
+const WAKE_SECRET = process.env.PREVIEW_WAKE_SECRET?.trim() || randomUUID()
 
 function wakeToken(deploymentId: string): string {
     return createHmac('sha256', WAKE_SECRET)
@@ -35,17 +34,17 @@ function verifyWakeToken(deploymentId: string, token: string): boolean {
         createHmac('sha256', WAKE_SECRET)
             .update(token)
             .digest()
-            .equals(
-                createHmac('sha256', WAKE_SECRET)
-                    .update(expected)
-                    .digest()
-            )
+            .equals(createHmac('sha256', WAKE_SECRET).update(expected).digest())
     )
 }
 
-function isSleeping(metadata: Record<string, unknown> | null): boolean {
-    const state = metadata?.['previewSleep']
-    return typeof state === 'object' && state !== null
+function isSleeping(
+    metadata: Record<string, unknown> | null | undefined
+): boolean {
+    return (
+        typeof metadata?.previewSleep === 'object' &&
+        metadata.previewSleep !== null
+    )
 }
 
 function hostOnly(value: string): string {
@@ -82,7 +81,9 @@ export type PreviewGatewayShape = {
     ) => Effect.Effect<
         PreviewGatewayWake,
         unknown,
-        DeploymentRepositoryPort | DeploymentPreviewService | DeploymentPreviewRequirements
+        | DeploymentRepositoryPort
+        | DeploymentPreviewService
+        | DeploymentPreviewRequirements
     >
 }
 
@@ -96,19 +97,41 @@ export class PreviewGatewayService extends Context.Service<
                 const repository = yield* DeploymentRepositoryPort
                 const normalized = hostOnly(host)
                 const internal = /^d-([0-9a-f-]{36})(?:\.|$)/.exec(normalized)
+                // A service lane is `<serviceId>-<environment>.<lane>`; the id
+                // is always a UUID, so the first dash after it ends the id and
+                // everything before the lane's first dot is the environment.
+                const serviceLane =
+                    /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})-(.+?)\./.exec(
+                        normalized
+                    )
+                const internalId = internal?.[1]
+                const laneServiceId = serviceLane?.[1]
+                const laneEnvironment = serviceLane?.[2]
                 const previewId = /^([0-9a-f-]{36})\./.exec(normalized)?.[1]
                 const deployment =
-                    internal?.[1] !== undefined
+                    internalId !== undefined
                         ? yield* Effect.promise(() =>
-                              repository.findById(internal[1] as string)
+                              repository.findById(internalId)
                           )
-                        : previewId !== undefined
+                        : laneServiceId !== undefined &&
+                            laneEnvironment !== undefined
                           ? yield* Effect.promise(() =>
-                                repository.findPreviewDeploymentById(previewId)
+                                repository.findLatestSuccessfulDeploymentForServiceEnvironment(
+                                    laneServiceId,
+                                    laneEnvironment
+                                )
                             )
-                          : yield* Effect.promise(() =>
-                                repository.findPreviewDeploymentByHost(normalized)
-                            )
+                          : previewId !== undefined
+                            ? yield* Effect.promise(() =>
+                                  repository.findPreviewDeploymentById(
+                                      previewId
+                                  )
+                              )
+                            : yield* Effect.promise(() =>
+                                  repository.findPreviewDeploymentByHost(
+                                      normalized
+                                  )
+                              )
                 if (deployment === null) {
                     return {
                         state: 'unknown' as const,
@@ -119,7 +142,13 @@ export class PreviewGatewayService extends Context.Service<
                         wakeToken: null,
                     }
                 }
-                if (internal?.[1] === undefined) {
+                if (laneServiceId !== undefined) {
+                    // A stable environment's idle clock belongs to this
+                    // deployment, not to the preview row's last access.
+                    yield* Effect.promise(() =>
+                        repository.touchAutoSleepAccess(deployment.id)
+                    ).pipe(Effect.ignore)
+                } else if (internalId === undefined) {
                     // Only real previews carry an idle clock; an internal
                     // deployment access URL is a console convenience.
                     yield* Effect.promise(() =>
@@ -147,12 +176,15 @@ export class PreviewGatewayService extends Context.Service<
                     if (latest !== null && latest.id !== deployment.id) {
                         if (latest.status === 'success') {
                             yield* Effect.promise(() =>
-                                repository.setPreviewSleep(
-                                    deployment.id,
-                                    null
-                                )
+                                repository.setPreviewSleep(deployment.id, null)
                             )
-                            if (internal?.[1] === undefined) {
+                            // Only a preview row points at a deployment; a
+                            // service lane resolves by service+environment and
+                            // must not be reattached as if it were one.
+                            if (
+                                internalId === undefined &&
+                                laneServiceId === undefined
+                            ) {
                                 yield* Effect.promise(() =>
                                     repository.reattachPreviewDeployments(
                                         deployment.id,
@@ -192,7 +224,9 @@ export class PreviewGatewayService extends Context.Service<
                     }
                 }
                 return {
-                    state: sleeping ? ('sleeping' as const) : ('awake' as const),
+                    state: sleeping
+                        ? ('sleeping' as const)
+                        : ('awake' as const),
                     deploymentId: deployment.id,
                     serviceId: deployment.serviceId,
                     serviceName,
@@ -228,18 +262,13 @@ export class PreviewGatewayService extends Context.Service<
                         message: 'That deployment is not asleep.',
                     }
                 }
-                if (deployment.triggeredBy === null) {
-                    return {
-                        accepted: false,
-                        deploymentId: null,
-                        status: null,
-                        message: 'The preview has no original trigger user to replay as.',
-                    }
-                }
+                // A webhook/CI release has no user to replay as. The wake token
+                // is the authorization, so the replay is queued as a platform
+                // actor with `triggeredBy: null`.
                 const started = yield* previews.wake(
                     deploymentId,
                     deployment.triggeredBy,
-                    null as PlatformRole | null
+                    deployment.triggeredBy === null ? 'operator' : null
                 )
                 return {
                     accepted: true,

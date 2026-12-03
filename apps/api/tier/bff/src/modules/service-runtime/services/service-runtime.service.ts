@@ -2,6 +2,8 @@ import { Context, Effect } from 'effect'
 
 import {
     serviceRuntimeAutoSleepScheduleSchema,
+    type ServiceRuntimeAutoscaling,
+    type ServiceRuntimeAutoSleepOverride,
     type ServiceRuntimeAutoSleepSchedule,
     type ServiceRuntimeOverview,
     type ServiceRuntimePlacement,
@@ -43,6 +45,7 @@ function autoSleepPolicy(value: unknown): {
     enabled: boolean
     idleSeconds: number | null
     schedule: ServiceRuntimeAutoSleepSchedule | null
+    applyTo: 'previews' | 'all'
 } | null {
     if (!isRecord(value)) return null
     return {
@@ -54,6 +57,82 @@ function autoSleepPolicy(value: unknown): {
                 ? value.idleSeconds
                 : null,
         schedule: autoSleepSchedule(value.schedule),
+        // Pre-existing rows stored no `applyTo`; the platform default is
+        // preview-only, so that is what the screen must show.
+        applyTo: value.applyTo === 'all' ? 'all' : 'previews',
+    }
+}
+
+/** A stored per-environment policy; an absent `applyTo` means "inherit". */
+function autoSleepOverride(
+    value: unknown
+): ServiceRuntimeAutoSleepOverride | null {
+    const policy = autoSleepPolicy(value)
+    if (policy === null) return null
+    return {
+        ...policy,
+        applyTo:
+            isRecord(value) &&
+            (value.applyTo === 'all' || value.applyTo === 'previews')
+                ? value.applyTo
+                : null,
+    }
+}
+
+const DEFAULT_AUTOSCALING: ServiceRuntimeAutoscaling = {
+    enabled: false,
+    minReplicas: 1,
+    maxReplicas: 10,
+    targetCpuPercent: null,
+    targetMemoryPercent: null,
+    cooldownSeconds: 300,
+}
+
+/** A stored percent target, or null when it is absent/unreadable. */
+function percentOrNull(value: unknown): number | null {
+    return typeof value === 'number' &&
+        Number.isFinite(value) &&
+        value > 0 &&
+        value <= 100
+        ? value
+        : null
+}
+
+/**
+ * The stored policy, normalized for the screen. A missing row is the disabled
+ * default; impossible bounds fall back rather than letting the form show a
+ * range the runtime would refuse to act on.
+ */
+function autoscalingPolicy(value: unknown): ServiceRuntimeAutoscaling {
+    if (!isRecord(value)) return DEFAULT_AUTOSCALING
+    const minReplicas =
+        typeof value.minReplicas === 'number' &&
+        Number.isInteger(value.minReplicas) &&
+        value.minReplicas >= 0 &&
+        value.minReplicas <= 100
+            ? value.minReplicas
+            : DEFAULT_AUTOSCALING.minReplicas
+    const maxReplicas =
+        typeof value.maxReplicas === 'number' &&
+        Number.isInteger(value.maxReplicas) &&
+        value.maxReplicas >= 1 &&
+        value.maxReplicas <= 100
+            ? value.maxReplicas
+            : DEFAULT_AUTOSCALING.maxReplicas
+    if (minReplicas > maxReplicas) return DEFAULT_AUTOSCALING
+    return {
+        enabled: value.enabled === true,
+        minReplicas,
+        maxReplicas,
+        targetCpuPercent: percentOrNull(value.targetCpuPercent),
+        targetMemoryPercent: percentOrNull(value.targetMemoryPercent),
+        cooldownSeconds:
+            typeof value.cooldownSeconds === 'number' &&
+            Number.isInteger(value.cooldownSeconds) &&
+            value.cooldownSeconds >= 0 &&
+            value.cooldownSeconds <= 86_400
+                ? value.cooldownSeconds
+                : DEFAULT_AUTOSCALING.cooldownSeconds,
     }
 }
 
@@ -288,6 +367,12 @@ function toServicePatch(body: ServiceRuntimeSaveBody): ServicePatch {
                 : {
                       autoSleep: {
                           enabled: body.builderConfig.autoSleep.enabled,
+                          ...(body.builderConfig.autoSleep.applyTo === undefined
+                              ? {}
+                              : {
+                                    applyTo:
+                                        body.builderConfig.autoSleep.applyTo,
+                                }),
                           ...(typeof body.builderConfig.autoSleep
                               .idleSeconds === 'number'
                               ? {
@@ -318,6 +403,14 @@ function toServicePatch(body: ServiceRuntimeSaveBody): ServicePatch {
                               environment,
                               {
                                   enabled: policy.enabled,
+                                  // `null` in the screen means "inherit the
+                                  // service scope"; the stored override schema
+                                  // has no null, so omit the key and let the
+                                  // resolver inherit it.
+                                  ...(policy.applyTo === 'previews' ||
+                                  policy.applyTo === 'all'
+                                      ? { applyTo: policy.applyTo }
+                                      : {}),
                                   ...(typeof policy.idleSeconds === 'number'
                                       ? { idleSeconds: policy.idleSeconds }
                                       : {}),
@@ -328,6 +421,35 @@ function toServicePatch(body: ServiceRuntimeSaveBody): ServicePatch {
                               },
                           ])
                       ),
+                  }),
+            ...(body.builderConfig.autoscaling === undefined
+                ? {}
+                : {
+                      autoscaling: {
+                          enabled: body.builderConfig.autoscaling.enabled,
+                          minReplicas:
+                              body.builderConfig.autoscaling.minReplicas,
+                          maxReplicas:
+                              body.builderConfig.autoscaling.maxReplicas,
+                          ...(body.builderConfig.autoscaling
+                              .targetCpuPercent === null
+                              ? {}
+                              : {
+                                    targetCpuPercent:
+                                        body.builderConfig.autoscaling
+                                            .targetCpuPercent,
+                                }),
+                          ...(body.builderConfig.autoscaling
+                              .targetMemoryPercent === null
+                              ? {}
+                              : {
+                                    targetMemoryPercent:
+                                        body.builderConfig.autoscaling
+                                            .targetMemoryPercent,
+                                }),
+                          cooldownSeconds:
+                              body.builderConfig.autoscaling.cooldownSeconds,
+                      },
                   }),
         }
     }
@@ -382,12 +504,13 @@ class ServiceRuntimeServiceImpl {
                 enabled: true,
                 idleSeconds: null,
                 schedule: null,
+                applyTo: 'previews' as const,
             }
             const environmentAutoSleep = isRecord(runner.environmentAutoSleep)
                 ? Object.fromEntries(
                       Object.entries(runner.environmentAutoSleep).flatMap(
                           ([environment, value]) => {
-                              const policy = autoSleepPolicy(value)
+                              const policy = autoSleepOverride(value)
                               return policy === null
                                   ? []
                                   : [[environment, policy]]
@@ -414,6 +537,7 @@ class ServiceRuntimeServiceImpl {
                     policy: autoSleep,
                     perEnvironment: environmentAutoSleep,
                 },
+                autoscaling: autoscalingPolicy(runner.autoscaling),
                 deploymentStrategy: {
                     mode: strategyMode,
                     options: {

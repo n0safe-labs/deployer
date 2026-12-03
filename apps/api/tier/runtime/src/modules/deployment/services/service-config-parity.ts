@@ -188,6 +188,7 @@ export const SERVICE_CONFIG_PARITY: Readonly<
     'builderConfig.environmentAutoSleep': deployOther(
         'the target environment policy is merged into options.autoSleep at resolution'
     ),
+    'builderConfig.autoscaling': plan('options.autoscaling'),
     'builderConfig.builder': plan(
         'the explicit toolchain for a manual service changes the builder and runner'
     ),

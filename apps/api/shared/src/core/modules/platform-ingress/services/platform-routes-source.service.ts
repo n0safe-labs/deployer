@@ -125,9 +125,13 @@ const PREVIEW_GATEWAY_NAME = (
 ).trim()
 const PREVIEW_GATEWAY_PORT = Number(process.env.BFF_PORT ?? 3007)
 
-function isPreviewSleeping(metadata: Record<string, unknown> | null): boolean {
-    const state = metadata?.['previewSleep']
-    return typeof state === 'object' && state !== null
+function isPreviewSleeping(
+    metadata: Record<string, unknown> | null | undefined
+): boolean {
+    return (
+        typeof metadata?.previewSleep === 'object' &&
+        metadata.previewSleep !== null
+    )
 }
 
 /**
@@ -148,7 +152,7 @@ function activeCanaryWindow(
     metadata: Record<string, unknown> | null,
     now: number
 ): CanaryWindow | null {
-    const parsed = canaryWindowSchema.safeParse(metadata?.['canary'])
+    const parsed = canaryWindowSchema.safeParse(metadata?.canary)
     if (!parsed.success) return null
     const until = Date.parse(parsed.data.until)
     return Number.isFinite(until) && until > now ? parsed.data : null
@@ -357,7 +361,9 @@ export class PlatformRoutesSource extends Context.Service<
                 const now = Date.now()
                 for (const { deployment, service } of rows) {
                     const port = service.port
-                    if (port === null || port < 1) continue
+                    const sleeping =
+                        deployment.status === 'success' &&
+                        isPreviewSleeping(deployment.metadata)
 
                     const label = dnsLabel(service.id, deployment.environment)
                     const base = {
@@ -373,7 +379,9 @@ export class PlatformRoutesSource extends Context.Service<
                             deployment.metadata,
                             now
                         )
-                        if (canary === null) continue
+                        if (canary === null || port === null || port < 1) {
+                            continue
+                        }
                         routes.push({
                             ...base,
                             target: {
@@ -395,8 +403,21 @@ export class PlatformRoutesSource extends Context.Service<
                         continue
                     }
 
+                    // A sleeping deployment has no containers left. Its lane
+                    // must keep serving the wake page instead of a backend
+                    // name the engine already removed.
+                    if (sleeping) {
+                        routes.push({
+                            ...base,
+                            target: previewGatewayTarget(),
+                        })
+                        continue
+                    }
+
                     const containerName = deployment.containerName?.trim()
-                    if (!containerName) continue
+                    if (!containerName || port === null || port < 1) {
+                        continue
+                    }
 
                     // Hosts are NOT taken from the deployment: `domainUrl` is frozen at deploy time and
                     // `service.customDomains` is free text. A public hostname becomes a route only through a

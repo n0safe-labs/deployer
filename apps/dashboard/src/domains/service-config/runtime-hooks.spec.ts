@@ -47,8 +47,21 @@ function overview(): ServiceRuntimeOverview {
             perEnvironment: {},
         },
         autoSleep: {
-            policy: { enabled: true, idleSeconds: null, schedule: null },
+            policy: {
+                enabled: true,
+                idleSeconds: null,
+                schedule: null,
+                applyTo: 'previews',
+            },
             perEnvironment: {},
+        },
+        autoscaling: {
+            enabled: false,
+            minReplicas: 1,
+            maxReplicas: 10,
+            targetCpuPercent: null,
+            targetMemoryPercent: null,
+            cooldownSeconds: 300,
         },
         process: { startCommand: null, gracefulShutdownSeconds: null },
         healthCheck: {
@@ -117,6 +130,7 @@ describe('auto-sleep schedule draft', () => {
         draft.environmentAutoSleep.preview = {
             enabled: true,
             idleSeconds: 0,
+            applyTo: null,
             schedule: {
                 timezone: 'UTC',
                 start: '25:00',
@@ -141,6 +155,7 @@ describe('auto-sleep schedule draft', () => {
         const body = draftToSaveBody(draft)
         expect(body.builderConfig?.autoSleep).toEqual({
             enabled: true,
+            applyTo: 'previews',
             schedule: {
                 timezone: 'Europe/Paris',
                 start: '22:00',
@@ -155,11 +170,80 @@ describe('auto-sleep schedule draft', () => {
         ).not.toHaveProperty('schedule')
     })
 
+    it('saves the service scope and clears a per-environment override', () => {
+        const saved = overview()
+        saved.autoSleep.policy.applyTo = 'all'
+        const draft = draftFromOverview(saved)
+
+        expect(draft.autoSleepApplyTo).toBe('all')
+
+        draft.autoSleepApplyTo = 'previews'
+        expect(draftToSaveBody(draft).builderConfig?.autoSleep).toEqual({
+            enabled: true,
+            applyTo: 'previews',
+        })
+
+        draft.environmentAutoSleep.preview = {
+            enabled: true,
+            idleSeconds: 300,
+            applyTo: 'all',
+            schedule: null,
+        }
+        expect(
+            draftToSaveBody(draft).builderConfig?.environmentAutoSleep?.preview
+        ).toEqual({
+            enabled: true,
+            idleSeconds: 300,
+            applyTo: 'all',
+        })
+
+        draft.environmentAutoSleep.preview.applyTo = null
+        expect(
+            draftToSaveBody(draft).builderConfig?.environmentAutoSleep?.preview
+        ).not.toHaveProperty('applyTo')
+    })
+
+    it('saves the autoscaling policy and nulls unused targets', () => {
+        const draft = draftFromOverview(overview())
+        draft.autoscalingEnabled = true
+        draft.autoscalingMinReplicas = 2
+        draft.autoscalingMaxReplicas = 6
+        draft.autoscalingTargetCpuPercent = 70
+        draft.autoscalingTargetMemoryPercent = 0
+        draft.autoscalingCooldownSeconds = 120
+
+        expect(validateRuntimeDraft(draft).autoscaling).toBeUndefined()
+        expect(draftToSaveBody(draft).builderConfig?.autoscaling).toEqual({
+            enabled: true,
+            minReplicas: 2,
+            maxReplicas: 6,
+            targetCpuPercent: 70,
+            targetMemoryPercent: null,
+            cooldownSeconds: 120,
+        })
+    })
+
+    it('refuses impossible autoscaling bounds and a missing target', () => {
+        const draft = draftFromOverview(overview())
+        draft.autoscalingEnabled = true
+        expect(validateRuntimeDraft(draft).autoscaling).toContain(
+            'CPU or memory target'
+        )
+
+        draft.autoscalingTargetCpuPercent = 70
+        draft.autoscalingMinReplicas = 5
+        draft.autoscalingMaxReplicas = 2
+        expect(validateRuntimeDraft(draft).autoscaling).toContain(
+            'must not exceed'
+        )
+    })
+
     it('saves an environment schedule override and omits an inherited one', () => {
         const draft = draftFromOverview(overview())
         draft.environmentAutoSleep.preview = {
             enabled: true,
             idleSeconds: 300,
+            applyTo: null,
             schedule: {
                 timezone: 'America/New_York',
                 start: '20:00',
@@ -184,6 +268,7 @@ describe('auto-sleep schedule draft', () => {
         draft.environmentAutoSleep.preview = {
             enabled: true,
             idleSeconds: 300,
+            applyTo: null,
             schedule: null,
         }
         expect(

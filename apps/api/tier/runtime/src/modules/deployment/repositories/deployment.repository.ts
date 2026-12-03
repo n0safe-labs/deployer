@@ -11,6 +11,7 @@ import {
     isNull,
     lt,
     lte,
+    ne,
     notInArray,
     or,
     sql,
@@ -545,6 +546,83 @@ export class DeploymentRepository {
     }
 
     /**
+     * The newest SUCCESSFUL deployment for a service/environment.
+     *
+     * The public service lane (`<serviceId>-<environment>`) resolves through
+     * this: a newer failed attempt must not hide the release that is actually
+     * serving. The environment label is lowercased by `dnsLabel`, so the lookup
+     * is case-insensitive.
+     */
+    async findLatestSuccessfulDeploymentForServiceEnvironment(
+        serviceId: string,
+        environment: string
+    ) {
+        const db = this.databaseService.db
+        const [row] = await db
+            .select()
+            .from(deployments)
+            .where(
+                and(
+                    eq(deployments.serviceId, serviceId),
+                    eq(deployments.status, 'success'),
+                    sql`lower(${deployments.environment}) = ${environment.toLowerCase()}`
+                )
+            )
+            .orderBy(desc(deployments.createdAt))
+            .limit(1)
+        return row ? toDto(row) : null
+    }
+
+    /**
+     * Record a service-lane visit on the deployment itself.
+     *
+     * A stable deployment's idle clock cannot use `updatedAt`: every status
+     * write resets it. `metadata.autoSleepAccess.at` is written only by an
+     * actual visit, so the sweeper can tell "nobody asked for it" apart from
+     * "its status changed". The merge is atomic, so it cannot drop another
+     * writer's metadata keys.
+     */
+    async touchAutoSleepAccess(deploymentId: string): Promise<void> {
+        const db = this.databaseService.db
+        await db
+            .update(deployments)
+            .set({
+                metadata: sql`coalesce(${deployments.metadata}, '{}'::jsonb) || jsonb_build_object('autoSleepAccess', jsonb_build_object('at', ${new Date().toISOString()}))`,
+                updatedAt: new Date(),
+            })
+            .where(eq(deployments.id, deploymentId))
+    }
+
+    /**
+     * The newest successful deployment of every NON-preview service/environment.
+     *
+     * `DISTINCT ON` keeps this one query for the whole sweep: an N+1 per service
+     * would read the deployments table once per candidate. The sealed policy is
+     * filtered by the caller, because it lives in the release manifest.
+     */
+    async listLatestSuccessfulNonPreviewDeployments() {
+        const db = this.databaseService.db
+        const rows = await db
+            .selectDistinctOn(
+                [deployments.serviceId, deployments.environment],
+                { deployment: deployments }
+            )
+            .from(deployments)
+            .where(
+                and(
+                    eq(deployments.status, 'success'),
+                    ne(deployments.environment, 'preview')
+                )
+            )
+            .orderBy(
+                deployments.serviceId,
+                deployments.environment,
+                desc(deployments.createdAt)
+            )
+        return rows.map((row) => toDto(row.deployment))
+    }
+
+    /**
      * Point every preview that referenced a slept deployment at the replay
      * that replaced it. The preview row is the lane's source of truth, so this
      * is what makes the preview hostname follow a wake.
@@ -638,6 +716,46 @@ export class DeploymentRepository {
                 updatedAt: new Date(),
             })
             .where(eq(previewEnvironments.id, row.id))
+    }
+
+    /**
+     * The newest successful deployment of every service/environment whose saved
+     * service config enables autoscaling, with the config that owns the policy.
+     *
+     * `DISTINCT ON` keeps the loop to one query for the whole sweep instead of
+     * one deployments read per service. The filter is on the CURRENT
+     * `builderConfig`, so changing the policy takes effect on the next pass;
+     * the sealed manifest still supplies the runner identity.
+     */
+    async listAutoscalingCandidates() {
+        const db = this.databaseService.db
+        const rows = await db
+            .selectDistinctOn(
+                [deployments.serviceId, deployments.environment],
+                {
+                    deployment: deployments,
+                    builderConfig: services.builderConfig,
+                }
+            )
+            .from(deployments)
+            .innerJoin(services, eq(deployments.serviceId, services.id))
+            .where(
+                and(
+                    eq(deployments.status, 'success'),
+                    sql`${services.builderConfig} -> 'autoscaling' ->> 'enabled' = 'true'`
+                )
+            )
+            .orderBy(
+                deployments.serviceId,
+                deployments.environment,
+                desc(deployments.createdAt)
+            )
+        return rows.map((row) => ({
+            deployment: toDto(row.deployment),
+            builderConfig: isRecord(row.builderConfig)
+                ? row.builderConfig
+                : null,
+        }))
     }
 
     /** Active previews with their deployment, for the idle sweeper and the gateway. */

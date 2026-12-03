@@ -127,35 +127,72 @@ export type ServiceRuntimeAutoSleepSchedule = z.output<
  * Scale-to-zero policy for previews. `idleSeconds: null` means the platform
  * default; `enabled: false` keeps the workload warm. `schedule: null` means no
  * sleep window; in a per-environment entry it clears the inherited service
- * window.
+ * window. `applyTo: 'all'` also sleeps each stable environment's newest
+ * successful release; absent keeps the preview-only default.
  */
 export const serviceRuntimeAutoSleepPolicySchema = z.object({
     enabled: z.boolean(),
     idleSeconds: z.number().int().positive().nullable(),
     schedule: serviceRuntimeAutoSleepScheduleSchema.nullable(),
+    applyTo: z.enum(['previews', 'all']),
 })
 export type ServiceRuntimeAutoSleepPolicy = z.output<
     typeof serviceRuntimeAutoSleepPolicySchema
 >
 
 /**
- * The save form of a policy: the idle window and schedule are optional. An
- * omitted or `null` schedule clears the stored window.
+ * A per-environment override. `applyTo: null` inherits the service scope, which
+ * matters because a deploy merges this object field by field.
+ */
+export const serviceRuntimeAutoSleepOverrideSchema = z.object({
+    enabled: z.boolean(),
+    idleSeconds: z.number().int().positive().nullable(),
+    schedule: serviceRuntimeAutoSleepScheduleSchema.nullable(),
+    applyTo: z.enum(['previews', 'all']).nullable(),
+})
+export type ServiceRuntimeAutoSleepOverride = z.output<
+    typeof serviceRuntimeAutoSleepOverrideSchema
+>
+
+/**
+ * The save form of a policy: the idle window, schedule and applyTo are
+ * optional. An omitted or `null` schedule clears the stored window; an omitted
+ * `applyTo` keeps the platform's preview-only default.
  */
 const serviceRuntimeAutoSleepPolicyInputSchema =
     serviceRuntimeAutoSleepPolicySchema.partial({
         idleSeconds: true,
         schedule: true,
+        applyTo: true,
     })
 
 export const serviceRuntimeAutoSleepSchema = z.object({
     /** The service default; an environment override below wins at deploy time. */
     policy: serviceRuntimeAutoSleepPolicySchema,
     /** Environment name → override. Empty when no environment differs. */
-    perEnvironment: z.record(z.string(), serviceRuntimeAutoSleepPolicySchema),
+    perEnvironment: z.record(z.string(), serviceRuntimeAutoSleepOverrideSchema),
 })
 export type ServiceRuntimeAutoSleep = z.output<
     typeof serviceRuntimeAutoSleepSchema
+>
+
+/**
+ * Horizontal autoscaling policy. It is service-level (not per environment);
+ * the runtime samples every running task of the newest successful release and
+ * moves the swarm service's desired count within the bounds. `null` targets
+ * mean "do not use that signal". Only an active swarm can honour it; every
+ * other runner reports it unsupported.
+ */
+export const serviceRuntimeAutoscalingSchema = z.object({
+    enabled: z.boolean(),
+    minReplicas: z.number().int().min(0).max(100),
+    maxReplicas: z.number().int().min(1).max(100),
+    targetCpuPercent: z.number().positive().max(100).nullable(),
+    targetMemoryPercent: z.number().positive().max(100).nullable(),
+    cooldownSeconds: z.number().int().nonnegative().max(86_400),
+})
+export type ServiceRuntimeAutoscaling = z.output<
+    typeof serviceRuntimeAutoscalingSchema
 >
 
 export const serviceRuntimeHealthCheckSchema = z.object({
@@ -266,8 +303,10 @@ export const serviceRuntimeOverviewSchema = z.object({
     restartPolicy: serviceRuntimeRestartSchema,
     /** The rollout sequence the next release uses (environment overrides applied later). */
     deploymentStrategy: serviceRuntimeStrategySchema,
-    /** The scale-to-zero policy the next preview release uses. */
+    /** The scale-to-zero policy the next release uses. */
     autoSleep: serviceRuntimeAutoSleepSchema,
+    /** The service-level horizontal autoscaling policy. */
+    autoscaling: serviceRuntimeAutoscalingSchema,
     process: serviceRuntimeProcessSchema,
     healthCheck: serviceRuntimeHealthCheckSchema,
     /** Null when no retention policy is stored. */
@@ -406,6 +445,8 @@ export const serviceRuntimeSaveBodySchema = z.object({
             environmentAutoSleep: z
                 .record(z.string(), serviceRuntimeAutoSleepPolicyInputSchema)
                 .optional(),
+            /** The complete service-level autoscaling policy. */
+            autoscaling: serviceRuntimeAutoscalingSchema.optional(),
         })
         .optional(),
 })

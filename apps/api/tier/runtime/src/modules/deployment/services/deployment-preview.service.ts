@@ -48,7 +48,7 @@ export type DeploymentPreviewShape = {
     >
     readonly wake: (
         deploymentId: string,
-        requesterId: string,
+        requesterId: string | null,
         actorPlatformRole: PlatformRole | null
     ) => Effect.Effect<
         DeploymentPreviewWakeOutcome,
@@ -138,7 +138,7 @@ export class DeploymentPreviewService extends Context.Service<
 
         wake(
             deploymentId: string,
-            requesterId: string,
+            requesterId: string | null,
             actorPlatformRole: PlatformRole | null
         ): ReturnType<DeploymentPreviewShape['wake']> {
             return Effect.gen(function* () {

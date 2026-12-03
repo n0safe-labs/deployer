@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 
 import type {
+    AutoscalingPolicy,
     AutoSleepSchedule,
     DeploymentBuilderKind,
     DeploymentStrategyOptions,
@@ -15,6 +16,7 @@ import type {
 import {
     SERVICE_PROVIDER_EXECUTIONS,
     SERVICE_RUNNER_EXECUTIONS,
+    autoscalingPolicySchema,
     autoSleepScheduleSchema,
     runtimeRunnerOptionsSchema,
     serviceConfigFilesSchema,
@@ -549,6 +551,8 @@ export type ResolvedAutoSleepPolicy = {
     readonly enabled: boolean
     readonly idleSeconds?: number
     readonly schedule?: AutoSleepSchedule
+    /** Explicit only when an environment opts into stable-environment sleep. */
+    readonly applyTo?: 'previews' | 'all'
 }
 
 /**
@@ -641,7 +645,25 @@ function resolveAutoSleepPolicy(
             ? { idleSeconds }
             : {}),
         ...(schedule === null ? {} : { schedule }),
+        // `previews` is the platform default: leaving it implicit keeps an
+        // existing sealed manifest's shape unchanged. `all` must be explicit,
+        // because that is the field the sweeper switches on.
+        ...(merged.applyTo === 'all' ? { applyTo: 'all' as const } : {}),
     }
+}
+
+/**
+ * The service-level autoscaling policy. It is intentionally not per
+ * environment: the operator sets one intention for the service, and the runtime
+ * resolves the environment's replica bounds when it acts. A malformed stored
+ * object is dropped rather than sealed, so a hand-edited row cannot make the
+ * autoscaler act on impossible bounds.
+ */
+function resolveAutoscalingPolicy(
+    builderConfig: Record<string, unknown> | null
+): AutoscalingPolicy | null {
+    const parsed = autoscalingPolicySchema.safeParse(builderConfig?.autoscaling)
+    return parsed.success ? parsed.data : null
 }
 
 /**
@@ -835,6 +857,7 @@ function resolveRuntimeRunnerOptions(input: {
     healthCheckRetries: number | null
     deploymentStrategy: DeploymentStrategyOptions
     autoSleep: ResolvedAutoSleepPolicy | null
+    autoscaling: AutoscalingPolicy | null
     staticSite: ReturnType<typeof resolveStaticSite>
     composeFile: string | null
     composeProfiles: readonly string[]
@@ -884,6 +907,9 @@ function resolveRuntimeRunnerOptions(input: {
             : {}),
         deploymentStrategy: input.deploymentStrategy,
         ...(input.autoSleep === null ? {} : { autoSleep: input.autoSleep }),
+        ...(input.autoscaling === null
+            ? {}
+            : { autoscaling: input.autoscaling }),
         ...(input.staticSite === null ? {} : { staticSite: input.staticSite }),
         ...(runner !== 'docker_compose' ||
         (input.composeFile === null && input.composeProfiles.length === 0)
@@ -1159,6 +1185,7 @@ export function resolveDeploymentRequest(input: {
         input.environment
     )
     const autoSleep = resolveAutoSleepPolicy(builderConfig, input.environment)
+    const autoscaling = resolveAutoscalingPolicy(builderConfig)
     const staticSite = resolveStaticSite(builder, builderConfig)
     const composeFile = stringField(builderConfig, 'composeFile')
     const composeProfiles = stringArrayField(builderConfig, 'profiles')
@@ -1205,6 +1232,7 @@ export function resolveDeploymentRequest(input: {
             ),
             deploymentStrategy,
             autoSleep,
+            autoscaling,
             staticSite,
             composeFile,
             composeProfiles,

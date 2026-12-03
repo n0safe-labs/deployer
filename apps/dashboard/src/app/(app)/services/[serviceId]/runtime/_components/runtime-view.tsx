@@ -120,6 +120,30 @@ const AUTO_SLEEP_OVERRIDE_OPTIONS = [
     ...AUTO_SLEEP_OPTIONS,
 ]
 
+const AUTO_SLEEP_SCOPE_OPTIONS = [
+    {
+        value: 'previews',
+        label: 'Previews only',
+        description:
+            'Production and staging stay warm; branch previews still sleep when idle.',
+    },
+    {
+        value: 'all',
+        label: 'All environments',
+        description:
+            'Every environment, including production and staging, sleeps after its own idle timeout.',
+    },
+]
+
+const AUTO_SLEEP_SCOPE_OVERRIDE_OPTIONS = [
+    {
+        value: '',
+        label: 'Use service default',
+        description: 'Inherit the service-wide scope.',
+    },
+    ...AUTO_SLEEP_SCOPE_OPTIONS,
+]
+
 /** ISO-8601 weekday numbers: 1 = Monday … 7 = Sunday. */
 const WEEKDAY_OPTIONS = [
     { value: 1, label: 'Mon' },
@@ -499,7 +523,7 @@ function RuntimeEditor({
                 <div className="mt-6 grid gap-4 sm:grid-cols-2">
                     <Field
                         label="Auto-sleep"
-                        hint="The service default for previews. An environment override wins at deploy time."
+                        hint="The service default for every environment; an environment override wins at deploy time."
                     >
                         <Select
                             value={runtime.autoSleepEnabled ? 'sleep' : 'never'}
@@ -510,8 +534,23 @@ function RuntimeEditor({
                         />
                     </Field>
                     <Field
+                        label="Applies to"
+                        hint="Previews only keeps production and staging warm. All environments lets each stable release sleep on its own idle clock."
+                    >
+                        <Select
+                            value={runtime.autoSleepApplyTo}
+                            options={AUTO_SLEEP_SCOPE_OPTIONS}
+                            onValueChange={(next) => {
+                                set(
+                                    'autoSleepApplyTo',
+                                    next === 'all' ? 'all' : 'previews'
+                                )
+                            }}
+                        />
+                    </Field>
+                    <Field
                         label="Idle timeout"
-                        hint="Seconds without a visit before the preview sleeps. 0 uses the platform default."
+                        hint="Seconds without a visit before the workload sleeps. 0 uses the platform default."
                     >
                         <NumberField
                             integer
@@ -576,6 +615,7 @@ function RuntimeEditor({
                                         enabled: policy?.enabled ?? null,
                                         idleSeconds: policy?.idleSeconds ?? 0,
                                         schedule: policy?.schedule ?? null,
+                                        applyTo: policy?.applyTo ?? null,
                                         ...patch,
                                     },
                                 })
@@ -635,6 +675,31 @@ function RuntimeEditor({
                                             />
                                         </div>
                                     </Field>
+                                    <Field
+                                        label="Applies to"
+                                        hint="Inherit the service scope, or override it for this environment."
+                                    >
+                                        <Select
+                                            value={policy?.applyTo ?? ''}
+                                            options={
+                                                AUTO_SLEEP_SCOPE_OVERRIDE_OPTIONS
+                                            }
+                                            disabled={
+                                                policy?.enabled === null ||
+                                                policy?.enabled === undefined
+                                            }
+                                            onValueChange={(next) => {
+                                                updatePolicy({
+                                                    applyTo:
+                                                        next === ''
+                                                            ? null
+                                                            : next === 'all'
+                                                              ? 'all'
+                                                              : 'previews',
+                                                })
+                                            }}
+                                        />
+                                    </Field>
                                     <Checkbox
                                         checked={
                                             policy?.schedule !== null &&
@@ -673,6 +738,91 @@ function RuntimeEditor({
                             )
                         })}
                     </div>
+                </div>
+            </Panel>
+
+            <Panel
+                title="Autoscaling"
+                description="Horizontal scaling samples the newest release's running tasks and adjusts the swarm service within the bounds."
+                padded
+            >
+                {errors.autoscaling ? (
+                    <InlineAlert
+                        tone="danger"
+                        title="Fix the autoscaling policy"
+                    >
+                        {errors.autoscaling}
+                    </InlineAlert>
+                ) : null}
+                <Checkbox
+                    checked={runtime.autoscalingEnabled}
+                    onCheckedChange={(checked) => {
+                        set('autoscalingEnabled', checked)
+                    }}
+                    label="Enable autoscaling"
+                    description="Only an active swarm can scale horizontally. Plain Docker, static and compose services store the policy but report it unsupported; an enabled policy applies to the newest successful release on the next autoscaler pass."
+                />
+                <div className="mt-6 grid gap-4 sm:grid-cols-2">
+                    <Field
+                        label="Minimum replicas"
+                        hint="The floor the autoscaler never goes below."
+                    >
+                        <NumberField
+                            integer
+                            value={runtime.autoscalingMinReplicas}
+                            onValueChange={(next) => {
+                                set('autoscalingMinReplicas', next)
+                            }}
+                        />
+                    </Field>
+                    <Field
+                        label="Maximum replicas"
+                        hint="The ceiling the autoscaler never exceeds."
+                    >
+                        <NumberField
+                            integer
+                            value={runtime.autoscalingMaxReplicas}
+                            onValueChange={(next) => {
+                                set('autoscalingMaxReplicas', next)
+                            }}
+                        />
+                    </Field>
+                    <Field
+                        label="Target CPU %"
+                        hint="Average task CPU as a percentage of one core. 0 disables the CPU signal."
+                    >
+                        <NumberField
+                            integer
+                            value={runtime.autoscalingTargetCpuPercent}
+                            onValueChange={(next) => {
+                                set('autoscalingTargetCpuPercent', next)
+                            }}
+                        />
+                    </Field>
+                    <Field
+                        label="Target memory %"
+                        hint="Average task memory as a percentage of its limit. 0 disables the memory signal."
+                    >
+                        <NumberField
+                            integer
+                            value={runtime.autoscalingTargetMemoryPercent}
+                            onValueChange={(next) => {
+                                set('autoscalingTargetMemoryPercent', next)
+                            }}
+                        />
+                    </Field>
+                    <Field
+                        label="Cooldown (seconds)"
+                        hint="Minimum time between two scale actions."
+                    >
+                        <NumberField
+                            integer
+                            value={runtime.autoscalingCooldownSeconds}
+                            onValueChange={(next) => {
+                                set('autoscalingCooldownSeconds', next)
+                            }}
+                        />
+                    </Field>
                 </div>
             </Panel>
 

@@ -151,34 +151,86 @@ export const autoSleepScheduleSchema = z
 export type AutoSleepSchedule = z.infer<typeof autoSleepScheduleSchema>
 
 /**
+ * Where an auto-sleep policy applies. `previews` (the default) keeps the
+ * platform's original behaviour: only branch previews scale to zero.
+ * `all` opts every environment (production, staging, …) into the same idle
+ * sweep, which is what makes a stable release scale to zero.
+ */
+export const autoSleepApplyToSchema = z.enum(['previews', 'all'])
+export type AutoSleepApplyTo = z.infer<typeof autoSleepApplyToSchema>
+
+/**
  * AUTO-SLEEP POLICY.
  * A workload can be scaled to zero after it has been idle for `idleSeconds`.
  * `enabled` defaults to true because previews are expected to sleep; a service
  * that must stay warm declares `enabled: false`. `idleSeconds` absent means the
  * platform default (the runtime's `PREVIEW_IDLE_TIMEOUT_SECONDS`). `schedule`
- * adds an optional sleep window; absent keeps the plain idle timeout.
+ * adds an optional sleep window; absent keeps the plain idle timeout. `applyTo`
+ * defaults to `previews`; `all` lets the sweeper sleep a stable environment's
+ * newest successful deployment too.
  */
 export const autoSleepPolicySchema = z
     .object({
         enabled: z.boolean().default(true),
         idleSeconds: z.int().positive().max(604_800).optional(),
         schedule: autoSleepScheduleSchema.optional(),
+        applyTo: autoSleepApplyToSchema.default('previews'),
     })
     .strict()
 export type AutoSleepPolicy = z.infer<typeof autoSleepPolicySchema>
 
+/**
+ * An environment override. It is the same policy minus the `applyTo` default:
+ * an override that does not name a scope must inherit the service's, not
+ * silently become `previews` when the owner re-reads the stored row.
+ */
+export const autoSleepOverrideSchema = autoSleepPolicySchema.extend({
+    applyTo: autoSleepApplyToSchema.optional(),
+})
+export type AutoSleepOverride = z.infer<typeof autoSleepOverrideSchema>
+
 /** Per-environment auto-sleep override; the target environment wins. */
 export const perEnvironmentAutoSleepSchema = z
     .object({
-        production: autoSleepPolicySchema.optional(),
-        staging: autoSleepPolicySchema.optional(),
-        preview: autoSleepPolicySchema.optional(),
-        development: autoSleepPolicySchema.optional(),
+        production: autoSleepOverrideSchema.optional(),
+        staging: autoSleepOverrideSchema.optional(),
+        preview: autoSleepOverrideSchema.optional(),
+        development: autoSleepOverrideSchema.optional(),
     })
-    .catchall(autoSleepPolicySchema)
+    .catchall(autoSleepOverrideSchema)
 export type PerEnvironmentAutoSleep = z.infer<
     typeof perEnvironmentAutoSleepSchema
 >
+
+/**
+ * SERVICE AUTOSCALING POLICY.
+ *
+ * Horizontal scaling is a service-level intention: the runtime samples every
+ * running task of the newest successful release and moves the desired replica
+ * count within `[minReplicas, maxReplicas]`. `targetCpuPercent` and
+ * `targetMemoryPercent` are percentages of one task's limit (memory) or one
+ * core (CPU); at least one target is normally set, and the autoscaler holds
+ * rather than guessing when its configured metrics are missing. `cooldownSeconds`
+ * is the minimum time between two scale actions.
+ *
+ * The runtime only implements this on an active swarm; a plain Docker, static,
+ * compose or unsupported runner stores the policy but reports it unsupported.
+ */
+export const autoscalingPolicySchema = z
+    .object({
+        enabled: z.boolean().default(false),
+        minReplicas: z.int().min(0).max(100).default(1),
+        maxReplicas: z.int().min(1).max(100).default(10),
+        targetCpuPercent: z.number().positive().max(100).optional(),
+        targetMemoryPercent: z.number().positive().max(100).optional(),
+        cooldownSeconds: z.int().nonnegative().max(86_400).default(300),
+    })
+    .strict()
+    .refine((policy) => policy.minReplicas <= policy.maxReplicas, {
+        message: 'minReplicas must be less than or equal to maxReplicas',
+        path: ['maxReplicas'],
+    })
+export type AutoscalingPolicy = z.infer<typeof autoscalingPolicySchema>
 
 export const serviceDeploymentProfileSchema = z.enum([
     'standard',

@@ -63,7 +63,8 @@ export function useSaveRuntime(serviceId: string) {
     const queryClient = useQueryClient()
     return useMutationToast({
         label: 'Save runtime settings',
-        success: 'Runtime settings saved. They apply on the next rollout.',
+        success:
+            'Runtime settings saved. Deployment settings apply on the next rollout; autoscaling applies on its next pass.',
         mutationFn: (body: ServiceRuntimeSaveBody) =>
             orpcClient.serviceRuntime.save({ params: { serviceId }, body }),
         invalidate: [orpc.serviceRuntime.key(), orpc.services.key()],
@@ -227,6 +228,8 @@ export interface RuntimeAutoSleepDraft {
     idleSeconds: number
     /** Null inherits the service schedule; otherwise it replaces it. */
     schedule: RuntimeAutoSleepScheduleDraft | null
+    /** Null inherits the service scope; otherwise it replaces it. */
+    applyTo: 'previews' | 'all' | null
 }
 
 export interface RuntimeDraft {
@@ -255,6 +258,8 @@ export interface RuntimeDraft {
     autoSleepEnabled: boolean
     /** 0 means the platform default idle timeout. */
     autoSleepIdleSeconds: number
+    /** `previews` keeps stable environments warm; `all` sleeps them too. */
+    autoSleepApplyTo: 'previews' | 'all'
     /** Whether the service saves a scheduled sleep window. */
     autoSleepScheduleEnabled: boolean
     autoSleepScheduleTimezone: string
@@ -264,6 +269,15 @@ export interface RuntimeDraft {
     autoSleepScheduleDays: number[]
     /** Environment name → override, or `enabled: null` to inherit. */
     environmentAutoSleep: Record<string, RuntimeAutoSleepDraft>
+    /** Horizontal autoscaling, enforced only on an active swarm. */
+    autoscalingEnabled: boolean
+    autoscalingMinReplicas: number
+    autoscalingMaxReplicas: number
+    /** 0 means "do not use the CPU signal". */
+    autoscalingTargetCpuPercent: number
+    /** 0 means "do not use the memory signal". */
+    autoscalingTargetMemoryPercent: number
+    autoscalingCooldownSeconds: number
     /** Empty keeps the image's single implicit process. */
     processes: RuntimeProcessDraft[]
 }
@@ -281,6 +295,7 @@ export interface RuntimeDraftErrors {
     surge?: string
     autoSleep?: string
     autoSleepSchedule?: string
+    autoscaling?: string
     processes?: string
 }
 
@@ -450,6 +465,7 @@ export function draftFromOverview(
         ),
         autoSleepEnabled: overview.autoSleep.policy.enabled,
         autoSleepIdleSeconds: overview.autoSleep.policy.idleSeconds ?? 0,
+        autoSleepApplyTo: overview.autoSleep.policy.applyTo,
         autoSleepScheduleEnabled: overview.autoSleep.policy.schedule !== null,
         autoSleepScheduleTimezone:
             overview.autoSleep.policy.schedule?.timezone ?? 'UTC',
@@ -470,6 +486,7 @@ export function draftFromOverview(
                         {
                             enabled: policy?.enabled ?? null,
                             idleSeconds: policy?.idleSeconds ?? 0,
+                            applyTo: policy?.applyTo ?? null,
                             schedule:
                                 policy?.schedule === undefined ||
                                 policy.schedule === null
@@ -487,6 +504,13 @@ export function draftFromOverview(
                 }
             )
         ),
+        autoscalingEnabled: overview.autoscaling.enabled,
+        autoscalingMinReplicas: overview.autoscaling.minReplicas,
+        autoscalingMaxReplicas: overview.autoscaling.maxReplicas,
+        autoscalingTargetCpuPercent: overview.autoscaling.targetCpuPercent ?? 0,
+        autoscalingTargetMemoryPercent:
+            overview.autoscaling.targetMemoryPercent ?? 0,
+        autoscalingCooldownSeconds: overview.autoscaling.cooldownSeconds,
         processes: overview.processes.map((process, index) => ({
             id: `process-${String(index)}-${process.name}`,
             name: process.name,
@@ -579,6 +603,32 @@ export function validateRuntimeDraft(draft: RuntimeDraft): RuntimeDraftErrors {
             }
         }
     }
+    if (draft.autoscalingMinReplicas < 0 || draft.autoscalingMaxReplicas < 1) {
+        errors.autoscaling =
+            'Enter bounds of 0 or more, with a maximum of at least 1'
+    } else if (draft.autoscalingMinReplicas > draft.autoscalingMaxReplicas) {
+        errors.autoscaling = 'The minimum replicas must not exceed the maximum'
+    } else if (
+        draft.autoscalingTargetCpuPercent < 0 ||
+        draft.autoscalingTargetCpuPercent > 100 ||
+        draft.autoscalingTargetMemoryPercent < 0 ||
+        draft.autoscalingTargetMemoryPercent > 100
+    ) {
+        errors.autoscaling =
+            'Enter a target between 1 and 100, or 0 to disable it'
+    } else if (
+        draft.autoscalingEnabled &&
+        draft.autoscalingTargetCpuPercent === 0 &&
+        draft.autoscalingTargetMemoryPercent === 0
+    ) {
+        errors.autoscaling =
+            'Set a CPU or memory target before enabling autoscaling'
+    } else if (
+        draft.autoscalingCooldownSeconds < 0 ||
+        draft.autoscalingCooldownSeconds > 86_400
+    ) {
+        errors.autoscaling = 'Enter a cooldown between 0 and 86400 seconds'
+    }
     const processes = validateRuntimeProcesses(draft.processes)
     if (processes !== undefined) errors.processes = processes
     return errors
@@ -666,6 +716,7 @@ export function draftToSaveBody(draft: RuntimeDraft): ServiceRuntimeSaveBody {
             ),
             autoSleep: {
                 enabled: draft.autoSleepEnabled,
+                applyTo: draft.autoSleepApplyTo,
                 ...(draft.autoSleepIdleSeconds > 0
                     ? { idleSeconds: draft.autoSleepIdleSeconds }
                     : {}),
@@ -694,6 +745,9 @@ export function draftToSaveBody(draft: RuntimeDraft): ServiceRuntimeSaveBody {
                         environment,
                         {
                             enabled: policy.enabled,
+                            ...(policy.applyTo === null
+                                ? {}
+                                : { applyTo: policy.applyTo }),
                             idleSeconds:
                                 policy.idleSeconds > 0
                                     ? policy.idleSeconds
@@ -708,6 +762,20 @@ export function draftToSaveBody(draft: RuntimeDraft): ServiceRuntimeSaveBody {
                         },
                     ])
             ),
+            autoscaling: {
+                enabled: draft.autoscalingEnabled,
+                minReplicas: draft.autoscalingMinReplicas,
+                maxReplicas: draft.autoscalingMaxReplicas,
+                targetCpuPercent:
+                    draft.autoscalingTargetCpuPercent > 0
+                        ? draft.autoscalingTargetCpuPercent
+                        : null,
+                targetMemoryPercent:
+                    draft.autoscalingTargetMemoryPercent > 0
+                        ? draft.autoscalingTargetMemoryPercent
+                        : null,
+                cooldownSeconds: draft.autoscalingCooldownSeconds,
+            },
         },
     }
 }

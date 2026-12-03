@@ -292,18 +292,28 @@ Previews can be put to sleep and started on demand, Railway-style:
   moves to the new container. It is `no-store` and `noindex`.
 - The public gateway (`GET /preview/state?host=`, `POST /preview/wake`) resolves
   a preview by full domain (public host) or by preview id/subdomain (local lane)
-  and refuses a wake without a token issued for a sleeping deployment.
+  and refuses a wake without a token issued for a sleeping deployment. It also
+  resolves a stable service lane (`<serviceId>-<environment>.<lane>`) to the
+  newest successful deployment of that service/environment, so a sleeping
+  production/staging release returns `sleeping` with the same wake token; while
+  its wake replay is queued/building/deploying it answers `starting`, and once
+  the replay succeeds the lane moves to the new container.
 - Waking keeps the sleep mark until the replay succeeds: the preview lane keeps
   the starting page while the new release is queued/building/deploying. On
   success the gateway moves the preview row to the replay, clears the old mark,
   refreshes the ingress and reports `awake`; a failed replay leaves the preview
   asleep so the page can offer another wake.
+- The ingress route source points every sleeping deployment's service lane at
+  the wake page, not at the container name that sleep removed. A newer
+  successful deployment claims the lane and returns it to the container target.
 - Auto-sleep is a per-environment policy, not only a global timer. The service
   saves `builderConfig.autoSleep` (`enabled`, optional `idleSeconds`, optional
-  `schedule`) and `builderConfig.environmentAutoSleep.<env>`; the target
-  environment's object wins field by field, and a `schedule` in the override is
-  itself merged key by key (a named `timezone`/`start`/`end`/`days` wins, the
-  rest is inherited). The resolved policy is sealed into
+  `schedule`, `applyTo: 'previews' | 'all'`) and
+  `builderConfig.environmentAutoSleep.<env>`; the target environment's object
+  wins field by field, and a `schedule` in the override is itself merged key by
+  key (a named `timezone`/`start`/`end`/`days` wins, the rest is inherited).
+  `applyTo` defaults to `previews`; `all` opts production/staging into the same
+  sweep. The resolved policy is sealed into
   `releaseManifest.plan.runtimeRunnerOptions.autoSleep`, so a rollback or a
   preview wake replays the policy that deployment was created with.
 - `schedule` is a local SLEEP window:
@@ -316,19 +326,59 @@ Previews can be put to sleep and started on demand, Railway-style:
   hand-edited row keeps the regular idle timeout instead of stopping every
   deployment.
 - The idle sweeper runs in the runtime every `PREVIEW_SWEEP_INTERVAL_SECONDS`
-  (default 60). Inside the sleep window the preview is slept on the next sweep
-  regardless of `lastAccessedAt` — the window is the operator asking for it to
-  be down. Outside the window (or with no readable schedule) a preview last
-  accessed more than its policy's `idleSeconds` (falling back to
+  (default 60). It sweeps active previews as before. When the newest successful
+  NON-preview deployment of a service/environment carries
+  `autoSleep.applyTo: 'all'` and `enabled: true`, the same pass also sleeps that
+  stable release. A stable deployment's idle clock is
+  `metadata.autoSleepAccess.at`, written by the gateway on every service-lane
+  visit; it falls back to the deployment's creation time, never `updatedAt`
+  (status writes reset that). Inside the sleep window the workload is slept on
+  the next sweep regardless of the clock — the window is the operator asking
+  for it to be down. Outside the window (or with no readable schedule) a
+  workload last accessed more than its policy's `idleSeconds` (falling back to
   `PREVIEW_IDLE_TIMEOUT_SECONDS`, default 900; creation time when it was never
   visited) is slept. `enabled: false` wins over both and keeps the workload
-  warm. The gateway updates `lastAccessedAt` on every visit. Stable production
-  releases are never auto-slept.
+  warm. The gateway updates `lastAccessedAt` on every preview visit. The
+  sweeper reads candidates with one `DISTINCT ON (service, environment)` query,
+  not one deployments scan per service.
 - The service Runtime tab has **Sleep now** / **Wake now**, an auto-sleep
   policy editor with an optional scheduled window (timezone, start/end, ISO
-  weekdays) and per-environment overrides, and explains that waking replays the
-  sealed release without a build. The dev compose passes both knobs through as
+  weekdays), a **Previews only / All environments** scope and per-environment
+  overrides (including the scope), and explains that waking replays the sealed
+  release without a build. The dev compose passes both knobs through as
   `PREVIEW_IDLE_TIMEOUT_SECONDS` / `PREVIEW_SWEEP_INTERVAL_SECONDS`.
+
+## Horizontal autoscaling
+
+Autoscaling is a service-level policy stored in `builderConfig.autoscaling`
+(`enabled`, `minReplicas`, `maxReplicas`, `targetCpuPercent?`,
+`targetMemoryPercent?`, `cooldownSeconds`). It is resolved once and sealed into
+`releaseManifest.plan.runtimeRunnerOptions.autoscaling`, so a replayed release
+carries the same bounds. The Runtime tab exposes the policy; the autoscaler
+reads the CURRENT saved policy and applies it to the newest successful release
+on its next pass (the runner identity comes from that release's sealed plan).
+
+The runtime autoscaler runs every `AUTOSCALER_INTERVAL_SECONDS` (default 30).
+One pass reads every service/environment whose saved config enables autoscaling,
+resolves the newest successful release, and samples that release's RUNNING swarm
+tasks through Docker stats. CPU is normalized by `online_cpus` so a target means
+a percentage of one core; memory excludes the page cache and is measured against
+the task limit. The pure decision:
+
+- reports **unsupported** for plain Docker, static, compose, any non-swarm
+  runner, a deployment without a swarm identity, or an engine that is not an
+  active swarm — it never silently does nothing;
+- **holds** when autoscaling is disabled, the policy is impossible, the
+  cooldown (`metadata.autoscaling.lastScaleAt`) has not elapsed, no running task
+  produced metrics, or a configured target has no sample;
+- **scales up** when any configured target is reached, and **scales down** only
+  when every configured target is at or below half of its threshold
+  (hysteresis), always clamped into `[minReplicas, maxReplicas]`;
+- writes through the same `docker.swarmServices.scale` path as manual scaling,
+  then records `metadata.autoscaling` (`lastScaleAt`, desired count, direction,
+  reason) for the next cooldown check.
+
+There is deliberately no Kubernetes/Nomad implementation.
 
 ## Buildpack toolchains
 

@@ -25,11 +25,14 @@ function defaultIdleTimeoutSeconds(): number {
  * `enabled: false` is the service/environment opting out. An optional schedule
  * turns the plain idle timer into a sleep window; an unreadable stored schedule
  * is dropped, so the preview keeps the idle timer rather than never sleeping.
+ * `applyTo: 'all'` opts a stable environment into the same sweep; anything else
+ * (including a pre-existing manifest) keeps the preview-only default.
  */
 function autoSleepPolicy(manifest: unknown): {
     enabled: boolean
     idleSeconds: number | null
     schedule: ReturnType<typeof parseAutoSleepSchedule>
+    applyTo: 'previews' | 'all'
 } {
     const plan =
         isRecord(manifest) && isRecord(manifest.plan) ? manifest.plan : null
@@ -51,7 +54,47 @@ function autoSleepPolicy(manifest: unknown): {
         enabled: typeof policy?.enabled === 'boolean' ? policy.enabled : true,
         idleSeconds,
         schedule: parseAutoSleepSchedule(policy?.schedule),
+        applyTo: policy?.applyTo === 'all' ? 'all' : 'previews',
     }
+}
+
+function isSleeping(metadata: Record<string, unknown> | null): boolean {
+    return (
+        metadata !== null &&
+        typeof metadata.previewSleep === 'object' &&
+        metadata.previewSleep !== null
+    )
+}
+
+/**
+ * The deployment's own idle clock for a non-preview lane. Status writes reset
+ * `updatedAt`, so the gateway records a real visit under
+ * `metadata.autoSleepAccess.at`; a deployment nobody has visited yet falls back
+ * to when it was created.
+ */
+function autoSleepAccessAt(
+    metadata: Record<string, unknown> | null
+): string | null {
+    const access = metadata?.autoSleepAccess
+    return isRecord(access) && typeof access.at === 'string' ? access.at : null
+}
+
+/** True when the policy says the candidate should be slept on this pass. */
+function isIdlePastPolicy(input: {
+    readonly policy: ReturnType<typeof autoSleepPolicy>
+    readonly lastAccess: string
+    readonly now: Date
+    readonly defaultIdleSeconds: number
+}): boolean {
+    // Inside the sleep window the operator asked for the workload to be down;
+    // the regular idle test is skipped. Outside it (or with no readable
+    // schedule), only a workload idle for longer than its timeout is slept.
+    if (isInsideAutoSleepWindow(input.policy.schedule, input.now)) return true
+    const cutoff =
+        input.now.getTime() -
+        (input.policy.idleSeconds ?? input.defaultIdleSeconds) * 1000
+    const last = Date.parse(input.lastAccess)
+    return !Number.isFinite(last) || last <= cutoff
 }
 
 function sweepIntervalMs(): number {
@@ -60,16 +103,19 @@ function sweepIntervalMs(): number {
 }
 
 /**
- * Scales idle previews to zero.
+ * Scales idle previews to zero, and — only when a sealed policy opts in with
+ * `applyTo: 'all'` — the newest successful release of a stable environment.
  *
  * A preview's `lastAccessedAt` is written by the public gateway on every visit;
- * a preview that has never been visited falls back to its creation time. The
- * sweep sleeps the deployment (stops containers, keeps the image) and the
- * gateway wakes it on the next request. Only previews are swept: a stable
- * production release is never put to sleep behind the operator's back.
+ * a preview that has never been visited falls back to its creation time. A
+ * stable deployment has its own clock: the gateway writes
+ * `metadata.autoSleepAccess.at` on every service-lane visit, and the sweeper
+ * falls back to the deployment's creation time. `updatedAt` is deliberately not
+ * used because status writes reset it. The sweep sleeps the deployment (stops
+ * containers, keeps the image) and the gateway wakes it on the next request.
  *
- * A policy may also declare a local sleep window. Inside the window the preview
- * is slept on the next sweep regardless of `lastAccessedAt` (the window is the
+ * A policy may also declare a local sleep window. Inside the window the workload
+ * is slept on the next sweep regardless of its access clock (the window is the
  * operator explicitly asking for it to be down); outside the window the regular
  * `idleSeconds` timeout applies. `enabled: false` still wins over both.
  */
@@ -102,10 +148,8 @@ export class PreviewIdleSweeper extends Context.Service<
         }
 
         run(): Effect.Effect<void, unknown, PreviewIdleSweeperRequirements> {
-            const self = this
             return Effect.forever(
-                self
-                    .sweep()
+                this.sweep()
                     .pipe(
                         Effect.catch((error) =>
                             Effect.logWarning(
@@ -127,49 +171,96 @@ export class PreviewIdleSweeper extends Context.Service<
                 const defaultIdleSeconds = defaultIdleTimeoutSeconds()
                 const now = new Date()
                 let slept = 0
+
+                const sleep = (
+                    deploymentId: string,
+                    label: string,
+                    requester: string | null
+                ) =>
+                    Effect.gen(function* () {
+                        // A webhook-created release has no triggering user. The
+                        // sweeper is a platform actor, so it uses the platform
+                        // operator role for the write check rather than being
+                        // unable to sleep its own workloads.
+                        const outcome = yield* previews
+                            .sleep(
+                                deploymentId,
+                                requester ?? 'system:preview-idle-sweeper',
+                                'operator'
+                            )
+                            .pipe(
+                                Effect.map((result) => result.stopped),
+                                Effect.catch((error) =>
+                                    Effect.logWarning(
+                                        `Deployment ${label} could not be slept: ${String(error)}`
+                                    ).pipe(Effect.as(0))
+                                )
+                            )
+                        slept += 1
+                        yield* Effect.logInfo(
+                            `Deployment ${label} scaled to zero (${String(outcome)} container${outcome === 1 ? '' : 's'})`
+                        )
+                    })
+
                 for (const row of rows) {
                     const metadata = isRecord(row.deployment.metadata)
                         ? row.deployment.metadata
                         : null
-                    if (
-                        typeof metadata?.['previewSleep'] === 'object' &&
-                        metadata['previewSleep'] !== null
-                    ) {
-                        continue
-                    }
+                    if (isSleeping(metadata)) continue
                     const policy = autoSleepPolicy(
                         row.deployment.releaseManifest
                     )
                     if (!policy.enabled) continue
-                    // Inside the sleep window the operator asked for the
-                    // preview to be down; the regular idle test is skipped.
-                    // Outside it (or with no readable schedule), only a preview
-                    // idle for longer than its timeout is slept.
-                    if (!isInsideAutoSleepWindow(policy.schedule, now)) {
-                        const cutoff =
-                            now.getTime() -
-                            (policy.idleSeconds ?? defaultIdleSeconds) * 1000
-                        const lastAccess =
-                            row.preview.metadata?.lastAccessedAt ??
-                            row.preview.createdAt.toISOString()
-                        const last = Date.parse(lastAccess)
-                        if (Number.isFinite(last) && last > cutoff) continue
+                    const lastAccess =
+                        row.preview.metadata?.lastAccessedAt ??
+                        row.preview.createdAt.toISOString()
+                    if (
+                        !isIdlePastPolicy({
+                            policy,
+                            lastAccess,
+                            now,
+                            defaultIdleSeconds,
+                        })
+                    ) {
+                        continue
                     }
-                    const requester = row.deployment.triggeredBy
-                    if (requester === null) continue
-                    const outcome = yield* previews
-                        .sleep(row.deployment.id, requester, null)
-                        .pipe(
-                            Effect.map((result) => result.stopped),
-                            Effect.catch((error) =>
-                                Effect.logWarning(
-                                    `Preview ${row.preview.subdomain} could not be slept: ${String(error)}`
-                                ).pipe(Effect.as(0))
-                            )
-                        )
-                    slept += 1
-                    yield* Effect.logInfo(
-                        `Preview ${row.preview.subdomain} scaled to zero (${String(outcome)} container${outcome === 1 ? '' : 's'})`
+                    yield* sleep(
+                        row.deployment.id,
+                        row.preview.subdomain,
+                        row.deployment.triggeredBy
+                    )
+                }
+
+                // Stable environments are opt-in: only the newest successful
+                // release per service/environment is a candidate, and only when
+                // its sealed policy says `applyTo: 'all'`. Previews keep the
+                // default behaviour above.
+                const stable = yield* Effect.promise(() =>
+                    repository.listLatestSuccessfulNonPreviewDeployments()
+                )
+                for (const deployment of stable) {
+                    const metadata = isRecord(deployment.metadata)
+                        ? deployment.metadata
+                        : null
+                    if (isSleeping(metadata)) continue
+                    const policy = autoSleepPolicy(deployment.releaseManifest)
+                    if (!policy.enabled || policy.applyTo !== 'all') continue
+                    const lastAccess =
+                        autoSleepAccessAt(metadata) ?? deployment.createdAt
+                    if (
+                        !isIdlePastPolicy({
+                            policy,
+                            lastAccess,
+                            now,
+                            defaultIdleSeconds,
+                        })
+                    ) {
+                        continue
+                    }
+                    yield* sleep(
+                        deployment.id,
+                        `${deployment.serviceId}/${deployment.environment}`,
+                        deployment.triggeredBy
                     )
                 }
                 return slept

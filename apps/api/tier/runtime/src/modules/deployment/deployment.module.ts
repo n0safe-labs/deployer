@@ -117,6 +117,7 @@ import {
 import { DeploymentPreviewService } from './services/deployment-preview.service'
 import { PreviewGatewayService } from './services/preview-gateway.service'
 import { PreviewIdleSweeper } from './services/preview-idle-sweeper.service'
+import { DeploymentAutoscaler } from './services/deployment-autoscaler.service'
 import { DeploymentScaleService } from './services/deployment-scale.service'
 import { DeploymentRedeployStatusService } from './services/deployment-redeploy-status.service'
 import { PreviewTeardownService } from './services/preview-teardown.service'
@@ -607,6 +608,14 @@ export class DeploymentDomainModule extends createModuleContext({
             useClass: PreviewIdleSweeper.live,
         },
         serviceLifecycle(PreviewIdleSweeper),
+        // Horizontal autoscaling: samples running swarm tasks and moves the
+        // desired count within the saved service policy. It reports every
+        // non-swarm runner as unsupported instead of pretending to act.
+        {
+            provide: DeploymentAutoscaler,
+            useClass: DeploymentAutoscaler.live,
+        },
+        serviceLifecycle(DeploymentAutoscaler),
         // `36 §4.5`: the server-side health re-probe. Yields its port and the egress
         // policy per call, so it needs no constructor wiring.
         {

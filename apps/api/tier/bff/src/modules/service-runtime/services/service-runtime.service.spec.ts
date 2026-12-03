@@ -174,6 +174,7 @@ function makeRuntimeService(options: {
                     enabled: boolean
                     idleSeconds: number | null
                     schedule: typeof SCHEDULE | null
+                    applyTo: 'previews' | 'all'
                 }
                 perEnvironment: Record<
                     string,
@@ -181,8 +182,17 @@ function makeRuntimeService(options: {
                         enabled: boolean
                         idleSeconds: number | null
                         schedule: typeof SCHEDULE | null
+                        applyTo: 'previews' | 'all' | null
                     }
                 >
+            }
+            autoscaling: {
+                enabled: boolean
+                minReplicas: number
+                maxReplicas: number
+                targetCpuPercent: number | null
+                targetMemoryPercent: number | null
+                cooldownSeconds: number
             }
         }>
         save: (
@@ -228,6 +238,7 @@ describe('auto-sleep schedule', () => {
             enabled: true,
             idleSeconds: 900,
             schedule: SCHEDULE,
+            applyTo: 'previews',
         })
         expect(answer.autoSleep.perEnvironment.preview).toEqual({
             enabled: true,
@@ -236,6 +247,7 @@ describe('auto-sleep schedule', () => {
                 ...SCHEDULE,
                 timezone: 'America/New_York',
             },
+            applyTo: null,
         })
     })
 
@@ -288,6 +300,109 @@ describe('auto-sleep schedule', () => {
                 autoSleep: { enabled: true },
                 environmentAutoSleep: {
                     preview: { enabled: true, idleSeconds: 300 },
+                },
+            },
+        })
+    })
+
+    it('round-trips the applyTo scope on save', async () => {
+        const { service, updateService } = makeRuntimeService({})
+
+        await Effect.runPromise(
+            service.save(SERVICE_ID, {
+                builderConfig: {
+                    autoSleep: { enabled: true, applyTo: 'all' },
+                    environmentAutoSleep: {
+                        preview: { enabled: true, applyTo: 'previews' },
+                    },
+                },
+            })
+        )
+
+        expect(updateService).toHaveBeenLastCalledWith(SERVICE_ID, {
+            builderConfig: {
+                autoSleep: { enabled: true, applyTo: 'all' },
+                environmentAutoSleep: {
+                    preview: { enabled: true, applyTo: 'previews' },
+                },
+            },
+        })
+    })
+
+    it('omits a null environment applyTo so it inherits the service scope', async () => {
+        const { service, updateService } = makeRuntimeService({})
+
+        await Effect.runPromise(
+            service.save(SERVICE_ID, {
+                builderConfig: {
+                    environmentAutoSleep: {
+                        preview: { enabled: true, applyTo: null },
+                    },
+                },
+            })
+        )
+
+        expect(updateService).toHaveBeenLastCalledWith(SERVICE_ID, {
+            builderConfig: {
+                environmentAutoSleep: {
+                    preview: { enabled: true },
+                },
+            },
+        })
+    })
+
+    it('round-trips the service autoscaling policy', async () => {
+        const { service, updateService } = makeRuntimeService({
+            service: {
+                id: SERVICE_ID,
+                name: 'api',
+                type: 'application',
+                port: 3000,
+                replicas: 1,
+                builderConfig: {
+                    autoscaling: {
+                        enabled: true,
+                        minReplicas: 2,
+                        maxReplicas: 6,
+                        targetCpuPercent: 70,
+                        cooldownSeconds: 120,
+                    },
+                },
+            },
+        })
+
+        const answer = await Effect.runPromise(service.overview(SERVICE_ID))
+        expect(answer.autoscaling).toEqual({
+            enabled: true,
+            minReplicas: 2,
+            maxReplicas: 6,
+            targetCpuPercent: 70,
+            targetMemoryPercent: null,
+            cooldownSeconds: 120,
+        })
+
+        await Effect.runPromise(
+            service.save(SERVICE_ID, {
+                builderConfig: {
+                    autoscaling: {
+                        enabled: true,
+                        minReplicas: 2,
+                        maxReplicas: 6,
+                        targetCpuPercent: 70,
+                        targetMemoryPercent: null,
+                        cooldownSeconds: 120,
+                    },
+                },
+            })
+        )
+        expect(updateService).toHaveBeenLastCalledWith(SERVICE_ID, {
+            builderConfig: {
+                autoscaling: {
+                    enabled: true,
+                    minReplicas: 2,
+                    maxReplicas: 6,
+                    targetCpuPercent: 70,
+                    cooldownSeconds: 120,
                 },
             },
         })
