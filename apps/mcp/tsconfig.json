@@ -1,0 +1,15 @@
+{
+    "extends": "./node_modules/@n0safe-labs/config-typescript/config/base.json",
+    "compilerOptions": {
+        "noEmit": true,
+        "target": "ES2022",
+        "lib": ["ES2022"],
+        "rootDir": "./",
+        "types": ["node", "bun"],
+        "paths": {
+            "@/*": ["./src/*"]
+        }
+    },
+    "include": ["src/**/*.ts"],
+    "exclude": ["node_modules", "dist"]
+}
