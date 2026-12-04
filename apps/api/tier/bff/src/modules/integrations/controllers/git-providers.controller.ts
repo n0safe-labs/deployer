@@ -119,7 +119,10 @@ export class GitProvidersController {
             .use(accessDelegated(DELEGATED))
             .effect(function* ({ input }) {
                 const providers = yield* GitProvidersService
-                return yield* providers.updateApp(input.params.id, input.body ?? {})
+                return yield* providers.updateApp(
+                    input.params.id,
+                    input.body ?? {}
+                )
             })
     }
 
@@ -175,6 +178,20 @@ export class GitProvidersController {
             .effect(function* ({ input }) {
                 const providers = yield* GitProvidersService
                 return yield* providers.createGitlab(input)
+            })
+    }
+
+    @Implement(bffContract.integrations.gitlabAccountUpdate)
+    gitlabAccountUpdate() {
+        return procedure(bffContract.integrations.gitlabAccountUpdate)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const providers = yield* GitProvidersService
+                return yield* providers.updateGitlab(
+                    input.params.id,
+                    input.body ?? {}
+                )
             })
     }
 

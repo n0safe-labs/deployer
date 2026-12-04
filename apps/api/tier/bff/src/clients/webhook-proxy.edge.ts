@@ -20,13 +20,15 @@ export function webhookProxyHandler(): RequestHandler {
             return
         }
         if (req.method !== 'POST') {
-            res.status(405).json({ message: 'Webhooks are POSTed by the provider' })
+            res.status(405).json({
+                message: 'Webhooks are POSTed by the provider',
+            })
             return
         }
 
         // One line per delivery, so "GitHub did not send" and "we did not forward" are different facts.
         console.log(
-            `[webhook-proxy] ${req.path} delivery=${String(req.headers['x-github-delivery'] ?? '-')} event=${String(req.headers['x-github-event'] ?? '-')} bytes=${String(req.headers['content-length'] ?? '?')}`
+            `[webhook-proxy] ${req.path} delivery=${String(req.headers['x-github-delivery'] ?? req.headers['x-gitlab-event-uuid'] ?? req.headers['idempotency-key'] ?? '-')} event=${String(req.headers['x-github-event'] ?? req.headers['x-gitlab-event'] ?? '-')} bytes=${req.headers['content-length'] ?? '?'}`
         )
         const chunks: Buffer[] = []
         req.on('data', (chunk: Buffer) => {
@@ -38,7 +40,8 @@ export function webhookProxyHandler(): RequestHandler {
             const suffix = req.path.replace(/^\/webhooks/, '')
             const target = `${apiServiceUrl('fleet').replace(/\/+$/, '')}/webhooks${suffix}`
             const headers: Record<string, string> = {
-                'content-type': req.headers['content-type'] ?? 'application/json',
+                'content-type':
+                    req.headers['content-type'] ?? 'application/json',
                 'content-length': String(body.length),
             }
             // The provider's own headers are what the fleet verifies; copy the ones it reads.
@@ -48,7 +51,12 @@ export function webhookProxyHandler(): RequestHandler {
                 'x-hub-signature-256',
                 'x-github-hook-installation-target-id',
                 'x-gitlab-event',
+                'x-gitlab-event-uuid',
+                'idempotency-key',
                 'x-gitlab-token',
+                'x-gitlab-secret-token',
+                'x-gitlab-instance',
+                'x-gitlab-webhook-uuid',
                 'user-agent',
             ]) {
                 const value = req.headers[name]
@@ -68,13 +76,18 @@ export function webhookProxyHandler(): RequestHandler {
                 .catch((error: unknown) => {
                     res.status(502).json({
                         message: `The webhook could not reach the provider service: ${
-                            error instanceof Error ? error.message : String(error)
+                            error instanceof Error
+                                ? error.message
+                                : String(error)
                         }`,
                     })
                 })
         })
         req.on('error', () => {
-            if (!res.headersSent) res.status(400).json({ message: 'The webhook body was not read' })
+            if (!res.headersSent)
+                res.status(400).json({
+                    message: 'The webhook body was not read',
+                })
         })
     }
 }

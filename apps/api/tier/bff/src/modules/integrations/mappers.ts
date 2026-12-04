@@ -44,6 +44,14 @@ export type GitlabAccountRow = {
     name: string
     url: string
     isActive: boolean
+    webhookConfigured?: boolean
+    webhookUrl?: string | null
+    lastDelivery?: {
+        deliveryId: string
+        event: string
+        receivedAt: string
+    } | null
+    lastPreviewUrl?: string | null
     createdAt: string
     updatedAt: string
 }
@@ -56,13 +64,19 @@ export function toGitlabAccount(
         name: row.name,
         url: row.url,
         isActive: row.isActive,
+        webhookConfigured: row.webhookConfigured ?? false,
+        webhookUrl: row.webhookUrl ?? null,
+        lastDelivery: row.lastDelivery ?? null,
+        lastPreviewUrl: row.lastPreviewUrl ?? null,
         createdAt: row.createdAt,
         updatedAt: row.updatedAt,
     }
 }
 
 /** Where a GitHub App is installed from: its public page, by slug. */
-export function githubInstallUrl(slug: string | null | undefined): string | null {
+export function githubInstallUrl(
+    slug: string | null | undefined
+): string | null {
     if (slug === null || slug === undefined || slug === '') return null
     return `https://github.com/apps/${encodeURIComponent(slug)}/installations/new`
 }
@@ -120,7 +134,8 @@ export function latestAttempts(
 ): Map<string, IntegrationChannelAttempt> {
     const latest = new Map<string, IntegrationChannelAttempt>()
     for (const row of rows) {
-        if (!latest.has(row.channelId)) latest.set(row.channelId, toAttempt(row))
+        if (!latest.has(row.channelId))
+            latest.set(row.channelId, toAttempt(row))
     }
     return latest
 }

@@ -95,7 +95,11 @@ export function AddGithubAppSheet({ open, onOpenChange }: SheetProps) {
             <Field label="Client id" error={form.error('clientId')} required>
                 <TextInput {...form.bind('clientId')} mono autoComplete="off" />
             </Field>
-            <Field label="Client secret" error={form.error('clientSecret')} required>
+            <Field
+                label="Client secret"
+                error={form.error('clientSecret')}
+                required
+            >
                 <TextInput
                     {...form.bind('clientSecret')}
                     type="password"
@@ -175,7 +179,11 @@ export function AddGithubTokenSheet({ open, onOpenChange }: SheetProps) {
                 error={form.error('token')}
                 required
             >
-                <TextInput {...form.bind('token')} type="password" autoComplete="off" />
+                <TextInput
+                    {...form.bind('token')}
+                    type="password"
+                    autoComplete="off"
+                />
             </Field>
         </FormSheet>
     )
@@ -250,10 +258,18 @@ export function EditGithubAppSheet({
                 <>
                     <Field
                         label="Client id"
-                        hint={app.appId === null ? undefined : `App id ${app.appId} cannot change. Add a new app to use another one.`}
+                        hint={
+                            app.appId === null
+                                ? undefined
+                                : `App id ${app.appId} cannot change. Add a new app to use another one.`
+                        }
                         optional
                     >
-                        <TextInput {...form.bind('clientId')} mono autoComplete="off" />
+                        <TextInput
+                            {...form.bind('clientId')}
+                            mono
+                            autoComplete="off"
+                        />
                     </Field>
                     <Field label="Client secret" optional>
                         <TextInput
@@ -278,12 +294,22 @@ export function EditGithubAppSheet({
     )
 }
 
-type GitlabValues = { name: string; url: string; accessToken: string }
+type GitlabValues = {
+    name: string
+    url: string
+    accessToken: string
+    webhookSecret: string
+}
 
-/** Add a GitLab account: an instance address and an access token. */
+/** Add a GitLab account: an instance address, an access token, and the webhook secret. */
 export function AddGitlabSheet({ open, onOpenChange }: SheetProps) {
     const form = useFormState<GitlabValues>({
-        initial: { name: '', url: 'https://gitlab.com', accessToken: '' },
+        initial: {
+            name: '',
+            url: 'https://gitlab.com',
+            accessToken: '',
+            webhookSecret: '',
+        },
         rules: {
             name: [rules.required('Enter a name')],
             url: [
@@ -319,6 +345,9 @@ export function AddGitlabSheet({ open, onOpenChange }: SheetProps) {
                         name: values.name.trim(),
                         url: values.url.trim(),
                         accessToken: values.accessToken,
+                        ...(values.webhookSecret.trim() === ''
+                            ? {}
+                            : { webhookSecret: values.webhookSecret.trim() }),
                     },
                     {
                         onSuccess: () => {
@@ -338,7 +367,12 @@ export function AddGitlabSheet({ open, onOpenChange }: SheetProps) {
                 error={form.error('url')}
                 required
             >
-                <TextInput {...form.bind('url')} mono inputMode="url" autoComplete="off" />
+                <TextInput
+                    {...form.bind('url')}
+                    mono
+                    inputMode="url"
+                    autoComplete="off"
+                />
             </Field>
             <Field
                 label="Access token"
@@ -348,6 +382,17 @@ export function AddGitlabSheet({ open, onOpenChange }: SheetProps) {
             >
                 <TextInput
                     {...form.bind('accessToken')}
+                    type="password"
+                    autoComplete="off"
+                />
+            </Field>
+            <Field
+                label="Webhook secret"
+                hint="Optional. Paste the same secret token you configure on the GitLab project webhook; without it, deliveries are rejected."
+                error={form.error('webhookSecret')}
+            >
+                <TextInput
+                    {...form.bind('webhookSecret')}
                     type="password"
                     autoComplete="off"
                 />

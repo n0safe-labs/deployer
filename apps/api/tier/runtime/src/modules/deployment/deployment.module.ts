@@ -162,6 +162,7 @@ import {
 } from './triggers/deployment-trigger.ports'
 import { GithubPullRequestTriggerSource } from './triggers/github-pull-request-trigger.source'
 import { GithubPushTriggerSource } from './triggers/github-push-trigger.source'
+import { GitlabPushTriggerSource } from './triggers/gitlab-push-trigger.source'
 
 import type { BuilderStrategy } from './builders/base/builder-strategy.interface'
 import { Effect, type Context } from 'effect'
@@ -591,6 +592,7 @@ export class DeploymentDomainModule extends createModuleContext({
                     // DEPLOY-103: fleet relays `pull_request`; without this source the event has
                     // no owner and a PR preview never builds the PR's code.
                     new GithubPullRequestTriggerSource(),
+                    new GitlabPushTriggerSource(),
                     // DEPLOY-081: a tokenised call from CI. The token is verified in
                     // `DeployHookService` before this source is asked.
                     new DeployHookTriggerSource(),

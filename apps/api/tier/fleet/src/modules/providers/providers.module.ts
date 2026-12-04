@@ -91,8 +91,10 @@ import {
 } from './code/github/services/preview-ttl-cleanup.service'
 import { WebhookIdempotencyService } from './code/github/services/webhook-idempotency.service'
 import { GitlabAppsController } from './code/gitlab/controllers/gitlab-account.controller'
+import { GitlabWebhooksController } from './code/gitlab/controllers/gitlab.webhooks.controller'
 import { GitlabAppsStore } from './code/gitlab/repositories/gitlab-apps.repository'
 import { GitlabSourceProviderService } from './code/gitlab/services/gitlab-source-provider.service'
+import { GitlabWebhookDispatchService } from './code/gitlab/services/gitlab-webhook-dispatch.service'
 import { CodeProviderRegistryService } from './code/shared/code-provider-registry.service'
 import { UploadBundleRegistryService } from './code/upload/services/upload-bundle-registry.service'
 import { UploadSourceProviderService } from './code/upload/services/upload-source-provider.service'
@@ -143,6 +145,7 @@ export class ProvidersModule extends createModuleContext(
         controllers: [
             GitHubAppsController,
             GitlabAppsController,
+            GitlabWebhooksController,
             GithubWebhooksController,
             GithubDeploymentRulesController,
             PreviewController,
@@ -271,6 +274,10 @@ export class ProvidersModule extends createModuleContext(
             {
                 provide: GithubWebhookDispatchService,
                 useClass: GithubWebhookDispatchService.live,
+            },
+            {
+                provide: GitlabWebhookDispatchService,
+                useClass: GitlabWebhookDispatchService.live,
             },
             {
                 provide: GithubPreviewReporter,

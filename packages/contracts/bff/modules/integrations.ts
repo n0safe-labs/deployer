@@ -50,6 +50,20 @@ export const integrationGitlabAccountSchema = z.object({
     /** The GitLab instance, e.g. `https://gitlab.example.com`. */
     url: z.string(),
     isActive: z.boolean(),
+    /** Whether a webhook secret is stored. The secret itself is never returned. */
+    webhookConfigured: z.boolean(),
+    /** The address to paste into GitLab's webhook form, when the platform has a public URL. */
+    webhookUrl: z.string().nullable(),
+    /** The newest verified delivery, or null before the first one. */
+    lastDelivery: z
+        .object({
+            deliveryId: z.string(),
+            event: z.string(),
+            receivedAt: z.string(),
+        })
+        .nullable(),
+    /** The newest active preview across the account's services, or null. */
+    lastPreviewUrl: z.string().nullable(),
     createdAt: z.string(),
     updatedAt: z.string(),
 })
@@ -126,7 +140,9 @@ export const integrationGithubReposSchema = z.object({
     /** Why the list is empty, when GitHub answered but with a problem. */
     message: z.string().nullable(),
 })
-export type IntegrationGithubRepos = z.output<typeof integrationGithubReposSchema>
+export type IntegrationGithubRepos = z.output<
+    typeof integrationGithubReposSchema
+>
 
 export const integrationGithubBranchSchema = z.object({
     name: z.string(),
@@ -186,16 +202,12 @@ export const integrationGithubDetectionHintSchema = z
                         .object({
                             context: z.string().optional(),
                             dockerfile: z.string().optional(),
-                            args: z
-                                .record(z.string(), z.string())
-                                .optional(),
+                            args: z.record(z.string(), z.string()).optional(),
                         })
                         .optional(),
                     ports: z.array(z.number().int().positive()).optional(),
                     dependsOn: z.array(z.string()).optional(),
-                    environment: z
-                        .record(z.string(), z.string())
-                        .optional(),
+                    environment: z.record(z.string(), z.string()).optional(),
                     replicas: z.number().int().positive().optional(),
                     command: z.string().optional(),
                     entrypoint: z.string().optional(),
@@ -457,9 +469,7 @@ export const integrationDeliveriesSchema = z.object({
     nextCursor: z.string().nullable(),
     generatedAt: z.string(),
 })
-export type IntegrationDeliveries = z.output<
-    typeof integrationDeliveriesSchema
->
+export type IntegrationDeliveries = z.output<typeof integrationDeliveriesSchema>
 
 // ─── Webhooks ───────────────────────────────────────────────────────────────
 
@@ -611,7 +621,10 @@ const deliveriesOps = standard.zod(
     integrationDeliveriesSchema,
     'integrationDeliveries'
 )
-const webhooksOps = standard.zod(integrationWebhooksSchema, 'integrationWebhooks')
+const webhooksOps = standard.zod(
+    integrationWebhooksSchema,
+    'integrationWebhooks'
+)
 const pushOps = standard.zod(integrationPushSchema, 'integrationPush')
 const pushSubscribedOps = standard.zod(
     integrationPushSubscribedSchema,
@@ -621,7 +634,10 @@ const pushUnsubscribedOps = standard.zod(
     z.object({ removed: z.boolean() }),
     'integrationPushUnsubscribed'
 )
-const pushTestOps = standard.zod(integrationPushTestSchema, 'integrationPushTest')
+const pushTestOps = standard.zod(
+    integrationPushTestSchema,
+    'integrationPushTest'
+)
 
 export const integrationsGitProvidersContract = gitProvidersOps
     .list()
@@ -646,7 +662,9 @@ export const integrationsGithubAppCheckContract = githubAppCheckOps
 export const integrationsGithubReposContract = githubReposOps
     .list()
     .input((b) =>
-        b.params((p) => p`/integrations/github-apps/${p('id', z.string())}/repos`)
+        b.params(
+            (p) => p`/integrations/github-apps/${p('id', z.string())}/repos`
+        )
     )
     .output(integrationGithubReposSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
@@ -769,8 +787,31 @@ export const integrationsGitlabAccountCreateContract = gitlabAccountOps
                 name: z.string().min(1).max(120),
                 url: z.string().min(1),
                 accessToken: z.string().min(1),
+                /** Optional; without it the webhook endpoint fails closed for this account. */
+                webhookSecret: z.string().min(1).optional(),
             })
         )
+    )
+    .output(integrationGitlabAccountSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+export const integrationsGitlabAccountUpdateContract = gitlabAccountOps
+    .patch()
+    .input((b) =>
+        b
+            .params(
+                (p) => p`/integrations/gitlab-accounts/${p('id', z.string())}`
+            )
+            .body(
+                z.object({
+                    name: z.string().min(1).max(120).optional(),
+                    url: z.string().min(1).optional(),
+                    accessToken: z.string().min(1).optional(),
+                    /** A new token, or null to clear it (webhooks then fail closed). */
+                    webhookSecret: z.string().min(1).nullable().optional(),
+                })
+            )
     )
     .output(integrationGitlabAccountSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
@@ -902,6 +943,7 @@ export const integrationsContract = oc.router({
     githubManifestFinish: integrationsGithubManifestFinishContract,
     githubInstallFinish: integrationsGithubInstallFinishContract,
     gitlabAccountCreate: integrationsGitlabAccountCreateContract,
+    gitlabAccountUpdate: integrationsGitlabAccountUpdateContract,
     gitlabAccountDelete: integrationsGitlabAccountDeleteContract,
     channels: integrationsChannelsContract,
     channelCreate: integrationsChannelCreateContract,

@@ -66,4 +66,44 @@ describe('GitlabAppsStore', () => {
         ).toEqual({ id: 'g1' })
         expect(await run(GitlabAppsStore.live.deleteById('g1'), [])).toBeNull()
     })
+
+    it('lists only active accounts that have a webhook secret as verification candidates', async () => {
+        expect(
+            await run(GitlabAppsStore.live.findActiveWebhookAccounts(), [
+                {
+                    id: 'g1',
+                    url: 'https://gitlab.example.com',
+                    webhookSecret: 'secret',
+                },
+                {
+                    id: 'g2',
+                    url: 'https://gitlab.other.com',
+                    webhookSecret: null,
+                },
+            ])
+        ).toEqual([
+            {
+                id: 'g1',
+                url: 'https://gitlab.example.com',
+                webhookSecret: 'secret',
+            },
+        ])
+    })
+
+    it('claims a delivery when the insert returned a row, and reports a replay when it did not', async () => {
+        const input = {
+            appId: 'g1',
+            event: 'push',
+            deliveryId: 'event-1',
+            payload: { object_kind: 'push' },
+        }
+        expect(
+            await run(GitlabAppsStore.live.claimWebhookDelivery(input), [
+                { id: 'e1' },
+            ])
+        ).toBe(true)
+        expect(
+            await run(GitlabAppsStore.live.claimWebhookDelivery(input), [])
+        ).toBe(false)
+    })
 })

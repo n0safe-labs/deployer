@@ -7,6 +7,7 @@ import {
     latestAttempts,
     toChannel,
     toGithubApp,
+    toGitlabAccount,
     toPushDevice,
     type DeliveryRow,
 } from './mappers'
@@ -40,6 +41,42 @@ describe('toGithubApp', () => {
         expect(toGithubApp({ ...base, appId: '123' })).toMatchObject({
             kind: 'app',
             appId: '123',
+        })
+    })
+})
+
+describe('toGitlabAccount', () => {
+    it('carries webhook status and defaults absent fields to "not configured"', () => {
+        const base = {
+            id: 'g',
+            name: 'GitLab',
+            url: 'https://gitlab.example.com',
+            isActive: true,
+            createdAt: 'c',
+            updatedAt: 'u',
+        }
+        expect(toGitlabAccount(base)).toMatchObject({
+            webhookConfigured: false,
+            webhookUrl: null,
+            lastDelivery: null,
+            lastPreviewUrl: null,
+        })
+        expect(
+            toGitlabAccount({
+                ...base,
+                webhookConfigured: true,
+                webhookUrl: 'https://deploy.example.com/webhooks/gitlab',
+                lastDelivery: {
+                    deliveryId: 'e1',
+                    event: 'merge_request',
+                    receivedAt: '2026-12-04T10:00:00.000Z',
+                },
+                lastPreviewUrl: 'https://preview-pr-7.example.com',
+            })
+        ).toMatchObject({
+            webhookConfigured: true,
+            lastDelivery: { event: 'merge_request' },
+            lastPreviewUrl: 'https://preview-pr-7.example.com',
         })
     })
 })
@@ -105,8 +142,10 @@ describe('toChannel', () => {
         const attempt = latestAttempts([delivery({})]).get('c1') ?? null
         expect(toChannel(row, attempt).changedSinceAttempt).toBe(true)
         expect(
-            toChannel({ ...row, updatedAt: '2026-01-01T00:00:00.000Z' }, attempt)
-                .changedSinceAttempt
+            toChannel(
+                { ...row, updatedAt: '2026-01-01T00:00:00.000Z' },
+                attempt
+            ).changedSinceAttempt
         ).toBe(false)
         expect(toChannel(row, null).changedSinceAttempt).toBe(false)
     })

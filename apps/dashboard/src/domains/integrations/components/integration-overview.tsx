@@ -396,11 +396,47 @@ function GithubAppOverview({ app }: { app: IntegrationGithubApp }) {
     )
 }
 
-function GitlabAccountOverview({ account }: { account: IntegrationGitlabAccount }) {
+function GitlabAccountOverview({
+    account,
+}: {
+    account: IntegrationGitlabAccount
+}) {
     const identity: KeyValueItem[] = [
         { label: 'Type', value: 'GitLab account' },
         { label: 'Address', value: account.url, mono: true },
         { label: 'Status', value: account.isActive ? 'Active' : 'Inactive' },
+        {
+            label: 'Webhook URL',
+            value: account.webhookUrl ?? 'No public address configured',
+            mono: account.webhookUrl !== null,
+        },
+        {
+            label: 'Webhook secret',
+            value: account.webhookConfigured ? 'Configured' : 'Not configured',
+        },
+        {
+            label: 'Last delivery',
+            value:
+                account.lastDelivery === null ? (
+                    'None yet'
+                ) : (
+                    <span>
+                        {account.lastDelivery.event} ·{' '}
+                        <Time value={account.lastDelivery.receivedAt} />
+                    </span>
+                ),
+        },
+        {
+            label: 'Last preview',
+            value:
+                account.lastPreviewUrl === null ? (
+                    'None yet'
+                ) : (
+                    <AppLink href={account.lastPreviewUrl} target="_blank">
+                        {account.lastPreviewUrl}
+                    </AppLink>
+                ),
+        },
         { label: 'Added', value: <Time value={account.createdAt} /> },
         { label: 'Last changed', value: <Time value={account.updatedAt} /> },
     ]
@@ -411,7 +447,12 @@ function GitlabAccountOverview({ account }: { account: IntegrationGitlabAccount 
             </Panel>
             <CapabilitiesBlock
                 what="What this account does for the platform."
-                capabilities={gitlabCapabilities({ url: account.url, active: account.isActive })}
+                capabilities={gitlabCapabilities({
+                    url: account.url,
+                    active: account.isActive,
+                    webhookConfigured: account.webhookConfigured,
+                    lastDelivery: account.lastDelivery !== null,
+                })}
             />
         </Stack>
     )

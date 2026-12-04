@@ -41,8 +41,14 @@ class GitProvidersServiceImpl {
     list() {
         return Effect.gen(function* () {
             const clients = yield* IntegrationsClientsPort
-            const github = clients.effectFor('fleet', githubCodeProviderContract)
-            const gitlab = clients.effectFor('fleet', gitlabCodeProviderContract)
+            const github = clients.effectFor(
+                'fleet',
+                githubCodeProviderContract
+            )
+            const gitlab = clients.effectFor(
+                'fleet',
+                gitlabCodeProviderContract
+            )
             const sections: Section[] = []
 
             const [githubApps, gitlabAccounts] = yield* Effect.all(
@@ -58,7 +64,10 @@ class GitProvidersServiceImpl {
                 gitlabAccounts: (gitlabAccounts?.apps ?? []).map(
                     toGitlabAccount
                 ),
-                notChecked: failedSources(sections, ['github', 'gitlab'] as const),
+                notChecked: failedSources(sections, [
+                    'github',
+                    'gitlab',
+                ] as const),
                 generatedAt: new Date().toISOString(),
             }
             return view
@@ -68,7 +77,10 @@ class GitProvidersServiceImpl {
     check(id: string) {
         return Effect.gen(function* () {
             const clients = yield* IntegrationsClientsPort
-            const github = clients.effectFor('fleet', githubCodeProviderContract)
+            const github = clients.effectFor(
+                'fleet',
+                githubCodeProviderContract
+            )
             const sections: Section[] = []
             const checkedAt = new Date().toISOString()
 
@@ -87,7 +99,8 @@ class GitProvidersServiceImpl {
                     installUrl: null,
                     message: null,
                     reason:
-                        sections[0]?.reason ?? 'GitHub did not answer the check.',
+                        sections[0]?.reason ??
+                        'GitHub did not answer the check.',
                     checkedAt,
                 }
                 return unchecked
@@ -123,7 +136,10 @@ class GitProvidersServiceImpl {
     listRepos(id: string) {
         return Effect.gen(function* () {
             const clients = yield* IntegrationsClientsPort
-            const github = clients.effectFor('fleet', githubCodeProviderContract)
+            const github = clients.effectFor(
+                'fleet',
+                githubCodeProviderContract
+            )
             const listing = yield* github.listRepos({
                 query: { providerAppId: id },
             })
@@ -134,10 +150,7 @@ class GitProvidersServiceImpl {
                     return {
                         id: repo.id,
                         fullName: repo.full_name,
-                        owner:
-                            slash < 0
-                                ? ''
-                                : repo.full_name.slice(0, slash),
+                        owner: slash < 0 ? '' : repo.full_name.slice(0, slash),
                         name:
                             slash < 0
                                 ? repo.name
@@ -163,7 +176,10 @@ class GitProvidersServiceImpl {
     listBranches(id: string, owner: string, repo: string) {
         return Effect.gen(function* () {
             const clients = yield* IntegrationsClientsPort
-            const github = clients.effectFor('fleet', githubCodeProviderContract)
+            const github = clients.effectFor(
+                'fleet',
+                githubCodeProviderContract
+            )
             const listing = yield* github.listBranches({
                 params: { owner, repo },
                 query: { providerAppId: id },
@@ -178,10 +194,18 @@ class GitProvidersServiceImpl {
     }
 
     /** Best-effort builder and runner hints, read from the repository contents. */
-    detect(id: string, owner: string, repo: string, options: { ref?: string; composeFile?: string } = {}) {
+    detect(
+        id: string,
+        owner: string,
+        repo: string,
+        options: { ref?: string; composeFile?: string } = {}
+    ) {
         return Effect.gen(function* () {
             const clients = yield* IntegrationsClientsPort
-            const github = clients.effectFor('fleet', githubCodeProviderContract)
+            const github = clients.effectFor(
+                'fleet',
+                githubCodeProviderContract
+            )
             const detected = yield* github.detectRunner({
                 params: { owner, repo },
                 query: {
@@ -216,7 +240,10 @@ class GitProvidersServiceImpl {
     }) {
         return Effect.gen(function* () {
             const clients = yield* IntegrationsClientsPort
-            const github = clients.effectFor('fleet', githubCodeProviderContract)
+            const github = clients.effectFor(
+                'fleet',
+                githubCodeProviderContract
+            )
             return toGithubApp(yield* github.create(input))
         })
     }
@@ -224,7 +251,10 @@ class GitProvidersServiceImpl {
     createToken(input: { name: string; token: string }) {
         return Effect.gen(function* () {
             const clients = yield* IntegrationsClientsPort
-            const github = clients.effectFor('fleet', githubCodeProviderContract)
+            const github = clients.effectFor(
+                'fleet',
+                githubCodeProviderContract
+            )
             return toGithubApp(
                 yield* github.createFromPat({
                     name: input.name,
@@ -246,7 +276,10 @@ class GitProvidersServiceImpl {
     ) {
         return Effect.gen(function* () {
             const clients = yield* IntegrationsClientsPort
-            const github = clients.effectFor('fleet', githubCodeProviderContract)
+            const github = clients.effectFor(
+                'fleet',
+                githubCodeProviderContract
+            )
             return toGithubApp(yield* github.update({ params: { id }, body }))
         })
     }
@@ -254,7 +287,10 @@ class GitProvidersServiceImpl {
     deleteApp(id: string) {
         return Effect.gen(function* () {
             const clients = yield* IntegrationsClientsPort
-            const github = clients.effectFor('fleet', githubCodeProviderContract)
+            const github = clients.effectFor(
+                'fleet',
+                githubCodeProviderContract
+            )
             yield* github.delete({ params: { id } })
             return { id }
         })
@@ -263,7 +299,10 @@ class GitProvidersServiceImpl {
     startManifest(redirectUrl: string) {
         return Effect.gen(function* () {
             const clients = yield* IntegrationsClientsPort
-            const github = clients.effectFor('fleet', githubCodeProviderContract)
+            const github = clients.effectFor(
+                'fleet',
+                githubCodeProviderContract
+            )
             const started = yield* github.manifestInit({ redirectUrl })
             return {
                 target: started.target,
@@ -277,7 +316,10 @@ class GitProvidersServiceImpl {
     finishManifest(input: { code: string; state: string }) {
         return Effect.gen(function* () {
             const clients = yield* IntegrationsClientsPort
-            const github = clients.effectFor('fleet', githubCodeProviderContract)
+            const github = clients.effectFor(
+                'fleet',
+                githubCodeProviderContract
+            )
             const created = yield* github.manifestCallback(input)
             return {
                 app: toGithubApp(created),
@@ -290,7 +332,10 @@ class GitProvidersServiceImpl {
     finishInstall(input: { appName: string; installationId: string }) {
         return Effect.gen(function* () {
             const clients = yield* IntegrationsClientsPort
-            const github = clients.effectFor('fleet', githubCodeProviderContract)
+            const github = clients.effectFor(
+                'fleet',
+                githubCodeProviderContract
+            )
             const done = yield* github.installCallback(input)
             return {
                 appName: done.appName,
@@ -299,18 +344,50 @@ class GitProvidersServiceImpl {
         })
     }
 
-    createGitlab(input: { name: string; url: string; accessToken: string }) {
+    createGitlab(input: {
+        name: string
+        url: string
+        accessToken: string
+        webhookSecret?: string
+    }) {
         return Effect.gen(function* () {
             const clients = yield* IntegrationsClientsPort
-            const gitlab = clients.effectFor('fleet', gitlabCodeProviderContract)
+            const gitlab = clients.effectFor(
+                'fleet',
+                gitlabCodeProviderContract
+            )
             return toGitlabAccount(yield* gitlab.create(input))
+        })
+    }
+
+    updateGitlab(
+        id: string,
+        input: {
+            name?: string
+            url?: string
+            accessToken?: string
+            webhookSecret?: string | null
+        }
+    ) {
+        return Effect.gen(function* () {
+            const clients = yield* IntegrationsClientsPort
+            const gitlab = clients.effectFor(
+                'fleet',
+                gitlabCodeProviderContract
+            )
+            return toGitlabAccount(
+                yield* gitlab.update({ params: { id }, body: input })
+            )
         })
     }
 
     deleteGitlab(id: string) {
         return Effect.gen(function* () {
             const clients = yield* IntegrationsClientsPort
-            const gitlab = clients.effectFor('fleet', gitlabCodeProviderContract)
+            const gitlab = clients.effectFor(
+                'fleet',
+                gitlabCodeProviderContract
+            )
             yield* gitlab.delete({ params: { id } })
             return { id }
         })

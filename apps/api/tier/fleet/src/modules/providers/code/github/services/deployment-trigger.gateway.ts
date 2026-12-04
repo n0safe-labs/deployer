@@ -1,6 +1,5 @@
 import { Context, Effect } from 'effect'
 
-import type { RouterContract } from '@orpc/contract'
 
 import {
     deploymentContract,
@@ -14,6 +13,8 @@ import { signSystemActorClaim } from '@deployer/shared/core/modules/auth/system-
 
 import { attempt, attemptSync } from '@/core/effects'
 import { SystemActorClients } from '@/core/ports/system-actor-clients.port'
+
+import type { RouterContract } from '@orpc/contract'
 
 export type TriggerRelayResult = {
     dispatched: boolean
@@ -99,6 +100,13 @@ export type DeploymentTriggerGatewayShape = {
         commitSha: string
         environment: string
         deliveryId: string
+        /**
+         * Which code provider owns the ref. Defaults to `github` for existing callers; the GitLab
+         * MR preview passes `gitlab` so the ref is decoded by the GitLab checkout, not GitHub's.
+         */
+        sourceType?: 'github' | 'gitlab'
+        /** GitLab merge request iid, used by the checkout fallback and provenance. */
+        mergeRequestIid?: number
     }) => Effect.Effect<
         { deploymentId: string; status: string },
         unknown,
@@ -210,6 +218,8 @@ export class DeploymentTriggerGateway extends Context.Service<
                 commitSha: string
                 environment: string
                 deliveryId: string
+                sourceType?: 'github' | 'gitlab'
+                mergeRequestIid?: number
             }
         ): ReturnType<DeploymentTriggerGatewayShape['triggerDeployment']> {
             return Effect.gen({ self: this }, function* () {
@@ -218,15 +228,19 @@ export class DeploymentTriggerGateway extends Context.Service<
                     `branch-${input.deliveryId}`,
                     deploymentPeerContract
                 )
+                const sourceType = input.sourceType ?? 'github'
                 const started = yield* attempt(() =>
                     client.triggerAsSystem({
                         serviceId: input.serviceId,
                         environment: input.environment,
                         source: {
-                            sourceType: 'github' as const,
+                            sourceType,
                             repositoryUrl: input.repositoryUrl,
                             branch: input.branch,
                             commitSha: input.commitSha,
+                            ...(input.mergeRequestIid === undefined
+                                ? {}
+                                : { mergeRequestIid: input.mergeRequestIid }),
                         },
                     })
                 )

@@ -17,11 +17,7 @@ export type IntegrationKind =
     | 'certificate-issuer'
 
 export type CapabilityState =
-    | 'granted'
-    | 'not-granted'
-    | 'needs-setup'
-    | 'not-verified'
-    | 'unsupported'
+    'granted' | 'not-granted' | 'needs-setup' | 'not-verified' | 'unsupported'
 
 export interface Capability {
     id: string
@@ -154,7 +150,8 @@ export function githubCapabilities(facts: GithubFacts): Capability[] {
         {
             id: 'clone',
             label: 'Clone private repositories',
-            description: 'Download a private repository to build it, with a short-lived token.',
+            description:
+                'Download a private repository to build it, with a short-lived token.',
             state:
                 facts.installed === true && privateCount > 0
                     ? 'granted'
@@ -186,24 +183,27 @@ export function githubCapabilities(facts: GithubFacts): Capability[] {
         {
             id: 'status',
             label: 'Report build status on a commit',
-            description: 'Show the release outcome on the commit and the pull request.',
+            description:
+                'Show the release outcome on the commit and the pull request.',
             state: 'not-verified',
-            detail:
-                'The platform does not read the app’s granted permissions, so it cannot promise this.',
+            detail: 'The platform does not read the app’s granted permissions, so it cannot promise this.',
         },
     ]
 }
 
-/** A GitLab account: read and clone, no inbound events. */
+/** A GitLab account: read, clone, and receive push / merge-request events. */
 export function gitlabCapabilities(input: {
     url: string
     active: boolean
+    webhookConfigured: boolean
+    lastDelivery: boolean
 }): Capability[] {
     return [
         {
             id: 'read',
             label: 'Read repositories',
-            description: 'List the projects the token reaches on this GitLab instance.',
+            description:
+                'List the projects the token reaches on this GitLab instance.',
             state: input.active ? 'not-verified' : 'not-granted',
             detail: input.active
                 ? `The platform does not run a read-only check against ${input.url}.`
@@ -218,10 +218,23 @@ export function gitlabCapabilities(input: {
         },
         {
             id: 'events',
-            label: 'Receive push and pull-request events',
-            description: 'Start a release when someone pushes.',
-            state: 'unsupported',
-            detail: 'GitLab webhooks are not wired; releases start from the console or the API.',
+            label: 'Receive push and merge-request events',
+            description:
+                'Start a release on a push and build a preview per merge request.',
+            state: !input.active
+                ? 'not-granted'
+                : !input.webhookConfigured
+                  ? 'needs-setup'
+                  : input.lastDelivery
+                    ? 'granted'
+                    : 'not-verified',
+            detail: !input.active
+                ? 'The account is switched off, so its deliveries are ignored.'
+                : !input.webhookConfigured
+                  ? 'Add a webhook secret and point the GitLab project at the webhook URL.'
+                  : input.lastDelivery
+                    ? 'A verified GitLab delivery has reached this account.'
+                    : 'The secret is configured; no delivery has arrived yet.',
         },
     ]
 }
@@ -284,14 +297,18 @@ export function channelCapabilities(input: {
         {
             id: 'send',
             label: 'Send notifications',
-            description: 'Post release, incident and approval events to this channel.',
+            description:
+                'Post release, incident and approval events to this channel.',
             state: input.enabled ? 'granted' : 'not-granted',
-            detail: input.enabled ? 'The channel is switched on.' : 'The channel is switched off.',
+            detail: input.enabled
+                ? 'The channel is switched on.'
+                : 'The channel is switched off.',
         },
         {
             id: 'test',
             label: 'Send a test message',
-            description: 'Prove the target accepts a message before an incident needs it.',
+            description:
+                'Prove the target accepts a message before an incident needs it.',
             state:
                 input.lastAttempt === 'delivered'
                     ? 'granted'
