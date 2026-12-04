@@ -78,6 +78,7 @@ function planOf(service: SavedServiceConfig): string {
         runner: resolved.runner,
         runtimeRunnerOptions: resolved.runtimeRunnerOptions,
         lifecycleCommands: resolved.lifecycleCommands,
+        securityScan: resolved.securityScan,
         effectiveConfig: resolved.effectiveConfig,
     })
 }
@@ -237,6 +238,12 @@ const PLAN_CASES: Readonly<Record<string, () => SavedServiceConfig>> = {
             maxReplicas: 8,
             targetCpuPercent: 70,
             cooldownSeconds: 120,
+        }),
+    'builderConfig.securityScan': () =>
+        withNested('builderConfig', 'securityScan', {
+            enabled: true,
+            severityThreshold: 'critical',
+            failOnScannerError: false,
         }),
     'builderConfig.builder': () =>
         withNested('builderConfig', 'builder', 'nixpacks'),

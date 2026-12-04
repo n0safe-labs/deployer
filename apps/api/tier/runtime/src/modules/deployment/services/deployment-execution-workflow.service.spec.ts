@@ -83,9 +83,46 @@ describe('DeploymentExecutionWorkflow', () => {
     let egress: { external: ReturnType<typeof vi.fn> }
     let deploymentCommand: { run: ReturnType<typeof vi.fn> }
     let operatorNotifier: { notify: ReturnType<typeof vi.fn> }
+    let imageScan: { scanImage: ReturnType<typeof vi.fn> }
 
     beforeEach(() => {
         operatorNotifier = { notify: vi.fn().mockResolvedValue(undefined) }
+        imageScan = {
+            scanImage: vi.fn().mockResolvedValue({
+                vulnerabilities: [],
+                scanSummary: {
+                    scannedAt: '2026-11-17T10:01:00.000Z',
+                    totalFindings: 0,
+                    cached: false,
+                    scanners: [
+                        {
+                            scanner: 'trivy',
+                            status: 'completed',
+                            findingsCount: 0,
+                            durationMs: 10,
+                            executedAt: '2026-11-17T10:01:00.000Z',
+                            error: null,
+                        },
+                        {
+                            scanner: 'grype',
+                            status: 'completed',
+                            findingsCount: 0,
+                            durationMs: 10,
+                            executedAt: '2026-11-17T10:01:00.000Z',
+                            error: null,
+                        },
+                        {
+                            scanner: 'dive',
+                            status: 'completed',
+                            findingsCount: 0,
+                            durationMs: 10,
+                            executedAt: '2026-11-17T10:01:00.000Z',
+                            error: null,
+                        },
+                    ],
+                },
+            }),
+        }
         egress = { external: vi.fn() }
         deploymentCommand = {
             run: vi.fn().mockResolvedValue({
@@ -218,6 +255,7 @@ describe('DeploymentExecutionWorkflow', () => {
                         catch: (cause) => cause,
                     }),
             },
+            imageScan: imageScan as never,
             operatorNotifier: operatorNotifier as never,
         })
         service = {
@@ -412,6 +450,254 @@ describe('DeploymentExecutionWorkflow', () => {
         expect(gateLog?.message).toContain(
             'no health check endpoint was probed'
         )
+    })
+
+    describe('image security scan gate (FEAT-067)', () => {
+        const sealedPolicy = (
+            securityScan: Record<string, unknown> = {}
+        ): Record<string, unknown> => ({
+            plan: {
+                securityScan: {
+                    enabled: true,
+                    severityThreshold: 'high',
+                    failOnScannerError: true,
+                    ...securityScan,
+                },
+            },
+        })
+
+        const useSealedPolicy = (
+            securityScan: Record<string, unknown> = {}
+        ): void => {
+            deploymentRepository.findById.mockResolvedValue({
+                id: 'deployment-1',
+                serviceId: 'service-1',
+                environment: 'production',
+                domainUrl: null,
+                metadata: {},
+                buildStartedAt: null,
+                deployStartedAt: null,
+                containerName: null,
+                containerImage: null,
+                healthCheckUrl: null,
+                releaseManifest: sealedPolicy(securityScan),
+            })
+        }
+
+        const scannerReport = (
+            scanner: string,
+            status: string,
+            error: string | null = null
+        ) => ({
+            scanner,
+            status,
+            findingsCount: 0,
+            durationMs: 10,
+            executedAt: '2026-11-17T10:01:00.000Z',
+            error,
+        })
+
+        const scanSummary = (scanners: readonly Record<string, unknown>[]) => ({
+            vulnerabilities: [],
+            scanSummary: {
+                scannedAt: '2026-11-17T10:01:00.000Z',
+                totalFindings: 0,
+                cached: false,
+                scanners,
+            },
+        })
+
+        it('does not invoke the scanner when the sealed policy is disabled', async () => {
+            // The default fixture has no securityScan in its manifest: the pre-feature form.
+            await service.persistBuildExecutionResult('deployment-1', {
+                runtimeRunner: 'docker',
+                containerImage: 'nginx:alpine',
+            })
+
+            expect(imageScan.scanImage).not.toHaveBeenCalled()
+            expect(runtimeRunnerRegistryService.execute).toHaveBeenCalled()
+            expect(
+                deploymentRepository.persistBuildArtifacts
+            ).toHaveBeenCalledWith(
+                'deployment-1',
+                expect.objectContaining({
+                    metadata: expect.objectContaining({
+                        securityScan: expect.objectContaining({
+                            status: 'disabled',
+                        }),
+                    }),
+                })
+            )
+        })
+
+        it('records a passed verdict and continues when nothing is at the threshold', async () => {
+            useSealedPolicy()
+
+            await service.persistBuildExecutionResult('deployment-1', {
+                runtimeRunner: 'docker',
+                containerImage: 'nginx:alpine',
+            })
+
+            expect(imageScan.scanImage).toHaveBeenCalledWith('nginx:alpine')
+            expect(runtimeRunnerRegistryService.execute).toHaveBeenCalled()
+            expect(
+                deploymentRepository.persistBuildArtifacts
+            ).toHaveBeenCalledWith(
+                'deployment-1',
+                expect.objectContaining({
+                    metadata: expect.objectContaining({
+                        securityScan: expect.objectContaining({
+                            status: 'passed',
+                            threshold: 'high',
+                            totalFindings: 0,
+                            scanners: ['trivy', 'grype', 'dive'],
+                        }),
+                    }),
+                })
+            )
+        })
+
+        it('fails the release before the runner starts on a finding at the threshold', async () => {
+            useSealedPolicy()
+            imageScan.scanImage.mockResolvedValue({
+                vulnerabilities: [
+                    { severity: 'critical' },
+                    { severity: 'high' },
+                    { severity: 'low' },
+                ],
+                scanSummary: {
+                    scannedAt: '2026-11-17T10:01:00.000Z',
+                    totalFindings: 3,
+                    cached: false,
+                    scanners: [
+                        scannerReport('trivy', 'completed'),
+                        scannerReport('grype', 'completed'),
+                        scannerReport('dive', 'completed'),
+                    ],
+                },
+            })
+
+            await expect(
+                service.persistBuildExecutionResult('deployment-1', {
+                    runtimeRunner: 'docker',
+                    containerImage: 'nginx:alpine',
+                })
+            ).rejects.toThrow(/at or above 'high'/)
+
+            expect(runtimeRunnerRegistryService.execute).not.toHaveBeenCalled()
+            expect(deploymentRepository.updateStatus).toHaveBeenCalledWith(
+                'deployment-1',
+                'failed',
+                expect.objectContaining({
+                    securityScan: expect.objectContaining({
+                        status: 'blocked',
+                        threshold: 'high',
+                        totalFindings: 3,
+                        counts: expect.objectContaining({
+                            critical: 1,
+                            high: 1,
+                            low: 1,
+                        }),
+                        scanners: ['trivy', 'grype', 'dive'],
+                    }),
+                }),
+                undefined,
+                expect.stringContaining("'high'")
+            )
+            expect(deploymentRepository.insertLog).toHaveBeenCalledWith(
+                'deployment-1',
+                expect.objectContaining({
+                    level: 'error',
+                    step: 'security_scan_blocked',
+                    stage: 'security_scan',
+                })
+            )
+        })
+
+        it('continues with a warning when a scanner failed and the policy allows it', async () => {
+            useSealedPolicy({ failOnScannerError: false })
+            imageScan.scanImage.mockResolvedValue(
+                scanSummary([
+                    scannerReport('trivy', 'failed', 'exec failed'),
+                    scannerReport('grype', 'completed'),
+                    scannerReport('dive', 'completed'),
+                ])
+            )
+
+            await service.persistBuildExecutionResult('deployment-1', {
+                runtimeRunner: 'docker',
+                containerImage: 'nginx:alpine',
+            })
+
+            expect(runtimeRunnerRegistryService.execute).toHaveBeenCalled()
+            expect(
+                deploymentRepository.persistBuildArtifacts
+            ).toHaveBeenCalledWith(
+                'deployment-1',
+                expect.objectContaining({
+                    metadata: expect.objectContaining({
+                        securityScan: expect.objectContaining({
+                            status: 'warning',
+                            scanners: ['trivy', 'grype', 'dive'],
+                        }),
+                    }),
+                })
+            )
+            expect(deploymentRepository.insertLog).toHaveBeenCalledWith(
+                'deployment-1',
+                expect.objectContaining({
+                    level: 'warn',
+                    step: 'security_scan_warning',
+                    stage: 'security_scan',
+                })
+            )
+        })
+
+        it('blocks on a scanner failure when the policy fails on scanner errors', async () => {
+            useSealedPolicy()
+            imageScan.scanImage.mockResolvedValue(
+                scanSummary([
+                    scannerReport('trivy', 'failed', 'exec failed'),
+                    scannerReport('grype', 'completed'),
+                ])
+            )
+
+            await expect(
+                service.persistBuildExecutionResult('deployment-1', {
+                    runtimeRunner: 'docker',
+                    containerImage: 'nginx:alpine',
+                })
+            ).rejects.toThrow(/blocked on scanner errors/)
+
+            expect(runtimeRunnerRegistryService.execute).not.toHaveBeenCalled()
+            expect(deploymentRepository.updateStatus).toHaveBeenCalledWith(
+                'deployment-1',
+                'failed',
+                expect.objectContaining({
+                    securityScan: expect.objectContaining({
+                        status: 'blocked',
+                    }),
+                }),
+                undefined,
+                expect.stringContaining('trivy')
+            )
+        })
+
+        it('treats an invocation error as a scanner failure, never a pass', async () => {
+            useSealedPolicy()
+            imageScan.scanImage.mockRejectedValue(
+                new Error('engine unavailable')
+            )
+
+            await expect(
+                service.persistBuildExecutionResult('deployment-1', {
+                    runtimeRunner: 'docker',
+                    containerImage: 'nginx:alpine',
+                })
+            ).rejects.toThrow(/could not be invoked/)
+
+            expect(runtimeRunnerRegistryService.execute).not.toHaveBeenCalled()
+        })
     })
 
     const runnerResult = (

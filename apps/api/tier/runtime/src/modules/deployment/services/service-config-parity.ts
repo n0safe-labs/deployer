@@ -189,6 +189,9 @@ export const SERVICE_CONFIG_PARITY: Readonly<
         'the target environment policy is merged into options.autoSleep at resolution'
     ),
     'builderConfig.autoscaling': plan('options.autoscaling'),
+    'builderConfig.securityScan': plan(
+        'the sealed plan.securityScan the build result is gated against'
+    ),
     'builderConfig.builder': plan(
         'the explicit toolchain for a manual service changes the builder and runner'
     ),

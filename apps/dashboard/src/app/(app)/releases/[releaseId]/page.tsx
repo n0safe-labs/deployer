@@ -62,6 +62,7 @@ import type {
     ReleaseComparison,
     ReleaseDetail,
     ReleasePhase,
+    ReleaseSecurityScan,
 } from '@deployer/bff-contracts'
 
 const PHASE_STATE: Record<
@@ -376,6 +377,8 @@ function ReleaseView({
                     {release.errorMessage}
                 </InlineAlert>
             ) : null}
+
+            <SecurityScanPanel scan={release.securityScan} />
 
             {release.autoRollback !== null ? (
                 <InlineAlert
@@ -1075,6 +1078,134 @@ function LogsPanel({
                     className="rounded-none border-0"
                 />
             )}
+        </Panel>
+    )
+}
+
+const SECURITY_SCAN_VERDICT: Record<
+    ReleaseSecurityScan['status'],
+    {
+        tone: 'live' | 'motion' | 'fault' | 'idle'
+        word: string
+        description: string
+    }
+> = {
+    blocked: {
+        tone: 'fault',
+        word: 'Blocked',
+        description:
+            'The image reached the severity threshold, so the release was stopped before the runtime started.',
+    },
+    warning: {
+        tone: 'motion',
+        word: 'Warning',
+        description:
+            'A scanner failed and the policy allowed the release to continue; its findings may be incomplete.',
+    },
+    passed: {
+        tone: 'live',
+        word: 'Passed',
+        description:
+            'The image was scanned and nothing reached the severity threshold.',
+    },
+    disabled: {
+        tone: 'idle',
+        word: 'Disabled',
+        description:
+            'The sealed policy had the scan gate off, so no scan ran for this release.',
+    },
+}
+
+const SECURITY_SEVERITY_ORDER = [
+    'critical',
+    'high',
+    'medium',
+    'low',
+    'negligible',
+    'unknown',
+] as const
+
+function SecurityScanPanel({ scan }: { scan: ReleaseSecurityScan | null }) {
+    if (scan === null) {
+        return (
+            <Panel title="Image security scan" padded>
+                <p className="text-muted-foreground max-w-prose text-sm">
+                    No image-scan verdict was recorded for this release. A
+                    release built before the scan gate, or one whose build did
+                    not run, has none; nothing is assumed.
+                </p>
+            </Panel>
+        )
+    }
+
+    const verdict = SECURITY_SCAN_VERDICT[scan.status]
+    const findings = SECURITY_SEVERITY_ORDER.filter(
+        (severity) => scan.counts[severity] > 0
+    )
+        .map((severity) => `${severity} ${String(scan.counts[severity])}`)
+        .join(', ')
+
+    return (
+        <Panel
+            title="Image security scan"
+            description={verdict.description}
+            padded
+        >
+            <KeyValueList
+                items={[
+                    {
+                        label: 'Verdict',
+                        value: (
+                            <StatusMark
+                                tone={verdict.tone}
+                                word={verdict.word}
+                            />
+                        ),
+                    },
+                    {
+                        label: 'Threshold',
+                        value: `${scan.threshold} and above`,
+                    },
+                    {
+                        label: 'Findings',
+                        value:
+                            scan.totalFindings === 0
+                                ? 'None found'
+                                : `${String(scan.totalFindings)} total${
+                                      findings === '' ? '' : ` (${findings})`
+                                  }`,
+                    },
+                    {
+                        label: 'Scanners',
+                        value:
+                            scan.scanners.length === 0
+                                ? 'None reported'
+                                : scan.scanners.join(', '),
+                    },
+                    {
+                        label: 'Scanned',
+                        value:
+                            scan.scannedAt === null ? (
+                                'No scan ran'
+                            ) : (
+                                <Time value={scan.scannedAt} />
+                            ),
+                    },
+                    {
+                        label: 'On scanner error',
+                        value: scan.failOnScannerError
+                            ? 'Blocks the release'
+                            : 'Continues with a warning',
+                    },
+                ]}
+            />
+            {scan.status === 'blocked' ? (
+                <p className="text-muted-foreground mt-4 max-w-prose text-sm">
+                    Counts and scanner names are recorded on the release; the
+                    individual findings are on the image&apos;s security scan,
+                    not copied here.
+                </p>
+            ) : null}
         </Panel>
     )
 }

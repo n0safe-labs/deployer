@@ -144,6 +144,41 @@ const AUTO_SLEEP_SCOPE_OVERRIDE_OPTIONS = [
     ...AUTO_SLEEP_SCOPE_OPTIONS,
 ]
 
+/** FEAT-067: the severities a finding can be blocked at, severest first. */
+const SECURITY_SCAN_THRESHOLD_OPTIONS = [
+    {
+        value: 'critical',
+        label: 'Critical',
+        description: 'Only critical findings block the release.',
+    },
+    {
+        value: 'high',
+        label: 'High and critical',
+        description: 'High or critical findings block the release (default).',
+    },
+    {
+        value: 'medium',
+        label: 'Medium and above',
+        description: 'Medium, high or critical findings block the release.',
+    },
+    {
+        value: 'low',
+        label: 'Low and above',
+        description: 'Low, medium, high or critical findings block it.',
+    },
+    {
+        value: 'negligible',
+        label: 'Negligible and above',
+        description:
+            'Every severity the scanners report except unknown blocks it.',
+    },
+    {
+        value: 'unknown',
+        label: 'Any finding',
+        description: 'Every finding blocks it, including an unknown severity.',
+    },
+]
+
 /** ISO-8601 weekday numbers: 1 = Monday … 7 = Sunday. */
 const WEEKDAY_OPTIONS = [
     { value: 1, label: 'Mon' },
@@ -824,6 +859,58 @@ function RuntimeEditor({
                         />
                     </Field>
                 </div>
+            </Panel>
+
+            <Panel
+                title="Image security scan"
+                description="Scan the image this release builds, after the build and before the new version starts."
+                padded
+            >
+                <Checkbox
+                    checked={runtime.securityScanEnabled}
+                    onCheckedChange={(checked) => {
+                        set('securityScanEnabled', checked)
+                    }}
+                    label="Block a release on its image vulnerabilities"
+                    description="When on, the build's image is scanned and the release is stopped if a finding reaches the threshold below. When off, no scan runs and no release is blocked. The gate does not run for a restart, rollback or preview wake: those replay an image that was already gated when it was built."
+                />
+                <div className="mt-6 grid gap-4 sm:grid-cols-2">
+                    <Field
+                        label="Block at or above"
+                        hint="Every severity at or above this one blocks the release. High is the default."
+                    >
+                        <Select
+                            value={runtime.securityScanThreshold}
+                            options={SECURITY_SCAN_THRESHOLD_OPTIONS}
+                            onValueChange={(next) => {
+                                set(
+                                    'securityScanThreshold',
+                                    next as RuntimeDraft['securityScanThreshold']
+                                )
+                            }}
+                        />
+                    </Field>
+                    <Field
+                        label="When a scanner fails"
+                        hint="A scanner that cannot complete leaves the vulnerability answer incomplete."
+                    >
+                        <Checkbox
+                            checked={runtime.securityScanFailOnScannerError}
+                            onCheckedChange={(checked) => {
+                                set('securityScanFailOnScannerError', checked)
+                            }}
+                            label="Fail the release"
+                            description="On: an unusable scanner blocks the release and the error names it. Off: the release continues with a warning recorded on it, because the findings may be incomplete."
+                        />
+                    </Field>
+                </div>
+                <p className="text-muted-foreground mt-4 max-w-prose text-sm">
+                    The gate reuses a scan already stored for the same image and
+                    otherwise runs Trivy, Grype and Dive against the built
+                    image. A release records severity counts, the threshold and
+                    the scanner names; vulnerability descriptions and secret
+                    values are never stored on it.
+                </p>
             </Panel>
 
             <HealthCheckPanel health={saved.healthCheck} />

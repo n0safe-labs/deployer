@@ -64,6 +64,7 @@ export {
 } from './entities/configuration/index'
 export * from './entities/project/index'
 export * from './entities/database/index'
+export * from './entities/security-scan.schema'
 export {
     envVariableScopeSchema,
     serviceSchema,

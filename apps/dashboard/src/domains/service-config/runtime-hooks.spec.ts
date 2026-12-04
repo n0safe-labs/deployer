@@ -63,6 +63,11 @@ function overview(): ServiceRuntimeOverview {
             targetMemoryPercent: null,
             cooldownSeconds: 300,
         },
+        securityScan: {
+            enabled: false,
+            severityThreshold: 'high',
+            failOnScannerError: true,
+        },
         process: { startCommand: null, gracefulShutdownSeconds: null },
         healthCheck: {
             path: null,
@@ -274,5 +279,35 @@ describe('auto-sleep schedule draft', () => {
         expect(
             draftToSaveBody(draft).builderConfig?.environmentAutoSleep?.preview
         ).not.toHaveProperty('schedule')
+    })
+})
+
+describe('image security scan draft (FEAT-067)', () => {
+    it('seeds the editor from the saved policy', () => {
+        const saved = overview()
+        saved.securityScan = {
+            enabled: true,
+            severityThreshold: 'medium',
+            failOnScannerError: false,
+        }
+
+        const draft = draftFromOverview(saved)
+
+        expect(draft.securityScanEnabled).toBe(true)
+        expect(draft.securityScanThreshold).toBe('medium')
+        expect(draft.securityScanFailOnScannerError).toBe(false)
+    })
+
+    it('round-trips the policy on save', () => {
+        const draft = draftFromOverview(overview())
+        draft.securityScanEnabled = true
+        draft.securityScanThreshold = 'critical'
+        draft.securityScanFailOnScannerError = true
+
+        expect(draftToSaveBody(draft).builderConfig?.securityScan).toEqual({
+            enabled: true,
+            severityThreshold: 'critical',
+            failOnScannerError: true,
+        })
     })
 })

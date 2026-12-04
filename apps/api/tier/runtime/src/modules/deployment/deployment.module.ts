@@ -52,6 +52,8 @@ import { TraefikCoreModule } from '@deployer/shared/core/modules/traefik/traefik
 import { SwarmCluster } from '@deployer/swarm'
 
 import { RuntimeDb, runtimeDbOver } from '../../core/database/runtime-db'
+import { DockerRepositoriesModule } from '../docker/repositories/docker-repositories.module'
+import { DockerRepository } from '../docker/repositories/facade/docker.repository'
 import { CodeProviderRegistry } from '../providers/code/shared/code-provider-registry.service'
 import { UploadBundleRegistry } from '../providers/code/upload/services/upload-bundle-registry.service'
 import { ProviderDomainsModule } from '../providers/providers.module'
@@ -79,6 +81,7 @@ import { NIXPACKS, PACK, RAILPACK } from './builders/strategies/toolchain'
 import { DeploymentController } from './controllers/deployment.controller'
 import { PreviewGatewayController } from './controllers/preview-gateway.controller'
 import {
+    DeploymentImageScanPort,
     DeploymentLogsPort,
     DeploymentProbePort,
     DeploymentRepositoryPort,
@@ -180,9 +183,13 @@ export class DeploymentDomainModule extends createModuleContext({
         RunnersDomainModule,
         EnvModule,
         DeploymentStorageProvidersModule,
+        // Effect services are provided by the modules that own them; the runtime discovers them.
         GitModule,
         EventsModule,
         TraefikCoreModule,
+        // FEAT-067: the deployment workflow calls the Docker image scanner through a port; the
+        // repositories module owns the engine/scanner/cache wiring.
+        DockerRepositoriesModule,
         // D-6: NO Bull — the queue is the typed in-process lifecycle store +
         // this module's typed worker (DeploymentQueueWorker), driven by the
         // lifecycle's `jobQueued` Stream. No Redis/queue IO to configure.
@@ -218,6 +225,32 @@ export class DeploymentDomainModule extends createModuleContext({
             provide: DeploymentRepositoryPort,
             useExisting: DeploymentRepository,
         },
+        // FEAT-067: the workflow's image-scan port. It is bound to the Docker facade (which owns the
+        // scanner, engine and persisted scan cache) instead of the Effect workflow importing Nest.
+        {
+            provide: DeploymentImageScanPort,
+            useFactory: (
+                docker: DockerRepository
+            ): Context.Service.Shape<typeof DeploymentImageScanPort> => ({
+                scanImage: async (image: string) => {
+                    const scan = await docker.resolveImageSecurityScan(image)
+                    const summary = scan.scanSummary
+                    return {
+                        vulnerabilities: scan.vulnerabilities,
+                        scanSummary:
+                            summary === undefined || summary === null
+                                ? null
+                                : {
+                                      scannedAt: summary.scannedAt,
+                                      totalFindings: summary.totalFindings,
+                                      scanners: summary.scanners,
+                                      cached: summary.cached,
+                                  },
+                    }
+                },
+            }),
+            inject: [DockerRepository],
+        },
         {
             provide: DeploymentExecutionWorkflow,
             useFactory: (
@@ -236,6 +269,9 @@ export class DeploymentDomainModule extends createModuleContext({
                 deploymentCommand: Context.Service.Shape<
                     typeof DeploymentCommand
                 >,
+                imageScan: Context.Service.Shape<
+                    typeof DeploymentImageScanPort
+                >,
                 operatorNotifier: OperatorWebhookNotifierShape
             ) =>
                 makeDeploymentExecutionWorkflow({
@@ -246,6 +282,7 @@ export class DeploymentDomainModule extends createModuleContext({
                     domainRoutingService,
                     egress,
                     deploymentCommand,
+                    imageScan,
                     operatorNotifier,
                 }),
             inject: [
@@ -256,6 +293,7 @@ export class DeploymentDomainModule extends createModuleContext({
                 DomainRoutingService,
                 EgressService,
                 DeploymentCommand,
+                DeploymentImageScanPort,
                 OperatorWebhookNotifier,
             ],
         },

@@ -8,6 +8,7 @@ import {
     serviceRunnerStrategySchema,
 } from '@deployer/contracts-common'
 import { serviceVolumeSchema } from '../configuration/service-volume.schema'
+import { securityScanPolicySchema } from '../security-scan.schema'
 import { mockServiceConfigSchema } from './mock-config.schema'
 
 /**
@@ -35,6 +36,8 @@ export const composeStackRunnerConfigSchema = z
             .strict()
             .optional(),
         environmentStrategies: perEnvironmentStrategySchema.optional(),
+        /** FEAT-067: gate the built image on its vulnerabilities before it runs. */
+        securityScan: securityScanPolicySchema.optional(),
         networkMode: runnerNetworkModeSchema,
         gracefulShutdownSeconds: z.int().min(0),
         /**
@@ -167,6 +170,11 @@ const executionShape = {
      * mounts. The value is resolved at build time and never becomes a build arg.
      */
     buildSecrets: z.array(z.string()).optional(),
+    /**
+     * FEAT-067: gate a release on the vulnerabilities found in the image it built.
+     * Disabled by default; the resolver applies the defaults for an absent or partial row.
+     */
+    securityScan: securityScanPolicySchema.optional(),
 } as const
 
 export const kubernetesRunnerConfigSchema = z
@@ -282,6 +290,8 @@ export const orchestratorRunnerConfigSchema = z
          * unsupported.
          */
         autoscaling: autoscalingPolicySchema.optional(),
+        /** FEAT-067: gate the built image on its vulnerabilities before it runs. */
+        securityScan: securityScanPolicySchema.optional(),
         composeFile: z.string().min(1).optional(),
         composeProjectName: z.string().optional(),
         profiles: z.array(z.string().min(1)).default([]),
@@ -356,6 +366,8 @@ export const staticRunnerConfigSchema = z
          * the runtime reports it unsupported and never scales it.
          */
         autoscaling: autoscalingPolicySchema.optional(),
+        /** FEAT-067: gate the built image on its vulnerabilities before it runs. */
+        securityScan: securityScanPolicySchema.optional(),
         outputDir: z.string().min(1).optional(),
         /** Directory index document. Defaults to `index.html`. */
         indexFile: z.string().min(1).optional(),

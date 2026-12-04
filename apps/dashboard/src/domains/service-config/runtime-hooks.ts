@@ -278,6 +278,11 @@ export interface RuntimeDraft {
     /** 0 means "do not use the memory signal". */
     autoscalingTargetMemoryPercent: number
     autoscalingCooldownSeconds: number
+    /** FEAT-067: scan the built image before the rollout. */
+    securityScanEnabled: boolean
+    securityScanThreshold: ServiceRuntimeOverview['securityScan']['severityThreshold']
+    /** Block the release when a vulnerability scanner cannot complete. */
+    securityScanFailOnScannerError: boolean
     /** Empty keeps the image's single implicit process. */
     processes: RuntimeProcessDraft[]
 }
@@ -511,6 +516,10 @@ export function draftFromOverview(
         autoscalingTargetMemoryPercent:
             overview.autoscaling.targetMemoryPercent ?? 0,
         autoscalingCooldownSeconds: overview.autoscaling.cooldownSeconds,
+        securityScanEnabled: overview.securityScan.enabled,
+        securityScanThreshold: overview.securityScan.severityThreshold,
+        securityScanFailOnScannerError:
+            overview.securityScan.failOnScannerError,
         processes: overview.processes.map((process, index) => ({
             id: `process-${String(index)}-${process.name}`,
             name: process.name,
@@ -775,6 +784,11 @@ export function draftToSaveBody(draft: RuntimeDraft): ServiceRuntimeSaveBody {
                         ? draft.autoscalingTargetMemoryPercent
                         : null,
                 cooldownSeconds: draft.autoscalingCooldownSeconds,
+            },
+            securityScan: {
+                enabled: draft.securityScanEnabled,
+                severityThreshold: draft.securityScanThreshold,
+                failOnScannerError: draft.securityScanFailOnScannerError,
             },
         },
     }

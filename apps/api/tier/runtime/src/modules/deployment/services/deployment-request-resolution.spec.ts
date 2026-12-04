@@ -1407,3 +1407,48 @@ describe('saved runner/provider vocabulary (PROJ-041)', () => {
         ).toThrow(/DEPLOY-036/)
     })
 })
+
+describe('security scan policy (FEAT-067)', () => {
+    it('defaults to disabled, high and fail-on-scanner-error', () => {
+        const settings = resolveDeploymentRequest({ service: savedService() })
+
+        expect(settings.securityScan).toEqual({
+            enabled: false,
+            severityThreshold: 'high',
+            failOnScannerError: true,
+        })
+    })
+
+    it('resolves the saved policy and seals it into the release manifest plan', () => {
+        const settings = resolveDeploymentRequest({
+            service: {
+                ...savedService(),
+                builderConfig: {
+                    ...savedService().builderConfig,
+                    securityScan: {
+                        enabled: true,
+                        severityThreshold: 'medium',
+                        failOnScannerError: false,
+                    },
+                },
+            },
+        })
+
+        expect(settings.securityScan).toEqual({
+            enabled: true,
+            severityThreshold: 'medium',
+            failOnScannerError: false,
+        })
+
+        const manifest = buildReleaseManifest({
+            deploymentId: 'deployment-1',
+            serviceId: 'service-1',
+            environment: 'production',
+            environmentId: null,
+            actorUserId: 'user-1',
+            settings,
+            environmentVariables: {},
+        })
+        expect(manifest.plan.securityScan).toEqual(settings.securityScan)
+    })
+})

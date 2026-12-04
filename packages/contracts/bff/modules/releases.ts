@@ -1,6 +1,11 @@
 import { oc } from '@orpc/contract'
 import z from 'zod/v4'
 
+import {
+    securityScanSeverityCountsSchema,
+    securityScanSeveritySchema,
+    securityScanStatusSchema,
+} from '@deployer/contracts-entities'
 import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 
 import { releaseStatusSchema } from './board'
@@ -91,8 +96,12 @@ export const releaseListInputSchema = z.object({
     /** Matches service names (the runtime has no text search of its own). */
     q: z.string().max(200).optional(),
     status: releaseStatusSchema.optional(),
+    /** Several states at once — the CLI's `--state running` is `queued,building,deploying`. */
+    statuses: z.array(releaseStatusSchema).min(1).max(8).optional(),
     environment: z.string().min(1).max(128).optional(),
     serviceId: z.uuid().optional(),
+    /** Every release of a project, across its services. */
+    projectId: z.uuid().optional(),
     sortBy: releaseListSortSchema.default('createdAt'),
     sortDirection: z.enum(['asc', 'desc']).default('desc'),
     limit: z.coerce.number().int().min(1).max(100).default(20),
@@ -193,6 +202,26 @@ export const releaseVerificationSchema = z.object({
 export type ReleaseVerification = z.output<typeof releaseVerificationSchema>
 
 /**
+ * FEAT-067: the image-scan verdict recorded on a release.
+ *
+ * Counts and scanner names only — a CVE description is never exposed by this block.
+ * `status: 'disabled'` means the sealed policy did not scan; `warning` means the scan
+ * could not complete and the policy chose to continue.
+ */
+export const releaseSecurityScanSchema = z.object({
+    status: securityScanStatusSchema,
+    /** When the deciding scan ran; null when no scan ran. */
+    scannedAt: z.string().nullable(),
+    threshold: securityScanSeveritySchema,
+    counts: securityScanSeverityCountsSchema,
+    totalFindings: z.number().int().nonnegative(),
+    /** Names only (`trivy`, `grype`, `dive`). */
+    scanners: z.array(z.string()),
+    failOnScannerError: z.boolean(),
+})
+export type ReleaseSecurityScan = z.output<typeof releaseSecurityScanSchema>
+
+/**
  * What happened when a failed release tried to restore the previous one. The
  * writer records `completed`, `failed` or `skipped`; the UI renders the status
  * and the target without guessing.
@@ -262,6 +291,8 @@ export const releaseDetailSchema = releaseRowSchema.extend({
     rollbackTargets: z.array(releaseRollbackTargetSchema),
     rollbacks: z.array(releaseRollbackEntrySchema),
     verification: releaseVerificationSchema.nullable(),
+    /** The image-scan verdict recorded when the release was built; null for a release without one. */
+    securityScan: releaseSecurityScanSchema.nullable(),
     /** The automatic restore a failed release attempted, when it attempted one. */
     autoRollback: releaseAutoRollbackSchema.nullable(),
     /** What changed against the previous successful release, when there is one. */

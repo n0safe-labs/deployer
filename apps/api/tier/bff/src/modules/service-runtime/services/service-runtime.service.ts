@@ -12,7 +12,9 @@ import {
     type ServiceRuntimeRestartResult,
     type ServiceRuntimeSaveBody,
     type ServiceRuntimeScaleResult,
+    type ServiceRuntimeSecurityScan,
 } from '@deployer/bff-contracts'
+import { securityScanSeveritySchema } from '@deployer/contracts-entities'
 import { clusterContract } from '@deployer/fleet-contracts'
 import {
     deploymentContract,
@@ -133,6 +135,34 @@ function autoscalingPolicy(value: unknown): ServiceRuntimeAutoscaling {
             value.cooldownSeconds <= 86_400
                 ? value.cooldownSeconds
                 : DEFAULT_AUTOSCALING.cooldownSeconds,
+    }
+}
+
+/**
+ * FEAT-067: the stored image-scan policy, normalized for the screen.
+ *
+ * An absent row is the disabled default. An explicit `enabled: true` survives a
+ * malformed threshold (which falls back to `high`), so a hand-edited row can never
+ * quietly turn the gate off; `failOnScannerError` defaults to the safe `true`.
+ */
+function securityScanPolicy(value: unknown): ServiceRuntimeSecurityScan {
+    if (!isRecord(value)) {
+        return {
+            enabled: false,
+            severityThreshold: 'high',
+            failOnScannerError: true,
+        }
+    }
+    const threshold = securityScanSeveritySchema.safeParse(
+        value.severityThreshold
+    )
+    return {
+        enabled: value.enabled === true,
+        severityThreshold: threshold.success ? threshold.data : 'high',
+        failOnScannerError:
+            typeof value.failOnScannerError === 'boolean'
+                ? value.failOnScannerError
+                : true,
     }
 }
 
@@ -451,6 +481,18 @@ function toServicePatch(body: ServiceRuntimeSaveBody): ServicePatch {
                               body.builderConfig.autoscaling.cooldownSeconds,
                       },
                   }),
+            ...(body.builderConfig.securityScan === undefined
+                ? {}
+                : {
+                      securityScan: {
+                          enabled: body.builderConfig.securityScan.enabled,
+                          severityThreshold:
+                              body.builderConfig.securityScan.severityThreshold,
+                          failOnScannerError:
+                              body.builderConfig.securityScan
+                                  .failOnScannerError,
+                      },
+                  }),
         }
     }
     return patch
@@ -538,6 +580,7 @@ class ServiceRuntimeServiceImpl {
                     perEnvironment: environmentAutoSleep,
                 },
                 autoscaling: autoscalingPolicy(runner.autoscaling),
+                securityScan: securityScanPolicy(runner.securityScan),
                 deploymentStrategy: {
                     mode: strategyMode,
                     options: {

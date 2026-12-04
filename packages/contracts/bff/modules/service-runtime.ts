@@ -3,6 +3,7 @@ import z from 'zod/v4'
 
 import {
     autoSleepScheduleSchema,
+    securityScanSeveritySchema,
     serviceProcessSchema,
 } from '@deployer/contracts-entities'
 import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
@@ -195,6 +196,20 @@ export type ServiceRuntimeAutoscaling = z.output<
     typeof serviceRuntimeAutoscalingSchema
 >
 
+/**
+ * FEAT-067: the service-level image-scan gate stored in `builderConfig.securityScan`.
+ * A release builds an image, scans it, and compares the severities found with
+ * `severityThreshold`; `failOnScannerError` decides what an unusable scanner means.
+ */
+export const serviceRuntimeSecurityScanSchema = z.object({
+    enabled: z.boolean(),
+    severityThreshold: securityScanSeveritySchema,
+    failOnScannerError: z.boolean(),
+})
+export type ServiceRuntimeSecurityScan = z.output<
+    typeof serviceRuntimeSecurityScanSchema
+>
+
 export const serviceRuntimeHealthCheckSchema = z.object({
     path: z.string().nullable(),
     intervalSeconds: z.number().int().nullable(),
@@ -307,6 +322,8 @@ export const serviceRuntimeOverviewSchema = z.object({
     autoSleep: serviceRuntimeAutoSleepSchema,
     /** The service-level horizontal autoscaling policy. */
     autoscaling: serviceRuntimeAutoscalingSchema,
+    /** The image-scan gate the next release applies after its build. */
+    securityScan: serviceRuntimeSecurityScanSchema,
     process: serviceRuntimeProcessSchema,
     healthCheck: serviceRuntimeHealthCheckSchema,
     /** Null when no retention policy is stored. */
@@ -447,6 +464,8 @@ export const serviceRuntimeSaveBodySchema = z.object({
                 .optional(),
             /** The complete service-level autoscaling policy. */
             autoscaling: serviceRuntimeAutoscalingSchema.optional(),
+            /** FEAT-067: the image-scan gate. Omit to keep the stored policy. */
+            securityScan: serviceRuntimeSecurityScanSchema.optional(),
         })
         .optional(),
 })

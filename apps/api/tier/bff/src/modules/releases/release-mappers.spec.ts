@@ -1,12 +1,16 @@
 import { describe, expect, it } from 'vitest'
 
-import type { Deployment, DeploymentQueueJob } from '@deployer/contracts-entities'
+import type {
+    Deployment,
+    DeploymentQueueJob,
+} from '@deployer/contracts-entities'
 
 import {
     buildPhases,
     canCancel,
     canRetry,
     failedSources,
+    readSecurityScan,
     readVerification,
     spanMs,
     summarizeBuckets,
@@ -96,8 +100,14 @@ describe('spanMs', () => {
 describe('buildPhases', () => {
     it('only lists phases the run recorded and ends with the outcome', () => {
         const phases = buildPhases(
-            run({ status: 'failed', buildStartedAt: null, buildCompletedAt: null,
-                deployStartedAt: null, deployCompletedAt: null, errorMessage: 'boom' })
+            run({
+                status: 'failed',
+                buildStartedAt: null,
+                buildCompletedAt: null,
+                deployStartedAt: null,
+                deployCompletedAt: null,
+                errorMessage: 'boom',
+            })
         )
         expect(phases.map((p) => p.id)).toEqual(['queued', 'outcome'])
         expect(phases[1]?.state).toBe('failed')
@@ -106,15 +116,25 @@ describe('buildPhases', () => {
 
     it('marks a started phase that never ended as failed once the run ended', () => {
         const phases = buildPhases(
-            run({ status: 'failed', buildCompletedAt: null, deployStartedAt: null, deployCompletedAt: null })
+            run({
+                status: 'failed',
+                buildCompletedAt: null,
+                deployStartedAt: null,
+                deployCompletedAt: null,
+            })
         )
         expect(phases.find((p) => p.id === 'build')?.state).toBe('failed')
     })
 
     it('says a parked release is waiting for approval', () => {
         const phases = buildPhases(
-            run({ status: 'awaiting_approval', buildStartedAt: null, buildCompletedAt: null,
-                deployStartedAt: null, deployCompletedAt: null })
+            run({
+                status: 'awaiting_approval',
+                buildStartedAt: null,
+                buildCompletedAt: null,
+                deployStartedAt: null,
+                deployCompletedAt: null,
+            })
         )
         expect(phases[0]?.label).toBe('Waiting for approval')
         expect(phases[0]?.state).toBe('waiting')
@@ -127,7 +147,12 @@ describe('readVerification', () => {
         expect(readVerification({ healthProbe: { ok: 'yes' } })).toBeNull()
         expect(
             readVerification({
-                healthProbe: { ok: true, checkedAt: '2026-11-17T10:03:00.000Z', statusCode: 200, url: 'https://x' },
+                healthProbe: {
+                    ok: true,
+                    checkedAt: '2026-11-17T10:03:00.000Z',
+                    statusCode: 200,
+                    url: 'https://x',
+                },
             })
         ).toEqual({
             url: 'https://x',
@@ -139,8 +164,91 @@ describe('readVerification', () => {
     })
 })
 
+describe('readSecurityScan', () => {
+    const counts = {
+        critical: 1,
+        high: 2,
+        medium: 0,
+        low: 3,
+        negligible: 0,
+        unknown: 0,
+    }
+
+    it('reads a stored verdict with counts and scanner names', () => {
+        expect(
+            readSecurityScan({
+                securityScan: {
+                    status: 'blocked',
+                    scannedAt: '2026-11-17T10:01:00.000Z',
+                    threshold: 'high',
+                    counts,
+                    totalFindings: 6,
+                    scanners: ['trivy', 'grype'],
+                    failOnScannerError: true,
+                },
+            })
+        ).toEqual({
+            status: 'blocked',
+            scannedAt: '2026-11-17T10:01:00.000Z',
+            threshold: 'high',
+            counts,
+            totalFindings: 6,
+            scanners: ['trivy', 'grype'],
+            failOnScannerError: true,
+        })
+    })
+
+    it('returns null for a missing block or a verdict it cannot state as fact', () => {
+        expect(readSecurityScan(null)).toBeNull()
+        expect(readSecurityScan({})).toBeNull()
+        expect(
+            readSecurityScan({ securityScan: { status: 'maybe' } })
+        ).toBeNull()
+        expect(
+            readSecurityScan({
+                securityScan: {
+                    status: 'passed',
+                    scannedAt: null,
+                    threshold: 'severe',
+                    counts,
+                    totalFindings: 0,
+                    scanners: [],
+                    failOnScannerError: true,
+                },
+            })
+        ).toBeNull()
+    })
+
+    it('never reads a description or a package name', () => {
+        const parsed = readSecurityScan({
+            securityScan: {
+                status: 'passed',
+                scannedAt: null,
+                threshold: 'high',
+                counts,
+                totalFindings: 6,
+                scanners: ['trivy'],
+                failOnScannerError: true,
+                vulnerabilities: [
+                    {
+                        id: 'CVE-2026-0001',
+                        description: 'must not be exposed',
+                    },
+                ],
+            },
+        })
+
+        expect(parsed).not.toHaveProperty('vulnerabilities')
+    })
+})
+
 describe('insights', () => {
-    const bucket = (count: number, rate: number, avg: number, rollbacks = 0) => ({
+    const bucket = (
+        count: number,
+        rate: number,
+        avg: number,
+        rollbacks = 0
+    ) => ({
         timestamp: '2026-11-17T10:00:00.000Z',
         deploymentsCount: count,
         successRate: rate,
@@ -150,7 +258,10 @@ describe('insights', () => {
     })
 
     it('weights the rate by releases and leaves it null when nothing ran', () => {
-        const totals = summarizeBuckets([bucket(3, 100, 1000), bucket(1, 0, 0, 1)])
+        const totals = summarizeBuckets([
+            bucket(3, 100, 1000),
+            bucket(1, 0, 0, 1),
+        ])
         expect(totals.releases).toBe(4)
         expect(totals.rollbacks).toBe(1)
         expect(totals.successRate).toBe(75)
@@ -161,8 +272,17 @@ describe('insights', () => {
 
     it('sums failure reasons across buckets, commonest first', () => {
         const reasons = topFailureReasons([
-            { ...bucket(1, 0, 0), failureReasons: [{ reason: 'build', count: 1 }] },
-            { ...bucket(1, 0, 0), failureReasons: [{ reason: 'build', count: 2 }, { reason: 'health', count: 1 }] },
+            {
+                ...bucket(1, 0, 0),
+                failureReasons: [{ reason: 'build', count: 1 }],
+            },
+            {
+                ...bucket(1, 0, 0),
+                failureReasons: [
+                    { reason: 'build', count: 2 },
+                    { reason: 'health', count: 1 },
+                ],
+            },
         ])
         expect(reasons).toEqual([
             { reason: 'build', count: 3 },
@@ -175,7 +295,10 @@ describe('failedSources', () => {
     it('names only the sources that failed', () => {
         expect(
             failedSources(
-                [{ name: 'services', ok: false }, { name: 'projects', ok: true }],
+                [
+                    { name: 'services', ok: false },
+                    { name: 'projects', ok: true },
+                ],
                 ['services', 'projects'] as const
             )
         ).toEqual(['services'])
@@ -244,7 +367,13 @@ describe('toQueueProjects', () => {
             now
         )
         expect(projects).toEqual([
-            { projectId: 'p1', name: 'Shop', running: 1, waiting: 1, blocked: 1 },
+            {
+                projectId: 'p1',
+                name: 'Shop',
+                running: 1,
+                waiting: 1,
+                blocked: 1,
+            },
         ])
     })
 })

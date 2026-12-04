@@ -6,8 +6,10 @@ import type {
     ReleaseQueueJob,
     ReleaseQueueProject,
     ReleaseRow,
+    ReleaseSecurityScan,
     ReleaseVerification,
 } from '@deployer/bff-contracts'
+import { releaseSecurityScanSchema } from '@deployer/bff-contracts'
 import type {
     Deployment,
     DeploymentQueueJob,
@@ -171,8 +173,7 @@ export function buildPhases(run: Deployment): ReleasePhase[] {
         phases.push({
             id: phase.id,
             label: phase.label,
-            state:
-                phase.end !== null ? 'done' : running ? 'running' : 'failed',
+            state: phase.end !== null ? 'done' : running ? 'running' : 'failed',
             startedAt: iso(phase.start),
             finishedAt: isoOrNull(phase.end),
             durationMs: spanMs(phase.start, phase.end),
@@ -238,6 +239,19 @@ export function readVerification(
 const isRecord = (value: unknown): value is Record<string, unknown> =>
     typeof value === 'object' && value !== null && !Array.isArray(value)
 
+/**
+ * FEAT-067: the image-scan verdict the runtime recorded (`metadata.securityScan`).
+ * A missing or malformed block is `null`, never a guessed "passed".
+ */
+export function readSecurityScan(
+    metadata: Deployment['metadata']
+): ReleaseSecurityScan | null {
+    const parsed = releaseSecurityScanSchema.safeParse(
+        metadata?.['securityScan']
+    )
+    return parsed.success ? parsed.data : null
+}
+
 /** The automatic restore a failed release attempted, from `metadata.autoRollback`. */
 export function readAutoRollback(
     metadata: Deployment['metadata']
@@ -267,8 +281,7 @@ export function readAutoRollback(
             typeof targetDeploymentId === 'string' ? targetDeploymentId : null,
         containerImage:
             typeof containerImage === 'string' ? containerImage : null,
-        containerName:
-            typeof containerName === 'string' ? containerName : null,
+        containerName: typeof containerName === 'string' ? containerName : null,
     }
 }
 
@@ -288,6 +301,7 @@ export function toDetailFields(
     | 'containerId'
     | 'phases'
     | 'verification'
+    | 'securityScan'
     | 'autoRollback'
 > {
     return {
@@ -302,6 +316,7 @@ export function toDetailFields(
         containerId: containerIdOf(run),
         phases: buildPhases(run),
         verification: readVerification(run.metadata),
+        securityScan: readSecurityScan(run.metadata),
         autoRollback: readAutoRollback(run.metadata),
     }
 }
@@ -374,7 +389,10 @@ export function topFailureReasons(
     const counts = new Map<string, number>()
     for (const bucket of buckets) {
         for (const entry of bucket.failureReasons) {
-            counts.set(entry.reason, (counts.get(entry.reason) ?? 0) + entry.count)
+            counts.set(
+                entry.reason,
+                (counts.get(entry.reason) ?? 0) + entry.count
+            )
         }
     }
     return [...counts.entries()]
@@ -385,7 +403,9 @@ export function topFailureReasons(
 
 /** Hourly for a day or three, daily beyond: the same buckets the old Analytics asked for. */
 export function granularityFor(range: '1d' | '3d' | '7d' | '30d' | '90d') {
-    return range === '1d' || range === '3d' ? ('hour' as const) : ('day' as const)
+    return range === '1d' || range === '3d'
+        ? ('hour' as const)
+        : ('day' as const)
 }
 
 const UUID =
@@ -399,10 +419,8 @@ export const isRunningJob = (status: DeploymentQueueJob['status']): boolean =>
     status === 'claimed' || status === 'running'
 
 /** A queued job whose `availableAt` has not arrived (a retry backoff), not a slot limit. */
-export const isBlockedJob = (
-    job: DeploymentQueueJob,
-    now: number
-): boolean => job.status === 'queued' && Date.parse(job.availableAt) > now
+export const isBlockedJob = (job: DeploymentQueueJob, now: number): boolean =>
+    job.status === 'queued' && Date.parse(job.availableAt) > now
 
 /** One queue row, with the names the screen can state (`null` where a source is missing). */
 export function toQueueJob(

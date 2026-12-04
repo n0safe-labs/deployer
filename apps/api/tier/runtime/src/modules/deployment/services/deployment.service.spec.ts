@@ -32,8 +32,10 @@ import { UploadSourceProvider } from '@/modules/providers/code/upload/services/u
 import { SourceGitPort } from '@/modules/providers/providers.ports'
 import { ComposeRuntimeRunner } from '@/modules/runners/compose/compose-runtime-runner.service'
 import { DockerRuntimeRunner } from '@/modules/runners/docker/docker-runtime-runner.service'
-import { RunnerEnvPort } from '@/modules/runners/runners.ports'
+import { KubernetesRuntimeRunner } from '@/modules/runners/kubernetes/kubernetes-runtime-runner.service'
+import { NomadRuntimeRunner } from '@/modules/runners/nomad/nomad-runtime-runner.service'
 import { RegistryCredentials } from '@/modules/runners/registry-credentials.service'
+import { RunnerEnvPort } from '@/modules/runners/runners.ports'
 import { RuntimeRunnerRegistry } from '@/modules/runners/runtime-runner-registry.service'
 import { SwarmRuntimeRunner } from '@/modules/runners/swarm/swarm-runtime-runner.service'
 import { run as runEffect } from '@/modules/runners/testing'
@@ -464,6 +466,22 @@ describe('DeploymentService', () => {
                             ComposeRuntimeRunner,
                             new ComposeRuntimeRunner.live()
                         ),
+                        // The registry yields every runner before choosing; this suite
+                        // never executes the cluster-API runners, so stubs suffice.
+                        Effect.provideService(KubernetesRuntimeRunner, {
+                            runnerType: 'kubernetes',
+                            executeRuntime: () =>
+                                Effect.die(
+                                    'kubernetes runner is not used in this suite'
+                                ),
+                        } as never),
+                        Effect.provideService(NomadRuntimeRunner, {
+                            runnerType: 'nomad',
+                            executeRuntime: () =>
+                                Effect.die(
+                                    'nomad runner is not used in this suite'
+                                ),
+                        } as never),
                         Effect.provideService(DockerEngine, {
                             containers: mockContainers,
                             // DEPLOY-005: the runner reads the started image's digest; the engine
@@ -523,6 +541,12 @@ describe('DeploymentService', () => {
                         logs: '',
                         durationMs: 0,
                     }),
+            },
+            imageScan: {
+                scanImage: vi.fn().mockResolvedValue({
+                    vulnerabilities: [],
+                    scanSummary: null,
+                }),
             },
         })
         const built = makeDeploymentService({
@@ -2816,7 +2840,11 @@ describe('DeploymentService', () => {
             mockRepository.findById.mockResolvedValue(mockFailedDeployment)
 
             await expect(
-                service.promoteDeployment('deploy-failed', 'env-staging', 'user-1')
+                service.promoteDeployment(
+                    'deploy-failed',
+                    'env-staging',
+                    'user-1'
+                )
             ).rejects.toMatchObject({
                 _tag: 'RuntimeConflict',
                 reason: expect.stringContaining("must be 'success'"),

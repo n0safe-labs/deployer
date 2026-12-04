@@ -12,6 +12,7 @@ import type {
     ServicePortMapping,
     ServiceProcess,
     ServiceSidecar,
+    SecurityScanPolicy,
 } from '@deployer/contracts-entities'
 import {
     SERVICE_PROVIDER_EXECUTIONS,
@@ -29,6 +30,7 @@ import type { DeploymentTriggerSource } from '@deployer/runtime-contracts/module
 import { isRecord } from '@n0safe-labs/type-guards'
 
 import { RuntimeInvalid } from '../../../core/runtime.errors'
+import { resolveSecurityScanPolicy } from './deployment-security-scan.policy'
 
 /**
  * DEPLOY-002: the deployment request is resolved from the SAVED service, not from the
@@ -113,6 +115,8 @@ export type ResolvedDeploymentSettings = {
     readonly runtimeRunnerOptions: RuntimeRunnerOptions | null
     /** DEPLOY-054: pre/post-deploy commands; `null` when the service configures neither. */
     readonly lifecycleCommands: DeployLifecycleCommands | null
+    /** FEAT-067: the image-scan gate sealed into the release plan. Always present (disabled by default). */
+    readonly securityScan: SecurityScanPolicy
     /** Every saved value the plan consumed; the manifest records it. */
     readonly effectiveConfig: Record<string, unknown>
 }
@@ -1291,6 +1295,7 @@ export function resolveDeploymentRequest(input: {
     const startCommand = stringField(builderConfig, 'startCommand')
     const networkMode = stringField(builderConfig, 'networkMode')
     const lifecycleCommands = resolveLifecycleCommands(builderConfig)
+    const securityScan = resolveSecurityScanPolicy(builderConfig?.securityScan)
     const deploymentStrategy = resolveDeploymentStrategy(
         builderConfig,
         input.environment
@@ -1364,6 +1369,7 @@ export function resolveDeploymentRequest(input: {
             nomad: resolveNomadRunnerOptions(builderConfig),
         }),
         lifecycleCommands,
+        securityScan,
         effectiveConfig: resolveEffectiveConfig({
             service: input.service,
             source,
@@ -1471,6 +1477,8 @@ export type ReleaseManifest = {
         builder: ResolvedDeploymentSettings['builder']
         runner: RuntimeRunnerKind | null
         runtimeRunnerOptions: RuntimeRunnerOptions | null
+        /** FEAT-067: the image-scan gate the build result is evaluated against. */
+        securityScan?: SecurityScanPolicy
         /**
          * DEPLOY-010: which builder the checkout actually resolved to, and the evidence for it.
          *
@@ -1703,6 +1711,7 @@ export function diffDeployableConfig(input: {
             builder: input.settings.builder,
             runner: input.settings.runner,
             runtimeRunnerOptions: input.settings.runtimeRunnerOptions,
+            securityScan: input.settings.securityScan,
         },
         effectiveConfig: input.settings.effectiveConfig,
         environmentVariables,

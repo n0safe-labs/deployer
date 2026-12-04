@@ -4,6 +4,9 @@ import type {
     DeploymentObservabilityContext,
     DeploymentPhase,
     DeploymentStatus,
+    SecurityScanMetadata,
+    SecurityScanPolicy,
+    SecurityScanStatus,
 } from '@deployer/contracts-entities'
 import { runtimeRunnerOptionsSchema } from '@deployer/contracts-entities'
 import { imageDigestFromReference } from '@deployer/docker'
@@ -39,8 +42,16 @@ import {
 } from '../storage/base/storage-provider.interface'
 
 import { DeploymentCommand } from './deployment-command.service'
+import {
+    evaluateSecurityScan,
+    resolveSecurityScanPolicy,
+} from './deployment-security-scan.policy'
 
-import type { DeploymentRepositoryPort } from '../deployment.ports'
+import type {
+    DeploymentImageScanPortShape,
+    DeploymentImageScanResult,
+    DeploymentRepositoryPort,
+} from '../deployment.ports'
 import type { DeploymentEventService } from '../events/deployment-event.service'
 
 type RuntimeConvergenceSource = 'runtimeRunnerOptions' | 'default'
@@ -122,6 +133,8 @@ export type DeploymentExecutionWorkflowPorts = {
     readonly egress: EgressServiceShape
     /** DEPLOY-054: runs the release-phase (pre/post-deploy) commands in one-shot containers. */
     readonly deploymentCommand: Context.Service.Shape<typeof DeploymentCommand>
+    /** FEAT-067: the image scanner the release gate calls after the build, before the rollout. */
+    readonly imageScan: DeploymentImageScanPortShape
     /** Optional operator chat relay; absent in a spec that does not exercise notifications. */
     readonly operatorNotifier?: OperatorWebhookNotifierShape | null
 }
@@ -137,6 +150,7 @@ export function makeDeploymentExecutionWorkflow(
         domainRoutingService,
         egress,
         deploymentCommand,
+        imageScan,
         operatorNotifier,
     } = ports
 
@@ -284,6 +298,85 @@ export function makeDeploymentExecutionWorkflow(
         })
     }
 
+    /**
+     * FEAT-067: the policy SEALED with the release.
+     *
+     * A manifest written before the field existed resolves to the disabled default:
+     * adding the gate must not retroactively scan (and maybe block) an old release.
+     */
+    function resolveSealedSecurityScanPolicy(deployment: {
+        releaseManifest?: unknown
+    }): SecurityScanPolicy {
+        const manifest = isRecord(deployment.releaseManifest)
+            ? deployment.releaseManifest
+            : null
+        const plan = isRecord(manifest?.plan) ? manifest.plan : null
+        return resolveSecurityScanPolicy(plan?.securityScan)
+    }
+
+    /**
+     * FEAT-067: evaluate the image the build just produced.
+     *
+     * The scanner is resolved by the image reference (and its engine identity), so a
+     * persisted scan for the same image is reused; only a missing one runs the scanners.
+     * A scanner invocation that throws is a scanner failure, not a passed scan — the
+     * policy decides whether that blocks or warns. Only severities/counts leave this
+     * function; a description or a secret value is never read from the scan.
+     */
+    async function evaluateBuiltImageSecurityScan(
+        deployment: {
+            releaseManifest?: unknown
+            containerImage?: string | null
+        },
+        artifact: BuildArtifactResult
+    ): Promise<{
+        status: SecurityScanStatus
+        metadata: SecurityScanMetadata
+        reason: string | null
+    }> {
+        const policy = resolveSealedSecurityScanPolicy(deployment)
+        if (!policy.enabled) {
+            return evaluateSecurityScan({
+                policy,
+                vulnerabilities: [],
+                scanners: null,
+                scannedAt: null,
+            })
+        }
+
+        const image =
+            artifact.containerImage ?? deployment.containerImage ?? null
+        if (image === null) {
+            return evaluateSecurityScan({
+                policy,
+                vulnerabilities: [],
+                scanners: null,
+                scannedAt: null,
+                invocationFailed: true,
+            })
+        }
+
+        let scan: DeploymentImageScanResult
+        try {
+            scan = await imageScan.scanImage(image)
+        } catch {
+            return evaluateSecurityScan({
+                policy,
+                vulnerabilities: [],
+                scanners: null,
+                scannedAt: null,
+                invocationFailed: true,
+            })
+        }
+
+        return evaluateSecurityScan({
+            policy,
+            vulnerabilities: scan.vulnerabilities,
+            scanners: scan.scanSummary?.scanners ?? null,
+            scannedAt: scan.scanSummary?.scannedAt ?? new Date().toISOString(),
+        })
+    }
+
     async function persistBuildExecutionResult(
         deploymentId: string,
         result: Record<string, unknown> | undefined,
@@ -295,6 +388,13 @@ export function makeDeploymentExecutionWorkflow(
         const startedAt = getResultDate(result, 'buildStartedAt')
         const artifact = extractArtifactResult(result)
         const deployment = await getDeploymentById(deploymentId)
+        // FEAT-067: the gate runs on the image the build produced, after the artifact is known
+        // and before `applyContainerLifecycle` starts the rollout. A blocked verdict fails the
+        // row here, so no container is ever created for an image the policy rejected.
+        const securityScan = await evaluateBuiltImageSecurityScan(
+            deployment,
+            artifact
+        )
         const buildDuration =
             startedAt !== undefined
                 ? Math.max(0, completedAt.getTime() - startedAt.getTime())
@@ -319,6 +419,7 @@ export function makeDeploymentExecutionWorkflow(
                 durationMs: buildDuration,
             },
             ...(buildDuration !== undefined ? { buildDuration } : {}),
+            securityScan: securityScan.metadata,
             stage: 'deploying',
         })
 
@@ -369,6 +470,85 @@ export function makeDeploymentExecutionWorkflow(
                 structured: true,
             },
         })
+
+        if (securityScan.status !== 'disabled') {
+            const logMetadata = {
+                threshold: securityScan.metadata.threshold,
+                counts: securityScan.metadata.counts,
+                totalFindings: securityScan.metadata.totalFindings,
+                scanners: securityScan.metadata.scanners,
+                structured: true,
+            }
+            if (securityScan.status === 'blocked') {
+                await appendLog(deploymentId, {
+                    level: 'error',
+                    message:
+                        securityScan.reason ??
+                        'Image security scan blocked the release',
+                    phase: 'building',
+                    step: 'security_scan_blocked',
+                    stage: 'security_scan',
+                    correlationId: observability?.correlationId ?? deploymentId,
+                    traceId: observability?.traceId,
+                    spanId: observability?.spanId,
+                    metadata: logMetadata,
+                })
+            } else if (securityScan.status === 'warning') {
+                await appendLog(deploymentId, {
+                    level: 'warn',
+                    message:
+                        securityScan.reason ??
+                        'Image security scan did not complete; continuing because the policy allows it',
+                    phase: 'building',
+                    step: 'security_scan_warning',
+                    stage: 'security_scan',
+                    correlationId: observability?.correlationId ?? deploymentId,
+                    traceId: observability?.traceId,
+                    spanId: observability?.spanId,
+                    metadata: logMetadata,
+                })
+            } else {
+                await appendLog(deploymentId, {
+                    level: 'info',
+                    message: `Image security scan passed: ${String(securityScan.metadata.totalFindings)} findings, none at or above '${securityScan.metadata.threshold}'; scanners: ${securityScan.metadata.scanners.join(', ') || 'none reported'}`,
+                    phase: 'building',
+                    step: 'security_scan_passed',
+                    stage: 'security_scan',
+                    correlationId: observability?.correlationId ?? deploymentId,
+                    traceId: observability?.traceId,
+                    spanId: observability?.spanId,
+                    metadata: logMetadata,
+                })
+            }
+        }
+
+        if (securityScan.status === 'blocked') {
+            const blockedAt = new Date()
+            const blockedMetadata = mergeMetadata(metadata, { stage: 'failed' })
+            const failed = await deploymentRepository.updateStatus(
+                deploymentId,
+                'failed',
+                blockedMetadata,
+                undefined,
+                securityScan.reason ?? 'Image security scan blocked the release'
+            )
+            await deploymentRepository.updatePhase(deploymentId, 'failed', 100)
+            if (failed !== null) {
+                emitTransition(
+                    deploymentId,
+                    deployment.status,
+                    'failed',
+                    'failed',
+                    100,
+                    blockedAt
+                )
+            }
+            throw new RuntimeInvalid({
+                reason:
+                    securityScan.reason ??
+                    `Image security scan blocked deployment '${deploymentId}'`,
+            })
+        }
 
         await applyContainerLifecycle(
             deploymentId,

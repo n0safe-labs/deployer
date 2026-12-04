@@ -194,6 +194,11 @@ function makeRuntimeService(options: {
                 targetMemoryPercent: number | null
                 cooldownSeconds: number
             }
+            securityScan: {
+                enabled: boolean
+                severityThreshold: string
+                failOnScannerError: boolean
+            }
         }>
         save: (
             serviceId: string,
@@ -405,6 +410,104 @@ describe('auto-sleep schedule', () => {
                     cooldownSeconds: 120,
                 },
             },
+        })
+    })
+})
+
+describe('image security scan policy (FEAT-067)', () => {
+    it('reads the stored policy and the disabled defaults', async () => {
+        const saved = await Effect.runPromise(
+            makeRuntimeService({
+                service: {
+                    id: SERVICE_ID,
+                    name: 'api',
+                    type: 'application',
+                    port: 3000,
+                    replicas: 1,
+                    builderConfig: {
+                        securityScan: {
+                            enabled: true,
+                            severityThreshold: 'medium',
+                            failOnScannerError: false,
+                        },
+                    },
+                },
+            }).service.overview(SERVICE_ID)
+        )
+        expect(saved.securityScan).toEqual({
+            enabled: true,
+            severityThreshold: 'medium',
+            failOnScannerError: false,
+        })
+
+        const defaults = await Effect.runPromise(
+            makeRuntimeService({
+                service: {
+                    id: SERVICE_ID,
+                    name: 'api',
+                    type: 'application',
+                    port: 3000,
+                    replicas: 1,
+                    builderConfig: {},
+                },
+            }).service.overview(SERVICE_ID)
+        )
+        expect(defaults.securityScan).toEqual({
+            enabled: false,
+            severityThreshold: 'high',
+            failOnScannerError: true,
+        })
+    })
+
+    it('round-trips the policy on save', async () => {
+        const { service, updateService } = makeRuntimeService({})
+
+        await Effect.runPromise(
+            service.save(SERVICE_ID, {
+                builderConfig: {
+                    securityScan: {
+                        enabled: true,
+                        severityThreshold: 'critical',
+                        failOnScannerError: true,
+                    },
+                },
+            })
+        )
+
+        expect(updateService).toHaveBeenLastCalledWith(SERVICE_ID, {
+            builderConfig: {
+                securityScan: {
+                    enabled: true,
+                    severityThreshold: 'critical',
+                    failOnScannerError: true,
+                },
+            },
+        })
+    })
+
+    it('keeps an enabled gate enabled when only the threshold is malformed', async () => {
+        const answer = await Effect.runPromise(
+            makeRuntimeService({
+                service: {
+                    id: SERVICE_ID,
+                    name: 'api',
+                    type: 'application',
+                    port: 3000,
+                    replicas: 1,
+                    builderConfig: {
+                        securityScan: {
+                            enabled: true,
+                            severityThreshold: 'severe',
+                        },
+                    },
+                },
+            }).service.overview(SERVICE_ID)
+        )
+
+        expect(answer.securityScan).toEqual({
+            enabled: true,
+            severityThreshold: 'high',
+            failOnScannerError: true,
         })
     })
 })

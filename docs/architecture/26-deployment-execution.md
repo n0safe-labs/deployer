@@ -496,6 +496,76 @@ they do not read this policy, and a non-swarm runner still reports it
 **unsupported** rather than pretending to scale. Cluster autoscaling belongs to
 the cluster (HPA / Nomad scaling) or to a later runner implementation.
 
+## Image security scan gate (FEAT-067)
+
+A service can block a release when the image it built has vulnerabilities at or
+above a chosen severity. The policy is service-level and is stored in
+`builderConfig.securityScan`:
+
+```ts
+{
+    enabled: boolean
+    severityThreshold:
+        | 'critical'
+        | 'high'
+        | 'medium'
+        | 'low'
+        | 'negligible'
+        | 'unknown'
+    failOnScannerError: boolean
+}
+```
+
+The fields are optional in the stored schema and the resolver supplies the
+defaults: `enabled: false`, `severityThreshold: 'high'`,
+`failOnScannerError: true`. A partial or hand-edited row keeps an explicit
+`enabled: true`; only a malformed threshold falls back to `high`. Existing rows
+therefore stay valid and deployable.
+
+The resolver seals the policy into
+`releaseManifest.plan.securityScan`, so a retry or rollback replays the policy
+that release was created with. The execution workflow reads only that sealed
+policy — never the current saved service — and evaluates it after the build has
+produced the image and **before** the runtime runner starts a container.
+
+The gate behaves as follows:
+
+| Condition                                                     | Verdict    | Release                                    |
+| ------------------------------------------------------------- | ---------- | ------------------------------------------ |
+| policy disabled                                               | `disabled` | no scan, no block                          |
+| scan completed, no finding at/above the threshold             | `passed`   | continues                                  |
+| any finding at/above the threshold                            | `blocked`  | fails before the runner starts             |
+| a vulnerability scanner failed, `failOnScannerError: true`    | `blocked`  | fails, naming the scanner                  |
+| a vulnerability scanner failed, `failOnScannerError: false`   | `warning`  | continues; the release records the warning |
+| the scanner could not be invoked, `failOnScannerError: true`  | `blocked`  | fails before the runner starts             |
+| the scanner could not be invoked, `failOnScannerError: false` | `warning`  | continues; the release records the warning |
+
+Scanner failures are explicit, not an empty pass. A summary that omits Trivy or
+Grype is treated as incomplete; Dive is a layer-efficiency scanner and its own
+failure does not make the CVE answer incomplete. A finding at the threshold
+blocks even when another scanner also failed, because the findings already seen
+are enough.
+
+The workflow scans the image reference/digest the build recorded. The Docker
+facade resolves it to the engine's image identity and first reuses a persisted
+scan for that image or its tags; only a missing scan runs Trivy, Grype and Dive.
+No scan is invented and no scan result is faked when the scanner is unavailable.
+
+A blocked release records `metadata.securityScan` with `status: 'blocked'`,
+the threshold, severity counts, total findings, scanner names and
+`failOnScannerError`; the runtime log and the release error carry the
+actionable counts/threshold/scanner sentence. `passed`, `warning` and `disabled`
+record the same shape with their own status. The record stores counts,
+severities and scanner names only — never a vulnerability description, package
+name or secret value.
+
+No build means no scan: a rollback, a self-replay, a restart or a preview wake
+replays an artifact that was gated when it was first built. The release page
+shows the recorded verdict (blocked/warning/passed/disabled) with counts,
+threshold and scanner names; it does not dump the CVE list. The service Runtime
+tab edits the policy through the same `overview`/`save` procedures that read and
+write the service row.
+
 ## Buildpack toolchains
 
 The runtime image ships static `nixpacks` 1.41.0, `railpack` 0.44.0 and the CNB
