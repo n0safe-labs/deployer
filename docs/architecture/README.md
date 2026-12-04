@@ -30,6 +30,7 @@ standalone but assumes the vocabulary of the previous.
 | 16 | [Web data](./16-web-data.md) | Server loader → hydration → cacheComponents cache policy |
 | 28 | [Platform audit log](./28-platform-audit.md) | What privileged mutations are recorded, how the hash chain works, and what it does not cover |
 | 30 | [Read-only MCP server](./30-mcp-server.md) | The stdio MCP surface, its tool list and why every tool is read-only |
+| 31 | [Declarative configuration](./31-declarative-config.md) | `deployer.yaml`: schema, plan/apply semantics, secret redaction, blocked fields and honest non-goals |
 | — | [Access requirements](./access-requirements.md) | How a procedure declares and proves what it needs: typed `accessRequired` in the controller, resources as plugins, roles as data, one policy writer |
 | — | [Effect + oRPC conventions](./effect-orpc-conventions.md) | Services, middleware, errors, lifecycle: how to write each Nest concept in Effect |
 | — | [Scheduled workloads](./scheduled-workloads.md) | One-shot jobs on a cron/interval clock: image/env resolution, overlap, TTL, the leader-only tick |

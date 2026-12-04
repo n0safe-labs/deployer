@@ -81,6 +81,8 @@ token** — only the forwarded actor claim ([04](./04-services-and-bff.md) §4.6
 | `deployer config export [--out file]` | dump the effective configuration (secrets redacted) |
 | `deployer config diff` | show what differs from the platform's defaults |
 | `deployer projects list` / `show <id>` / `logs <id>` | inspect projects |
+| `deployer plan -f deployer.yaml` | read-only diff of a declarative file ([31](./31-declarative-config.md)) |
+| `deployer apply -f deployer.yaml` | apply that diff in dependency order; never deletes |
 | `deployer services list` / `redeploy <id>` | inspect + act on services |
 | `deployer deployments list [--state running]` / `logs <id>` | inspect deployments |
 | `deployer nodes list` | the fleet, with health and mesh addresses |
