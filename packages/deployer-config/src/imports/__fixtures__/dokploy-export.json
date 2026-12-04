@@ -1,0 +1,82 @@
+{
+    "name": "dokploy-shop",
+    "applications": [
+        {
+            "applicationId": "app-1",
+            "name": "web",
+            "description": "Storefront",
+            "sourceType": "git",
+            "repository": "https://github.com/acme/web",
+            "branch": "main",
+            "buildType": "nixpacks",
+            "env": "APP_URL=https://shop.example.com\nAPI_TOKEN=dok-secret-should-not-leak\nEMPTY=\n",
+            "ports": [
+                {
+                    "publishedPort": 8080,
+                    "targetPort": 3000,
+                    "protocol": "tcp",
+                    "publishMode": "ingress"
+                },
+                {
+                    "publishedPort": 9090,
+                    "targetPort": 9000,
+                    "protocol": "udp",
+                    "publishMode": "host"
+                }
+            ],
+            "volumes": [
+                {
+                    "hostPath": "/srv/data",
+                    "containerPath": "/data"
+                }
+            ],
+            "domains": [
+                {
+                    "host": "shop.example.com",
+                    "port": 3000,
+                    "https": true
+                }
+            ],
+            "replicas": 2,
+            "memoryLimit": "512m",
+            "cpuLimit": "0.5",
+            "healthCheckSwarm": {
+                "Test": [
+                    "CMD-SHELL",
+                    "wget -qO- http://localhost:3000/healthz"
+                ],
+                "Interval": 30000000000,
+                "Timeout": 5000000000,
+                "Retries": 3,
+                "StartPeriod": 10000000000
+            },
+            "restartPolicySwarm": {
+                "Condition": "on-failure"
+            },
+            "unknownField": true
+        },
+        {
+            "applicationId": "app-2",
+            "name": "api",
+            "sourceType": "docker",
+            "dockerImage": "ghcr.io/acme/api:1.2.3",
+            "commands": null
+        }
+    ],
+    "postgres": [
+        {
+            "databaseId": "db-1",
+            "name": "db",
+            "dockerImage": "postgres:16",
+            "databasePassword": "dok-password-should-not-leak",
+            "externalPort": 5432,
+            "env": "POSTGRES_DB=shop"
+        }
+    ],
+    "compose": [
+        {
+            "composeId": "compose-1",
+            "name": "legacy-stack"
+        }
+    ]
+}

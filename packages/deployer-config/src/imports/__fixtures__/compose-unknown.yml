@@ -1,0 +1,19 @@
+services:
+    app:
+        image: nginx:1.27
+        unknownField: true
+        healthcheck:
+            test:
+                - NONE
+        deploy:
+            placement:
+                constraints:
+                    - node.role == manager
+            unknownDeployField: true
+    broken:
+        build: .
+        command: npm start
+
+secrets:
+    token:
+        file: ./token.txt

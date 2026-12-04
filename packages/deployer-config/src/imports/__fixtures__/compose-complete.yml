@@ -1,0 +1,69 @@
+name: storefront
+version: '3.9'
+
+services:
+    web:
+        image: ghcr.io/acme/web:2026.12
+        command: node server.js
+        ports:
+            - target: 3000
+              published: 8080
+              protocol: tcp
+        environment:
+            APP_URL: https://shop.example.com
+            SESSION_SECRET: hunter2
+            DATABASE_URL: ${DATABASE_URL}
+            PUBLIC_BASE_URL: ${PUBLIC_BASE_URL}
+            FEATURE_FLAGS: 'a,b'
+        volumes:
+            - web-data:/var/lib/web
+        depends_on:
+            db:
+                condition: service_healthy
+        healthcheck:
+            test:
+                - CMD-SHELL
+                - curl -fsS http://localhost:3000/healthz || exit 1
+            interval: 30s
+            timeout: 5s
+            retries: 3
+            start_period: 10s
+        restart: unless-stopped
+        deploy:
+            replicas: 2
+            resources:
+                limits:
+                    cpus: '0.5'
+                    memory: 512M
+                reservations:
+                    cpus: '0.25'
+                    memory: 256M
+        labels:
+            traefik.enable: 'true'
+        x-custom: ignored
+
+    api:
+        build:
+            context: https://github.com/acme/api.git
+            dockerfile: Dockerfile
+            args:
+                NODE_ENV: production
+        environment:
+            - NODE_ENV=production
+            - LOG_LEVEL=info
+        expose:
+            - '4000'
+        replicas: 3
+        mem_limit: 256m
+
+    worker:
+        image: ghcr.io/acme/worker:2026.12
+        restart: on-failure
+        deploy:
+            mode: replicated
+            replicas: 1
+
+volumes:
+    web-data: {}
+networks:
+    default: {}

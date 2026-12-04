@@ -3,7 +3,7 @@
     "version": "0.0.0",
     "private": true,
     "type": "module",
-    "description": "Strict deployer.yaml schema, YAML parsing, normalization, plan and apply for declarative configuration.",
+    "description": "Strict deployer.yaml schema, YAML parsing, normalization, plan, apply and bounded compose/Coolify/Dokploy import for declarative configuration.",
     "main": "./dist/cjs/index.js",
     "module": "./dist/esm/index.mjs",
     "types": "./dist/types/index.d.ts",

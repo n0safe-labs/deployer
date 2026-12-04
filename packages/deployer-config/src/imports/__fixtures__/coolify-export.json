@@ -1,0 +1,75 @@
+{
+    "name": "coolify-shop",
+    "applications": [
+        {
+            "uuid": "app-1",
+            "name": "web",
+            "description": "Storefront",
+            "git_repository": "https://github.com/acme/web",
+            "git_branch": "main",
+            "build_pack": "nixpacks",
+            "fqdn": "https://shop.example.com",
+            "ports_exposes": "3000,3001",
+            "environment_variables": [
+                {
+                    "key": "APP_URL",
+                    "value": "https://shop.example.com",
+                    "is_secret": false
+                },
+                {
+                    "key": "STRIPE_KEY",
+                    "value": "sk_live_should_not_leak",
+                    "is_secret": true
+                },
+                {
+                    "key": "PREVIEW_ONLY",
+                    "value": "preview-value",
+                    "is_preview": true
+                },
+                {
+                    "key": "BUILD_FLAG",
+                    "value": "1",
+                    "is_buildtime": true
+                }
+            ],
+            "limits_cpus": "0.5",
+            "limits_memory": "512M",
+            "health_check_enabled": true,
+            "health_check_path": "/healthz",
+            "health_check_port": 3000,
+            "health_check_interval": 30,
+            "health_check_timeout": 5,
+            "health_check_retries": 3,
+            "restart_policy": "unless-stopped",
+            "unknown_field": "value"
+        },
+        {
+            "uuid": "app-2",
+            "name": "api",
+            "docker_registry_image_name": "ghcr.io/acme/api",
+            "docker_registry_image_tag": "1.2.3",
+            "ports_mappings": "8080:4000"
+        }
+    ],
+    "postgresqls": [
+        {
+            "uuid": "db-1",
+            "name": "db",
+            "image": "postgres:16",
+            "public_port": 5432,
+            "postgres_password": "postgres-password-should-not-leak",
+            "environment_variables": [
+                {
+                    "key": "POSTGRES_DB",
+                    "value": "shop",
+                    "is_secret": false
+                },
+                {
+                    "key": "POSTGRES_PASSWORD",
+                    "value": "postgres-password-should-not-leak",
+                    "is_secret": true
+                }
+            ]
+        }
+    ]
+}

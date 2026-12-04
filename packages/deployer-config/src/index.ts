@@ -1,4 +1,5 @@
 export * from './apply'
+export * from './imports'
 export * from './normalize'
 export * from './parse'
 export * from './plan'

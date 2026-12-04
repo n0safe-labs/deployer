@@ -34,57 +34,57 @@ access and makes no request that a BFF procedure does not define.
 apiVersion: deployer/v1
 kind: DeployerConfig
 metadata:
-  name: storefront
+    name: storefront
 projects:
-  - name: Storefront
-    description: The customer-facing shop
-    groups:
-      - name: edge
-        description: Public entry points
-        services:
-          - name: web
-            kind: application
-            source:
-              type: image
-              image: ghcr.io/acme/storefront:2026.12
-            port: 3000
-            replicas: 2
-            environmentVariables:
-              - key: API_URL
-                value: https://api.example.com
-              - key: SESSION_SECRET
-                value: replace-me
-                secret: true
-            resources:
-              memory: 512m
-              cpu: '0.5'
-            healthCheck:
-              path: /healthz
-              intervalSeconds: 30
-              timeoutSeconds: 5
-              retries: 3
-            strategy:
-              mode: rolling
-              maxUnavailable: 0
-            autoSleep:
-              enabled: false
-            securityScan:
-              enabled: true
-              severityThreshold: high
-              failOnScannerError: true
+    - name: Storefront
+      description: The customer-facing shop
+      groups:
+          - name: edge
+            description: Public entry points
+            services:
+                - name: web
+                  kind: application
+                  source:
+                      type: image
+                      image: ghcr.io/acme/storefront:2026.12
+                  port: 3000
+                  replicas: 2
+                  environmentVariables:
+                      - key: API_URL
+                        value: https://api.example.com
+                      - key: SESSION_SECRET
+                        value: replace-me
+                        secret: true
+                  resources:
+                      memory: 512m
+                      cpu: '0.5'
+                  healthCheck:
+                      path: /healthz
+                      intervalSeconds: 30
+                      timeoutSeconds: 5
+                      retries: 3
+                  strategy:
+                      mode: rolling
+                      maxUnavailable: 0
+                  autoSleep:
+                      enabled: false
+                  securityScan:
+                      enabled: true
+                      severityThreshold: high
+                      failOnScannerError: true
 
-      - name: workers
-        parent: null
-        services:
-          - name: mailer
-            kind: worker
-            source:
-              type: git
-              repository: https://github.com/acme/mailer
-              branch: main
-              providerAppId: github-app-id
-              dockerfilePath: Dockerfile
-            builder: dockerfile
+          - name: workers
+            parent: null
+            services:
+                - name: mailer
+                  kind: worker
+                  source:
+                      type: git
+                      repository: https://github.com/acme/mailer
+                      branch: main
+                      providerAppId: github-app-id
+                      dockerfilePath: Dockerfile
+                  builder: dockerfile
 ```
 
 ### Identity and names
@@ -110,10 +110,10 @@ field path. `deployer plan --json` puts the structured issues in
 
 ## 31.3 Supported fields
 
-| Entity | Fields | BFF write |
-|---|---|---|
-| Project | `name`, `description` (create only) | `projects.create` |
-| Group | `name`, `parent`, `description` | `groups.create`, `groups.update` |
+| Entity  | Fields                                                                                                                                                                                            | BFF write                                                                                                         |
+| ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| Project | `name`, `description` (create only)                                                                                                                                                               | `projects.create`                                                                                                 |
+| Group   | `name`, `parent`, `description`                                                                                                                                                                   | `groups.create`, `groups.update`                                                                                  |
 | Service | `name`, `description`, `kind`, `source` (image or git), `builder`, `port`, `replicas`, `environmentVariables`, `resources`, `healthCheck`, `strategy`, `autoSleep`, `autoscaling`, `securityScan` | `services.create`, `services.update`, `groups.moveService`, `serviceRuntime.save`, service variable create/update |
 
 `environmentVariables` targets the environment named by
@@ -163,11 +163,11 @@ re-applying it or editing it in the dashboard.
 The plan reports, and apply refuses before its first write, when a desired
 change has no BFF mutation:
 
-| Blocked field | Why |
-|---|---|
-| existing project `description` | `projects` has create/list/get but no update procedure on the BFF |
-| existing service `kind` | `services.update` has no kind/type field |
-| existing service `source.*` | `services.update` has no typed source switch; changing image/branch/repository is not applied by this slice |
+| Blocked field                  | Why                                                                                                         |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------- |
+| existing project `description` | `projects` has create/list/get but no update procedure on the BFF                                           |
+| existing service `kind`        | `services.update` has no kind/type field                                                                    |
+| existing service `source.*`    | `services.update` has no typed source switch; changing image/branch/repository is not applied by this slice |
 
 ## 31.5 Apply semantics
 
@@ -214,14 +214,14 @@ These fields exist on the platform or in the older project-scoped manifest but
 are not in this schema because the BFF contract this CLI uses has no mutation
 for them:
 
-| Missing field | Needed write | TODO |
-|---|---|---|
-| Project rename/base domain archive | BFF project update contract/controller | add `projects.update` and then `description`, `slug`/`baseDomain` |
-| Group `slug` | group create/update input has no slug | the owner derives it from the name; accept it only if the BFF starts accepting it |
-| Service `kind`/source switch | service update input has no kind or provider switch | add typed update fields or require delete/recreate (not this slice) |
-| Environment variable removal | BFF has removeVariable but apply is delete-free by requirement | add an explicit `prune` command with confirmation later |
-| Start command, volumes, sidecars, processes, port mappings, dependencies | existing create/update fields but outside this bounded schema | extend after the first slice is validated |
-| Project-scoped `deployer.yaml` (kind `Project`) | older `@deployer/project-contracts/manifest` surface | decide whether the top-level file replaces it or delegates to it |
+| Missing field                                                            | Needed write                                                   | TODO                                                                              |
+| ------------------------------------------------------------------------ | -------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| Project rename/base domain archive                                       | BFF project update contract/controller                         | add `projects.update` and then `description`, `slug`/`baseDomain`                 |
+| Group `slug`                                                             | group create/update input has no slug                          | the owner derives it from the name; accept it only if the BFF starts accepting it |
+| Service `kind`/source switch                                             | service update input has no kind or provider switch            | add typed update fields or require delete/recreate (not this slice)               |
+| Environment variable removal                                             | BFF has removeVariable but apply is delete-free by requirement | add an explicit `prune` command with confirmation later                           |
+| Start command, volumes, sidecars, processes, port mappings, dependencies | existing create/update fields but outside this bounded schema  | extend after the first slice is validated                                         |
+| Project-scoped `deployer.yaml` (kind `Project`)                          | older `@deployer/project-contracts/manifest` surface           | decide whether the top-level file replaces it or delegates to it                  |
 
 ## 31.8 CLI help
 
@@ -257,3 +257,7 @@ apps/cli/src/commands/client/
 Tests cover schema and unknown-field rejection, YAML syntax paths, create /
 update / no-op plans, parent-before-child ordering, delete candidates without a
 delete call, blocked plans, secret redaction, and apply with a fake BFF.
+
+> Importing an existing docker-compose, Coolify or Dokploy deployment? See
+> [32 — Import and migration](./32-import-migration.md). The importer produces a
+> `deployer.yaml`; it never applies and never writes plaintext secrets.

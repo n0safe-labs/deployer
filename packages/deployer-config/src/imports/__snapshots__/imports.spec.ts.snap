@@ -1,0 +1,207 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`Coolify importer > snapshots the generated YAML 1`] = `
+"apiVersion: deployer/v1
+kind: DeployerConfig
+metadata:
+  name: coolify-shop
+projects:
+  - name: coolify-shop
+    groups:
+      - name: coolify-shop
+        services:
+          - name: web
+            description: Storefront
+            kind: application
+            source:
+              type: git
+              repository: https://github.com/acme/web
+              branch: main
+            builder: nixpacks
+            port: 3000
+            environmentVariables:
+              - key: APP_URL
+                value: https://shop.example.com
+                secret: false
+              - key: STRIPE_KEY
+                value: IMPORT_NEEDS_VALUE
+                secret: true
+              - key: BUILD_FLAG
+                value: "1"
+                secret: false
+            resources:
+              cpu: "0.5"
+              memory: 512m
+            healthCheck:
+              path: /healthz
+              port: 3000
+              intervalSeconds: 30
+              timeoutSeconds: 5
+              retries: 3
+          - name: api
+            kind: application
+            source:
+              type: image
+              image: ghcr.io/acme/api:1.2.3
+            port: 4000
+          - name: db
+            kind: database
+            source:
+              type: image
+              image: postgres:16
+            environmentVariables:
+              - key: POSTGRES_DB
+                value: shop
+                secret: false
+              - key: POSTGRES_PASSWORD
+                value: IMPORT_NEEDS_VALUE
+                secret: true
+"
+`;
+
+exports[`Dokploy importer > snapshots the generated YAML 1`] = `
+"apiVersion: deployer/v1
+kind: DeployerConfig
+metadata:
+  name: dokploy-shop
+projects:
+  - name: dokploy-shop
+    groups:
+      - name: dokploy-shop
+        services:
+          - name: web
+            description: Storefront
+            kind: application
+            source:
+              type: git
+              repository: https://github.com/acme/web
+              branch: main
+            builder: nixpacks
+            port: 3000
+            replicas: 2
+            environmentVariables:
+              - key: APP_URL
+                value: https://shop.example.com
+                secret: false
+              - key: API_TOKEN
+                value: IMPORT_NEEDS_VALUE
+                secret: true
+              - key: EMPTY
+                value: ""
+                secret: false
+            resources:
+              memory: 512m
+              cpu: "0.5"
+            healthCheck:
+              command: wget -qO- http://localhost:3000/healthz
+              intervalSeconds: 30
+              timeoutSeconds: 5
+              startPeriodSeconds: 10
+              retries: 3
+          - name: api
+            kind: application
+            source:
+              type: image
+              image: ghcr.io/acme/api:1.2.3
+          - name: db
+            kind: database
+            source:
+              type: image
+              image: postgres:16
+            environmentVariables:
+              - key: POSTGRES_DB
+                value: shop
+                secret: false
+"
+`;
+
+exports[`docker-compose importer > keeps warning order stable and source-derived 1`] = `
+[
+  "compose/unsupported-top-level $.volumes",
+  "compose/unsupported-top-level $.networks",
+  "compose/unsupported-service-field $.services.web.command",
+  "compose/restart $.services.web.restart",
+  "compose/unsupported-service-field $.services.web.labels",
+  "compose/unsupported-service-field $.services.web.x-custom",
+  "compose/volume $.services.web.volumes[0]",
+  "compose/depends-on $.services.web.depends_on.db",
+  "compose/env-secret-key $.services.web.environment.SESSION_SECRET",
+  "compose/env-secret-key $.services.web.environment.DATABASE_URL",
+  "compose/port-publish $.services.web.ports[0]",
+  "compose/build-field $.services.api.build.args",
+  "compose/expose $.services.api.expose",
+  "compose/restart $.services.worker.restart",
+]
+`;
+
+exports[`docker-compose importer > snapshots the generated YAML 1`] = `
+"apiVersion: deployer/v1
+kind: DeployerConfig
+metadata:
+  name: storefront
+projects:
+  - name: storefront
+    groups:
+      - name: storefront
+        services:
+          - name: web
+            kind: application
+            source:
+              type: image
+              image: ghcr.io/acme/web:2026.12
+            port: 3000
+            environmentVariables:
+              - key: APP_URL
+                value: https://shop.example.com
+                secret: false
+              - key: SESSION_SECRET
+                value: IMPORT_NEEDS_VALUE
+                secret: true
+              - key: DATABASE_URL
+                value: IMPORT_NEEDS_VALUE
+                secret: true
+              - key: PUBLIC_BASE_URL
+                value: IMPORT_NEEDS_VALUE
+                secret: false
+              - key: FEATURE_FLAGS
+                value: a,b
+                secret: false
+            healthCheck:
+              command: curl -fsS http://localhost:3000/healthz || exit 1
+              intervalSeconds: 30
+              timeoutSeconds: 5
+              retries: 3
+              startPeriodSeconds: 10
+            replicas: 2
+            resources:
+              cpu: "0.5"
+              memory: 512m
+              reservations:
+                cpu: "0.25"
+                memory: 256m
+          - name: api
+            kind: application
+            source:
+              type: git
+              repository: https://github.com/acme/api.git
+              dockerfilePath: Dockerfile
+            builder: dockerfile
+            port: 4000
+            environmentVariables:
+              - key: NODE_ENV
+                value: production
+                secret: false
+              - key: LOG_LEVEL
+                value: info
+                secret: false
+            replicas: 3
+            resources:
+              memory: 256m
+          - name: worker
+            kind: application
+            source:
+              type: image
+              image: ghcr.io/acme/worker:2026.12
+            replicas: 1
+"
+`;

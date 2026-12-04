@@ -51,7 +51,8 @@
         "tw-animate-css": "catalog:ui",
         "zod": "catalog:utils",
         "@deployer/capabilities": "*",
-        "@deployer/contracts-entities": "*"
+        "@deployer/contracts-entities": "*",
+        "@deployer/deployer-config": "*"
     },
     "devDependencies": {
         "@n0safe-labs/config-prettier": "^1.0.0",
