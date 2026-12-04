@@ -112,7 +112,7 @@ describe('MCP handshake and tool listing', () => {
         })
         expect(init.serverInfo).toMatchObject({
             name: 'deployer-mcp',
-            version: '0.1.0',
+            version: '0.2.0',
         })
 
         expect(
@@ -135,6 +135,9 @@ describe('MCP handshake and tool listing', () => {
             'domains.list',
             'deployer.health',
             'deployer.version',
+            'deployments.trigger',
+            'deployments.rollback',
+            'deployments.scale',
         ])
         expect(
             listed.tools.every((tool) => tool.inputSchema.type === 'object')
@@ -398,7 +401,7 @@ describe('read tools over a fake BFF', () => {
         expect(calls).toHaveLength(1)
         expect(version.structuredContent).toMatchObject({
             name: 'deployer-mcp',
-            version: '0.1.0',
+            version: '0.2.0',
             protocolVersion: '2025-11-25',
             apiUrl: 'https://bff.example',
             projectId: null,

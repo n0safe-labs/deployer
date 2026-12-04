@@ -8,13 +8,19 @@ import { fleetNodesTool } from './fleet'
 import { projectsListTool } from './projects'
 import { servicesListTool } from './services'
 import { deployerHealthTool, deployerVersionTool } from './system'
+import {
+    deploymentsRollbackTool,
+    deploymentsScaleTool,
+    deploymentsTriggerTool,
+} from './writes'
 
 import type { ToolDefinition } from './types'
 
 /**
- * Every exposed tool is read-only. There is deliberately no create, update,
- * delete, deploy, rollback, restart or exec tool: the server is an observability
- * surface, not a second control plane.
+ * Reads stay read-only. The only writes are the three deployment actions, and
+ * each is two-phase: a plan call (reads and a hash only) and an execute call
+ * that requires `approve: true` plus the exact hash. There is deliberately no
+ * create, update, delete, cancel, retry, promote, approve, reject or exec tool.
  */
 export const tools: readonly ToolDefinition[] = [
     projectsListTool,
@@ -26,6 +32,9 @@ export const tools: readonly ToolDefinition[] = [
     domainsListTool,
     deployerHealthTool,
     deployerVersionTool,
+    deploymentsTriggerTool,
+    deploymentsRollbackTool,
+    deploymentsScaleTool,
 ]
 
 export const toolsByName: ReadonlyMap<string, ToolDefinition> = new Map(

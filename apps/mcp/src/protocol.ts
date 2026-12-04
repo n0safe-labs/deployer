@@ -13,4 +13,4 @@ export const SUPPORTED_PROTOCOL_VERSIONS: readonly string[] = [
 ]
 
 export const MCP_SERVER_NAME = 'deployer-mcp'
-export const MCP_SERVER_VERSION = '0.1.0'
+export const MCP_SERVER_VERSION = '0.2.0'

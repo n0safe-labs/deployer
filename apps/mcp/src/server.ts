@@ -1,5 +1,6 @@
 import { BffClient } from './bff-client'
 import { describeBffError, BffError } from './errors'
+import { PlanStore } from './plans'
 import {
     MCP_PROTOCOL_VERSION,
     MCP_SERVER_NAME,
@@ -47,23 +48,34 @@ export type McpServerOptions = {
     readonly config: McpConfig
     readonly fetchImpl?: FetchLike
     readonly timeoutMs?: number
+    /** How long a write plan may be executed. Defaults to five minutes. */
+    readonly planTtlMs?: number
+    /** Injectable clock, so expiry is testable without sleeping. */
+    readonly now?: () => number
 }
 
 /**
  * The JSON-RPC surface: initialize, ping, tools/list and tools/call. This is the
- * subset of MCP a read-only tool server needs, and nothing else is advertised in
- * the capabilities.
+ * subset of MCP the tool server needs, and nothing else is advertised in the
+ * capabilities. Write plans live in this instance's memory only.
  */
 export class McpServer {
     private readonly context: {
         readonly config: McpConfig
         readonly bff: BffClient
+        readonly plans: PlanStore
     }
     private initialized = false
 
     constructor(options: McpServerOptions) {
         this.context = {
             config: options.config,
+            plans: new PlanStore({
+                ...(options.planTtlMs === undefined
+                    ? {}
+                    : { ttlMs: options.planTtlMs }),
+                ...(options.now === undefined ? {} : { now: options.now }),
+            }),
             bff: new BffClient({
                 apiUrl: options.config.apiUrl,
                 token: options.config.token,
@@ -186,11 +198,11 @@ export class McpServer {
             },
             serverInfo: {
                 name: MCP_SERVER_NAME,
-                title: 'Deployer read-only MCP',
+                title: 'Deployer MCP',
                 version: MCP_SERVER_VERSION,
             },
             instructions:
-                'Read-only access to the Deployer platform through the BFF. Tools never create, change or delete anything.',
+                'Access the Deployer platform through the BFF. Read tools never change anything. deployments.trigger, deployments.rollback and deployments.scale are two-phase: call without approve for a plan, then call again with approve: true and the same planHash to execute exactly that action. The BFF and runtime still enforce access and production approval.',
         })
     }
 

@@ -1,7 +1,7 @@
 {
     "name": "@deployer/mcp",
-    "version": "0.1.0",
-    "description": "Read-only MCP server over the Deployer BFF: projects, services, deployments, logs, fleet nodes and domains.",
+    "version": "0.2.0",
+    "description": "MCP server over the Deployer BFF: read-only projects, services, deployments, logs, fleet nodes and domains, plus plan/approve deployment trigger, rollback and scale tools.",
     "private": true,
     "type": "module",
     "bin": {

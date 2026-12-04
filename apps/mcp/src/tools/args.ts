@@ -21,10 +21,26 @@ export function optionalInteger(
         : fallback
 }
 
+export function optionalBoolean(
+    args: ToolArguments,
+    key: string
+): boolean | undefined {
+    const value = args[key]
+    return typeof value === 'boolean' ? value : undefined
+}
+
 export function requiredString(args: ToolArguments, key: string): string {
     const value = optionalString(args, key)
     if (value === undefined || value.length === 0) {
         throw new ToolInputError(`${key} is required.`)
+    }
+    return value
+}
+
+export function requiredInteger(args: ToolArguments, key: string): number {
+    const value = args[key]
+    if (typeof value !== 'number' || !Number.isInteger(value)) {
+        throw new ToolInputError(`${key} is required and must be an integer.`)
     }
     return value
 }

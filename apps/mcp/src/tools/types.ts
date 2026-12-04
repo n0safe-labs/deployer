@@ -1,5 +1,6 @@
 import type { BffClient } from '../bff-client'
 import type { McpConfig } from '../config'
+import type { PlanStore } from '../plans'
 
 export type JsonSchema = {
     readonly type?:
@@ -22,6 +23,8 @@ export type ToolArguments = Readonly<Record<string, unknown>>
 export type ToolContext = {
     readonly config: McpConfig
     readonly bff: BffClient
+    /** Single-use, in-memory write plans for this server process. */
+    readonly plans: PlanStore
 }
 
 export type ToolAnnotations = {

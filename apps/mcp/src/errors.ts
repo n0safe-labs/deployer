@@ -3,8 +3,8 @@ import { redactSecrets, safeMessage } from './redact'
 export type BffErrorKind = 'http' | 'network' | 'timeout' | 'invalid-response'
 
 /**
- * A failed upstream read. The message is already safe to show: it never carries
- * the token, the Authorization header or the raw upstream body.
+ * A failed upstream request. The message is already safe to show: it never
+ * carries the token, the Authorization header or the raw upstream body.
  */
 export class BffError extends Error {
     constructor(
@@ -35,24 +35,24 @@ export function describeBffError(error: BffError): string {
         return 'The Deployer API rejected the credential (401). Check DEPLOYER_API_TOKEN.'
     }
     if (status === 403) {
-        return 'The Deployer API refused this read (403): the token lacks access to that resource.'
+        return 'The Deployer API refused this request (403): the token lacks access to that resource or action.'
     }
     if (status === 404) {
-        return 'The Deployer API has no such resource (404).'
+        return 'The Deployer API has no such resource (404). The id may be wrong, or the token may not be allowed to see it.'
     }
     if (status === 409) {
-        return 'The Deployer API reported a conflict (409). Re-read the resource and try again.'
+        return 'The Deployer API reported a conflict (409): the resource changed or the action is not allowed in its current state. Re-read it and try again.'
     }
     if (status === 429) {
-        return 'The Deployer API is rate-limiting reads (429). Wait and try again.'
+        return 'The Deployer API is rate-limiting requests (429). Wait and try again.'
     }
     if (status >= 500) {
         return `The Deployer API failed (${String(status)}). Try again; if it persists, check the API's logs.`
     }
     if (error.upstreamMessage !== undefined) {
-        return `The Deployer API refused the read (${String(status)}): ${error.upstreamMessage}`
+        return `The Deployer API refused the request (${String(status)}): ${error.upstreamMessage}`
     }
-    return `The Deployer API refused the read (${String(status)}).`
+    return `The Deployer API refused the request (${String(status)}).`
 }
 
 /** A JSON message field, redacted and bounded. The body itself is never echoed. */

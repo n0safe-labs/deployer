@@ -47,6 +47,36 @@ describe('BffClient', () => {
         expect(headers['x-api-key']).toBe('dk_abcdefghijklmnop')
     })
 
+    it('posts a JSON body with the bearer token and redirect refusal', async () => {
+        const { fetchImpl, calls } = recordingFetch(
+            () =>
+                new Response('{"releaseId":"r1","status":"queued"}', {
+                    status: 201,
+                })
+        )
+        const client = new BffClient({
+            apiUrl: 'https://bff.example/api',
+            token: 'session-token',
+            fetchImpl,
+        })
+
+        await expect(
+            client.postJson('/releases', { serviceId: 's1', branch: 'main' })
+        ).resolves.toEqual({ releaseId: 'r1', status: 'queued' })
+
+        const call = calls[0]
+        expect(call?.url.toString()).toBe('https://bff.example/api/releases')
+        expect(call?.init.method).toBe('POST')
+        expect(call?.init.redirect).toBe('error')
+        expect(call?.init.body).toBe(
+            JSON.stringify({ serviceId: 's1', branch: 'main' })
+        )
+        const headers = call?.init.headers as Record<string, string>
+        expect(headers.authorization).toBe('Bearer session-token')
+        expect(headers['content-type']).toBe('application/json')
+        expect(headers['x-api-key']).toBeUndefined()
+    })
+
     it('does not send x-api-key for a non-key bearer token', async () => {
         const { fetchImpl, calls } = recordingFetch(
             () => new Response('{"ok":true}', { status: 200 })
