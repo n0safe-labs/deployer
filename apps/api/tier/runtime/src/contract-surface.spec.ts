@@ -1,13 +1,14 @@
-import { oc } from '@orpc/contract'
 import { readdirSync } from 'node:fs'
 import path from 'node:path'
 
+import { oc } from '@orpc/contract'
 import { describe, expect, it } from 'vitest'
 
 import {
     databaseContract,
     deploymentContract,
     deploymentPeerContract,
+    platformDbBackupContract,
     previewGatewayStateContract,
     previewGatewayWakeContract,
     runtimeImpactContract,
@@ -36,6 +37,7 @@ const contract = oc.router({
     schedules: scheduleContract,
     deploymentPeer: deploymentPeerContract,
     serviceVolumes: serviceVolumeContract,
+    backups: platformDbBackupContract,
     previewGatewayState: previewGatewayStateContract,
     previewGatewayWake: previewGatewayWakeContract,
     settingsImpact: runtimeImpactContract,

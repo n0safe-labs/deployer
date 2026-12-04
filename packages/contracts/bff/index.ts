@@ -1,6 +1,7 @@
 import { oc } from '@orpc/contract'
 
 import { accessContract } from './modules/access'
+import { backupsContract } from './modules/backups'
 import { boardContract } from './modules/board'
 import { containersContract } from './modules/containers'
 import { fleetContract } from './modules/fleet'
@@ -50,6 +51,7 @@ type BffContractShape = {
     ingress: typeof ingressContract
     network: typeof networkContract
     access: typeof accessContract
+    backups: typeof backupsContract
     audit: typeof platformAuditContract
     settings: typeof settingsContract
     inbox: typeof inboxContract
@@ -74,6 +76,7 @@ export const bffContract: BffContractShape = oc.router({
     ingress: ingressContract,
     network: networkContract,
     access: accessContract,
+    backups: backupsContract,
     audit: platformAuditContract,
     settings: settingsContract,
     inbox: inboxContract,
@@ -102,6 +105,7 @@ export * from './modules/fleet'
 export * from './modules/ingress'
 export * from './modules/network'
 export * from './modules/access'
+export * from './modules/backups'
 export * from './modules/platform-audit'
 export * from './modules/settings'
 export * from './modules/inbox'

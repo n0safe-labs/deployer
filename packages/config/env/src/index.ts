@@ -335,6 +335,17 @@ export const apiEnvSchema = zod.object({
     // leave it empty → the managed web container is used when enabled.
     DEPLOYER_WEB_TARGET: emptyableString().optional(),
     // ── TIER PROVISIONING ─────────────────────────────────────────────────
+    // The delivery axes and the release the running image belongs to. The
+    // upgrade coordinator compares DEPLOYER_RELEASE_VERSION with its plan, so
+    // this is how a replaced orchestrator proves it is the target build.
+    DEPLOYER_ENV: zod.enum(['production', 'local']).default('production'),
+    DEPLOYER_IMAGE_SOURCE: zod.enum(['registry', 'local-build']).optional(),
+    DEPLOYER_RELEASE_VERSION: emptyableString(),
+    DEPLOYER_VERSION: emptyableString(),
+    DEPLOYER_RELEASE_MANIFEST_URL: emptyableString(),
+    DEPLOYER_LOCAL_STACK: zod
+        .enum(['compose-prod', 'compose-dev', 'native'])
+        .optional(),
     // The boot authority schedules the BFF + services as swarm services, so
     // it is the process that reads these now. Each image is a SEPARATE tag so
     // one service can be pinned without rebuilding the others; they are
@@ -481,6 +492,38 @@ export const apiEnvSchema = zod.object({
     MANAGED_GLOBAL_DB_PASSWORD: zod.string().optional(),
     MANAGED_GLOBAL_DB_NAME: zod.string().optional().default('deployer'),
     MANAGED_GLOBAL_DB_IMAGE: zod.string().min(1).default('postgres:16-alpine'),
+
+    // ─── Platform database self-backup ──────────────────────────────
+    // The runtime dumps the global Postgres with a one-shot
+    // `postgres:16-alpine` container and stores the custom-format archive in
+    // the dedicated `deployer-db-backups` Docker volume.
+    //
+    // The connection is the SAME one the pool uses: `MANAGED_GLOBAL_DB_*`
+    // when the deployment owns the database, otherwise the node config's
+    // `database_url`. `MANAGED_GLOBAL_DB_PASSWORD` is passed to the dump
+    // container as an environment variable, never on its command line.
+    //
+    // The network must be one the platform database is reachable on and that
+    // a standalone container may join: `deployer-platform` for compose,
+    // `deployer-platform-overlay` for an attachable swarm overlay.
+    PLATFORM_DB_BACKUP_NETWORK: zod
+        .string()
+        .min(1)
+        .default('deployer-platform'),
+    /** How many completed backups automatic retention keeps. Minimum 1. */
+    PLATFORM_DB_BACKUP_KEEP: zod.coerce
+        .number()
+        .int()
+        .min(1)
+        .max(100)
+        .default(7),
+    /** Automatic backup cadence in seconds; 0 (the default) disables it. */
+    PLATFORM_DB_BACKUP_INTERVAL_SECONDS: zod.coerce
+        .number()
+        .int()
+        .min(0)
+        .max(31_536_000)
+        .default(0),
 
     // The global DB pool size is a per-process CONSTANT (POOL_SIZING in
     // global-database.module.ts): `max` multiplies across the fleet, so it

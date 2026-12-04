@@ -1,0 +1,130 @@
+import { Effect } from 'effect'
+import { describe, expect, it, vi } from 'vitest'
+
+import { provideTo } from '@n0safe-labs/effect-core'
+
+import type { PlatformDbBackup } from '@deployer/runtime-contracts'
+
+import { BackupsClientsPort } from '../backups.ports'
+
+import { BackupsService } from './backups.service'
+
+const BACKUP_ID = '33333333-3333-4333-8333-333333333333'
+const SHA = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
+
+const backup = (
+    overrides: Partial<PlatformDbBackup> = {}
+): PlatformDbBackup => ({
+    id: BACKUP_ID,
+    createdAt: '2026-01-01T00:00:00.000Z',
+    sizeBytes: 2048,
+    database: 'deployer',
+    format: 'custom',
+    status: 'completed',
+    error: null,
+    sha256: SHA,
+    ...overrides,
+})
+
+const makeService = (runtime: Record<string, unknown>) => {
+    const effectFor = vi.fn(() => runtime)
+    const service = provideTo(new BackupsService.live(), (effect) =>
+        effect.pipe(
+            Effect.provideService(BackupsClientsPort, {
+                effectFor,
+            } as never)
+        )
+    )
+    return { service, effectFor, runtime }
+}
+
+describe('the backups screen mapping', () => {
+    it('adds the newest completed backup and the total size to the runtime list', async () => {
+        const newerFailed = backup({
+            id: '44444444-4444-4444-8444-444444444444',
+            createdAt: '2026-01-02T00:00:00.000Z',
+            status: 'failed',
+            sha256: null,
+            error: 'boom',
+        })
+        const { service, effectFor } = makeService({
+            list: vi.fn(() =>
+                Effect.succeed({
+                    backups: [newerFailed, backup()],
+                    retentionKeep: 5,
+                })
+            ),
+        })
+
+        const result = await Effect.runPromise(service.list())
+
+        expect(effectFor).toHaveBeenCalledWith('runtime', expect.anything())
+        expect(result.retentionKeep).toBe(5)
+        expect(result.backups).toHaveLength(2)
+        expect(result.lastBackup?.id).toBe(BACKUP_ID)
+        expect(result.totalSizeBytes).toBe(4096)
+    })
+
+    it('maps the create result to the screen item', async () => {
+        const { service } = makeService({
+            create: vi.fn(() => Effect.succeed(backup())),
+        })
+        const result = await Effect.runPromise(service.create())
+        expect(result).toMatchObject({
+            id: BACKUP_ID,
+            database: 'deployer',
+            format: 'custom',
+            sha256: SHA,
+        })
+    })
+
+    it('forwards a download and a restore confirmation unchanged', async () => {
+        const download = {
+            backupId: BACKUP_ID,
+            filename: 'deployer-33333333.dump',
+            contentType: 'application/octet-stream' as const,
+            content: 'Zm9v',
+            sizeBytes: 3,
+        }
+        const restore = {
+            backupId: BACKUP_ID,
+            database: 'deployer',
+            restoredAt: '2026-01-01T00:00:00.000Z',
+            message: 'Restored',
+        }
+        const runtime = {
+            download: vi.fn(() => Effect.succeed(download)),
+            restore: vi.fn(() => Effect.succeed(restore)),
+        }
+        const { service } = makeService(runtime)
+
+        await expect(
+            Effect.runPromise(service.download(BACKUP_ID))
+        ).resolves.toEqual(download)
+        await expect(
+            Effect.runPromise(service.restore(BACKUP_ID, true))
+        ).resolves.toEqual(restore)
+
+        expect(runtime.download).toHaveBeenCalledWith({
+            params: { backupId: BACKUP_ID },
+        })
+        expect(runtime.restore).toHaveBeenCalledWith({
+            params: { backupId: BACKUP_ID },
+            body: { confirm: true },
+        })
+    })
+
+    it('forwards delete by id', async () => {
+        const runtime = {
+            delete: vi.fn(() =>
+                Effect.succeed({ success: true, message: 'Deleted' })
+            ),
+        }
+        const { service } = makeService(runtime)
+        const result = await Effect.runPromise(service.delete(BACKUP_ID))
+        expect(result.success).toBe(true)
+        expect(runtime.delete).toHaveBeenCalledWith({
+            params: { backupId: BACKUP_ID },
+        })
+    })
+})

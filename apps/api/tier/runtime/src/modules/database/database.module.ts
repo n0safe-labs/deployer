@@ -3,28 +3,40 @@ import {
     effectHostProvider,
     serviceLifecycle,
 } from '@deployer/nest-effect'
+import { EnvModule, EnvService } from '@deployer/shared/config/env/env.module'
+import { NodeConfigSnapshot } from '@deployer/shared/core/modules/node-state/node-config.snapshot'
+import type { NodeConfigSnapshotShape } from '@deployer/shared/core/modules/node-state/node-config.snapshot'
+import { NodeStateModule } from '@deployer/shared/core/modules/node-state/node-state.module'
 import { ProjectCoreModule } from '@deployer/shared/core/modules/project/project-core.module'
 
 import { RuntimeDb } from '../../core/database/runtime-db'
 
 import { DatabaseController } from './controllers/database.controller'
+import { PlatformDbBackupController } from './controllers/platform-db-backup.controller'
+import { PlatformDbBackupConfig } from './platform-db-backup.config'
+import { PlatformDbBackupConfigPort } from './platform-db-backup.ports'
 import { ManagedDatabaseStore } from './repositories/managed-database.repository'
 import {
     DatabaseBackupScheduler,
     DatabaseBackupService,
 } from './services/database-backup.service'
 import { ManagedDatabaseService } from './services/managed-database.service'
+import { PlatformDbBackupScheduler } from './services/platform-db-backup-scheduler.service'
+import { PlatformDbBackupService } from './services/platform-db-backup.service'
 
 /**
- * Managed databases (FEAT-006) and scheduled backups (FEAT-012).
+ * Managed databases (FEAT-006), their scheduled backups (FEAT-012) and the
+ * platform's own global-database self-backup.
  *
  * `DockerEngine` is global (registered by `CoreDockerModule` at boot), so this
  * module consumes it in its handlers instead of owning a docker client. Access
- * checks need `ProjectCoreModule`; the store yields the global runtime database.
+ * checks need `ProjectCoreModule`; the platform backup reads the same environment
+ * and node snapshot the global pool uses, and writes to its own
+ * `deployer-db-backups` volume.
  */
 export class DatabaseDomainModule extends createModuleContext({
-    imports: [ProjectCoreModule],
-    controllers: [DatabaseController],
+    imports: [ProjectCoreModule, EnvModule, NodeStateModule],
+    controllers: [DatabaseController, PlatformDbBackupController],
     providers: [
         effectHostProvider(),
         { provide: RuntimeDb, useValue: RuntimeDb.live },
@@ -45,6 +57,24 @@ export class DatabaseDomainModule extends createModuleContext({
             useValue: DatabaseBackupScheduler.live,
         },
         serviceLifecycle(DatabaseBackupScheduler),
+        // The platform's own database: the connection resolver reads
+        // MANAGED_GLOBAL_DB_* and the node config, the service owns the dump,
+        // the sidecar volume and retention, and the scheduler is opt-in.
+        {
+            provide: PlatformDbBackupConfigPort,
+            useFactory: (env: EnvService, snapshot: NodeConfigSnapshotShape) =>
+                new PlatformDbBackupConfig(env, snapshot),
+            inject: [EnvService, NodeConfigSnapshot],
+        },
+        {
+            provide: PlatformDbBackupService,
+            useClass: PlatformDbBackupService.live,
+        },
+        {
+            provide: PlatformDbBackupScheduler,
+            useClass: PlatformDbBackupScheduler.live,
+        },
+        serviceLifecycle(PlatformDbBackupScheduler),
     ],
     exports: [],
 }) {}

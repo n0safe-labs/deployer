@@ -1,4 +1,5 @@
 import {
+    Archive,
     Bell,
     Boxes,
     Building2,
@@ -104,6 +105,13 @@ export const ADMIN: readonly NavItem[] = [
         label: 'Audit',
         icon: FileClock,
         description: 'The tamper-evident log of privileged platform changes',
+    },
+    {
+        href: '/backups',
+        label: 'Backups',
+        icon: Archive,
+        key: 'd',
+        description: 'Platform database snapshots, downloads and restores',
     },
     {
         href: '/settings',
