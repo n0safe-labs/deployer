@@ -77,4 +77,48 @@ export class RegistriesController {
                 return yield* registries.check(input.params.id)
             })
     }
+
+    @Implement(bffContract.registries.repositories)
+    repositories() {
+        return procedure(bffContract.registries.repositories)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const registries = yield* RegistriesService
+                return yield* registries.repositories(input.query.id, {
+                    q: input.query.q,
+                    cursor: input.query.cursor,
+                    limit: input.query.limit,
+                })
+            })
+    }
+
+    @Implement(bffContract.registries.tags)
+    tags() {
+        return procedure(bffContract.registries.tags)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const registries = yield* RegistriesService
+                return yield* registries.tags(input.query.id, {
+                    repository: input.query.repository,
+                    cursor: input.query.cursor,
+                    limit: input.query.limit,
+                })
+            })
+    }
+
+    @Implement(bffContract.registries.manifest)
+    manifest() {
+        return procedure(bffContract.registries.manifest)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const registries = yield* RegistriesService
+                return yield* registries.manifest(input.query.id, {
+                    repository: input.query.repository,
+                    reference: input.query.reference,
+                })
+            })
+    }
 }

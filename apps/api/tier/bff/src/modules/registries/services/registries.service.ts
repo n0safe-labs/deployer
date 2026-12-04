@@ -2,12 +2,23 @@ import { Context, Effect } from 'effect'
 
 import type {
     RegistryCreateBody,
+    RegistryManifestResult,
+    RegistryRepositories,
+    RegistryTags,
     RegistryUpdateBody,
 } from '@deployer/bff-contracts'
 import { providersContract } from '@deployer/fleet-contracts'
 
-import { toRegistryRow } from '../mappers'
+import { kindOfHost, toRegistryRow } from '../mappers'
 import { RegistriesClientsPort } from '../registries.ports'
+
+/**
+ * The registry as the browser header names it. The screen derives `kind` from the host exactly
+ * like the credentials table does; no second taxonomy lives in the browser.
+ */
+function browseRef(id: string, host: string) {
+    return { id, host, kind: kindOfHost(host) }
+}
 
 /**
  * Registry credentials for the `/settings/registries` screen.
@@ -27,7 +38,10 @@ class RegistriesServiceImpl {
     list() {
         return Effect.gen(function* () {
             const clients = yield* RegistriesClientsPort
-            const registry = clients.effectFor('fleet', providersContract).registry
+            const registry = clients.effectFor(
+                'fleet',
+                providersContract
+            ).registry
             const answer = yield* registry.list({})
             return { registries: answer.registries.map(toRegistryRow) }
         })
@@ -36,7 +50,10 @@ class RegistriesServiceImpl {
     create(input: RegistryCreateBody) {
         return Effect.gen(function* () {
             const clients = yield* RegistriesClientsPort
-            const registry = clients.effectFor('fleet', providersContract).registry
+            const registry = clients.effectFor(
+                'fleet',
+                providersContract
+            ).registry
             return toRegistryRow(yield* registry.create(input))
         })
     }
@@ -44,7 +61,10 @@ class RegistriesServiceImpl {
     update(id: string, body: RegistryUpdateBody) {
         return Effect.gen(function* () {
             const clients = yield* RegistriesClientsPort
-            const registry = clients.effectFor('fleet', providersContract).registry
+            const registry = clients.effectFor(
+                'fleet',
+                providersContract
+            ).registry
             return toRegistryRow(
                 yield* registry.update({ params: { id }, body })
             )
@@ -54,7 +74,10 @@ class RegistriesServiceImpl {
     remove(id: string) {
         return Effect.gen(function* () {
             const clients = yield* RegistriesClientsPort
-            const registry = clients.effectFor('fleet', providersContract).registry
+            const registry = clients.effectFor(
+                'fleet',
+                providersContract
+            ).registry
             yield* registry.delete({ params: { id } })
             return { removed: true as const }
         })
@@ -64,7 +87,10 @@ class RegistriesServiceImpl {
     check(id: string) {
         return Effect.gen(function* () {
             const clients = yield* RegistriesClientsPort
-            const registry = clients.effectFor('fleet', providersContract).registry
+            const registry = clients.effectFor(
+                'fleet',
+                providersContract
+            ).registry
             const probe = yield* registry.checkConnection({ params: { id } })
             return {
                 reachable: probe.reachable,
@@ -72,6 +98,115 @@ class RegistriesServiceImpl {
                 detail: probe.detail,
                 checkedAt: new Date().toISOString(),
             }
+        })
+    }
+
+    /**
+     * Repositories as the browser lists them. An unsupported catalog keeps its reason: the sheet
+     * shows "this registry cannot be listed" and offers a name field, never an empty page.
+     */
+    repositories(
+        id: string,
+        input: {
+            q?: string | undefined
+            cursor?: string | undefined
+            limit?: number | undefined
+        }
+    ) {
+        return Effect.gen(function* () {
+            const clients = yield* RegistriesClientsPort
+            const registry = clients.effectFor(
+                'fleet',
+                providersContract
+            ).registry
+            const answer = yield* registry.repositories({
+                query: {
+                    id,
+                    ...(input.q === undefined ? {} : { q: input.q }),
+                    ...(input.cursor === undefined
+                        ? {}
+                        : { cursor: input.cursor }),
+                    ...(input.limit === undefined
+                        ? {}
+                        : { limit: input.limit }),
+                },
+            })
+            const result: RegistryRepositories = {
+                registry: browseRef(answer.registryId, answer.host),
+                supported: answer.supported,
+                reason: answer.reason,
+                repositories: answer.repositories,
+                nextCursor: answer.nextCursor,
+                scanned: answer.scanned,
+                truncated: answer.truncated,
+            }
+            return result
+        })
+    }
+
+    /** One bounded tag page; the manifest facts are fleet's, the registry header is this screen's. */
+    tags(
+        id: string,
+        input: {
+            repository: string
+            cursor?: string | undefined
+            limit?: number | undefined
+        }
+    ) {
+        return Effect.gen(function* () {
+            const clients = yield* RegistriesClientsPort
+            const registry = clients.effectFor(
+                'fleet',
+                providersContract
+            ).registry
+            const answer = yield* registry.tags({
+                query: {
+                    id,
+                    repository: input.repository,
+                    ...(input.cursor === undefined
+                        ? {}
+                        : { cursor: input.cursor }),
+                    ...(input.limit === undefined
+                        ? {}
+                        : { limit: input.limit }),
+                },
+            })
+            const result: RegistryTags = {
+                registry: browseRef(answer.registryId, answer.host),
+                repository: answer.repository,
+                tags: answer.tags,
+                nextCursor: answer.nextCursor,
+            }
+            return result
+        })
+    }
+
+    /** One manifest; the registry's facts are passed through untouched. */
+    manifest(id: string, input: { repository: string; reference: string }) {
+        return Effect.gen(function* () {
+            const clients = yield* RegistriesClientsPort
+            const registry = clients.effectFor(
+                'fleet',
+                providersContract
+            ).registry
+            const answer = yield* registry.manifest({
+                query: {
+                    id,
+                    repository: input.repository,
+                    reference: input.reference,
+                },
+            })
+            const result: RegistryManifestResult = {
+                registry: browseRef(answer.registryId, answer.host),
+                repository: answer.repository,
+                reference: answer.reference,
+                digest: answer.digest,
+                mediaType: answer.mediaType,
+                sizeBytes: answer.sizeBytes,
+                updatedAt: answer.updatedAt,
+                image: answer.image,
+            }
+            return result
         })
     }
 }

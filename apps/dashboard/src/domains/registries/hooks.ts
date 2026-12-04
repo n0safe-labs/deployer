@@ -1,6 +1,10 @@
 'use client'
 
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import {
+    keepPreviousData,
+    useInfiniteQuery,
+    useQuery,
+} from '@tanstack/react-query'
 
 import { useFleetImages } from '@/domains/fleet/hooks'
 import { orpc, orpcClient } from '@/lib/orpc'
@@ -112,5 +116,79 @@ export function useDeleteRegistry() {
         label: 'Delete registry',
         success: 'Registry deleted',
         invalidate: REGISTRIES_SCOPE,
+    })
+}
+
+// ── the read-only image browser (FEAT-042) ──────────────────────────────────
+
+/**
+ * The catalog, paged by the registry's own cursor. A registry without `_catalog` answers
+ * `supported: false` with a reason; that is data, not an error, so the sheet can still ask for
+ * a repository name. `q` is matched by fleet over the pages it scans.
+ */
+export function useRegistryRepositories(registryId: string | null, q: string) {
+    return useInfiniteQuery({
+        ...orpc.registries.repositories.infiniteOptions({
+            input: (cursor: string | undefined) => ({
+                query: {
+                    id: registryId ?? '',
+                    limit: 50,
+                    ...(q.trim() === '' ? {} : { q: q.trim() }),
+                    ...(cursor === undefined ? {} : { cursor }),
+                },
+            }),
+            initialPageParam: undefined as string | undefined,
+            getNextPageParam: (last) => last.nextCursor ?? undefined,
+            placeholderData: keepPreviousData,
+        }),
+        enabled: registryId !== null && registryId !== '',
+    })
+}
+
+/** Tags of one repository, paged by the registry's lexical cursor. */
+export function useRegistryTags(registryId: string | null, repository: string) {
+    return useInfiniteQuery({
+        ...orpc.registries.tags.infiniteOptions({
+            input: (cursor: string | undefined) => ({
+                query: {
+                    id: registryId ?? '',
+                    repository,
+                    limit: 25,
+                    ...(cursor === undefined ? {} : { cursor }),
+                },
+            }),
+            initialPageParam: undefined as string | undefined,
+            getNextPageParam: (last) => last.nextCursor ?? undefined,
+            placeholderData: keepPreviousData,
+        }),
+        enabled:
+            registryId !== null &&
+            registryId !== '' &&
+            repository.trim() !== '',
+    })
+}
+
+/** One tag's exact manifest; asked when a row is opened, so the list stays one bounded page. */
+export function useRegistryManifest(
+    registryId: string | null,
+    repository: string,
+    reference: string | null
+) {
+    return useQuery({
+        ...orpc.registries.manifest.queryOptions({
+            input: {
+                query: {
+                    id: registryId ?? '',
+                    repository,
+                    reference: reference ?? '',
+                },
+            },
+        }),
+        enabled:
+            registryId !== null &&
+            registryId !== '' &&
+            repository !== '' &&
+            reference !== null &&
+            reference !== '',
     })
 }

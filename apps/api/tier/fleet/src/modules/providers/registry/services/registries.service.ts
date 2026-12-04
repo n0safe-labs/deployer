@@ -1,26 +1,43 @@
 import { Context, Effect } from 'effect'
+
 import type { RequirementsOf } from '@n0safe-labs/effect-core'
 
-import type {
-    CreateRegistryInput,
-    RegistryConnectionResult,
-    RegistryView,
-    UpdateRegistryInput,
-} from '@deployer/fleet-contracts'
 import {
     imageRegistryHost,
     normalizeRegistryHost,
     sameRegistryHost,
     toRegistryAuthConfig,
 } from '@deployer/docker'
+import type {
+    CreateRegistryInput,
+    RegistryConnectionResult,
+    RegistryManifest,
+    RegistryRepositories,
+    RegistryTag,
+    RegistryTags,
+    RegistryView,
+    UpdateRegistryInput,
+} from '@deployer/fleet-contracts'
 
 import { describeFailure } from '@/core/effects'
-import { FleetConflict, FleetInvalid, FleetNotFound } from '@/core/fleet.errors'
+import {
+    FleetConflict,
+    FleetInvalid,
+    FleetNotFound,
+    FleetUnauthorized,
+    FleetUpstreamFailed,
+} from '@/core/fleet.errors'
 
 import {
     RegistriesStore,
     type RegistriesStoreShape,
 } from '../repositories/registries.repository'
+
+import {
+    RegistryApiClient,
+    RegistryApiError,
+    registryRepositoryName,
+} from './registry-api.client'
 
 /**
  * Registry credentials as a use case (CLUSTER-050).
@@ -183,6 +200,144 @@ async function probeRegistry(
     }
 }
 
+/** A tag-pinned image reference, with Docker Hub's host left implicit as image names spell it. */
+function imageReference(
+    host: string,
+    repository: string,
+    reference: string
+): string {
+    const prefix = host === 'docker.io' ? '' : `${host}/`
+    return reference.includes(':')
+        ? `${prefix}${repository}@${reference}`
+        : `${prefix}${repository}:${reference}`
+}
+
+/** Map the registry client's typed failure onto fleet's public error vocabulary. */
+function browseFailure(
+    cause: unknown
+): FleetUnauthorized | FleetNotFound | FleetInvalid | FleetUpstreamFailed {
+    if (cause instanceof RegistryApiError) {
+        switch (cause.kind) {
+            case 'unauthorized':
+                return new FleetUnauthorized({ reason: cause.message })
+            case 'not_found':
+                return new FleetNotFound({ reason: cause.message })
+            case 'invalid':
+                return new FleetInvalid({ reason: cause.message })
+            case 'unavailable':
+                return new FleetUpstreamFailed({ reason: cause.message })
+        }
+    }
+    return new FleetUpstreamFailed({
+        reason:
+            cause instanceof Error
+                ? cause.message
+                : 'The registry did not answer.',
+    })
+}
+
+type BrowseCredentialRow = {
+    host: string
+    username: string
+    password: string
+    isActive: boolean
+}
+
+/**
+ * A read-only client for one stored credential. A disabled or credential-less registry is a
+ * failure, exactly as it is for a pull: browsing anonymously would show a different registry.
+ */
+function browseClient(
+    row: BrowseCredentialRow,
+    fetchImpl: typeof fetch
+):
+    | { readonly client: RegistryApiClient; readonly failure: null }
+    | { readonly client: null; readonly failure: FleetInvalid } {
+    if (!row.isActive) {
+        return {
+            client: null,
+            failure: new FleetInvalid({
+                reason: `The registry credential for '${row.host}' is disabled, so its images cannot be browsed. Enable it or remove it.`,
+            }),
+        }
+    }
+    if (row.password.length === 0) {
+        return {
+            client: null,
+            failure: new FleetInvalid({
+                reason: `The registry credential for '${row.host}' has no password or token. Set a new credential.`,
+            }),
+        }
+    }
+    return {
+        client: new RegistryApiClient({
+            host: row.host,
+            credential: { username: row.username, password: row.password },
+            fetchImpl,
+        }),
+        failure: null,
+    }
+}
+
+/** Resolve tag metadata with a small concurrency bound; one unreadable tag does not hide the rest. */
+async function resolveTagDetails(
+    client: RegistryApiClient,
+    repository: string,
+    tags: readonly string[]
+): Promise<RegistryTag[]> {
+    const out = new Array<RegistryTag | undefined>(tags.length)
+    let next = 0
+    const worker = async (): Promise<void> => {
+        for (;;) {
+            const index = next
+            next += 1
+            const name = tags[index]
+            if (name === undefined) return
+            try {
+                const manifest = await client.resolveManifest(repository, name)
+                out[index] = {
+                    name,
+                    digest: manifest.digest,
+                    mediaType: manifest.mediaType,
+                    sizeBytes: manifest.sizeBytes,
+                    updatedAt: manifest.updatedAt,
+                    resolved: true,
+                }
+            } catch (cause) {
+                // A refused token or password is not a tag-level fact: report it for the page.
+                if (
+                    cause instanceof RegistryApiError &&
+                    cause.kind === 'unauthorized'
+                ) {
+                    throw cause
+                }
+                out[index] = {
+                    name,
+                    digest: null,
+                    mediaType: null,
+                    sizeBytes: null,
+                    updatedAt: null,
+                    resolved: false,
+                }
+            }
+        }
+    }
+    await Promise.all(
+        Array.from({ length: Math.min(5, tags.length) }, () => worker())
+    )
+    return out.map(
+        (entry, index) =>
+            entry ?? {
+                name: tags[index] ?? '',
+                digest: null,
+                mediaType: null,
+                sizeBytes: null,
+                updatedAt: null,
+                resolved: false,
+            }
+    )
+}
+
 export type RegistriesServiceShape = {
     readonly list: () => Effect.Effect<
         RegistryView[],
@@ -207,6 +362,29 @@ export type RegistriesServiceShape = {
     readonly authForImage: (
         image: string
     ) => Effect.Effect<RegistryAuth, unknown, RegistryRequirements>
+    /** FEAT-042: repositories the credential can list, or an explicit unsupported answer. */
+    readonly repositories: (
+        id: string,
+        input: {
+            q?: string | undefined
+            cursor?: string | undefined
+            limit?: number | undefined
+        }
+    ) => Effect.Effect<RegistryRepositories, unknown, RegistryRequirements>
+    /** FEAT-042: one bounded tag page, with digest/size where the registry reports them. */
+    readonly tags: (
+        id: string,
+        input: {
+            repository: string
+            cursor?: string | undefined
+            limit?: number | undefined
+        }
+    ) => Effect.Effect<RegistryTags, unknown, RegistryRequirements>
+    /** FEAT-042: resolve one manifest without pulling the image. */
+    readonly manifest: (
+        id: string,
+        input: { repository: string; reference: string }
+    ) => Effect.Effect<RegistryManifest, unknown, RegistryRequirements>
 }
 
 export class RegistriesService extends Context.Service<
@@ -214,6 +392,10 @@ export class RegistriesService extends Context.Service<
     RegistriesServiceShape
 >()('fleet/RegistriesService') {
     static readonly live = class RegistriesServiceImpl implements RegistriesServiceShape {
+        constructor(
+            private readonly fetchImpl: typeof fetch = globalThis.fetch
+        ) {}
+
         list(): ReturnType<RegistriesServiceShape['list']> {
             return Effect.gen(function* () {
                 const store = yield* RegistriesStore
@@ -375,6 +557,154 @@ export class RegistriesService extends Context.Service<
                     username: row.username,
                     password: row.password,
                 })
+            })
+        }
+
+        repositories(
+            id: string,
+            input: {
+                q?: string | undefined
+                cursor?: string | undefined
+                limit?: number | undefined
+            }
+        ): ReturnType<RegistriesServiceShape['repositories']> {
+            return Effect.gen({ self: this }, function* () {
+                const store = yield* RegistriesStore
+                const row = yield* store.findById(id)
+                if (row === null) {
+                    return yield* Effect.fail(
+                        new FleetNotFound({ reason: `No registry ${id}` })
+                    )
+                }
+                const opened = browseClient(row, this.fetchImpl)
+                if (opened.failure !== null) {
+                    return yield* Effect.fail(opened.failure)
+                }
+                const scan = yield* Effect.tryPromise({
+                    try: () => opened.client.searchRepositories(input),
+                    catch: (cause) => browseFailure(cause),
+                })
+                if (!scan.supported) {
+                    return {
+                        registryId: row.id,
+                        host: row.host,
+                        supported: false as const,
+                        reason: scan.reason,
+                        repositories: [],
+                        nextCursor: null,
+                        scanned: scan.scanned,
+                        truncated: false as const,
+                    }
+                }
+                return {
+                    registryId: row.id,
+                    host: row.host,
+                    supported: true as const,
+                    reason: null,
+                    repositories: scan.repositories,
+                    nextCursor: scan.nextCursor,
+                    scanned: scan.scanned,
+                    truncated: scan.truncated,
+                }
+            })
+        }
+
+        tags(
+            id: string,
+            input: {
+                repository: string
+                cursor?: string | undefined
+                limit?: number | undefined
+            }
+        ): ReturnType<RegistriesServiceShape['tags']> {
+            return Effect.gen({ self: this }, function* () {
+                const store = yield* RegistriesStore
+                const row = yield* store.findById(id)
+                if (row === null) {
+                    return yield* Effect.fail(
+                        new FleetNotFound({ reason: `No registry ${id}` })
+                    )
+                }
+                const opened = browseClient(row, this.fetchImpl)
+                if (opened.failure !== null) {
+                    return yield* Effect.fail(opened.failure)
+                }
+                const result = yield* Effect.tryPromise({
+                    try: async () => {
+                        const repository = registryRepositoryName(
+                            row.host,
+                            input.repository
+                        )
+                        const page = await opened.client.listTags({
+                            repository,
+                            ...(input.cursor === undefined
+                                ? {}
+                                : { cursor: input.cursor }),
+                            ...(input.limit === undefined
+                                ? {}
+                                : { limit: input.limit }),
+                        })
+                        const tags = await resolveTagDetails(
+                            opened.client,
+                            repository,
+                            page.tags
+                        )
+                        return {
+                            registryId: row.id,
+                            host: row.host,
+                            repository,
+                            tags,
+                            nextCursor: page.nextCursor,
+                        }
+                    },
+                    catch: (cause) => browseFailure(cause),
+                })
+                return result
+            })
+        }
+
+        manifest(
+            id: string,
+            input: { repository: string; reference: string }
+        ): ReturnType<RegistriesServiceShape['manifest']> {
+            return Effect.gen({ self: this }, function* () {
+                const store = yield* RegistriesStore
+                const row = yield* store.findById(id)
+                if (row === null) {
+                    return yield* Effect.fail(
+                        new FleetNotFound({ reason: `No registry ${id}` })
+                    )
+                }
+                const opened = browseClient(row, this.fetchImpl)
+                if (opened.failure !== null) {
+                    return yield* Effect.fail(opened.failure)
+                }
+                const result = yield* Effect.tryPromise({
+                    try: async () => {
+                        const repository = registryRepositoryName(
+                            row.host,
+                            input.repository
+                        )
+                        const manifest = await opened.client.resolveManifest(
+                            repository,
+                            input.reference
+                        )
+                        return {
+                            registryId: row.id,
+                            host: row.host,
+                            repository,
+                            reference: input.reference,
+                            ...manifest,
+                            image: imageReference(
+                                row.host,
+                                repository,
+                                input.reference
+                            ),
+                        }
+                    },
+                    catch: (cause) => browseFailure(cause),
+                })
+                return result
             })
         }
     }

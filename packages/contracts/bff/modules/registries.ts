@@ -82,6 +82,66 @@ export type RegistryCheck = z.output<typeof registryCheckSchema>
 export const registryRemovedSchema = z.object({ removed: z.literal(true) })
 export type RegistryRemoved = z.output<typeof registryRemovedSchema>
 
+/**
+ * FEAT-042 — the read-only image browser.
+ *
+ * The screen never sees a credential: fleet resolves the stored token itself, and these answers
+ * carry only the registry's public facts. `supported: false` is the honest catalog answer (Docker
+ * Hub and GHCR do not expose `_catalog`); the sheet then asks for a repository by name instead of
+ * drawing an empty list.
+ */
+export const registryBrowseRefSchema = z.object({
+    id: z.string().min(1),
+    host: z.string().min(1),
+    kind: registryKindSchema,
+})
+export type RegistryBrowseRef = z.output<typeof registryBrowseRefSchema>
+
+export const registryRepositoriesSchema = z.object({
+    registry: registryBrowseRefSchema,
+    supported: z.boolean(),
+    /** Why the catalog is unavailable; null when it is supported. */
+    reason: z.string().nullable(),
+    repositories: z.array(z.string()),
+    nextCursor: z.string().nullable(),
+    /** Names the local search examined; may exceed the returned page. */
+    scanned: z.number().int().nonnegative(),
+    truncated: z.boolean(),
+})
+export type RegistryRepositories = z.output<typeof registryRepositoriesSchema>
+
+export const registryTagSchema = z.object({
+    name: z.string().min(1),
+    digest: z.string().nullable(),
+    mediaType: z.string().nullable(),
+    sizeBytes: z.number().int().nonnegative().nullable(),
+    updatedAt: z.string().nullable(),
+    /** False when the tag exists but its manifest could not be read. */
+    resolved: z.boolean(),
+})
+export type RegistryTag = z.output<typeof registryTagSchema>
+
+export const registryTagsSchema = z.object({
+    registry: registryBrowseRefSchema,
+    repository: z.string().min(1),
+    tags: z.array(registryTagSchema),
+    nextCursor: z.string().nullable(),
+})
+export type RegistryTags = z.output<typeof registryTagsSchema>
+
+export const registryManifestSchema = z.object({
+    registry: registryBrowseRefSchema,
+    repository: z.string().min(1),
+    reference: z.string().min(1),
+    digest: z.string().min(1),
+    mediaType: z.string().nullable(),
+    sizeBytes: z.number().int().nonnegative().nullable(),
+    updatedAt: z.string().nullable(),
+    /** A tag-pinned reference ready to prefill a service source. */
+    image: z.string().min(1),
+})
+export type RegistryManifestResult = z.output<typeof registryManifestSchema>
+
 const registryEntityOps = standard.zod(registryRowSchema, 'registry')
 const registryIdOps = standard.zod(
     z.object({ id: z.string().min(1) }),
@@ -89,12 +149,38 @@ const registryIdOps = standard.zod(
 )
 const registryListOps = standard.zod(registryListSchema, 'registryList')
 const registryCheckOps = standard.zod(registryCheckSchema, 'registryCheck')
-const registryRemoveOps = standard.zod(
-    registryRemovedSchema,
-    'registryRemove'
+const registryRemoveOps = standard.zod(registryRemovedSchema, 'registryRemove')
+const registryRepositoriesOps = standard.zod(
+    registryRepositoriesSchema,
+    'registryRepositories'
+)
+const registryTagsOps = standard.zod(registryTagsSchema, 'registryTags')
+const registryManifestOps = standard.zod(
+    registryManifestSchema,
+    'registryManifest'
 )
 
 const idParams = z.object({ id: z.string().min(1) })
+
+const repositoryQuery = z.object({
+    id: z.string().min(1),
+    q: z.string().max(200).optional(),
+    cursor: z.string().min(1).max(1000).optional(),
+    limit: z.coerce.number().int().min(1).max(100).optional(),
+})
+
+const tagsQuery = z.object({
+    id: z.string().min(1),
+    repository: z.string().min(1).max(1000),
+    cursor: z.string().min(1).max(1000).optional(),
+    limit: z.coerce.number().int().min(1).max(50).optional(),
+})
+
+const manifestQuery = z.object({
+    id: z.string().min(1),
+    repository: z.string().min(1).max(1000),
+    reference: z.string().min(1).max(500),
+})
 
 /** Every saved credential, with the type derived from its host. */
 export const registryListContract = registryListOps
@@ -141,10 +227,40 @@ export const registryCheckContract = registryCheckOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+/** List repositories; `supported: false` carries the registry's reason rather than an empty page. */
+export const registryRepositoriesContract = registryRepositoriesOps
+    .list()
+    .path('/settings/registries/repositories')
+    .input((b) => b.query(repositoryQuery))
+    .output(registryRepositoriesSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/** One bounded tag page for a repository typed or picked in the browser. */
+export const registryTagsContract = registryTagsOps
+    .list()
+    .path('/settings/registries/tags')
+    .input((b) => b.query(tagsQuery))
+    .output(registryTagsSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+/** Resolve a tag's manifest digest, media type and size without pulling it. */
+export const registryManifestContract = registryManifestOps
+    .list()
+    .path('/settings/registries/manifest')
+    .input((b) => b.query(manifestQuery))
+    .output(registryManifestSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 export const registriesContract = oc.router({
     list: registryListContract,
     create: registryCreateContract,
     update: registryUpdateContract,
     remove: registryRemoveContract,
     check: registryCheckContract,
+    repositories: registryRepositoriesContract,
+    tags: registryTagsContract,
+    manifest: registryManifestContract,
 })

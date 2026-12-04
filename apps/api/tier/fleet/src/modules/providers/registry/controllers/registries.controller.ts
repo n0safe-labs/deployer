@@ -85,4 +85,51 @@ export class RegistriesController {
                 return yield* registries.checkConnection(input.params.id)
             })
     }
+
+    @Implement(providersContract.registry.repositories)
+    repositories() {
+        return procedure(providersContract.registry.repositories)
+            .use(requireAuth())
+            .use(accessRequired(Registry.can('read')))
+            .use(requirePlatformRole(REGISTRY_OPERATOR_ROLES))
+            .effect(function* ({ input }) {
+                const registries = yield* RegistriesService
+                return yield* registries.repositories(input.query.id, {
+                    q: input.query.q,
+                    cursor: input.query.cursor,
+                    limit: input.query.limit,
+                })
+            })
+    }
+
+    @Implement(providersContract.registry.tags)
+    tags() {
+        return procedure(providersContract.registry.tags)
+            .use(requireAuth())
+            .use(accessRequired(Registry.can('read')))
+            .use(requirePlatformRole(REGISTRY_OPERATOR_ROLES))
+            .effect(function* ({ input }) {
+                const registries = yield* RegistriesService
+                return yield* registries.tags(input.query.id, {
+                    repository: input.query.repository,
+                    cursor: input.query.cursor,
+                    limit: input.query.limit,
+                })
+            })
+    }
+
+    @Implement(providersContract.registry.manifest)
+    manifest() {
+        return procedure(providersContract.registry.manifest)
+            .use(requireAuth())
+            .use(accessRequired(Registry.can('read')))
+            .use(requirePlatformRole(REGISTRY_OPERATOR_ROLES))
+            .effect(function* ({ input }) {
+                const registries = yield* RegistriesService
+                return yield* registries.manifest(input.query.id, {
+                    repository: input.query.repository,
+                    reference: input.query.reference,
+                })
+            })
+    }
 }
