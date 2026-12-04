@@ -79,6 +79,18 @@ export class BackupsController {
             })
     }
 
+    @Implement(contract.copy)
+    copy() {
+        return procedure(contract.copy)
+            .use(requireAuth())
+            .use(requirePlatformRole([...PLATFORM_BACKUP_ROLES]))
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const backups = yield* BackupsService
+                return yield* backups.copy(input.params.backupId)
+            })
+    }
+
     @Implement(contract.delete)
     delete() {
         return procedure(contract.delete)

@@ -9,6 +9,7 @@ import type { NodeConfigSnapshotShape } from '@deployer/shared/core/modules/node
 import { NodeStateModule } from '@deployer/shared/core/modules/node-state/node-state.module'
 import { ProjectCoreModule } from '@deployer/shared/core/modules/project/project-core.module'
 
+import { BackupDestinationModule } from '../../core/backup/backup-destination.module'
 import { RuntimeDb } from '../../core/database/runtime-db'
 
 import { DatabaseController } from './controllers/database.controller'
@@ -35,7 +36,12 @@ import { PlatformDbBackupService } from './services/platform-db-backup.service'
  * `deployer-db-backups` volume.
  */
 export class DatabaseDomainModule extends createModuleContext({
-    imports: [ProjectCoreModule, EnvModule, NodeStateModule],
+    imports: [
+        ProjectCoreModule,
+        EnvModule,
+        NodeStateModule,
+        BackupDestinationModule,
+    ],
     controllers: [DatabaseController, PlatformDbBackupController],
     providers: [
         effectHostProvider(),

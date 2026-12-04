@@ -164,6 +164,16 @@ describe('backup/restore argv', () => {
             sizeBytes: 2048,
             createdAt: '2026-01-01T00:00:00.000Z',
             status: 'completed',
+            source: 'local',
+            remote: {
+                status: 'not-configured',
+                destination: null,
+                objectKey: null,
+                uploadedAt: null,
+                sizeBytes: null,
+                etag: null,
+                error: null,
+            },
         }
         const options = buildWriteMetadataContainer({
             backupId: BACKUP_ID,
@@ -310,6 +320,16 @@ describe('metadata listing', () => {
             sizeBytes: 2048,
             createdAt: '2026-01-01T00:00:00.000Z',
             status: 'completed',
+            source: 'local',
+            remote: {
+                status: 'not-configured',
+                destination: null,
+                objectKey: null,
+                uploadedAt: null,
+                sizeBytes: null,
+                etag: null,
+                error: null,
+            },
         }
         const output = `${JSON.stringify(metadata)}\nnot-json\n{"id":"missing"}\n`
 

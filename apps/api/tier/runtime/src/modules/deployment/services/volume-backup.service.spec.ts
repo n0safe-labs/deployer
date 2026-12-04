@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto'
+
 import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
@@ -7,6 +9,10 @@ import {
     type CreateContainerOptions,
 } from '@deployer/docker'
 
+import {
+    BackupDestination,
+    BackupDestinationError,
+} from '../../../core/backup/backup-destination.service'
 import {
     RuntimeConflict,
     RuntimeInvalid,
@@ -69,7 +75,33 @@ function fakeDocker(input: FakeDockerInput = {}) {
     return { engine, created, exitCodes, outputs }
 }
 
-function makeService(docker: FakeDockerInput = {}) {
+const DISABLED_DESTINATION = {
+    configured: false,
+    misconfigured: false,
+    healthy: null,
+    endpoint: null,
+    bucket: null,
+    prefix: null,
+    reason: null,
+} as const
+
+function fakeDestination() {
+    return {
+        status: vi.fn(() => Effect.succeed(DISABLED_DESTINATION)),
+        upload: vi.fn(() =>
+            Effect.fail(new BackupDestinationError('not configured'))
+        ),
+        download: vi.fn(() => Effect.succeed(null)),
+        head: vi.fn(() => Effect.succeed(null)),
+        delete: vi.fn(() => Effect.succeed(false)),
+        list: vi.fn(() => Effect.succeed([])),
+    }
+}
+
+function makeService(
+    docker: FakeDockerInput = {},
+    destination: Record<string, ReturnType<typeof vi.fn>> = fakeDestination()
+) {
     const fake = fakeDocker(docker)
     const access = {
         assertReadAccess: vi.fn(() => Effect.void),
@@ -78,16 +110,35 @@ function makeService(docker: FakeDockerInput = {}) {
     const service = provideTo(new VolumeBackupService.live(), (effect) =>
         effect.pipe(
             Effect.provideService(DockerEngine, fake.engine as never),
-            Effect.provideService(ServiceVolumeAccessPort, access as never)
+            Effect.provideService(ServiceVolumeAccessPort, access as never),
+            Effect.provideService(BackupDestination, destination as never)
         )
     )
-    return { service, access, ...fake }
+    return { service, access, destination, ...fake }
 }
 
 const access = {
     serviceId: SERVICE_ID,
     requesterId: 'user-1',
     requesterPlatformRole: null,
+}
+
+const CONFIGURED_DESTINATION = {
+    configured: true,
+    misconfigured: false,
+    healthy: true,
+    endpoint: 'https://s3.example.com',
+    bucket: 'backups',
+    prefix: 'deployer-backups',
+    reason: null,
+}
+
+function configuredDestination(overrides: Record<string, unknown> = {}) {
+    return {
+        ...fakeDestination(),
+        status: vi.fn(() => Effect.succeed(CONFIGURED_DESTINATION)),
+        ...overrides,
+    }
 }
 
 const metadataOf = (
@@ -100,7 +151,130 @@ const metadataOf = (
     sizeBytes: 2048,
     createdAt: '2026-01-01T00:00:00.000Z',
     status: 'completed',
+    source: 'local',
+    remote: {
+        status: 'not-configured',
+        destination: null,
+        objectKey: null,
+        uploadedAt: null,
+        sizeBytes: null,
+        etag: null,
+        error: null,
+    },
     ...overrides,
+})
+
+describe('off-host destination', () => {
+    const ARCHIVE = Buffer.from('gzip-bytes')
+    const ARCHIVE_SHA = createHash('sha256').update(ARCHIVE).digest('hex')
+
+    it('keeps the local backup successful when the upload fails', async () => {
+        const destination = configuredDestination({
+            upload: vi.fn(() =>
+                Effect.fail(new BackupDestinationError('upload denied'))
+            ),
+        })
+        const { service, created } = makeService(
+            {
+                volumes: [{ Name: VOLUME }],
+                exitCodes: [0, 0, 0, 0, 0],
+                outputs: ['', '4', '', ARCHIVE.toString('base64'), ''],
+            },
+            destination
+        )
+
+        const result = await Effect.runPromise(
+            service.createBackup({ ...access, volumeName: VOLUME })
+        )
+
+        expect(result.status).toBe('completed')
+        expect(result.remote.status).toBe('failed')
+        expect(result.remote.error).toContain('upload denied')
+        const sidecars = created
+            .map((options) => options.Env?.[0] ?? '')
+            .filter((env) => env.startsWith('METADATA_JSON='))
+        expect(sidecars).toHaveLength(2)
+        expect(sidecars[1]).toContain('"status":"failed"')
+    })
+
+    it('restores a remote-only backup after proving the upload checksum', async () => {
+        const remote = metadataOf({ source: 'remote' })
+        const destination = configuredDestination({
+            head: vi.fn(() =>
+                Effect.succeed({
+                    key: `deployer-backups/volumes/${SERVICE_ID}/${BACKUP_ID}.tar.gz`,
+                    sizeBytes: ARCHIVE.byteLength,
+                    etag: 'etag',
+                    sha256: ARCHIVE_SHA,
+                    contentType: 'application/gzip',
+                })
+            ),
+            download: vi.fn(() => Effect.succeed(new Uint8Array(ARCHIVE))),
+        })
+        const { service, created } = makeService(
+            {
+                volumes: [{ Name: VOLUME }],
+                exitCodes: [0, 1, 0, 0, 0],
+                outputs: [JSON.stringify(remote), '', '', '10', ''],
+            },
+            destination
+        )
+
+        const result = await Effect.runPromise(
+            service.restoreBackup({
+                ...access,
+                backupId: BACKUP_ID,
+                confirm: true,
+            })
+        )
+
+        expect(result.volumeName).toBe(VOLUME)
+        expect(
+            created.some((options) =>
+                (options.Cmd ?? []).some((part) => part.includes('base64 -d'))
+            )
+        ).toBe(true)
+        expect(created.at(-1)?.Cmd?.[0]).toBe('tar')
+    })
+
+    it('lists remote-only rows from S3', async () => {
+        const remote = metadataOf({ source: 'remote' })
+        const destination = configuredDestination({
+            list: vi.fn(() =>
+                Effect.succeed([
+                    {
+                        key: `deployer-backups/volumes/${SERVICE_ID}/${BACKUP_ID}.json`,
+                        sizeBytes: 10,
+                        etag: null,
+                    },
+                ])
+            ),
+            download: vi.fn(() =>
+                Effect.succeed(new TextEncoder().encode(JSON.stringify(remote)))
+            ),
+            head: vi.fn(() =>
+                Effect.succeed({
+                    key: `deployer-backups/volumes/${SERVICE_ID}/${BACKUP_ID}.tar.gz`,
+                    sizeBytes: 2048,
+                    etag: 'etag',
+                    sha256: ARCHIVE_SHA,
+                    contentType: 'application/gzip',
+                })
+            ),
+        })
+        const { service } = makeService(
+            { volumes: [{ Name: VOLUME }], exitCodes: [0], outputs: [''] },
+            destination
+        )
+
+        const result = await Effect.runPromise(service.listBackups(access))
+
+        expect(result.backups).toHaveLength(1)
+        expect(result.backups[0]).toMatchObject({
+            id: BACKUP_ID,
+            source: 'remote',
+        })
+    })
 })
 
 describe('service volume listing', () => {

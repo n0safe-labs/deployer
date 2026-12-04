@@ -1,6 +1,11 @@
 import z from 'zod/v4'
 
 import type { CreateContainerOptions } from '@deployer/docker'
+import {
+    backupRemoteStateSchema,
+    notConfiguredRemote,
+    type BackupRemoteState,
+} from '@deployer/runtime-contracts'
 
 import { RuntimeInvalid } from '../../../core/runtime.errors'
 
@@ -84,34 +89,49 @@ export const volumeBackupMetadataSchema = z.object({
     sizeBytes: z.number().int().nonnegative(),
     createdAt: z.string(),
     status: volumeBackupStatusSchema,
+    /** Where the returned row was read from; remote rows are discovered in S3. */
+    source: z.enum(['local', 'remote']).default('local'),
+    /** The off-host copy; `not-configured` is a valid local-only state. */
+    remote: backupRemoteStateSchema.default(notConfiguredRemote()),
 })
 export type VolumeBackupMetadata = z.output<typeof volumeBackupMetadataSchema>
+export type VolumeBackupRemoteState = BackupRemoteState
 
 export const volumeBackupMetadataLineSchema = volumeBackupMetadataSchema
 
 /** One sidecar per backup; `find` prints one per line, so a corrupt line is skipped. */
 export function parseBackupMetadataLines(
-    output: string
+    output: string,
+    source: 'local' | 'remote' = 'local'
 ): VolumeBackupMetadata[] {
     const entries: VolumeBackupMetadata[] = []
     for (const line of output.split('\n')) {
         const trimmed = line.trim()
         if (trimmed === '') continue
-        const parsed = volumeBackupMetadataSchema.safeParse(
-            safeJsonParse(trimmed)
-        )
+        const parsed = volumeBackupMetadataSchema.safeParse({
+            ...safeObject(safeJsonParse(trimmed)),
+            source,
+        })
         if (parsed.success) entries.push(parsed.data)
     }
     return entries
 }
 
 export function parseBackupMetadata(
-    output: string
+    output: string,
+    source: 'local' | 'remote' = 'local'
 ): VolumeBackupMetadata | null {
-    const parsed = volumeBackupMetadataSchema.safeParse(
-        safeJsonParse(output.trim())
-    )
+    const parsed = volumeBackupMetadataSchema.safeParse({
+        ...safeObject(safeJsonParse(output.trim())),
+        source,
+    })
     return parsed.success ? parsed.data : null
+}
+
+function safeObject(value: unknown): Record<string, unknown> {
+    return typeof value === 'object' && value !== null
+        ? (value as Record<string, unknown>)
+        : {}
 }
 
 function safeJsonParse(value: string): unknown {
@@ -392,6 +412,31 @@ export function buildDownloadContainer(
         backupId,
         ['base64', backupArchivePath(backupId)],
         [mount(BACKUP_VOLUME_NAME, BACKUP_MOUNT_PATH, true)]
+    )
+}
+
+/**
+ * Materialise a gzip archive fetched from the off-host destination into the
+ * local backup volume before a restore. The payload travels in the environment,
+ * never argv; only the generated id is command text.
+ */
+export function buildWriteArchiveContainer(input: {
+    readonly backupId: string
+    readonly contentBase64: string
+}): CreateContainerOptions {
+    assertSafeBackupId(input.backupId)
+    return oneShot(
+        'write-archive',
+        input.backupId,
+        [
+            'sh',
+            '-c',
+            'printf "%s" "$BACKUP_ARCHIVE_BASE64" | base64 -d > "/backups/$1.tar.gz"',
+            'write-archive',
+            input.backupId,
+        ],
+        [mount(BACKUP_VOLUME_NAME, BACKUP_MOUNT_PATH, false)],
+        [`BACKUP_ARCHIVE_BASE64=${input.contentBase64}`]
     )
 }
 

@@ -590,7 +590,7 @@ function toServicePatch(body: ServiceRuntimeSaveBody): ServicePatch {
  */
 class ServiceRuntimeServiceImpl {
     overview(serviceId: string) {
-        return Effect.gen(function* () {
+        return Effect.gen({ self: this }, function* () {
             const reads = yield* ScreenReadService
             const service = yield* reads.findService(serviceId)
             if (service === null) {
@@ -742,7 +742,7 @@ class ServiceRuntimeServiceImpl {
                     command: service.healthCheckCommand ?? null,
                 },
                 retention:
-                    retention === null || retention === undefined
+                    retention == null
                         ? null
                         : {
                               maxSuccessfulDeployments:
@@ -760,8 +760,7 @@ class ServiceRuntimeServiceImpl {
                     replicas: process.replicas,
                     environmentVariables: process.environmentVariables ?? {},
                     healthCheck:
-                        process.healthCheck === undefined ||
-                        process.healthCheck === null
+                        process.healthCheck === undefined
                             ? null
                             : {
                                   command: process.healthCheck.command,
@@ -777,8 +776,7 @@ class ServiceRuntimeServiceImpl {
                                       null,
                               },
                     resourceLimits:
-                        process.resourceLimits === undefined ||
-                        process.resourceLimits === null
+                        process.resourceLimits === undefined
                             ? null
                             : {
                                   cpu: process.resourceLimits.cpu ?? null,
@@ -799,7 +797,7 @@ class ServiceRuntimeServiceImpl {
     }
 
     placement(serviceId: string) {
-        return Effect.gen(function* () {
+        return Effect.gen({ self: this }, function* () {
             const reads = yield* ScreenReadService
             const service = yield* reads.findService(serviceId)
             if (service === null) {
@@ -813,7 +811,7 @@ class ServiceRuntimeServiceImpl {
             const nodes = yield* attempt(
                 outcomes,
                 'nodes',
-                Effect.gen(function* () {
+                Effect.gen({ self: this }, function* () {
                     const clients = yield* ServiceRuntimeClientsPort
                     const cluster = clients.effectFor('fleet', clusterContract)
                     return yield* cluster.listNodes({ includeDown: true })
@@ -833,7 +831,7 @@ class ServiceRuntimeServiceImpl {
     }
 
     save(serviceId: string, body: ServiceRuntimeSaveBody) {
-        return Effect.gen(function* () {
+        return Effect.gen({ self: this }, function* () {
             const writes = yield* ProjectsWriteService
             return yield* writes.updateService(serviceId, toServicePatch(body))
         })
@@ -848,7 +846,7 @@ class ServiceRuntimeServiceImpl {
         serviceId: string,
         environment?: string
     ) {
-        return Effect.gen(function* () {
+        return Effect.gen({ self: this }, function* () {
             const clients = yield* ServiceRuntimeClientsPort
             const deployments = clients.effectFor('runtime', deploymentContract)
             const listed = yield* deployments.list({
@@ -880,9 +878,8 @@ class ServiceRuntimeServiceImpl {
     }
 
     sleepPreview(serviceId: string, environment?: string) {
-        const self = this
-        return Effect.gen(function* () {
-            const latest = yield* self.latestSuccessfulDeployment(
+        return Effect.gen({ self: this }, function* () {
+            const latest = yield* this.latestSuccessfulDeployment(
                 serviceId,
                 environment
             )
@@ -902,9 +899,8 @@ class ServiceRuntimeServiceImpl {
     }
 
     wakePreview(serviceId: string, environment?: string) {
-        const self = this
-        return Effect.gen(function* () {
-            const latest = yield* self.latestSuccessfulDeployment(
+        return Effect.gen({ self: this }, function* () {
+            const latest = yield* this.latestSuccessfulDeployment(
                 serviceId,
                 environment
             )
@@ -923,7 +919,7 @@ class ServiceRuntimeServiceImpl {
     }
 
     scale(serviceId: string, replicas: number) {
-        return Effect.gen(function* () {
+        return Effect.gen({ self: this }, function* () {
             const clients = yield* ServiceRuntimeClientsPort
             const deployments = clients.effectFor('runtime', deploymentContract)
             const result = yield* deployments.scale({
@@ -940,7 +936,7 @@ class ServiceRuntimeServiceImpl {
      * node-wide volume list is never substituted for it.
      */
     volumes(serviceId: string) {
-        return Effect.gen(function* () {
+        return Effect.gen({ self: this }, function* () {
             const clients = yield* ServiceRuntimeClientsPort
             const volumes = clients.effectFor('runtime', serviceVolumeContract)
             const result = yield* volumes.listVolumes({
@@ -963,7 +959,7 @@ class ServiceRuntimeServiceImpl {
 
     /** Backups recorded for this service, newest first. */
     backups(serviceId: string) {
-        return Effect.gen(function* () {
+        return Effect.gen({ self: this }, function* () {
             const clients = yield* ServiceRuntimeClientsPort
             const volumes = clients.effectFor('runtime', serviceVolumeContract)
             const result = yield* volumes.listBackups({
@@ -980,14 +976,17 @@ class ServiceRuntimeServiceImpl {
                         sizeBytes: backup.sizeBytes,
                         createdAt: backup.createdAt,
                         status: backup.status,
+                        source: backup.source,
+                        remote: backup.remote,
                     })
                 ),
+                destination: result.destination,
             } satisfies ServiceRuntimeVolumeBackups
         })
     }
 
     createBackup(serviceId: string, body: { volumeName: string }) {
-        return Effect.gen(function* () {
+        return Effect.gen({ self: this }, function* () {
             const clients = yield* ServiceRuntimeClientsPort
             const volumes = clients.effectFor('runtime', serviceVolumeContract)
             const created = yield* volumes.createBackup({
@@ -999,7 +998,7 @@ class ServiceRuntimeServiceImpl {
     }
 
     downloadBackup(serviceId: string, backupId: string) {
-        return Effect.gen(function* () {
+        return Effect.gen({ self: this }, function* () {
             const clients = yield* ServiceRuntimeClientsPort
             const volumes = clients.effectFor('runtime', serviceVolumeContract)
             const file = yield* volumes.downloadBackup({
@@ -1010,7 +1009,7 @@ class ServiceRuntimeServiceImpl {
     }
 
     restoreBackup(serviceId: string, backupId: string, confirm: boolean) {
-        return Effect.gen(function* () {
+        return Effect.gen({ self: this }, function* () {
             const clients = yield* ServiceRuntimeClientsPort
             const volumes = clients.effectFor('runtime', serviceVolumeContract)
             return yield* volumes.restoreBackup({
@@ -1020,8 +1019,35 @@ class ServiceRuntimeServiceImpl {
         })
     }
 
+    copyBackup(serviceId: string, backupId: string) {
+        return Effect.gen({ self: this }, function* () {
+            const clients = yield* ServiceRuntimeClientsPort
+            const volumes = clients.effectFor('runtime', serviceVolumeContract)
+            const result = (yield* volumes.copyBackup({
+                params: { serviceId, backupId },
+            })) as {
+                readonly backup: ServiceRuntimeVolumeBackup
+                readonly message: string
+            }
+            return {
+                backup: {
+                    id: result.backup.id,
+                    volumeName: result.backup.volumeName,
+                    serviceId: result.backup.serviceId,
+                    environment: result.backup.environment,
+                    sizeBytes: result.backup.sizeBytes,
+                    createdAt: result.backup.createdAt,
+                    status: result.backup.status,
+                    source: result.backup.source,
+                    remote: result.backup.remote,
+                } satisfies ServiceRuntimeVolumeBackup,
+                message: result.message,
+            }
+        })
+    }
+
     deleteBackup(serviceId: string, backupId: string) {
-        return Effect.gen(function* () {
+        return Effect.gen({ self: this }, function* () {
             const clients = yield* ServiceRuntimeClientsPort
             const volumes = clients.effectFor('runtime', serviceVolumeContract)
             return yield* volumes.deleteBackup({
@@ -1041,7 +1067,7 @@ class ServiceRuntimeServiceImpl {
      * refusal (a pruned image, a blocked environment); this method adds no bypass.
      */
     restart(serviceId: string) {
-        return Effect.gen(function* () {
+        return Effect.gen({ self: this }, function* () {
             const clients = yield* ServiceRuntimeClientsPort
             const deployments = clients.effectFor('runtime', deploymentContract)
 
@@ -1100,7 +1126,7 @@ class ServiceRuntimeServiceImpl {
      * deployment trigger; the screen only renders the returned status.
      */
     checkImageUpdate(serviceId: string) {
-        return Effect.gen(function* () {
+        return Effect.gen({ self: this }, function* () {
             const clients = yield* ServiceRuntimeClientsPort
             const deployments = clients.effectFor('runtime', deploymentContract)
             const result = yield* deployments.checkImageAutoUpdate({

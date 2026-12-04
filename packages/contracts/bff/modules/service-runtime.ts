@@ -11,6 +11,11 @@ import {
 } from '@deployer/contracts-entities'
 import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 
+import {
+    backupDestinationStatusSchema,
+    backupRemoteStateSchema,
+} from '@deployer/runtime-contracts'
+
 import { releaseStatusSchema } from './board'
 import { projectAckSchema } from './service-schemas'
 import { serviceIdSchema } from './services'
@@ -734,6 +739,10 @@ export const serviceRuntimeVolumeBackupSchema = z.object({
     sizeBytes: z.number().int().nonnegative(),
     createdAt: z.string(),
     status: z.enum(['creating', 'completed', 'failed']),
+    /** `remote` means the local archive is gone and the row came from S3. */
+    source: z.enum(['local', 'remote']).default('local'),
+    /** The off-host copy; `not-configured` is a valid local-only state. */
+    remote: backupRemoteStateSchema,
 })
 export type ServiceRuntimeVolumeBackup = z.output<
     typeof serviceRuntimeVolumeBackupSchema
@@ -742,6 +751,8 @@ export type ServiceRuntimeVolumeBackup = z.output<
 export const serviceRuntimeVolumeBackupsSchema = z.object({
     serviceId: z.string(),
     backups: z.array(serviceRuntimeVolumeBackupSchema),
+    /** Configured/healthy state of the env-first S3-compatible destination. */
+    destination: backupDestinationStatusSchema,
 })
 export type ServiceRuntimeVolumeBackups = z.output<
     typeof serviceRuntimeVolumeBackupsSchema
@@ -888,10 +899,35 @@ export const serviceRuntimeDeleteVolumeBackupResultSchema = z.object({
     message: z.string(),
 })
 
+export const serviceRuntimeCopyVolumeBackupResultSchema = z.object({
+    backup: serviceRuntimeVolumeBackupSchema,
+    message: z.string(),
+})
+
 const serviceRuntimeDeleteVolumeBackupOps = standard.zod(
     serviceRuntimeDeleteVolumeBackupResultSchema,
     'serviceRuntimeDeleteVolumeBackup'
 )
+
+const serviceRuntimeCopyVolumeBackupOps = standard.zod(
+    serviceRuntimeCopyVolumeBackupResultSchema,
+    'serviceRuntimeCopyVolumeBackup'
+)
+
+export const serviceRuntimeCopyVolumeBackupContract =
+    serviceRuntimeCopyVolumeBackupOps
+        .create()
+        .input((b) =>
+            b
+                .params(
+                    (p) =>
+                        p`/services/${p('serviceId', serviceIdSchema)}/runtime/volumes/backups/${p('backupId', z.uuid())}/copy`
+                )
+                .body(z.object({}))
+        )
+        .output(serviceRuntimeCopyVolumeBackupResultSchema)
+        .errors((e) => [...standardDomainErrorContracts(e)])
+        .build()
 
 export const serviceRuntimeDeleteVolumeBackupContract =
     serviceRuntimeDeleteVolumeBackupOps
@@ -921,4 +957,5 @@ export const serviceRuntimeContract = oc.router({
     downloadBackup: serviceRuntimeDownloadVolumeBackupContract,
     restoreBackup: serviceRuntimeRestoreVolumeBackupContract,
     deleteBackup: serviceRuntimeDeleteVolumeBackupContract,
+    copyBackup: serviceRuntimeCopyVolumeBackupContract,
 })

@@ -665,6 +665,86 @@ Runtime tab shows the enable switch, the interval, the configured image, the
 last check, the result and the reason, with **Check now**; the panel is shown
 disabled with an explanation for a repository-backed service.
 
+## Registry browser (FEAT-042)
+
+The console can browse the repositories, tags and manifests of a saved registry
+credential. It is **read-only**: there is no push, delete, retag, visibility or
+scan action in this surface. A chosen tag only prefills an image reference in
+the service create flow.
+
+### API and screen
+
+Fleet serves the browser beside the credential manager, with the same access
+gate as the existing registry read surface (`registry:read` on the platform
+scope plus the operator platform roles):
+
+- `providers.registry.repositories` — a catalog page, or an explicit
+  unsupported answer;
+- `providers.registry.tags` — one bounded tag page for a repository;
+- `providers.registry.manifest` — one tag's digest, media type and size.
+
+The BFF exposes them as `registries.repositories`, `registries.tags` and
+`registries.manifest`, adding the screen's `kind` (derived from the host, the
+same taxonomy the credentials table uses). The dashboard opens the browser from
+**Settings → Registries** (row action or the registry sheet) and from the
+image source step of the create-service flow. The registry browser's **Use this
+image** action prefills that flow; from Settings it opens the create sheet with
+the image already selected.
+
+### Supported registries and auth
+
+The browser speaks the Docker Registry HTTP API v2 directly; it never pulls an
+image and never asks the engine to. The stored credential shapes already used
+for pulls work unchanged:
+
+| Registry                       | Auth the stored credential uses                     |
+| ------------------------------ | --------------------------------------------------- |
+| Docker Hub (`docker.io`)       | username + password/token, token endpoint           |
+| GHCR (`ghcr.io`)               | username + PAT, bearer token                        |
+| GitLab (`registry.gitlab.com`) | username + PAT/deploy token, basic or bearer        |
+| Quay (`quay.io`)               | username + token, bearer                            |
+| ECR / GAR / ACR                | the registry username + token saved as a credential |
+| Any v2 registry                | basic, or a bearer challenge the registry names     |
+
+A request is sent with `Basic` when a credential is stored. A `401` naming a
+`Bearer` realm is answered by requesting a token from that realm with the same
+credential; one token is reused per scope for the life of the request. With no
+stored credential the same flow runs anonymously, which is how a public image
+is read. Docker Hub's `library/` prefix is applied to a single-segment
+repository name. Passwords and tokens never appear in a response, an error
+message or a log line: fleet resolves the credential and returns only the
+registry's public facts.
+
+### Catalog limitations
+
+`GET /v2/_catalog` is optional in the Registry v2 API. Docker Hub and GHCR do
+not expose it, and another registry may hide it from a credential. The browser
+therefore treats an unsupported catalog as an answer, not an empty list:
+
+- `supported: false` with the registry's reason (`401`, `403` or `404`) is shown
+  as **This registry has no catalog**, never as "no images";
+- the repository field stays available, and tags/manifests work for a
+  `namespace/repository` typed by hand;
+- a `401` is checked against `/v2/` first when basic auth was used, so a refused
+  password is reported as an authentication failure rather than a hidden
+  catalog.
+
+A supported catalog is bounded: at most 100 names per registry request, local
+search scans at most 2,000 names and reports `truncated: true` plus a cursor
+when it stops. Tag pages are bounded at 50 by the contract (25 in the sheet's
+requests) and ordered lexically ascending. That is the only stable order for
+the API's `last` cursor; no registry exposes a portable tag creation timestamp,
+so the screen never invents an "updated" time and says **Not reported** when
+the registry sends no `Last-Modified`.
+
+Digest, media type and size come from the manifest response headers, with the
+body read once and hashed when the registry omits `Docker-Content-Digest`. If
+a tag's manifest cannot be read, the tag remains in the list with
+`resolved: false` and no digest is invented. Failures are mapped honestly:
+`404` means the repository or tag does not exist, `401`/`403` means the stored
+credential was refused, and a `5xx` or unreachable registry is a dependency
+failure, not an empty registry.
+
 ## Failure diagnosis (FEAT-097)
 
 `releases.diagnose` (`GET /releases/run/:id/diagnosis`) explains a **failed**
@@ -802,25 +882,29 @@ during the extraction. A restore also refuses when the sidecar's volume name is
 no longer attributed to the service, so a name reused by another service is
 never overwritten.
 
-Downloads travel through the JSON procedures as base64 (there is no object
-store in this change). The runtime refuses an archive over 64 MiB rather than
-buffering an unbounded file. S3/object storage and streamed downloads are the
-follow-up; this feature has no S3 dependency.
+Downloads travel through the JSON procedures as base64, and are refused above
+64 MiB rather than buffering an unbounded file. When the local archive is gone,
+the runtime fetches the object from the configured off-host destination instead
+(see "Off-host backup destination" below); it never invents an archive.
 
 ### Retention
 
 Retention is manual: a backup stays in `deployer-volume-backups` until the
 operator deletes it through the Runtime tab (or the `deleteBackup` procedure).
-There is no scheduled pruning, no count/age policy and no off-node copy yet.
+There is no scheduled pruning or count/age policy. Deleting a backup removes
+the local archive and sidecar AND the destination's archive and sidecar when
+the destination is configured; the delete succeeds locally even if the remote
+delete fails, and the failure is logged. A restore-from-S3 materialises the
+verified archive in the local backup volume first.
 
 ### API surface
 
 The runtime serves `serviceVolumeContract` (list volumes, list backups, create,
-download, restore, delete); each procedure checks project read or write access
-against the stored service. The BFF exposes the screen-shaped procedures
-`serviceRuntime.volumes`, `backups`, `createBackup`, `downloadBackup`,
-`restoreBackup` and `deleteBackup`, forwarding the caller's credentials exactly
-like the existing sleep/scale paths.
+download, restore, delete, copy to destination); each procedure checks project
+read or write access against the stored service. The BFF exposes the
+screen-shaped procedures `serviceRuntime.volumes`, `backups`, `createBackup`,
+`downloadBackup`, `restoreBackup`, `deleteBackup` and `copyBackup`, forwarding
+the caller's credentials exactly like the existing sleep/scale paths.
 
 ## Platform database backup and restore
 
@@ -848,16 +932,18 @@ Nothing is written into the database's own data volume.
 
 Each archive has one JSON sidecar, `<id>.json`:
 
-| Field       | Meaning                                        |
-| ----------- | ---------------------------------------------- |
-| `id`        | Generated UUID; the only id the API accepts    |
-| `createdAt` | ISO instant the dump started                   |
-| `sizeBytes` | Size of the custom-format archive              |
-| `database`  | Database name (never the host or credentials)  |
-| `format`    | Always `custom`                                |
-| `status`    | `creating`, `completed` or `failed`            |
-| `error`     | A bounded, password-redacted sentence, or null |
-| `sha256`    | SHA-256 of the archive, lowercase hex          |
+| Field       | Meaning                                                                               |
+| ----------- | ------------------------------------------------------------------------------------- |
+| `id`        | Generated UUID; the only id the API accepts                                           |
+| `createdAt` | ISO instant the dump started                                                          |
+| `sizeBytes` | Size of the custom-format archive                                                     |
+| `database`  | Database name (never the host or credentials)                                         |
+| `format`    | Always `custom`                                                                       |
+| `status`    | `creating`, `completed` or `failed`                                                   |
+| `error`     | A bounded, password-redacted sentence, or null                                        |
+| `sha256`    | SHA-256 of the archive, lowercase hex                                                 |
+| `source`    | `local` (read from the volume) or `remote` (only S3 has it)                           |
+| `remote`    | Off-host state: `status`, destination, object key, uploadedAt, size, ETag, safe error |
 
 The one-shot container joins `PLATFORM_DB_BACKUP_NETWORK` (default
 `deployer-platform`, compose; use `deployer-platform-overlay` where a standalone
@@ -871,7 +957,9 @@ and removes any partial archive, so the history explains a failure instead of
 hiding it.
 
 Downloads travel through the JSON procedure as base64 and are refused above
-64 MiB. Streamed downloads and off-host copies are the S3 follow-up below.
+64 MiB. When the local archive is gone but an off-host copy exists, download
+and restore fall back to the object; a restore re-checks the archive's
+SHA-256 before `pg_restore` starts.
 
 ### Restore
 
@@ -890,7 +978,10 @@ starting a container without it. The refusal names the database that would be
 overwritten and says the platform may be unusable until the restore finishes.
 Before starting `pg_restore`, the runtime recomputes the archive's SHA-256 and
 refuses a mismatch, a missing archive, or a completed sidecar with no recorded
-checksum. The scheduler never calls restore; there is no automatic overwrite.
+checksum. For a remote-only backup it first fetches the object, verifies its
+size and SHA-256 against the sidecar (and the upload metadata), writes it to the
+local backup volume, and only then runs `pg_restore`. The scheduler never calls
+restore; there is no automatic overwrite.
 
 ### Retention and schedule
 
@@ -898,8 +989,11 @@ After every successful dump the runtime keeps the newest
 `PLATFORM_DB_BACKUP_KEEP` completed backups (default 7, minimum 1). The newest
 completed backup is never pruned, even if the configured count is lower. Failed
 sidecars are removed by retention; an in-flight `creating` sidecar is left
-alone. A retention failure is logged and never turns a successful backup into a
-failure.
+alone. When a destination is configured, retention also lists the remote
+sidecars (including copies whose local sidecar is gone), deletes the archive
+and sidecar of every pruned id, and applies the same newest-successful
+protection on the remote set. A retention failure is logged and never turns a
+successful backup into a failure.
 
 `PLATFORM_DB_BACKUP_INTERVAL_SECONDS` (default 0, disabled) runs the same dump on
 an interval. A failed tick is logged and the next interval still runs; the
@@ -930,15 +1024,75 @@ the role before every operation. A broader capability such as `audit:read` is
 not sufficient: these are destructive platform operations.
 
 The runtime serves `platformDbBackupContract` at `/backups`; the BFF exposes the
-screen-shaped `backups.list/create/download/restore/delete` procedures and the
-`/backups` console page. The scheduler calls the same dump path without a caller
-role.
+screen-shaped `backups.list/create/download/restore/delete/copy` procedures and
+the `/backups` console page. The scheduler calls the same dump path without a
+caller role.
 
-### Off-host follow-up
+## Off-host backup destination (S3-compatible)
 
-The archive volume is on the node that holds the platform database. It is not an
-off-host backup: a lost node loses the snapshots too. The follow-up is to copy
-completed archives to S3-compatible object storage after the sidecar is written
-(and to restore downloads from there), which also removes the 64 MiB base64
-ceiling. Until then, download a completed archive through the console and keep it
-outside this node when the data matters.
+The archive volumes live on the node that holds the platform database / service
+volumes, so they are not off-host by themselves. Both backup families can copy
+completed archives to ONE S3-compatible destination. The destination is
+configured from the environment only; no credential is stored in the database,
+a sidecar or an API response.
+
+### Configuration
+
+| Variable                      | Required | Purpose                                                        |
+| ----------------------------- | -------- | -------------------------------------------------------------- |
+| `BACKUP_S3_ENDPOINT`          | yes      | `https://…` or `http://…`; MinIO/R2/B2 are first-class         |
+| `BACKUP_S3_REGION`            | yes      | SigV4 region (e.g. `us-east-1`)                                |
+| `BACKUP_S3_BUCKET`            | yes      | Bucket name                                                    |
+| `BACKUP_S3_ACCESS_KEY_ID`     | yes      | Static access key                                              |
+| `BACKUP_S3_SECRET_ACCESS_KEY` | yes      | Static secret key                                              |
+| `BACKUP_S3_SESSION_TOKEN`     | no       | Temporary credential token                                     |
+| `BACKUP_S3_PREFIX`            | no       | Key prefix (default `deployer-backups`); no leading slash      |
+| `BACKUP_S3_FORCE_PATH_STYLE`  | no       | `true` for MinIO and most non-AWS stores; default virtual-host |
+
+None of the `BACKUP_S3_*` variables set means "local only". If SOME are set but a
+required one is missing or invalid, the API reports an explicit
+misconfiguration naming the missing variable(s), and local backups continue to
+work. The runtime never half-uploads and never logs a credential.
+
+### Object layout and verification
+
+```text
+<prefix>/platform-db/<backupId>.dump
+<prefix>/platform-db/<backupId>.json
+<prefix>/volumes/<serviceId>/<backupId>.tar.gz
+<prefix>/volumes/<serviceId>/<backupId>.json
+```
+
+The client implements PUT/GET/HEAD/DELETE and ListObjectsV2 with SigV4
+(`@deployer/capabilities`); it does not use an AWS SDK. The archive is uploaded
+with an `x-amz-meta-sha256` value. After the PUT the runtime performs a HEAD and
+compares the byte count AND the checksum:
+
+- both match → `remote.status: "ok"` (verified);
+- the destination accepted the object but cannot prove either value →
+  `remote.status: "unverified"`;
+- the request failed → `remote.status: "failed"` with a bounded, safe reason.
+
+`unverified` is deliberately not `ok`. Uploads are best effort: a failed upload
+never fails the local backup, which remains usable and gets a sidecar recording
+the failure. The dashboard's "Copy to destination" action re-runs the upload for
+a local archive created before the destination was configured.
+
+### Restore from the destination
+
+When the local sidecar exists but the archive is gone, download and restore use
+the remote object. A restore verifies the object's size and SHA-256 first (and
+requires a checksum; an unverifiable object is refused), writes it into the
+local backup volume through a one-shot container, then performs the normal
+local checksum check before `pg_restore`/`tar xzf`. Listing merges remote
+sidecars for ids the local volume lost and marks those rows `source: "remote"`;
+it never shows a remote row without a sidecar.
+
+### Encryption at rest (follow-up)
+
+Objects are uploaded as-is. The destination's server-side encryption (SSE-S3,
+SSE-KMS or the provider's equivalent) is the intended at-rest control; a future
+change may add an explicit `BACKUP_S3_SSE` key. The local Docker volumes are not
+encrypted either — host access is the boundary. Do not treat an unverified
+upload as a disaster-recovery copy; download it through the console (or restore
+it once) and keep another copy outside the node when the data matters.

@@ -61,6 +61,22 @@ export function useRestorePlatformBackup() {
     })
 }
 
+export function useCopyPlatformBackupToDestination() {
+    const queryClient = useQueryClient()
+    return useMutationToast({
+        label: 'Copy backup to destination',
+        success: (result) => result.message,
+        mutationFn: (backupId: string) =>
+            orpcClient.backups.copy({ params: { backupId } }),
+        invalidate: [orpc.backups.key()],
+        onSuccess: () => {
+            void queryClient.invalidateQueries({
+                queryKey: orpc.backups.key(),
+            })
+        },
+    })
+}
+
 export function useDeletePlatformBackup() {
     const queryClient = useQueryClient()
     return useMutationToast({

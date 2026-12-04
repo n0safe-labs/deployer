@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+    backupRemoteStatus,
     backupStatus,
     lastCompletedBackup,
     shortChecksum,
@@ -26,6 +27,16 @@ const backup = (
     status,
     error: status === 'failed' ? 'boom' : null,
     sha256: status === 'completed' ? SHA : null,
+    source: 'local',
+    remote: {
+        status: 'not-configured',
+        destination: null,
+        objectKey: null,
+        uploadedAt: null,
+        sizeBytes: null,
+        etag: null,
+        error: null,
+    },
 })
 
 describe('the backups screen model', () => {

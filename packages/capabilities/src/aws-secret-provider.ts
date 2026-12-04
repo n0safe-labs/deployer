@@ -24,7 +24,20 @@
  * legal reference today; use the secret's name and the region that owns it.
  */
 
+import { signAwsV4Request, type AwsCredentials } from './aws-sigv4'
+
 import type { SecretProvider } from './secret-ref'
+
+export {
+    EMPTY_PAYLOAD_SHA256,
+    awsUrlEncode,
+    canonicalQuery,
+    canonicalUri,
+    sha256Hex,
+    signAwsV4Request,
+    type AwsCredentials,
+    type AwsV4SignOptions,
+} from './aws-sigv4'
 
 export const AWS_REGION_ENV = 'AWS_REGION'
 export const AWS_ACCESS_KEY_ID_ENV = 'AWS_ACCESS_KEY_ID'
@@ -32,16 +45,9 @@ export const AWS_SECRET_ACCESS_KEY_ENV = 'AWS_SECRET_ACCESS_KEY'
 export const AWS_SESSION_TOKEN_ENV = 'AWS_SESSION_TOKEN'
 
 const SERVICE = 'secretsmanager'
-const ALGORITHM = 'AWS4-HMAC-SHA256'
 const CONTENT_TYPE = 'application/x-amz-json-1.1'
 const TARGET = 'secretsmanager.GetSecretValue'
 const REGION_NAME = /^[a-z0-9-]+$/
-
-export type AwsCredentials = {
-    readonly accessKeyId: string
-    readonly secretAccessKey: string
-    readonly sessionToken?: string
-}
 
 export type AwsSecretConfig = {
     readonly region: string
@@ -322,162 +328,8 @@ function awsError(
 }
 
 // ── SigV4 ───────────────────────────────────────────────────────────────────────────────────────
-
-export type AwsV4SignOptions = {
-    readonly url: string
-    readonly headers: Readonly<Record<string, string>>
-    readonly body: string
-    readonly region: string
-    readonly service: string
-    readonly credentials: AwsCredentials
-    readonly date: Date
-}
-
-/**
- * Sign one POST with SigV4 and return the headers to send. The `host` and `x-amz-date` headers are
- * part of the signature even though `host` is left for the HTTP client to add. The signature is
- * deterministic for a given date, URL, headers and body, which is what the spec pins.
- */
-export async function signAwsV4Request(
-    options: AwsV4SignOptions
-): Promise<Record<string, string>> {
-    const url = new URL(options.url)
-    const amzDate = amzDateOf(options.date)
-    const dateStamp = amzDate.slice(0, 8)
-
-    const headers: Record<string, string> = {}
-    for (const [name, value] of Object.entries(options.headers)) {
-        headers[name.toLowerCase()] = normalizeHeader(value)
-    }
-    headers.host = url.host
-    headers['x-amz-date'] = amzDate
-    const sessionToken = options.credentials.sessionToken?.trim()
-    if (sessionToken !== undefined && sessionToken.length > 0) {
-        headers['x-amz-security-token'] = sessionToken
-    }
-
-    const names = Object.keys(headers).sort()
-    const canonicalHeaders =
-        names.map((name) => `${name}:${headers[name] ?? ''}`).join('\n') + '\n'
-    const signedHeaders = names.join(';')
-    const canonicalRequest = [
-        'POST',
-        canonicalUri(url),
-        canonicalQuery(url),
-        canonicalHeaders,
-        signedHeaders,
-        await sha256Hex(options.body),
-    ].join('\n')
-
-    const scope = `${dateStamp}/${options.region}/${options.service}/aws4_request`
-    const stringToSign = [
-        ALGORITHM,
-        amzDate,
-        scope,
-        await sha256Hex(canonicalRequest),
-    ].join('\n')
-
-    const signingKey = await signingKeyFor(
-        options.credentials.secretAccessKey,
-        dateStamp,
-        options.region,
-        options.service
-    )
-    const signature = hex(await hmacSha256(signingKey, stringToSign))
-
-    const sent: Record<string, string> = {}
-    for (const name of names) {
-        if (name !== 'host') sent[name] = headers[name] ?? ''
-    }
-    sent.authorization =
-        `${ALGORITHM} Credential=${options.credentials.accessKeyId}/${scope}, ` +
-        `SignedHeaders=${signedHeaders}, Signature=${signature}`
-    return sent
-}
-
-const encoder = new TextEncoder()
-
-function amzDateOf(date: Date): string {
-    return date
-        .toISOString()
-        .replace(/[:-]/g, '')
-        .replace(/\.\d{3}Z$/, 'Z')
-}
-
-function canonicalUri(url: URL): string {
-    return url.pathname.length === 0 ? '/' : url.pathname
-}
-
-function canonicalQuery(url: URL): string {
-    const pairs: Array<readonly [string, string]> = []
-    url.searchParams.forEach((value, key) => {
-        pairs.push([key, value])
-    })
-    pairs.sort(([leftKey, leftValue], [rightKey, rightValue]) => {
-        if (leftKey !== rightKey) return leftKey < rightKey ? -1 : 1
-        if (leftValue === rightValue) return 0
-        return leftValue < rightValue ? -1 : 1
-    })
-    return pairs
-        .map(([key, value]) => `${awsUrlEncode(key)}=${awsUrlEncode(value)}`)
-        .join('&')
-}
-
-function awsUrlEncode(value: string): string {
-    return encodeURIComponent(value).replace(
-        /[!'()*]/g,
-        (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`
-    )
-}
-
-function normalizeHeader(value: string): string {
-    return value.trim().replace(/\s+/g, ' ')
-}
-
-async function signingKeyFor(
-    secretAccessKey: string,
-    dateStamp: string,
-    region: string,
-    service: string
-): Promise<Uint8Array> {
-    const dateKey = await hmacSha256(
-        encoder.encode(`AWS4${secretAccessKey}`),
-        dateStamp
-    )
-    const regionKey = await hmacSha256(dateKey, region)
-    const serviceKey = await hmacSha256(regionKey, service)
-    return hmacSha256(serviceKey, 'aws4_request')
-}
-
-async function sha256Hex(value: string): Promise<string> {
-    const digest = await globalThis.crypto.subtle.digest(
-        'SHA-256',
-        encoder.encode(value)
-    )
-    return hex(new Uint8Array(digest))
-}
-
-async function hmacSha256(key: Uint8Array, value: string): Promise<Uint8Array> {
-    const cryptoKey = await globalThis.crypto.subtle.importKey(
-        'raw',
-        new Uint8Array(key),
-        { name: 'HMAC', hash: 'SHA-256' },
-        false,
-        ['sign']
-    )
-    const signature = await globalThis.crypto.subtle.sign(
-        'HMAC',
-        cryptoKey,
-        encoder.encode(value)
-    )
-    return new Uint8Array(signature)
-}
-
-function hex(bytes: Uint8Array): string {
-    let text = ''
-    for (const byte of bytes) text += byte.toString(16).padStart(2, '0')
-    return text
-}
+// The signer lives in `aws-sigv4.ts`; it is re-exported at the top of this file for existing
+// consumers. Secrets Manager only needs the default POST-with-JSON-body shape.
 
 function errorText(error: unknown): string {
     return error instanceof Error ? error.message : String(error)

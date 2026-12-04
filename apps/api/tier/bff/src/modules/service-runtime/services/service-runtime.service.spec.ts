@@ -711,6 +711,10 @@ function makeVolumeService(runtime: Record<string, ReturnType<typeof vi.fn>>) {
             serviceId: string,
             backupId: string
         ) => Effect.Effect<Record<string, unknown>>
+        copyBackup: (
+            serviceId: string,
+            backupId: string
+        ) => Effect.Effect<{ backup: Record<string, unknown>; message: string }>
     }
     return service
 }
@@ -733,6 +737,16 @@ const runtimeBackup = {
     sizeBytes: 2048,
     createdAt: '2026-01-02T00:00:00.000Z',
     status: 'completed' as const,
+    source: 'local' as const,
+    remote: {
+        status: 'not-configured' as const,
+        destination: null,
+        objectKey: null,
+        uploadedAt: null,
+        sizeBytes: null,
+        etag: null,
+        error: null,
+    },
 }
 
 describe('named-volume backups (contract mapping)', () => {
@@ -761,6 +775,15 @@ describe('named-volume backups (contract mapping)', () => {
             Effect.succeed({
                 serviceId: SERVICE_ID,
                 backups: [runtimeBackup],
+                destination: {
+                    configured: false,
+                    misconfigured: false,
+                    healthy: null,
+                    endpoint: null,
+                    bucket: null,
+                    prefix: null,
+                    reason: null,
+                },
             })
         )
         const service = makeVolumeService({ listBackups })
@@ -773,6 +796,15 @@ describe('named-volume backups (contract mapping)', () => {
         expect(answer).toEqual({
             serviceId: SERVICE_ID,
             backups: [runtimeBackup],
+            destination: {
+                configured: false,
+                misconfigured: false,
+                healthy: null,
+                endpoint: null,
+                bucket: null,
+                prefix: null,
+                reason: null,
+            },
         })
     })
 
@@ -799,11 +831,15 @@ describe('named-volume backups (contract mapping)', () => {
         const deleteBackup = vi.fn(() =>
             Effect.succeed({ success: true, message: 'Deleted' })
         )
+        const copyBackup = vi.fn(() =>
+            Effect.succeed({ backup: runtimeBackup, message: 'Copied' })
+        )
         const service = makeVolumeService({
             createBackup,
             downloadBackup,
             restoreBackup,
             deleteBackup,
+            copyBackup,
         })
 
         await Effect.runPromise(
@@ -814,6 +850,7 @@ describe('named-volume backups (contract mapping)', () => {
             service.restoreBackup(SERVICE_ID, BACKUP_ID, true)
         )
         await Effect.runPromise(service.deleteBackup(SERVICE_ID, BACKUP_ID))
+        await Effect.runPromise(service.copyBackup(SERVICE_ID, BACKUP_ID))
 
         expect(createBackup).toHaveBeenCalledWith({
             params: { serviceId: SERVICE_ID },
@@ -827,6 +864,9 @@ describe('named-volume backups (contract mapping)', () => {
             body: { confirm: true },
         })
         expect(deleteBackup).toHaveBeenCalledWith({
+            params: { serviceId: SERVICE_ID, backupId: BACKUP_ID },
+        })
+        expect(copyBackup).toHaveBeenCalledWith({
             params: { serviceId: SERVICE_ID, backupId: BACKUP_ID },
         })
     })

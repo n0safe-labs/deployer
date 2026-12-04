@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto'
+
 import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
@@ -7,6 +9,10 @@ import {
     type CreateContainerOptions,
 } from '@deployer/docker'
 
+import {
+    BackupDestination,
+    BackupDestinationError,
+} from '../../../core/backup/backup-destination.service'
 import {
     RuntimeConflict,
     RuntimeForbidden,
@@ -91,10 +97,46 @@ const metadata = (
     status: 'completed',
     error: null,
     sha256: SHA,
+    source: 'local',
+    remote: {
+        status: 'not-configured',
+        destination: null,
+        objectKey: null,
+        uploadedAt: null,
+        sizeBytes: null,
+        etag: null,
+        error: null,
+    },
     ...overrides,
 })
 
-function makeService(input: FakeDockerInput = {}) {
+export const DISABLED_DESTINATION = {
+    configured: false,
+    misconfigured: false,
+    healthy: null,
+    endpoint: null,
+    bucket: null,
+    prefix: null,
+    reason: null,
+} as const
+
+export function fakeDestination() {
+    return {
+        status: vi.fn(() => Effect.succeed(DISABLED_DESTINATION)),
+        upload: vi.fn(() =>
+            Effect.fail(new BackupDestinationError('not configured'))
+        ),
+        download: vi.fn(() => Effect.succeed(null)),
+        head: vi.fn(() => Effect.succeed(null)),
+        delete: vi.fn(() => Effect.succeed(false)),
+        list: vi.fn(() => Effect.succeed([])),
+    }
+}
+
+function makeService(
+    input: FakeDockerInput = {},
+    destination: Record<string, ReturnType<typeof vi.fn>> = fakeDestination()
+) {
     const fake = fakeDocker(input)
     const config = {
         connection: vi.fn(() => Effect.succeed(CONNECTION)),
@@ -104,10 +146,11 @@ function makeService(input: FakeDockerInput = {}) {
     const service = provideTo(new PlatformDbBackupService.live(), (effect) =>
         effect.pipe(
             Effect.provideService(DockerEngine, fake.engine as never),
-            Effect.provideService(PlatformDbBackupConfigPort, config as never)
+            Effect.provideService(PlatformDbBackupConfigPort, config as never),
+            Effect.provideService(BackupDestination, destination as never)
         )
     )
-    return { service, config, ...fake }
+    return { service, config, destination, ...fake }
 }
 
 const access = { requesterPlatformRole: 'admin' as const }
@@ -263,7 +306,8 @@ describe('list backups', () => {
     it('returns an empty list without creating the volume', async () => {
         const { service, created } = makeService({ missingVolume: true })
         const result = await Effect.runPromise(service.listBackups(access))
-        expect(result).toEqual({ backups: [], retentionKeep: 7 })
+        expect(result).toMatchObject({ backups: [], retentionKeep: 7 })
+        expect(result.destination.configured).toBe(false)
         expect(created).toEqual([])
     })
 })
@@ -449,6 +493,257 @@ describe('delete backup', () => {
         )
         expect(error).toBeInstanceOf(RuntimeInvalid)
         expect(created).toEqual([])
+    })
+})
+
+describe('off-host destination', () => {
+    const ARCHIVE = Buffer.from('abcd')
+    const ARCHIVE_SHA = createHash('sha256').update(ARCHIVE).digest('hex')
+    const CONFIGURED = {
+        configured: true,
+        misconfigured: false,
+        healthy: true,
+        endpoint: 'https://s3.example.com',
+        bucket: 'backups',
+        prefix: 'deployer-backups',
+        reason: null,
+    }
+
+    function configuredDestination(overrides: Record<string, unknown> = {}) {
+        return {
+            ...fakeDestination(),
+            status: vi.fn(() => Effect.succeed(CONFIGURED)),
+            ...overrides,
+        }
+    }
+
+    it('keeps the local backup successful when the upload fails and records a safe failure', async () => {
+        const destination = configuredDestination({
+            upload: vi.fn(() =>
+                Effect.fail(
+                    new BackupDestinationError('destination denied the upload')
+                )
+            ),
+        })
+        const { service, created } = makeService(
+            {
+                exitCodes: [0, 0, 0, 0, 0, 0],
+                outputs: [
+                    '',
+                    '4',
+                    ARCHIVE_SHA,
+                    '',
+                    ARCHIVE.toString('base64'),
+                    '',
+                ],
+            },
+            destination
+        )
+
+        const result = await Effect.runPromise(service.createBackup(access))
+
+        expect(result.status).toBe('completed')
+        expect(result.remote.status).toBe('failed')
+        expect(result.remote.error).toContain('destination denied')
+        expect(result.remote.destination).toBeNull()
+        // The last sidecar write contains the failure; the first was the
+        // initial completed sidecar.
+        const sidecars = created
+            .map((options) => options.Env?.[0] ?? '')
+            .filter((env) => env.startsWith('METADATA_JSON='))
+        expect(sidecars).toHaveLength(2)
+        expect(sidecars[1]).toContain('"status":"failed"')
+        expect(sidecars[1]).not.toContain(PASSWORD)
+    })
+
+    it('keeps local backups working when the destination is misconfigured', async () => {
+        const destination = {
+            ...fakeDestination(),
+            status: vi.fn(() =>
+                Effect.succeed({
+                    configured: false,
+                    misconfigured: true,
+                    healthy: null,
+                    endpoint: 'https://s3.example.com',
+                    bucket: null,
+                    prefix: null,
+                    reason: 'The backup destination is partially configured: BACKUP_S3_REGION is missing. Local backups continue.',
+                })
+            ),
+        }
+        const { service } = makeService(
+            {
+                exitCodes: [0, 0, 0, 0, 0],
+                outputs: ['', '4', ARCHIVE_SHA, '', ''],
+            },
+            destination
+        )
+
+        const result = await Effect.runPromise(service.createBackup(access))
+
+        expect(result.status).toBe('completed')
+        expect(result.remote.status).toBe('failed')
+        expect(result.remote.error).toContain('BACKUP_S3_REGION')
+        expect(destination.upload).not.toHaveBeenCalled()
+    })
+
+    it('lists remote-only backups without inventing a local row', async () => {
+        const remote = metadata({
+            source: 'remote',
+            remote: {
+                status: 'ok',
+                destination: 's3://backups/deployer-backups',
+                objectKey: `deployer-backups/platform-db/${BACKUP_ID}.dump`,
+                uploadedAt: '2026-01-01T00:00:00.000Z',
+                sizeBytes: 2048,
+                etag: 'etag',
+                error: null,
+            },
+        })
+        const destination = configuredDestination({
+            list: vi.fn(() =>
+                Effect.succeed([
+                    {
+                        key: `deployer-backups/platform-db/${BACKUP_ID}.json`,
+                        sizeBytes: 10,
+                        etag: null,
+                    },
+                ])
+            ),
+            download: vi.fn(() =>
+                Effect.succeed(new TextEncoder().encode(JSON.stringify(remote)))
+            ),
+            head: vi.fn(() =>
+                Effect.succeed({
+                    key: `deployer-backups/platform-db/${BACKUP_ID}.dump`,
+                    sizeBytes: 2048,
+                    etag: 'etag',
+                    sha256: SHA,
+                    contentType: 'application/octet-stream',
+                })
+            ),
+        })
+        const { service } = makeService(
+            { exitCodes: [0], outputs: [''] },
+            destination
+        )
+
+        const result = await Effect.runPromise(service.listBackups(access))
+
+        expect(result.backups).toHaveLength(1)
+        expect(result.backups[0]).toMatchObject({
+            id: BACKUP_ID,
+            source: 'remote',
+            remote: { status: 'ok' },
+        })
+        expect(result.destination.configured).toBe(true)
+    })
+
+    it('restores a remote-only archive after verifying its checksum', async () => {
+        const remoteMetadata = metadata({ sha256: ARCHIVE_SHA })
+        const destination = configuredDestination({
+            head: vi.fn(() =>
+                Effect.succeed({
+                    key: `deployer-backups/platform-db/${BACKUP_ID}.dump`,
+                    sizeBytes: ARCHIVE.byteLength,
+                    etag: 'etag',
+                    sha256: ARCHIVE_SHA,
+                    contentType: 'application/octet-stream',
+                })
+            ),
+            download: vi.fn(() => Effect.succeed(new Uint8Array(ARCHIVE))),
+        })
+        const { service, created } = makeService(
+            {
+                exitCodes: [0, 1, 0, 0, 0, 0],
+                outputs: [
+                    JSON.stringify(remoteMetadata),
+                    '',
+                    '',
+                    '4',
+                    ARCHIVE_SHA,
+                    '',
+                ],
+            },
+            destination
+        )
+
+        const result = await Effect.runPromise(
+            service.restoreBackup({
+                ...access,
+                backupId: BACKUP_ID,
+                confirm: true,
+            })
+        )
+
+        expect(result.database).toBe('deployer')
+        expect(
+            created.some((options) =>
+                (options.Cmd ?? []).some((part) => part.includes('base64 -d'))
+            )
+        ).toBe(true)
+        expect(created.at(-1)?.Cmd?.[0]).toBe('pg_restore')
+    })
+
+    it('deletes the remote copies when a local backup is deleted', async () => {
+        const destination = configuredDestination()
+        const { service } = makeService(
+            { exitCodes: [0, 0], outputs: [JSON.stringify(metadata()), ''] },
+            destination
+        )
+
+        await Effect.runPromise(
+            service.deleteBackup({ ...access, backupId: BACKUP_ID })
+        )
+
+        expect(destination.delete).toHaveBeenCalledWith(
+            `platform-db/${BACKUP_ID}.dump`
+        )
+        expect(destination.delete).toHaveBeenCalledWith(
+            `platform-db/${BACKUP_ID}.json`
+        )
+    })
+
+    it('copies a local-only backup and reports the verification state', async () => {
+        const destination = configuredDestination({
+            upload: vi.fn(() =>
+                Effect.succeed({
+                    destination: 's3://backups/deployer-backups',
+                    objectKey: `deployer-backups/platform-db/${BACKUP_ID}.dump`,
+                    sizeBytes: 4,
+                    etag: 'etag',
+                    uploadedAt: '2026-01-01T00:00:00.000Z',
+                    verification: { status: 'ok' as const, reason: null },
+                })
+            ),
+            head: vi.fn(() =>
+                Effect.succeed({
+                    key: `deployer-backups/platform-db/${BACKUP_ID}.dump`,
+                    sizeBytes: 4,
+                    etag: 'etag',
+                    sha256: ARCHIVE_SHA,
+                    contentType: 'application/octet-stream',
+                })
+            ),
+        })
+        const { service } = makeService(
+            {
+                exitCodes: [0, 0, 0],
+                outputs: [
+                    JSON.stringify(metadata({ sha256: ARCHIVE_SHA })),
+                    ARCHIVE.toString('base64'),
+                    '',
+                ],
+            },
+            destination
+        )
+
+        const result = await Effect.runPromise(
+            service.copyToDestination({ ...access, backupId: BACKUP_ID })
+        )
+
+        expect(result.backup.remote.status).toBe('ok')
+        expect(result.message).toContain('Copied')
     })
 })
 

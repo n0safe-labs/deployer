@@ -4,6 +4,11 @@ import z from 'zod/v4'
 
 import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 
+import {
+    backupDestinationStatusSchema,
+    backupRemoteStateSchema,
+} from '../backup-destination'
+
 /**
  * Local named-volume backups for one service.
  *
@@ -55,12 +60,18 @@ export const serviceVolumeBackupSchema = z.object({
     sizeBytes: z.number().int().nonnegative(),
     createdAt: z.string(),
     status: serviceVolumeBackupStatusSchema,
+    /** `remote` rows were discovered in the off-host destination. */
+    source: z.enum(['local', 'remote']).default('local'),
+    /** The off-host copy; `not-configured` is a valid local-only state. */
+    remote: backupRemoteStateSchema,
 })
 export type ServiceVolumeBackup = z.output<typeof serviceVolumeBackupSchema>
 
 export const serviceVolumeBackupsOutputSchema = z.object({
     serviceId: z.string(),
     backups: z.array(serviceVolumeBackupSchema),
+    /** Configured/healthy state of the env-first S3-compatible destination. */
+    destination: backupDestinationStatusSchema,
 })
 export type ServiceVolumeBackupsOutput = z.output<
     typeof serviceVolumeBackupsOutputSchema
@@ -110,6 +121,11 @@ export type ServiceVolumeRestoreResult = z.output<
 
 export const serviceVolumeDeleteResultSchema = z.object({
     success: z.boolean(),
+    message: z.string(),
+})
+
+export const serviceVolumeCopyBackupResultSchema = z.object({
+    backup: serviceVolumeBackupSchema,
     message: z.string(),
 })
 
@@ -205,6 +221,27 @@ export const serviceVolumeRestoreBackupContract = restoreBackupOps
     ])
     .build()
 
+// ─── copy backup to the destination ─────────────────────────────────────────
+
+const copyBackupOps = standard.zod(
+    serviceVolumeCopyBackupResultSchema,
+    'serviceVolumeBackupCopy'
+)
+
+export const serviceVolumeCopyBackupContract = copyBackupOps
+    .create()
+    .input((b) =>
+        b
+            .params(
+                (p) =>
+                    p`/${p('serviceId', serviceId)}/volumes/backups/${p('backupId', backupId)}/copy`
+            )
+            .body(z.object({}))
+    )
+    .output(serviceVolumeCopyBackupResultSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 // ─── delete backup ───────────────────────────────────────────────────────────
 
 const deleteBackupOps = standard.zod(
@@ -238,6 +275,7 @@ export const serviceVolumeContract = oc
         downloadBackup: serviceVolumeDownloadBackupContract,
         restoreBackup: serviceVolumeRestoreBackupContract,
         deleteBackup: serviceVolumeDeleteBackupContract,
+        copyBackup: serviceVolumeCopyBackupContract,
     })
 
 export type ServiceVolumeContract = typeof serviceVolumeContract

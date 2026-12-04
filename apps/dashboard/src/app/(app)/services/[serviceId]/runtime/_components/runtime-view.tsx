@@ -1,6 +1,6 @@
 'use client'
 
-import { Download, Minus, Plus, Trash2 } from 'lucide-react'
+import { Copy, Download, Minus, Plus, Trash2 } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { useState } from 'react'
 
@@ -10,10 +10,12 @@ import {
     UnsavedBar,
     useDraft,
 } from '@/domains/service-config/fields'
+import { backupRemoteStatus } from '@/domains/backups/model'
 import {
     countRuntimeDraftErrors,
     draftFromOverview,
     draftToSaveBody,
+    useCopyVolumeBackup,
     useCreateVolumeBackup,
     useDeleteVolumeBackup,
     useDownloadVolumeBackup,
@@ -1645,6 +1647,7 @@ function PersistentVolumesPanel({ serviceId }: { serviceId: string }) {
     const restore = useRestoreVolumeBackup(serviceId)
     const remove = useDeleteVolumeBackup(serviceId)
     const download = useDownloadVolumeBackup(serviceId)
+    const copy = useCopyVolumeBackup(serviceId)
     const [restoreTarget, setRestoreTarget] =
         useState<ServiceRuntimeVolumeBackup | null>(null)
     const [deleteTarget, setDeleteTarget] =
@@ -1710,10 +1713,28 @@ function PersistentVolumesPanel({ serviceId }: { serviceId: string }) {
             header: 'Status',
             cell: (backup) => backupStatus(backup.status),
         },
+        {
+            id: 'remote',
+            header: 'Destination',
+            cell: (backup) => {
+                const mark = backupRemoteStatus(backup.remote.status)
+                return (
+                    <span className="flex flex-wrap items-center gap-2">
+                        <StatusMark tone={mark.tone} word={mark.word} />
+                        {backup.source === 'remote' ? (
+                            <span className="text-muted-foreground text-xs">
+                                remote only
+                            </span>
+                        ) : null}
+                    </span>
+                )
+            },
+        },
     ]
 
     const volumeRows = volumes.data?.volumes ?? []
     const backupRows = backups.data?.backups ?? []
+    const destination = backups.data?.destination ?? null
 
     return (
         <Panel
@@ -1770,6 +1791,13 @@ function PersistentVolumesPanel({ serviceId }: { serviceId: string }) {
                             confirmation first. Backups are kept until you
                             delete them; there is no automatic retention yet.
                         </p>
+                        <p className="text-muted-foreground mt-1 max-w-prose text-sm">
+                            {destination?.configured === true
+                                ? `Off-host destination: s3://${destination.bucket ?? ''}/${destination.prefix ?? ''} (${destination.healthy === true ? 'healthy' : destination.healthy === false ? 'unreachable' : 'not checked'}).`
+                                : destination?.misconfigured === true
+                                  ? `Off-host destination is misconfigured: ${destination.reason ?? 'check the BACKUP_S3_* variables'}. Local backups continue.`
+                                  : 'Off-host destination: not configured; backups stay on this node.'}
+                        </p>
                     </div>
                     {backups.isError ? (
                         <ReadError
@@ -1792,31 +1820,52 @@ function PersistentVolumesPanel({ serviceId }: { serviceId: string }) {
                                     hint="Create a backup from the volume list above. The archive lives in the platform backup volume, never inside the service volume."
                                 />
                             }
-                            rowActions={(backup) => [
-                                {
-                                    label: 'Download',
-                                    icon: <Download aria-hidden />,
-                                    onSelect: () => {
-                                        download.mutate(backup.id)
+                            rowActions={(backup) => {
+                                const actions = [
+                                    {
+                                        label: 'Download',
+                                        icon: <Download aria-hidden />,
+                                        onSelect: () => {
+                                            download.mutate(backup.id)
+                                        },
+                                        disabled: download.pending,
                                     },
-                                    disabled: download.pending,
-                                },
-                                {
-                                    label: 'Restore…',
-                                    separatorBefore: true,
-                                    onSelect: () => {
-                                        setRestoreTarget(backup)
+                                    ...(backup.source === 'local' &&
+                                    backup.remote.status !== 'ok' &&
+                                    destination?.configured === true
+                                        ? [
+                                              {
+                                                  label:
+                                                      backup.remote.status ===
+                                                      'failed'
+                                                          ? 'Retry copy…'
+                                                          : 'Copy to destination',
+                                                  icon: <Copy aria-hidden />,
+                                                  onSelect: () => {
+                                                      copy.mutate(backup.id)
+                                                  },
+                                                  disabled: copy.pending,
+                                              },
+                                          ]
+                                        : []),
+                                    {
+                                        label: 'Restore…',
+                                        separatorBefore: true,
+                                        onSelect: () => {
+                                            setRestoreTarget(backup)
+                                        },
                                     },
-                                },
-                                {
-                                    label: 'Delete…',
-                                    tone: 'danger',
-                                    separatorBefore: true,
-                                    onSelect: () => {
-                                        setDeleteTarget(backup)
+                                    {
+                                        label: 'Delete…',
+                                        tone: 'danger' as const,
+                                        separatorBefore: true,
+                                        onSelect: () => {
+                                            setDeleteTarget(backup)
+                                        },
                                     },
-                                },
-                            ]}
+                                ]
+                                return actions
+                            }}
                             rowActionsLabel={(backup) =>
                                 `Actions for the backup of ${backup.volumeName}`
                             }

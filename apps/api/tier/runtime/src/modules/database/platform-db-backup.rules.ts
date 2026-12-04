@@ -1,6 +1,11 @@
 import z from 'zod/v4'
 
 import type { CreateContainerOptions } from '@deployer/docker'
+import {
+    backupRemoteStateSchema,
+    notConfiguredRemote,
+    type BackupRemoteState,
+} from '@deployer/runtime-contracts'
 
 import type Docker from 'dockerode'
 
@@ -243,34 +248,50 @@ export const platformDbBackupMetadataSchema = z.object({
     /** A safe sentence; the password never appears here. */
     error: z.string().nullable(),
     sha256: z.string().regex(SHA256_PATTERN).nullable(),
+    /** Where the returned row was read from; remote rows are discovered in S3. */
+    source: z.enum(['local', 'remote']).default('local'),
+    /** The off-host copy; `not-configured` is a valid local-only state. */
+    remote: backupRemoteStateSchema.default(notConfiguredRemote()),
 })
 export type PlatformDbBackupMetadata = z.output<
     typeof platformDbBackupMetadataSchema
 >
+export type PlatformDbBackupEntry = PlatformDbBackupMetadata
+export type PlatformDbBackupRemoteState = BackupRemoteState
 
 export function parsePlatformDbBackupMetadata(
-    output: string
+    output: string,
+    source: 'local' | 'remote' = 'local'
 ): PlatformDbBackupMetadata | null {
-    const parsed = platformDbBackupMetadataSchema.safeParse(
-        safeJsonParse(output.trim())
-    )
+    const parsed = platformDbBackupMetadataSchema.safeParse({
+        ...safeObject(safeJsonParse(output.trim())),
+        source,
+    })
     return parsed.success ? parsed.data : null
 }
 
 /** One sidecar per dump; a corrupt line is skipped, not fatal to the list. */
 export function parsePlatformDbBackupMetadataLines(
-    output: string
+    output: string,
+    source: 'local' | 'remote' = 'local'
 ): PlatformDbBackupMetadata[] {
     const entries: PlatformDbBackupMetadata[] = []
     for (const line of output.split('\n')) {
         const trimmed = line.trim()
         if (trimmed === '') continue
-        const parsed = platformDbBackupMetadataSchema.safeParse(
-            safeJsonParse(trimmed)
-        )
+        const parsed = platformDbBackupMetadataSchema.safeParse({
+            ...safeObject(safeJsonParse(trimmed)),
+            source,
+        })
         if (parsed.success) entries.push(parsed.data)
     }
     return entries
+}
+
+function safeObject(value: unknown): Record<string, unknown> {
+    return typeof value === 'object' && value !== null
+        ? (value as Record<string, unknown>)
+        : {}
 }
 
 function safeJsonParse(value: string): unknown {
@@ -498,6 +519,39 @@ export function buildPlatformDbDownloadContainer(
             ),
         ],
         network: 'none',
+    })
+}
+
+/**
+ * Materialise an archive fetched from the off-host destination into the local
+ * backup volume before a restore. The base64 payload travels in the environment
+ * (never argv) exactly like the dump password; the script and the id are the
+ * only command text.
+ */
+export function buildPlatformDbWriteArchiveContainer(input: {
+    readonly backupId: string
+    readonly contentBase64: string
+}): CreateContainerOptions {
+    assertSafePlatformDbBackupId(input.backupId)
+    return oneShot({
+        operation: 'write-archive',
+        backupId: input.backupId,
+        command: [
+            'sh',
+            '-c',
+            'printf "%s" "$BACKUP_ARCHIVE_BASE64" | base64 -d > "/backups/$1.dump"',
+            'write-archive',
+            input.backupId,
+        ],
+        mounts: [
+            mount(
+                PLATFORM_DB_BACKUP_VOLUME,
+                PLATFORM_DB_BACKUP_MOUNT_PATH,
+                false
+            ),
+        ],
+        network: 'none',
+        environment: [`BACKUP_ARCHIVE_BASE64=${input.contentBase64}`],
     })
 }
 

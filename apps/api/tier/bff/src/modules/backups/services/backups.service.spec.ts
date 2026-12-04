@@ -23,6 +23,16 @@ const backup = (
     status: 'completed',
     error: null,
     sha256: SHA,
+    source: 'local',
+    remote: {
+        status: 'not-configured',
+        destination: null,
+        objectKey: null,
+        uploadedAt: null,
+        sizeBytes: null,
+        etag: null,
+        error: null,
+    },
     ...overrides,
 })
 
@@ -52,6 +62,15 @@ describe('the backups screen mapping', () => {
                 Effect.succeed({
                     backups: [newerFailed, backup()],
                     retentionKeep: 5,
+                    destination: {
+                        configured: false,
+                        misconfigured: false,
+                        healthy: null,
+                        endpoint: null,
+                        bucket: null,
+                        prefix: null,
+                        reason: null,
+                    },
                 })
             ),
         })
@@ -111,6 +130,37 @@ describe('the backups screen mapping', () => {
         expect(runtime.restore).toHaveBeenCalledWith({
             params: { backupId: BACKUP_ID },
             body: { confirm: true },
+        })
+    })
+
+    it('forwards a copy and maps the returned backup', async () => {
+        const runtime = {
+            copy: vi.fn(() =>
+                Effect.succeed({
+                    backup: backup({
+                        remote: {
+                            status: 'ok',
+                            destination: 's3://backups/deployer-backups',
+                            objectKey:
+                                'deployer-backups/platform-db/' +
+                                BACKUP_ID +
+                                '.dump',
+                            uploadedAt: '2026-01-01T00:00:00.000Z',
+                            sizeBytes: 2048,
+                            etag: 'etag',
+                            error: null,
+                        },
+                    }),
+                    message: 'Copied',
+                })
+            ),
+        }
+        const { service } = makeService(runtime)
+        const result = await Effect.runPromise(service.copy(BACKUP_ID))
+        expect(result.message).toBe('Copied')
+        expect(result.backup.remote.status).toBe('ok')
+        expect(runtime.copy).toHaveBeenCalledWith({
+            params: { backupId: BACKUP_ID },
         })
     })
 

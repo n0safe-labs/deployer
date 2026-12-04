@@ -181,6 +181,20 @@ export class ServiceRuntimeController {
             })
     }
 
+    @Implement(contract.copyBackup)
+    copyBackup() {
+        return procedure(contract.copyBackup)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const runtime = yield* ServiceRuntimeService
+                return yield* runtime.copyBackup(
+                    input.params.serviceId,
+                    input.params.backupId
+                )
+            })
+    }
+
     @Implement(contract.deleteBackup)
     deleteBackup() {
         return procedure(contract.deleteBackup)

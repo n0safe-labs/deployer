@@ -1,4 +1,8 @@
-import type { BackupsItem, BackupsStatus } from '@deployer/bff-contracts'
+import type {
+    BackupsItem,
+    BackupsStatus,
+    BackupRemoteStatus,
+} from '@deployer/bff-contracts'
 
 export type BackupStatusMark = {
     tone: 'live' | 'motion' | 'fault'
@@ -10,6 +14,26 @@ export function backupStatus(status: BackupsStatus): BackupStatusMark {
     if (status === 'completed') return { tone: 'live', word: 'Completed' }
     if (status === 'failed') return { tone: 'fault', word: 'Failed' }
     return { tone: 'motion', word: 'Creating' }
+}
+
+/**
+ * The off-host copy's state. "Unverified" is deliberately not "ok": the
+ * destination accepted the upload but did not prove the checksum.
+ */
+export function backupRemoteStatus(
+    status: BackupRemoteStatus
+): BackupStatusMark {
+    if (status === 'ok') return { tone: 'live', word: 'Verified' }
+    if (status === 'failed') return { tone: 'fault', word: 'Failed' }
+    if (status === 'unverified') return { tone: 'motion', word: 'Unverified' }
+    return { tone: 'motion', word: 'Local only' }
+}
+
+/** `s3://bucket/prefix`, already credential-free. */
+export function destinationLabel(
+    destination: BackupsItem['remote']['destination'] | null
+): string {
+    return destination ?? 'Not configured'
 }
 
 /** Newest first, without mutating the API's array. */

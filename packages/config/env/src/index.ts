@@ -525,6 +525,26 @@ export const apiEnvSchema = zod.object({
         .max(31_536_000)
         .default(0),
 
+    // ─── Off-host backup destination (S3-compatible) ─────────────────
+    // Optional and env-first: no secret is ever stored in the database. When
+    // NONE of these are set, backups stay local. When SOME are set, the runtime
+    // reports an explicit misconfiguration (naming the missing variables) and
+    // keeps local backups working — it never half-uploads.
+    //
+    // This is an S3-COMPATIBLE endpoint, not an AWS-only one: `ENDPOINT` is
+    // required so MinIO/R2/B2 are first-class. Use `FORCE_PATH_STYLE=true` for
+    // MinIO and most non-AWS implementations.
+    BACKUP_S3_ENDPOINT: emptyableString().optional(),
+    BACKUP_S3_REGION: emptyableString().optional(),
+    BACKUP_S3_BUCKET: emptyableString().optional(),
+    BACKUP_S3_ACCESS_KEY_ID: emptyableString().optional(),
+    BACKUP_S3_SECRET_ACCESS_KEY: emptyableString().optional(),
+    BACKUP_S3_SESSION_TOKEN: emptyableString().optional(),
+    /** Key prefix without a leading slash; defaults to `deployer-backups`. */
+    BACKUP_S3_PREFIX: emptyableString().optional(),
+    /** Virtual-host addressing is the default; path-style is required by MinIO et al. */
+    BACKUP_S3_FORCE_PATH_STYLE: booleanEnv().optional(),
+
     // The global DB pool size is a per-process CONSTANT (POOL_SIZING in
     // global-database.module.ts): `max` multiplies across the fleet, so it
     // is a capacity budget, not a tunable each process may set for itself.

@@ -4,6 +4,22 @@ import z from 'zod/v4'
 
 import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 
+import {
+    backupDestinationStatusSchema,
+    backupRemoteStateSchema,
+} from '@deployer/runtime-contracts'
+
+export {
+    backupDestinationStatusSchema,
+    backupRemoteStateSchema,
+    backupRemoteStatusSchema,
+} from '@deployer/runtime-contracts'
+export type {
+    BackupDestinationStatus,
+    BackupRemoteState,
+    BackupRemoteStatus,
+} from '@deployer/runtime-contracts'
+
 /**
  * Platform self-backup — the `/backups` console screen.
  *
@@ -25,6 +41,10 @@ export const backupsItemSchema = z.object({
     status: backupsStatusSchema,
     error: z.string().nullable(),
     sha256: z.string().nullable(),
+    /** `remote` means the local archive is gone and the row came from S3. */
+    source: z.enum(['local', 'remote']).default('local'),
+    /** The off-host copy; `not-configured` is a valid local-only state. */
+    remote: backupRemoteStateSchema,
 })
 export type BackupsItem = z.output<typeof backupsItemSchema>
 
@@ -36,6 +56,8 @@ export const backupsListSchema = z.object({
     totalSizeBytes: z.number().int().nonnegative(),
     /** How many completed backups automatic retention keeps (default 7). */
     retentionKeep: z.number().int().positive(),
+    /** Configured/healthy state of the env-first S3-compatible destination. */
+    destination: backupDestinationStatusSchema,
 })
 export type BackupsList = z.output<typeof backupsListSchema>
 
@@ -67,12 +89,18 @@ export const backupsDeleteResultSchema = z.object({
     message: z.string(),
 })
 
+export const backupsCopyResultSchema = z.object({
+    backup: backupsItemSchema,
+    message: z.string(),
+})
+
 const backupId = z.uuid()
 const listOps = standard.zod(backupsListSchema, 'backupsList')
 const createOps = standard.zod(backupsItemSchema, 'backupsCreate')
 const downloadOps = standard.zod(backupsDownloadSchema, 'backupsDownload')
 const restoreOps = standard.zod(backupsRestoreResultSchema, 'backupsRestore')
 const deleteOps = standard.zod(backupsDeleteResultSchema, 'backupsDelete')
+const copyOps = standard.zod(backupsCopyResultSchema, 'backupsCopy')
 
 export const backupsListContract = listOps
     .read()
@@ -112,6 +140,15 @@ export const backupsRestoreContract = restoreOps
     ])
     .build()
 
+export const backupsCopyContract = copyOps
+    .create()
+    .input((b) =>
+        b.params((p) => p`/${p('backupId', backupId)}/copy`).body(z.object({}))
+    )
+    .output(backupsCopyResultSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 export const backupsDeleteContract = deleteOps
     .delete({ idFieldName: 'backupId', idSchema: backupId })
     .input((b) => b.params((p) => p`/${p('backupId', backupId)}`))
@@ -127,6 +164,7 @@ export const backupsContract = oc
         download: backupsDownloadContract,
         restore: backupsRestoreContract,
         delete: backupsDeleteContract,
+        copy: backupsCopyContract,
     })
 
 export type BackupsContract = typeof backupsContract

@@ -1,17 +1,20 @@
 'use client'
 
-import { DatabaseBackup, Download, RefreshCw } from 'lucide-react'
+import { Copy, DatabaseBackup, Download, RefreshCw } from 'lucide-react'
 import { useState } from 'react'
 
 import {
     useBackups,
+    useCopyPlatformBackupToDestination,
     useCreatePlatformBackup,
     useDeletePlatformBackup,
     useDownloadPlatformBackup,
     useRestorePlatformBackup,
 } from '@/domains/backups/hooks'
 import {
+    backupRemoteStatus,
     backupStatus,
+    destinationLabel,
     shortChecksum,
     totalBackupBytes,
 } from '@/domains/backups/model'
@@ -64,6 +67,23 @@ const columns: DataTableColumn<BackupsItem>[] = [
         },
     },
     {
+        id: 'remote',
+        header: 'Destination',
+        cell: (backup) => {
+            const mark = backupRemoteStatus(backup.remote.status)
+            return (
+                <span className="flex flex-wrap items-center gap-2">
+                    <StatusMark tone={mark.tone} word={mark.word} />
+                    {backup.source === 'remote' ? (
+                        <span className="text-muted-foreground text-xs">
+                            remote only
+                        </span>
+                    ) : null}
+                </span>
+            )
+        },
+    },
+    {
         id: 'sha256',
         header: 'SHA-256',
         hideBelow: 'md',
@@ -97,18 +117,20 @@ export default function BackupsPage() {
     const restore = useRestorePlatformBackup()
     const remove = useDeletePlatformBackup()
     const download = useDownloadPlatformBackup()
+    const copy = useCopyPlatformBackupToDestination()
     const [restoreTarget, setRestoreTarget] = useState<BackupsItem | null>(null)
     const [deleteTarget, setDeleteTarget] = useState<BackupsItem | null>(null)
 
     const rows = query.data?.backups ?? []
     const last = query.data?.lastBackup ?? null
     const total = query.data?.totalSizeBytes ?? totalBackupBytes(rows)
+    const destination = query.data?.destination ?? null
 
     return (
         <PageFrame>
             <PageHeader
                 title="Backups"
-                description="Full dumps of this platform's global Postgres database, kept in a dedicated Docker volume."
+                description="Full dumps of this platform's global Postgres database, kept in a dedicated Docker volume and optionally copied to an S3-compatible destination."
                 actions={
                     <>
                         <Button
@@ -199,6 +221,30 @@ export default function BackupsPage() {
                                         </span>
                                     ),
                                 },
+                                {
+                                    label: 'Destination',
+                                    value:
+                                        destination === null
+                                            ? 'Local only'
+                                            : destination.configured
+                                              ? destinationLabel(
+                                                    `s3://${destination.bucket ?? ''}/${destination.prefix ?? ''}`
+                                                )
+                                              : destination.misconfigured
+                                                ? 'Misconfigured'
+                                                : 'Local only',
+                                },
+                                {
+                                    label: 'Destination health',
+                                    value:
+                                        destination?.configured === true
+                                            ? destination.healthy === true
+                                                ? 'Healthy'
+                                                : destination.healthy === false
+                                                  ? `Unreachable: ${destination.reason ?? 'the health check failed'}`
+                                                  : 'Not checked yet'
+                                            : (destination?.reason ?? null),
+                                },
                             ]}
                         />
                     </Panel>
@@ -206,7 +252,7 @@ export default function BackupsPage() {
                     <Panel
                         title="Backup history"
                         meta={`${String(rows.length)} ${rows.length === 1 ? 'archive' : 'archives'}`}
-                        description="Newest first. Download an archive for an off-host copy; restore only from a backup you trust."
+                        description="Newest first. Restore from a local archive or, when the local copy is gone, from the off-host destination. A remote copy is only called verified when the destination returned the uploaded checksum."
                     >
                         <DataTable
                             caption="Platform database backups"
@@ -221,34 +267,58 @@ export default function BackupsPage() {
                                     hint="Create the first platform database backup. The archive lands in the deployer-db-backups Docker volume, never inside the database data volume."
                                 />
                             }
-                            rowActions={(backup) => [
-                                {
-                                    label: 'Download',
-                                    icon: <Download aria-hidden />,
-                                    onSelect: () => {
-                                        download.mutate(backup.id)
+                            rowActions={(backup) => {
+                                const actions = [
+                                    {
+                                        label: 'Download',
+                                        icon: <Download aria-hidden />,
+                                        onSelect: () => {
+                                            download.mutate(backup.id)
+                                        },
+                                        disabled:
+                                            backup.status !== 'completed' ||
+                                            download.pending,
                                     },
-                                    disabled:
-                                        backup.status !== 'completed' ||
-                                        download.pending,
-                                },
-                                {
-                                    label: 'Restore…',
-                                    separatorBefore: true,
-                                    onSelect: () => {
-                                        setRestoreTarget(backup)
+                                    ...(backup.source === 'local' &&
+                                    backup.remote.status !== 'ok' &&
+                                    destination?.configured === true
+                                        ? [
+                                              {
+                                                  label:
+                                                      backup.remote.status ===
+                                                      'failed'
+                                                          ? 'Retry copy…'
+                                                          : 'Copy to destination',
+                                                  icon: <Copy aria-hidden />,
+                                                  onSelect: () => {
+                                                      copy.mutate(backup.id)
+                                                  },
+                                                  disabled:
+                                                      backup.status !==
+                                                          'completed' ||
+                                                      copy.pending,
+                                              },
+                                          ]
+                                        : []),
+                                    {
+                                        label: 'Restore…',
+                                        separatorBefore: true,
+                                        onSelect: () => {
+                                            setRestoreTarget(backup)
+                                        },
+                                        disabled: backup.status !== 'completed',
                                     },
-                                    disabled: backup.status !== 'completed',
-                                },
-                                {
-                                    label: 'Delete…',
-                                    tone: 'danger',
-                                    separatorBefore: true,
-                                    onSelect: () => {
-                                        setDeleteTarget(backup)
+                                    {
+                                        label: 'Delete…',
+                                        tone: 'danger' as const,
+                                        separatorBefore: true,
+                                        onSelect: () => {
+                                            setDeleteTarget(backup)
+                                        },
                                     },
-                                },
-                            ]}
+                                ]
+                                return actions
+                            }}
                             rowActionsLabel={(backup) =>
                                 `Actions for the platform database backup from ${backup.createdAt}`
                             }

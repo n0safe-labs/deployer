@@ -4,6 +4,11 @@ import z from 'zod/v4'
 
 import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 
+import {
+    backupDestinationStatusSchema,
+    backupRemoteStateSchema,
+} from './backup-destination'
+
 /**
  * Platform self-backup: the global Postgres database dumped with `pg_dump`.
  *
@@ -35,6 +40,10 @@ export const platformDbBackupSchema = z.object({
     error: z.string().nullable(),
     /** SHA-256 of the dump file, lowercase hex. Null while creating or after a failure. */
     sha256: z.string().nullable(),
+    /** `remote` rows were discovered in the off-host destination; local sidecars win. */
+    source: z.enum(['local', 'remote']).default('local'),
+    /** The off-host copy; `not-configured` is a valid local-only state. */
+    remote: backupRemoteStateSchema,
 })
 export type PlatformDbBackup = z.output<typeof platformDbBackupSchema>
 
@@ -42,6 +51,8 @@ export const platformDbBackupsSchema = z.object({
     backups: z.array(platformDbBackupSchema),
     /** The configured automatic retention count (default 7, minimum 1). */
     retentionKeep: z.number().int().positive(),
+    /** Configured/healthy state of the env-first S3-compatible destination. */
+    destination: backupDestinationStatusSchema,
 })
 export type PlatformDbBackups = z.output<typeof platformDbBackupsSchema>
 
@@ -83,6 +94,11 @@ export const platformDbBackupDeleteResultSchema = z.object({
     message: z.string(),
 })
 
+export const platformDbBackupCopyResultSchema = z.object({
+    backup: platformDbBackupSchema,
+    message: z.string(),
+})
+
 const backupId = z.uuid()
 const backupsOps = standard.zod(platformDbBackupsSchema, 'platformDbBackupList')
 const createBackupOps = standard.zod(
@@ -100,6 +116,10 @@ const restoreBackupOps = standard.zod(
 const deleteBackupOps = standard.zod(
     platformDbBackupDeleteResultSchema,
     'platformDbBackupDelete'
+)
+const copyBackupOps = standard.zod(
+    platformDbBackupCopyResultSchema,
+    'platformDbBackupCopy'
 )
 
 /** GET /backups — every sidecar in the platform backup volume, newest first. */
@@ -149,6 +169,16 @@ export const platformDbBackupRestoreContract = restoreBackupOps
     ])
     .build()
 
+/** POST /backups/:backupId/copy — upload a local-only archive to the destination. */
+export const platformDbBackupCopyContract = copyBackupOps
+    .create()
+    .input((b) =>
+        b.params((p) => p`/${p('backupId', backupId)}/copy`).body(z.object({}))
+    )
+    .output(platformDbBackupCopyResultSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 /** DELETE /backups/:backupId — remove the archive and its sidecar. */
 export const platformDbBackupDeleteContract = deleteBackupOps
     .delete({ idFieldName: 'backupId', idSchema: backupId })
@@ -170,6 +200,7 @@ export const platformDbBackupContract = oc
         download: platformDbBackupDownloadContract,
         restore: platformDbBackupRestoreContract,
         delete: platformDbBackupDeleteContract,
+        copy: platformDbBackupCopyContract,
     })
 
 export type PlatformDbBackupContract = typeof platformDbBackupContract

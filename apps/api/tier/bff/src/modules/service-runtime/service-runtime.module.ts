@@ -30,7 +30,10 @@ export class ServiceRuntimeModule extends createModuleContext(
                 useExisting: ServiceClientRegistry,
             },
             { provide: ScreenReadService, useClass: ScreenReadService.live },
-            { provide: ServiceRuntimeService, useClass: ServiceRuntimeService.live },
+            {
+                provide: ServiceRuntimeService,
+                useClass: ServiceRuntimeService.live,
+            },
         ],
     },
     ScreenReadService,

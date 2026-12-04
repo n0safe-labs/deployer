@@ -97,6 +97,22 @@ export class VolumeBackupController {
             })
     }
 
+    @Implement(serviceVolumeContract.copyBackup)
+    copyBackup() {
+        return procedure(serviceVolumeContract.copyBackup)
+            .use(requireAuth())
+            .use(accessDeferred(WRITE_SCOPE_REASON))
+            .effect(function* ({ input, context }) {
+                const volumes = yield* VolumeBackupService
+                return yield* volumes.copyToDestination({
+                    serviceId: input.params.serviceId,
+                    backupId: input.params.backupId,
+                    requesterId: callerId(context),
+                    requesterPlatformRole: platformRoleOf(context),
+                })
+            })
+    }
+
     @Implement(serviceVolumeContract.deleteBackup)
     deleteBackup() {
         return procedure(serviceVolumeContract.deleteBackup)

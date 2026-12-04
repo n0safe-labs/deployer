@@ -23,6 +23,8 @@ function toItem(backup: PlatformDbBackup): BackupsItem {
         status: backup.status,
         error: backup.error,
         sha256: backup.sha256,
+        source: backup.source,
+        remote: backup.remote,
     }
 }
 
@@ -60,6 +62,7 @@ class BackupsServiceImpl {
                     0
                 ),
                 retentionKeep: result.retentionKeep,
+                destination: result.destination,
             } satisfies BackupsList
         })
     }
@@ -100,6 +103,23 @@ class BackupsServiceImpl {
                 params: { backupId },
                 body: { confirm },
             })) satisfies BackupsRestoreResult
+        })
+    }
+
+    copy(backupId: string) {
+        return Effect.gen(function* () {
+            const clients = yield* BackupsClientsPort
+            const runtime = clients.effectFor(
+                'runtime',
+                platformDbBackupContract
+            )
+            const result = yield* runtime.copy({
+                params: { backupId },
+            })
+            return {
+                backup: toItem(result.backup),
+                message: result.message,
+            }
         })
     }
 

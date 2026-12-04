@@ -3,12 +3,23 @@ import { randomUUID } from 'node:crypto'
 import { Context, Effect } from 'effect'
 
 import type { PlatformRole } from '@deployer/auth'
+import { sha256Hex } from '@deployer/capabilities'
 import {
     DockerEngine,
     type CreateContainerOptions,
     type DockerEngineShape,
 } from '@deployer/docker'
+import {
+    notConfiguredRemote,
+    type BackupDestinationStatus,
+} from '@deployer/runtime-contracts'
 
+import {
+    safeBackupRemoteError,
+    volumeBackupListPrefix,
+    volumeBackupObjectKeys,
+} from '../../../core/backup/backup-destination.rules'
+import { BackupDestination } from '../../../core/backup/backup-destination.service'
 import {
     RuntimeConflict,
     RuntimeInvalid,
@@ -28,6 +39,7 @@ import {
     buildReadMetadataContainer,
     buildRestoreContainer,
     buildStatContainer,
+    buildWriteArchiveContainer,
     buildWriteMetadataContainer,
     containersMountingVolume,
     MAX_BACKUP_DOWNLOAD_BYTES,
@@ -54,6 +66,8 @@ export type ListServiceVolumesResult = {
 export type ListServiceVolumeBackupsResult = {
     readonly serviceId: string
     readonly backups: VolumeBackupMetadata[]
+    /** The off-host destination's configured/healthy state; never a secret. */
+    readonly destination: BackupDestinationStatus
 }
 
 export type CreateServiceVolumeBackupInput = VolumeBackupAccessInput & {
@@ -87,6 +101,11 @@ export type DeleteServiceVolumeBackupInput = VolumeBackupAccessInput & {
     readonly backupId: string
 }
 
+export type CopyServiceVolumeBackupResult = {
+    readonly backup: VolumeBackupMetadata
+    readonly message: string
+}
+
 type OneShotResult = {
     readonly exitCode: number
     readonly output: string
@@ -99,7 +118,7 @@ export type VolumeBackupShape = {
     ) => Effect.Effect<
         ListServiceVolumesResult,
         unknown,
-        DockerEngine | ServiceVolumeAccessPort
+        DockerEngine | ServiceVolumeAccessPort | BackupDestination
     >
     /** Backups recorded for this service, newest first. */
     readonly listBackups: (
@@ -107,7 +126,7 @@ export type VolumeBackupShape = {
     ) => Effect.Effect<
         ListServiceVolumeBackupsResult,
         unknown,
-        DockerEngine | ServiceVolumeAccessPort
+        DockerEngine | ServiceVolumeAccessPort | BackupDestination
     >
     /** Compress one owned volume into the platform backup volume. */
     readonly createBackup: (
@@ -115,7 +134,7 @@ export type VolumeBackupShape = {
     ) => Effect.Effect<
         VolumeBackupMetadata,
         unknown,
-        DockerEngine | ServiceVolumeAccessPort
+        DockerEngine | ServiceVolumeAccessPort | BackupDestination
     >
     /** The archive as base64, for the dashboard's download. */
     readonly downloadBackup: (
@@ -123,7 +142,7 @@ export type VolumeBackupShape = {
     ) => Effect.Effect<
         DownloadServiceVolumeBackupResult,
         unknown,
-        DockerEngine | ServiceVolumeAccessPort
+        DockerEngine | ServiceVolumeAccessPort | BackupDestination
     >
     /** Extract a backup back into its volume; refuses without `confirm: true`. */
     readonly restoreBackup: (
@@ -131,14 +150,22 @@ export type VolumeBackupShape = {
     ) => Effect.Effect<
         RestoreServiceVolumeBackupResult,
         unknown,
-        DockerEngine | ServiceVolumeAccessPort
+        DockerEngine | ServiceVolumeAccessPort | BackupDestination
     >
     readonly deleteBackup: (
         input: DeleteServiceVolumeBackupInput
     ) => Effect.Effect<
         { readonly success: boolean; readonly message: string },
         unknown,
-        DockerEngine | ServiceVolumeAccessPort
+        DockerEngine | ServiceVolumeAccessPort | BackupDestination
+    >
+    /** Copy a local-only archive to the configured destination. */
+    readonly copyToDestination: (
+        input: DeleteServiceVolumeBackupInput
+    ) => Effect.Effect<
+        CopyServiceVolumeBackupResult,
+        unknown,
+        DockerEngine | ServiceVolumeAccessPort | BackupDestination
     >
 }
 
@@ -194,8 +221,10 @@ export class VolumeBackupService extends Context.Service<
                     input.requesterPlatformRole
                 )
                 const docker = yield* DockerEngine
+                const destination = yield* BackupDestination
+                const destinationStatus = yield* destination.status()
                 // A read must not create the platform volume. No volume means
-                // no backups; the first createBackup prepares it.
+                // no local backups; remote-only rows may still exist.
                 const exists = yield* docker.volumes
                     .inspect(BACKUP_VOLUME_NAME)
                     .pipe(
@@ -204,28 +233,25 @@ export class VolumeBackupService extends Context.Service<
                             Effect.succeed(false)
                         )
                     )
-                if (!exists) {
-                    return { serviceId: input.serviceId, backups: [] }
-                }
-
-                const listed = yield* this.runOneShot(
-                    docker,
-                    buildListMetadataContainer()
+                const local = exists
+                    ? yield* this.listLocalBackups(docker, input.serviceId)
+                    : []
+                const remote = yield* this.listRemoteBackups(
+                    destinationStatus,
+                    input.serviceId
                 )
-                if (listed.exitCode !== 0) {
-                    return yield* new RuntimeConflict({
-                        reason: `The backup volume could not be listed: ${tail(listed.output)}`,
-                    })
-                }
-
-                const backups = parseBackupMetadataLines(listed.output)
-                    .filter((backup) => backup.serviceId === input.serviceId)
-                    .sort(
+                const byId = new Map<string, VolumeBackupMetadata>()
+                for (const backup of remote) byId.set(backup.id, backup)
+                for (const backup of local) byId.set(backup.id, backup)
+                return {
+                    serviceId: input.serviceId,
+                    backups: [...byId.values()].sort(
                         (left, right) =>
                             Date.parse(right.createdAt) -
                             Date.parse(left.createdAt)
-                    )
-                return { serviceId: input.serviceId, backups }
+                    ),
+                    destination: destinationStatus,
+                }
             })
         }
 
@@ -300,6 +326,8 @@ export class VolumeBackupService extends Context.Service<
                     sizeBytes,
                     createdAt,
                     status: 'completed',
+                    source: 'local',
+                    remote: notConfiguredRemote(),
                 }
                 const written = yield* this.runOneShot(
                     docker,
@@ -315,7 +343,9 @@ export class VolumeBackupService extends Context.Service<
                     })
                 }
 
-                return metadata
+                // Best effort: a failed upload records a safe remote failure
+                // and never turns a successful local backup into a failure.
+                return yield* this.publishToDestination(docker, metadata)
             })
         }
 
@@ -332,7 +362,7 @@ export class VolumeBackupService extends Context.Service<
                 yield* this.validateBackupId(input.backupId)
                 const docker = yield* DockerEngine
 
-                const metadata = yield* this.readMetadata(
+                const metadata = yield* this.readAnyMetadata(
                     docker,
                     input.serviceId,
                     input.backupId
@@ -348,13 +378,28 @@ export class VolumeBackupService extends Context.Service<
                     input.backupId
                 )
                 if (sizeBytes === null) {
-                    return yield* new RuntimeNotFound({
-                        reason: `The archive for backup '${input.backupId}' is missing`,
-                    })
+                    const remote = yield* this.fetchRemoteArchive(metadata)
+                    if (remote === null) {
+                        return yield* new RuntimeNotFound({
+                            reason: `The archive for backup '${input.backupId}' is missing`,
+                        })
+                    }
+                    if (remote.sizeBytes > MAX_BACKUP_DOWNLOAD_BYTES) {
+                        return yield* new RuntimeInvalid({
+                            reason: `Backup '${input.backupId}' is ${String(remote.sizeBytes)} bytes; downloads are limited to ${String(MAX_BACKUP_DOWNLOAD_BYTES)} bytes`,
+                        })
+                    }
+                    return {
+                        backupId: input.backupId,
+                        filename: backupFilename(metadata),
+                        contentType: 'application/gzip' as const,
+                        content: remote.content,
+                        sizeBytes: remote.sizeBytes,
+                    }
                 }
                 if (sizeBytes > MAX_BACKUP_DOWNLOAD_BYTES) {
                     return yield* new RuntimeInvalid({
-                        reason: `Backup '${input.backupId}' is ${String(sizeBytes)} bytes; downloads are limited to ${String(MAX_BACKUP_DOWNLOAD_BYTES)} bytes until object storage is added`,
+                        reason: `Backup '${input.backupId}' is ${String(sizeBytes)} bytes; downloads are limited to ${String(MAX_BACKUP_DOWNLOAD_BYTES)} bytes`,
                     })
                 }
 
@@ -397,7 +442,7 @@ export class VolumeBackupService extends Context.Service<
                 yield* this.validateBackupId(input.backupId)
                 const docker = yield* DockerEngine
 
-                const metadata = yield* this.readMetadata(
+                const metadata = yield* this.readAnyMetadata(
                     docker,
                     input.serviceId,
                     input.backupId
@@ -462,14 +507,39 @@ export class VolumeBackupService extends Context.Service<
                     })
                 }
 
-                const sizeBytes = yield* this.statArchive(
-                    docker,
-                    input.backupId
-                )
+                let sizeBytes = yield* this.statArchive(docker, input.backupId)
                 if (sizeBytes === null) {
-                    return yield* new RuntimeNotFound({
-                        reason: `The archive for backup '${input.backupId}' is missing`,
-                    })
+                    // Restore a remote-only backup by materialising exactly the
+                    // bytes the destination holds, then extracting them. The
+                    // sidecar has no SHA-256 today, so the upload metadata on
+                    // the object is the strongest proof available.
+                    const remote = yield* this.fetchRemoteArchive(
+                        metadata,
+                        'restore'
+                    )
+                    if (remote === null) {
+                        return yield* new RuntimeNotFound({
+                            reason: `The archive for backup '${input.backupId}' is missing locally and at the destination`,
+                        })
+                    }
+                    const materialised = yield* this.runOneShot(
+                        docker,
+                        buildWriteArchiveContainer({
+                            backupId: input.backupId,
+                            contentBase64: remote.content,
+                        })
+                    )
+                    if (materialised.exitCode !== 0) {
+                        return yield* new RuntimeConflict({
+                            reason: `The remote archive for backup '${input.backupId}' could not be written locally: ${tail(materialised.output)}`,
+                        })
+                    }
+                    sizeBytes = yield* this.statArchive(docker, input.backupId)
+                    if (sizeBytes === null || sizeBytes === 0) {
+                        return yield* new RuntimeConflict({
+                            reason: `The remote archive for backup '${input.backupId}' produced no usable local file`,
+                        })
+                    }
                 }
 
                 const restored = yield* this.runOneShot(
@@ -508,7 +578,7 @@ export class VolumeBackupService extends Context.Service<
                 yield* this.validateBackupId(input.backupId)
                 const docker = yield* DockerEngine
 
-                const metadata = yield* this.readMetadata(
+                const metadata = yield* this.readAnyMetadata(
                     docker,
                     input.serviceId,
                     input.backupId
@@ -519,19 +589,87 @@ export class VolumeBackupService extends Context.Service<
                     })
                 }
 
-                const removed = yield* this.runOneShot(
-                    docker,
-                    buildDeleteContainer(input.backupId)
-                )
-                if (removed.exitCode !== 0) {
-                    return yield* new RuntimeConflict({
-                        reason: `Backup '${input.backupId}' could not be deleted: ${tail(removed.output)}`,
-                    })
+                if (metadata.source === 'local') {
+                    const removed = yield* this.runOneShot(
+                        docker,
+                        buildDeleteContainer(input.backupId)
+                    )
+                    if (removed.exitCode !== 0) {
+                        return yield* new RuntimeConflict({
+                            reason: `Backup '${input.backupId}' could not be deleted: ${tail(removed.output)}`,
+                        })
+                    }
                 }
+                yield* this.deleteRemoteBackup(metadata).pipe(
+                    Effect.catch((cause) =>
+                        Effect.logWarning(
+                            `Backup '${input.backupId}' was deleted locally but its remote copy could not be removed: ${safeBackupRemoteError(cause)}`
+                        )
+                    )
+                )
 
                 return {
                     success: true,
-                    message: `Deleted backup '${input.backupId}' of volume '${metadata.volumeName}'`,
+                    message: `Deleted backup '${input.backupId}' of volume '${metadata.volumeName}'${metadata.source === 'remote' ? ' from the off-host destination' : ''}`,
+                }
+            })
+        }
+
+        /** Copy an existing local-only backup to the configured destination. */
+        copyToDestination(
+            input: DeleteServiceVolumeBackupInput
+        ): ReturnType<VolumeBackupShape['copyToDestination']> {
+            return Effect.gen({ self: this }, function* () {
+                const access = yield* ServiceVolumeAccessPort
+                yield* access.assertServiceWriteAccess(
+                    input.serviceId,
+                    input.requesterId,
+                    input.requesterPlatformRole
+                )
+                yield* this.validateBackupId(input.backupId)
+                const docker = yield* DockerEngine
+                const destination = yield* BackupDestination
+
+                const metadata = yield* this.readLocalMetadata(
+                    docker,
+                    input.serviceId,
+                    input.backupId
+                )
+                if (metadata === null) {
+                    return yield* new RuntimeNotFound({
+                        reason: `Backup '${input.backupId}' was not found locally for this service`,
+                    })
+                }
+                if (metadata.status !== 'completed') {
+                    return yield* new RuntimeConflict({
+                        reason: `Backup '${input.backupId}' is ${metadata.status}; there is no archive to copy`,
+                    })
+                }
+                const status = yield* destination.status()
+                if (status.misconfigured) {
+                    return yield* new RuntimeInvalid({
+                        reason:
+                            status.reason ??
+                            'The backup destination is misconfigured',
+                    })
+                }
+                if (!status.configured) {
+                    return yield* new RuntimeInvalid({
+                        reason: 'The S3-compatible backup destination is not configured',
+                    })
+                }
+                const backup = yield* this.publishToDestination(
+                    docker,
+                    metadata
+                )
+                return {
+                    backup,
+                    message:
+                        backup.remote.status === 'ok'
+                            ? `Copied backup '${input.backupId}' to ${backup.remote.destination ?? 'the destination'}`
+                            : backup.remote.status === 'unverified'
+                              ? `Uploaded backup '${input.backupId}', but it could not be verified: ${backup.remote.error ?? 'the destination did not confirm the checksum'}`
+                              : `The copy of backup '${input.backupId}' failed: ${backup.remote.error ?? 'unknown destination error'}`,
                 }
             })
         }
@@ -584,7 +722,7 @@ export class VolumeBackupService extends Context.Service<
             )
         }
 
-        private readMetadata(
+        private readLocalMetadata(
             docker: DockerEngineShape,
             serviceId: string,
             backupId: string
@@ -610,6 +748,366 @@ export class VolumeBackupService extends Context.Service<
                     return null
                 }
                 return metadata
+            })
+        }
+
+        private readAnyMetadata(
+            docker: DockerEngineShape,
+            serviceId: string,
+            backupId: string
+        ): Effect.Effect<
+            VolumeBackupMetadata | null,
+            unknown,
+            BackupDestination
+        > {
+            return Effect.gen({ self: this }, function* () {
+                const local = yield* this.readLocalMetadata(
+                    docker,
+                    serviceId,
+                    backupId
+                )
+                if (local !== null) return local
+                const destination = yield* BackupDestination
+                const status = yield* destination.status()
+                if (!status.configured) return null
+                const keys = volumeBackupObjectKeys(serviceId, backupId)
+                const object = yield* destination
+                    .download(keys.metadataKey)
+                    .pipe(
+                        Effect.catch((cause) =>
+                            Effect.logWarning(
+                                `The remote sidecar for volume backup '${backupId}' could not be read: ${safeBackupRemoteError(cause)}`
+                            ).pipe(Effect.as(null))
+                        )
+                    )
+                if (object === null) return null
+                const parsed = parseBackupMetadata(
+                    new TextDecoder().decode(object),
+                    'remote'
+                )
+                return parsed !== null &&
+                    parsed.id === backupId &&
+                    parsed.serviceId === serviceId
+                    ? parsed
+                    : null
+            })
+        }
+
+        private listLocalBackups(
+            docker: DockerEngineShape,
+            serviceId: string
+        ): Effect.Effect<VolumeBackupMetadata[], unknown> {
+            return Effect.gen({ self: this }, function* () {
+                const listed = yield* this.runOneShot(
+                    docker,
+                    buildListMetadataContainer()
+                )
+                if (listed.exitCode !== 0) {
+                    return yield* new RuntimeConflict({
+                        reason: `The backup volume could not be listed: ${tail(listed.output)}`,
+                    })
+                }
+                return parseBackupMetadataLines(listed.output).filter(
+                    (backup) => backup.serviceId === serviceId
+                )
+            })
+        }
+
+        private listRemoteBackups(
+            status: BackupDestinationStatus,
+            serviceId: string
+        ): Effect.Effect<VolumeBackupMetadata[], unknown, BackupDestination> {
+            if (!status.configured) return Effect.succeed([])
+            return Effect.gen({ self: this }, function* () {
+                const destination = yield* BackupDestination
+                const objects = yield* destination
+                    .list(volumeBackupListPrefix(serviceId))
+                    .pipe(
+                        Effect.catch((cause) =>
+                            Effect.logWarning(
+                                `The off-host volume backup list could not be read: ${safeBackupRemoteError(cause)}`
+                            ).pipe(Effect.as([]))
+                        )
+                    )
+                const backups: VolumeBackupMetadata[] = []
+                for (const object of objects) {
+                    if (!object.key.endsWith('.json')) continue
+                    const sidecar = yield* destination
+                        .download(object.key)
+                        .pipe(Effect.catch(() => Effect.succeed(null)))
+                    if (sidecar === null) continue
+                    const metadata = parseBackupMetadata(
+                        new TextDecoder().decode(sidecar),
+                        'remote'
+                    )
+                    if (
+                        metadata?.serviceId !== serviceId ||
+                        metadata.status !== 'completed'
+                    ) {
+                        continue
+                    }
+                    // A sidecar without its object is not a restorable backup.
+                    const archive = yield* destination
+                        .head(
+                            volumeBackupObjectKeys(serviceId, metadata.id)
+                                .archiveKey
+                        )
+                        .pipe(Effect.catch(() => Effect.succeed(null)))
+                    if (archive === null) continue
+                    backups.push(metadata)
+                }
+                return backups
+            })
+        }
+
+        /** Best effort: the local backup remains successful on any remote failure. */
+        private publishToDestination(
+            docker: DockerEngineShape,
+            metadata: VolumeBackupMetadata
+        ): Effect.Effect<
+            VolumeBackupMetadata,
+            unknown,
+            DockerEngine | BackupDestination
+        > {
+            return Effect.gen({ self: this }, function* () {
+                const destination = yield* BackupDestination
+                const status = yield* destination.status()
+                if (status.misconfigured) {
+                    return yield* this.recordRemoteFailure(
+                        docker,
+                        metadata,
+                        status.reason ??
+                            'The backup destination is misconfigured'
+                    )
+                }
+                if (!status.configured) return metadata
+
+                const attempt = Effect.gen({ self: this }, function* () {
+                    const downloaded = yield* this.runOneShot(
+                        docker,
+                        buildDownloadContainer(metadata.id)
+                    )
+                    if (downloaded.exitCode !== 0) {
+                        return yield* new RuntimeConflict({
+                            reason: `The local archive could not be read for upload: ${tail(downloaded.output)}`,
+                        })
+                    }
+                    const body = Buffer.from(
+                        downloaded.output.replace(/\s+/g, ''),
+                        'base64'
+                    )
+                    if (body.byteLength === 0) {
+                        return yield* new RuntimeConflict({
+                            reason: 'The local archive produced no upload body',
+                        })
+                    }
+                    const sha = yield* Effect.tryPromise({
+                        try: () => sha256Hex(body),
+                        catch: (cause) =>
+                            new RuntimeConflict({
+                                reason: `The local archive could not be checksummed: ${safeBackupRemoteError(cause)}`,
+                            }),
+                    })
+                    const keys = volumeBackupObjectKeys(
+                        metadata.serviceId,
+                        metadata.id
+                    )
+                    const upload = yield* destination.upload({
+                        key: keys.archiveKey,
+                        body,
+                        sha256: sha,
+                        contentType: 'application/gzip',
+                        metadata: {
+                            'backup-id': metadata.id,
+                            'backup-kind': 'service-volume',
+                            'service-id': metadata.serviceId,
+                        },
+                    })
+                    const updated: VolumeBackupMetadata = {
+                        ...metadata,
+                        remote: {
+                            status: upload.verification.status,
+                            destination: upload.destination,
+                            objectKey: upload.objectKey,
+                            uploadedAt: upload.uploadedAt,
+                            sizeBytes: upload.sizeBytes,
+                            etag: upload.etag,
+                            error: upload.verification.reason,
+                        },
+                    }
+                    const sidecar = new TextEncoder().encode(
+                        JSON.stringify(updated)
+                    )
+                    const sidecarSha = yield* Effect.tryPromise({
+                        try: () => sha256Hex(sidecar),
+                        catch: (cause) =>
+                            new RuntimeConflict({
+                                reason: `The backup sidecar could not be checksummed: ${safeBackupRemoteError(cause)}`,
+                            }),
+                    })
+                    yield* destination.upload({
+                        key: keys.metadataKey,
+                        body: sidecar,
+                        sha256: sidecarSha,
+                        contentType: 'application/json',
+                        metadata: {
+                            'backup-id': metadata.id,
+                            'backup-kind': 'service-volume',
+                            'service-id': metadata.serviceId,
+                        },
+                    })
+                    yield* this.writeMetadata(docker, updated)
+                    return updated
+                })
+
+                return yield* attempt.pipe(
+                    Effect.catch((cause) =>
+                        this.recordRemoteFailure(
+                            docker,
+                            metadata,
+                            safeBackupRemoteError(cause)
+                        )
+                    )
+                )
+            })
+        }
+
+        private recordRemoteFailure(
+            docker: DockerEngineShape,
+            metadata: VolumeBackupMetadata,
+            reason: string
+        ): Effect.Effect<VolumeBackupMetadata, unknown> {
+            const failed: VolumeBackupMetadata = {
+                ...metadata,
+                source: 'local',
+                remote: {
+                    status: 'failed',
+                    destination: null,
+                    objectKey: null,
+                    uploadedAt: null,
+                    sizeBytes: null,
+                    etag: null,
+                    error: reason,
+                },
+            }
+            return this.writeMetadata(docker, failed).pipe(
+                Effect.map(() => failed)
+            )
+        }
+
+        private writeMetadata(
+            docker: DockerEngineShape,
+            metadata: VolumeBackupMetadata
+        ): Effect.Effect<boolean, unknown> {
+            return Effect.gen({ self: this }, function* () {
+                const written = yield* this.runOneShot(
+                    docker,
+                    buildWriteMetadataContainer({
+                        backupId: metadata.id,
+                        metadata,
+                    })
+                )
+                if (written.exitCode !== 0) {
+                    yield* Effect.logWarning(
+                        `The sidecar for volume backup '${metadata.id}' could not be updated: ${tail(written.output)}`
+                    )
+                    return false
+                }
+                return true
+            })
+        }
+
+        private fetchRemoteArchive(
+            metadata: VolumeBackupMetadata,
+            mode: 'download' | 'restore' = 'download'
+        ): Effect.Effect<
+            { readonly content: string; readonly sizeBytes: number } | null,
+            unknown,
+            BackupDestination
+        > {
+            return Effect.gen({ self: this }, function* () {
+                const destination = yield* BackupDestination
+                const status = yield* destination.status()
+                if (!status.configured) return null
+                const keys = volumeBackupObjectKeys(
+                    metadata.serviceId,
+                    metadata.id
+                )
+                const head = yield* destination
+                    .head(keys.archiveKey)
+                    .pipe(
+                        Effect.catch((cause) =>
+                            Effect.logWarning(
+                                `The remote archive for volume backup '${metadata.id}' could not be inspected: ${safeBackupRemoteError(cause)}`
+                            ).pipe(Effect.as(null))
+                        )
+                    )
+                if (head === null) return null
+                if (
+                    head.sizeBytes !== null &&
+                    head.sizeBytes > MAX_BACKUP_DOWNLOAD_BYTES
+                ) {
+                    return yield* new RuntimeInvalid({
+                        reason: `The remote archive for backup '${metadata.id}' is ${String(head.sizeBytes)} bytes; it exceeds the ${String(MAX_BACKUP_DOWNLOAD_BYTES)}-byte transfer limit`,
+                    })
+                }
+                if (mode === 'restore' && head.sha256 === null) {
+                    return yield* new RuntimeConflict({
+                        reason: `The remote archive for backup '${metadata.id}' has no recorded SHA-256; refusing to restore an unverified archive`,
+                    })
+                }
+                const object = yield* destination
+                    .download(keys.archiveKey)
+                    .pipe(
+                        Effect.catch((cause) =>
+                            Effect.fail(
+                                new RuntimeConflict({
+                                    reason: `The remote archive for backup '${metadata.id}' could not be downloaded: ${safeBackupRemoteError(cause)}`,
+                                })
+                            )
+                        )
+                    )
+                if (object === null) return null
+                if (
+                    head.sizeBytes !== null &&
+                    head.sizeBytes !== object.byteLength
+                ) {
+                    return yield* new RuntimeConflict({
+                        reason: `The remote archive for backup '${metadata.id}' is ${String(object.byteLength)} bytes but HEAD reported ${String(head.sizeBytes)}`,
+                    })
+                }
+                const sha = yield* Effect.tryPromise({
+                    try: () => sha256Hex(object),
+                    catch: (cause) =>
+                        new RuntimeConflict({
+                            reason: `The remote archive could not be checksummed: ${safeBackupRemoteError(cause)}`,
+                        }),
+                })
+                if (head.sha256 !== null && head.sha256 !== sha) {
+                    return yield* new RuntimeConflict({
+                        reason: `The remote archive for backup '${metadata.id}' does not match the SHA-256 recorded on upload; refusing to use a corrupt archive`,
+                    })
+                }
+                return {
+                    content: Buffer.from(object).toString('base64'),
+                    sizeBytes: object.byteLength,
+                }
+            })
+        }
+
+        private deleteRemoteBackup(
+            metadata: VolumeBackupMetadata
+        ): Effect.Effect<void, unknown, BackupDestination> {
+            return Effect.gen({ self: this }, function* () {
+                const destination = yield* BackupDestination
+                const status = yield* destination.status()
+                if (!status.configured) return
+                const keys = volumeBackupObjectKeys(
+                    metadata.serviceId,
+                    metadata.id
+                )
+                yield* destination.delete(keys.archiveKey).pipe(Effect.ignore)
+                yield* destination.delete(keys.metadataKey).pipe(Effect.ignore)
             })
         }
 
