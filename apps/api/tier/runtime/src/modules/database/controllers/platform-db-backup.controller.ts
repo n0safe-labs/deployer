@@ -121,6 +121,22 @@ export class PlatformDbBackupController {
             })
     }
 
+    @Implement(platformDbBackupContract.drill)
+    drill() {
+        return procedure(platformDbBackupContract.drill)
+            .use(requireAuth())
+            .use(requirePlatformRole([...PLATFORM_DB_BACKUP_ROLES]))
+            .use(accessDeferred(PLATFORM_SCOPE_REASON))
+            .effect(function* ({ input, context }) {
+                const backups = yield* PlatformDbBackupService
+                return yield* backups.drillBackup({
+                    backupId: input.params.backupId,
+                    requesterPlatformRole:
+                        PlatformDbBackupController.roleOf(context),
+                })
+            })
+    }
+
     @Implement(platformDbBackupContract.delete)
     delete() {
         return procedure(platformDbBackupContract.delete)

@@ -13,6 +13,9 @@ import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 
 import {
     backupDestinationStatusSchema,
+    backupDrillResultSchema,
+    backupEncryptionStateSchema,
+    backupEncryptionStatusSchema,
     backupRemoteStateSchema,
 } from '@deployer/runtime-contracts'
 
@@ -739,6 +742,10 @@ export const serviceRuntimeVolumeBackupSchema = z.object({
     sizeBytes: z.number().int().nonnegative(),
     createdAt: z.string(),
     status: z.enum(['creating', 'completed', 'failed']),
+    /** Encryption-at-rest marker; `unencrypted` is a valid legacy state. */
+    encryption: backupEncryptionStateSchema,
+    /** The most recent manual restore drill, or null before the first one. */
+    lastDrill: backupDrillResultSchema.nullable(),
     /** `remote` means the local archive is gone and the row came from S3. */
     source: z.enum(['local', 'remote']).default('local'),
     /** The off-host copy; `not-configured` is a valid local-only state. */
@@ -753,6 +760,8 @@ export const serviceRuntimeVolumeBackupsSchema = z.object({
     backups: z.array(serviceRuntimeVolumeBackupSchema),
     /** Configured/healthy state of the env-first S3-compatible destination. */
     destination: backupDestinationStatusSchema,
+    /** Whether NEW archives are encrypted; existing rows keep their own state. */
+    encryption: backupEncryptionStatusSchema,
 })
 export type ServiceRuntimeVolumeBackups = z.output<
     typeof serviceRuntimeVolumeBackupsSchema
@@ -904,6 +913,15 @@ export const serviceRuntimeCopyVolumeBackupResultSchema = z.object({
     message: z.string(),
 })
 
+export const serviceRuntimeDrillVolumeBackupResultSchema = z.object({
+    backup: serviceRuntimeVolumeBackupSchema,
+    drill: backupDrillResultSchema,
+    message: z.string(),
+})
+export type ServiceRuntimeDrillVolumeBackupResult = z.output<
+    typeof serviceRuntimeDrillVolumeBackupResultSchema
+>
+
 const serviceRuntimeDeleteVolumeBackupOps = standard.zod(
     serviceRuntimeDeleteVolumeBackupResultSchema,
     'serviceRuntimeDeleteVolumeBackup'
@@ -912,6 +930,11 @@ const serviceRuntimeDeleteVolumeBackupOps = standard.zod(
 const serviceRuntimeCopyVolumeBackupOps = standard.zod(
     serviceRuntimeCopyVolumeBackupResultSchema,
     'serviceRuntimeCopyVolumeBackup'
+)
+
+const serviceRuntimeDrillVolumeBackupOps = standard.zod(
+    serviceRuntimeDrillVolumeBackupResultSchema,
+    'serviceRuntimeDrillVolumeBackup'
 )
 
 export const serviceRuntimeCopyVolumeBackupContract =
@@ -942,6 +965,22 @@ export const serviceRuntimeDeleteVolumeBackupContract =
         .errors((e) => [...standardDomainErrorContracts(e)])
         .build()
 
+/** Non-destructive: restores into a generated scratch volume, verifies and removes it. */
+export const serviceRuntimeDrillVolumeBackupContract =
+    serviceRuntimeDrillVolumeBackupOps
+        .create()
+        .input((b) =>
+            b
+                .params(
+                    (p) =>
+                        p`/services/${p('serviceId', serviceIdSchema)}/runtime/volumes/backups/${p('backupId', z.uuid())}/drill`
+                )
+                .body(z.object({}))
+        )
+        .output(serviceRuntimeDrillVolumeBackupResultSchema)
+        .errors((e) => [...standardDomainErrorContracts(e)])
+        .build()
+
 export const serviceRuntimeContract = oc.router({
     overview: serviceRuntimeOverviewContract,
     placement: serviceRuntimePlacementContract,
@@ -958,4 +997,5 @@ export const serviceRuntimeContract = oc.router({
     restoreBackup: serviceRuntimeRestoreVolumeBackupContract,
     deleteBackup: serviceRuntimeDeleteVolumeBackupContract,
     copyBackup: serviceRuntimeCopyVolumeBackupContract,
+    drillBackup: serviceRuntimeDrillVolumeBackupContract,
 })

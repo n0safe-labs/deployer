@@ -1,6 +1,13 @@
 'use client'
 
-import { Copy, DatabaseBackup, Download, RefreshCw } from 'lucide-react'
+import {
+    Copy,
+    DatabaseBackup,
+    Download,
+    Play,
+    RefreshCw,
+    ShieldCheck,
+} from 'lucide-react'
 import { useState } from 'react'
 
 import {
@@ -9,12 +16,17 @@ import {
     useCreatePlatformBackup,
     useDeletePlatformBackup,
     useDownloadPlatformBackup,
+    useDrillPlatformBackup,
     useRestorePlatformBackup,
 } from '@/domains/backups/hooks'
 import {
+    backupEncryptionStatus,
     backupRemoteStatus,
     backupStatus,
     destinationLabel,
+    drillDetail,
+    drillStatus,
+    encryptionKeyStatus,
     shortChecksum,
     totalBackupBytes,
 } from '@/domains/backups/model'
@@ -84,6 +96,43 @@ const columns: DataTableColumn<BackupsItem>[] = [
         },
     },
     {
+        id: 'encryption',
+        header: 'Encryption',
+        cell: (backup) => {
+            const mark = backupEncryptionStatus(backup.encryption)
+            return (
+                <span className="flex flex-wrap items-center gap-2">
+                    <StatusMark tone={mark.tone} word={mark.word} />
+                    {backup.encryption.version === null ? null : (
+                        <span className="text-muted-foreground text-xs">
+                            v{String(backup.encryption.version)}
+                        </span>
+                    )}
+                </span>
+            )
+        },
+    },
+    {
+        id: 'drill',
+        header: 'Last drill',
+        hideBelow: 'md',
+        cell: (backup) => {
+            const mark = drillStatus(backup.lastDrill)
+            const detail = drillDetail(backup.lastDrill)
+            return (
+                <span className="flex flex-col gap-1">
+                    <StatusMark tone={mark.tone} word={mark.word} />
+                    {backup.lastDrill === null ? null : (
+                        <span className="text-muted-foreground text-xs">
+                            <Time value={backup.lastDrill.finishedAt} />
+                            {detail === null ? null : ` · ${detail}`}
+                        </span>
+                    )}
+                </span>
+            )
+        },
+    },
+    {
         id: 'sha256',
         header: 'SHA-256',
         hideBelow: 'md',
@@ -118,6 +167,7 @@ export default function BackupsPage() {
     const remove = useDeletePlatformBackup()
     const download = useDownloadPlatformBackup()
     const copy = useCopyPlatformBackupToDestination()
+    const drill = useDrillPlatformBackup()
     const [restoreTarget, setRestoreTarget] = useState<BackupsItem | null>(null)
     const [deleteTarget, setDeleteTarget] = useState<BackupsItem | null>(null)
 
@@ -222,6 +272,26 @@ export default function BackupsPage() {
                                     ),
                                 },
                                 {
+                                    label: 'Encryption',
+                                    value: encryptionKeyStatus(
+                                        query.data?.encryption ?? {
+                                            configured: false,
+                                            misconfigured: false,
+                                            algorithm: null,
+                                            reason: null,
+                                        }
+                                    ),
+                                },
+                                {
+                                    label: 'Last drill',
+                                    value:
+                                        last === null
+                                            ? 'No successful backup yet'
+                                            : last.lastDrill === null
+                                              ? 'Not drilled yet'
+                                              : `${drillStatus(last.lastDrill).word} · ${last.lastDrill.message}`,
+                                },
+                                {
                                     label: 'Destination',
                                     value:
                                         destination === null
@@ -300,6 +370,16 @@ export default function BackupsPage() {
                                               },
                                           ]
                                         : []),
+                                    {
+                                        label: 'Run restore drill',
+                                        icon: <ShieldCheck aria-hidden />,
+                                        onSelect: () => {
+                                            drill.mutate(backup.id)
+                                        },
+                                        disabled:
+                                            backup.status !== 'completed' ||
+                                            drill.pending,
+                                    },
                                     {
                                         label: 'Restore…',
                                         separatorBefore: true,

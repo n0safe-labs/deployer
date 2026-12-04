@@ -14,6 +14,12 @@ import {
     BackupDestinationError,
 } from '../../../core/backup/backup-destination.service'
 import {
+    decryptBackupArchive,
+    encryptBackupArchive,
+    resolveBackupEncryption,
+} from '../../../core/backup/backup-encryption.rules'
+import { BackupEncryption } from '../../../core/backup/backup-encryption.service'
+import {
     RuntimeConflict,
     RuntimeForbidden,
     RuntimeInvalid,
@@ -32,6 +38,62 @@ const BACKUP_ID = '33333333-3333-4333-8333-333333333333'
 const OTHER_ID = '44444444-4444-4444-8444-444444444444'
 const PASSWORD = 's3cr3t-p@ss word'
 const SHA = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
+const PLAINTEXT = Buffer.from('custom-format-dump-bytes')
+const PLAINTEXT_SHA = createHash('sha256').update(PLAINTEXT).digest('hex')
+const PLAINTEXT_B64 = PLAINTEXT.toString('base64')
+const PLAINTEXT_SIZE = String(PLAINTEXT.byteLength)
+const TEST_KEY =
+    '00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff'
+const OTHER_KEY =
+    'ffeeddccbbaa99887766554433221100ffeeddccbbaa99887766554433221100'
+const KEY_ENV = { BACKUP_ENCRYPTION_KEY: TEST_KEY }
+const OTHER_KEY_ENV = { BACKUP_ENCRYPTION_KEY: OTHER_KEY }
+
+function encryptedArchive() {
+    const resolution = resolveBackupEncryption(KEY_ENV)
+    if (resolution.kind !== 'configured') {
+        throw new Error('test key must configure encryption')
+    }
+    return encryptBackupArchive({ plaintext: PLAINTEXT, resolution })
+}
+
+function encryptedFixture() {
+    const encrypted = encryptedArchive()
+    return {
+        encrypted,
+        meta: metadata({
+            sizeBytes: encrypted.ciphertext.byteLength,
+            sha256: createHash('sha256')
+                .update(encrypted.ciphertext)
+                .digest('hex'),
+            encryption: {
+                ...encrypted.state,
+                nonceBase64: encrypted.nonceBase64,
+                tagBase64: encrypted.tagBase64,
+                plaintextSizeBytes: encrypted.plaintextSizeBytes,
+                plaintextSha256: encrypted.plaintextSha256,
+            },
+        }),
+    }
+}
+
+/**
+ * The unencrypted create flow: dump -> stat scratch -> sha256 scratch ->
+ * read scratch -> write ciphertext-to-be -> stat backup -> sha256 backup ->
+ * sidecar -> retention list. No key is configured, so the stored bytes are the
+ * dump bytes and `encryption.status` is `unencrypted`.
+ */
+const CREATE_EXIT_CODES = [0, 0, 0, 0, 0, 0, 0, 0] as const
+const CREATE_OUTPUTS = [
+    '',
+    PLAINTEXT_SIZE,
+    PLAINTEXT_SHA,
+    PLAINTEXT_B64,
+    '@written-size',
+    '@written-sha',
+    '',
+    '',
+] as const
 
 const CONNECTION: PlatformDbConnection = {
     host: 'global-db',
@@ -54,9 +116,27 @@ function fakeDocker(input: FakeDockerInput = {}) {
     const exitCodes = [...(input.exitCodes ?? [])]
     const outputs = [...(input.outputs ?? [])]
 
+    const writtenInputs: string[] = []
+    const writtenArchiveBase64 = () => writtenInputs.at(-1) ?? ''
+    const outputOf = (value: string): string => {
+        if (value === '@written-archive') return writtenArchiveBase64()
+        if (value === '@written-size') {
+            return String(
+                Buffer.from(writtenArchiveBase64(), 'base64').byteLength
+            )
+        }
+        if (value === '@written-sha') {
+            return createHash('sha256')
+                .update(Buffer.from(writtenArchiveBase64(), 'base64'))
+                .digest('hex')
+        }
+        return value
+    }
+
     const engine = {
         volumes: {
             ensure: vi.fn(() => Effect.void),
+            remove: vi.fn(() => Effect.void),
             inspect: vi.fn(() =>
                 input.missingVolume === true
                     ? Effect.fail(
@@ -78,12 +158,18 @@ function fakeDocker(input: FakeDockerInput = {}) {
             wait: vi.fn(() => Effect.succeed(exitCodes.shift() ?? 0)),
             remove: vi.fn(() => Effect.void),
         },
+        exec: {
+            capture: vi.fn((_id: string, _cmd: string[], input?: string) => {
+                if (input !== undefined) writtenInputs.push(input)
+                return Effect.succeed({ exitCode: 0, output: '' })
+            }),
+        },
         logs: {
-            read: vi.fn(() => Effect.succeed(outputs.shift() ?? '')),
+            read: vi.fn(() => Effect.succeed(outputOf(outputs.shift() ?? ''))),
         },
     }
 
-    return { engine, created, exitCodes, outputs }
+    return { engine, created, exitCodes, outputs, exec: engine.exec }
 }
 
 const metadata = (
@@ -97,6 +183,19 @@ const metadata = (
     status: 'completed',
     error: null,
     sha256: SHA,
+    encryption: {
+        status: 'unencrypted',
+        algorithm: null,
+        version: null,
+        keyVersion: null,
+        kdfVersion: null,
+        nonceBase64: null,
+        tagBase64: null,
+        plaintextSizeBytes: null,
+        plaintextSha256: null,
+    },
+    lastDrill: null,
+    drills: [],
     source: 'local',
     remote: {
         status: 'not-configured',
@@ -135,7 +234,8 @@ export function fakeDestination() {
 
 function makeService(
     input: FakeDockerInput = {},
-    destination: Record<string, ReturnType<typeof vi.fn>> = fakeDestination()
+    destination: Record<string, ReturnType<typeof vi.fn>> = fakeDestination(),
+    encryptionEnv: Record<string, string | undefined> = {}
 ) {
     const fake = fakeDocker(input)
     const config = {
@@ -147,7 +247,13 @@ function makeService(
         effect.pipe(
             Effect.provideService(DockerEngine, fake.engine as never),
             Effect.provideService(PlatformDbBackupConfigPort, config as never),
-            Effect.provideService(BackupDestination, destination as never)
+            Effect.provideService(BackupDestination, destination as never),
+            Effect.provideService(
+                BackupEncryption,
+                new BackupEncryption.live({
+                    get: (key: string) => encryptionEnv[key],
+                }) as never
+            )
         )
     )
     return { service, config, destination, ...fake }
@@ -172,8 +278,8 @@ describe('platform database backup access', () => {
     it('accepts the three documented platform roles', async () => {
         for (const role of ['superAdmin', 'admin', 'operator'] as const) {
             const { service, created } = makeService({
-                exitCodes: [0, 0, 0, 0, 0],
-                outputs: ['', '10', SHA, '', ''],
+                exitCodes: [...CREATE_EXIT_CODES],
+                outputs: [...CREATE_OUTPUTS],
             })
             const result = await Effect.runPromise(
                 service.createBackup({ requesterPlatformRole: role })
@@ -187,40 +293,46 @@ describe('platform database backup access', () => {
 describe('create backup', () => {
     it('dumps with the password only in the environment and records size + checksum', async () => {
         const { service, created, config } = makeService({
-            exitCodes: [0, 0, 0, 0, 0],
-            outputs: ['', '4096', SHA, '', ''],
+            exitCodes: [...CREATE_EXIT_CODES],
+            outputs: [...CREATE_OUTPUTS],
         })
 
         const result = await Effect.runPromise(service.createBackup(access))
 
         expect(result).toMatchObject({
             database: 'deployer',
-            sizeBytes: 4096,
+            sizeBytes: PLAINTEXT.byteLength,
             format: 'custom',
             status: 'completed',
-            sha256: SHA,
+            sha256: PLAINTEXT_SHA,
+            encryption: { status: 'unencrypted' },
         })
-        expect(created).toHaveLength(5)
+        expect(created).toHaveLength(9)
         const dump = created[0]
         expect(dump?.Cmd?.[0]).toBe('pg_dump')
         expect(JSON.stringify(dump?.Cmd)).not.toContain(PASSWORD)
         expect(dump?.Env).toContain(`PGPASSWORD=${PASSWORD}`)
         expect(dump?.HostConfig?.NetworkMode).toBe('deployer-platform')
+        // The dump wrote to the generated scratch volume, not the backup volume.
+        expect(dump?.HostConfig?.Mounts?.[0]?.Source).not.toBe(
+            'deployer-db-backups'
+        )
         expect(created[1]?.Cmd?.slice(0, 3)).toEqual(['stat', '-c', '%s'])
         expect(created[2]?.Cmd?.[0]).toBe('sha256sum')
-        expect(created[3]?.Env?.[0]).toContain('"sha256"')
+        expect(created[3]?.Cmd?.[0]).toBe('base64')
+        expect(created[7]?.Env?.[0]).toContain('"sha256"')
         expect(config.retentionKeep).toHaveBeenCalled()
     })
 
     it('does not fail the backup when retention cannot list the volume', async () => {
         const { service, created } = makeService({
-            exitCodes: [0, 0, 0, 0, 1],
-            outputs: ['', '10', SHA, '', 'find failed'],
+            exitCodes: [0, 0, 0, 0, 0, 0, 0, 1],
+            outputs: [...CREATE_OUTPUTS.slice(0, 7), 'find failed'],
         })
         const result = await Effect.runPromise(service.createBackup(access))
         expect(result.status).toBe('completed')
-        // Four operation containers plus the failed retention list.
-        expect(created).toHaveLength(5)
+        // Eight operation containers plus the failed retention list.
+        expect(created).toHaveLength(9)
     })
 
     it('refuses when no database connection can be resolved', async () => {
@@ -325,7 +437,7 @@ describe('download backup', () => {
             backupId: BACKUP_ID,
             contentType: 'application/octet-stream',
             content: 'Zm9v',
-            sizeBytes: 2048,
+            sizeBytes: 3,
         })
         expect(created[2]?.Cmd?.[0]).toBe('base64')
     })
@@ -496,6 +608,310 @@ describe('delete backup', () => {
     })
 })
 
+describe('encryption at rest', () => {
+    it('encrypts the dump before writing it and keeps the sidecar key-free', async () => {
+        const { service, created, engine, exec } = makeService(
+            {
+                exitCodes: [...CREATE_EXIT_CODES],
+                outputs: [...CREATE_OUTPUTS],
+            },
+            undefined,
+            KEY_ENV
+        )
+
+        const result = await Effect.runPromise(service.createBackup(access))
+
+        expect(result.encryption).toMatchObject({
+            status: 'encrypted',
+            algorithm: 'aes-256-gcm',
+            version: 1,
+            keyVersion: 1,
+            kdfVersion: null,
+        })
+
+        const writeArchive = created[4]
+        expect(writeArchive?.Cmd?.[0]).toBe('sleep')
+        const stored = Buffer.from(
+            exec.capture.mock.calls[0]?.[2] ?? '',
+            'base64'
+        )
+        expect(stored.equals(PLAINTEXT)).toBe(false)
+        expect(result.sizeBytes).toBe(stored.byteLength)
+        expect(result.sha256).toBe(
+            createHash('sha256').update(stored).digest('hex')
+        )
+
+        const sidecar = JSON.parse(
+            (created[7]?.Env?.[0] ?? '').replace('METADATA_JSON=', '')
+        ) as {
+            encryption: {
+                status: string
+                nonceBase64: string
+                tagBase64: string
+                plaintextSha256: string
+            }
+            sha256: string
+        }
+        expect(sidecar.encryption.status).toBe('encrypted')
+        expect(sidecar.encryption.nonceBase64).not.toBe('')
+        expect(sidecar.encryption.tagBase64).not.toBe('')
+        expect(sidecar.sha256).toBe(result.sha256)
+        expect(JSON.stringify(sidecar)).not.toContain(TEST_KEY)
+        expect(JSON.stringify(sidecar)).not.toContain(PLAINTEXT_B64)
+
+        // The ciphertext really decrypts to the dump.
+        const resolution = resolveBackupEncryption(KEY_ENV)
+        if (resolution.kind !== 'configured') throw new Error('bad test key')
+        const decrypted = decryptBackupArchive({
+            state: {
+                status: 'encrypted',
+                algorithm: 'aes-256-gcm',
+                version: 1,
+                keyVersion: 1,
+                kdfVersion: null,
+            },
+            ciphertext: stored,
+            nonceBase64: sidecar.encryption.nonceBase64,
+            tagBase64: sidecar.encryption.tagBase64,
+            plaintextSha256: sidecar.encryption.plaintextSha256,
+            resolution,
+        })
+        expect(decrypted.ok).toBe(true)
+        if (decrypted.ok)
+            expect(decrypted.plaintext.equals(PLAINTEXT)).toBe(true)
+
+        // The scratch volume is always removed.
+        expect(engine.volumes.remove).toHaveBeenCalled()
+    })
+
+    it('uploads the ciphertext, not the plaintext, to the destination', async () => {
+        const upload = vi.fn(
+            (_input: { body: Uint8Array; sha256: string; key: string }) =>
+                Effect.succeed({
+                    destination: 's3://backups/deployer-backups',
+                    objectKey: `deployer-backups/platform-db/${BACKUP_ID}.dump`,
+                    sizeBytes: 0,
+                    etag: 'etag',
+                    uploadedAt: '2026-01-01T00:00:00.000Z',
+                    verification: { status: 'ok' as const, reason: null },
+                })
+        )
+        const destination = {
+            ...fakeDestination(),
+            status: vi.fn(() =>
+                Effect.succeed({
+                    configured: true,
+                    misconfigured: false,
+                    healthy: true,
+                    endpoint: 'https://s3.example.com',
+                    bucket: 'backups',
+                    prefix: 'deployer-backups',
+                    reason: null,
+                })
+            ),
+            upload,
+        }
+        const { service, exec } = makeService(
+            {
+                exitCodes: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+                outputs: [
+                    '',
+                    PLAINTEXT_SIZE,
+                    PLAINTEXT_SHA,
+                    PLAINTEXT_B64,
+                    '@written-size',
+                    '@written-sha',
+                    '',
+                    '@written-archive',
+                    '',
+                    '',
+                ],
+            },
+            destination,
+            KEY_ENV
+        )
+
+        const result = await Effect.runPromise(service.createBackup(access))
+
+        expect(result.remote.status).toBe('ok')
+        const archivedUpload = upload.mock.calls[0]?.[0]
+        if (archivedUpload === undefined) {
+            throw new Error('Expected the archive to be uploaded')
+        }
+        const stored = Buffer.from(
+            exec.capture.mock.calls[0]?.[2] ?? '',
+            'base64'
+        )
+        expect(archivedUpload.key).toBe(`platform-db/${result.id}.dump`)
+        expect(Buffer.from(archivedUpload.body).equals(stored)).toBe(true)
+        expect(Buffer.from(archivedUpload.body).equals(PLAINTEXT)).toBe(false)
+        expect(archivedUpload.sha256).toBe(result.sha256)
+    })
+
+    it('refuses to create a backup when the configured key is invalid', async () => {
+        const { service, created } = makeService({}, undefined, {
+            BACKUP_ENCRYPTION_KEY: 'not-a-32-byte-key',
+        })
+        const error = await Effect.runPromise(
+            Effect.flip(service.createBackup(access))
+        )
+        expect(error).toBeInstanceOf(RuntimeInvalid)
+        expect((error as RuntimeInvalid).reason).toContain(
+            'BACKUP_ENCRYPTION_KEY'
+        )
+        expect(created).toEqual([])
+    })
+
+    it('refuses to download an encrypted backup without the key', async () => {
+        const { meta, encrypted } = encryptedFixture()
+        const { service, created } = makeService({
+            exitCodes: [0, 0, 0],
+            outputs: [
+                JSON.stringify(meta),
+                String(encrypted.ciphertext.byteLength),
+                encrypted.ciphertext.toString('base64'),
+            ],
+        })
+        const error = await Effect.runPromise(
+            Effect.flip(
+                service.downloadBackup({ ...access, backupId: BACKUP_ID })
+            )
+        )
+        expect(error).toBeInstanceOf(RuntimeConflict)
+        expect((error as RuntimeConflict).reason).toContain(
+            'BACKUP_ENCRYPTION_KEY'
+        )
+        expect(
+            created.some((options) => options.Cmd?.[0] === 'pg_restore')
+        ).toBe(false)
+    })
+
+    it('refuses to restore an encrypted backup with the wrong key', async () => {
+        const { meta, encrypted } = encryptedFixture()
+        const ciphertextSha = createHash('sha256')
+            .update(encrypted.ciphertext)
+            .digest('hex')
+        const { service, created } = makeService(
+            {
+                exitCodes: [0, 0, 0],
+                outputs: [
+                    JSON.stringify(meta),
+                    String(encrypted.ciphertext.byteLength),
+                    ciphertextSha,
+                ],
+            },
+            undefined,
+            OTHER_KEY_ENV
+        )
+        const error = await Effect.runPromise(
+            Effect.flip(
+                service.restoreBackup({
+                    ...access,
+                    backupId: BACKUP_ID,
+                    confirm: true,
+                })
+            )
+        )
+        expect(error).toBeInstanceOf(RuntimeConflict)
+        expect((error as RuntimeConflict).reason).toContain('authenticate')
+        expect(
+            created.some((options) => options.Cmd?.[0] === 'pg_restore')
+        ).toBe(false)
+    })
+})
+
+describe('restore drill', () => {
+    it('restores into a scratch database, verifies it and drops it', async () => {
+        const { meta, encrypted } = encryptedFixture()
+        const { service, created, engine } = makeService(
+            {
+                exitCodes: [0, 0, 0, 0, 0, 0, 0, 0],
+                outputs: [
+                    JSON.stringify(meta),
+                    String(encrypted.ciphertext.byteLength),
+                    encrypted.ciphertext.toString('base64'),
+                    '',
+                    '',
+                    '12\n',
+                    '',
+                    '',
+                ],
+            },
+            undefined,
+            KEY_ENV
+        )
+
+        const result = await Effect.runPromise(
+            service.drillBackup({ ...access, backupId: BACKUP_ID })
+        )
+
+        expect(result.drill).toMatchObject({
+            status: 'passed',
+            kind: 'database',
+            tableCount: 12,
+        })
+        expect(result.drill.scratchName).toMatch(
+            /^deployer_restore_drill_[a-z0-9]+$/
+        )
+        expect(result.backup.lastDrill?.status).toBe('passed')
+
+        const commands = created.map((options) => options.Cmd?.[0])
+        expect(commands).toContain('createdb')
+        expect(commands).toContain('pg_restore')
+        expect(commands).toContain('psql')
+        expect(commands).toContain('dropdb')
+
+        // Every --dbname names only the scratch database, never the live one.
+        for (const options of created) {
+            const args = options.Cmd ?? []
+            for (let index = 0; index < args.length; index += 1) {
+                if (args[index] === '--dbname') {
+                    expect(args[index + 1]).toMatch(
+                        /^deployer_restore_drill_[a-z0-9]+$/
+                    )
+                }
+            }
+        }
+        // Admin commands use the maintenance database, never the live platform DB.
+        const admin = created.find((options) => options.Cmd?.[0] === 'createdb')
+        expect(admin?.Env).toContain('PGDATABASE=postgres')
+        expect(engine.volumes.remove).toHaveBeenCalled()
+    })
+
+    it('records a failed drill and still drops the scratch database', async () => {
+        const { meta, encrypted } = encryptedFixture()
+        const { service, created, engine } = makeService(
+            {
+                exitCodes: [0, 0, 0, 0, 1, 0, 0],
+                outputs: [
+                    JSON.stringify(meta),
+                    String(encrypted.ciphertext.byteLength),
+                    encrypted.ciphertext.toString('base64'),
+                    '',
+                    'pg_restore: error: input file is truncated',
+                    '',
+                    '',
+                ],
+            },
+            undefined,
+            KEY_ENV
+        )
+
+        const error = await Effect.runPromise(
+            Effect.flip(service.drillBackup({ ...access, backupId: BACKUP_ID }))
+        )
+        expect(error).toBeInstanceOf(RuntimeConflict)
+        expect(created.some((options) => options.Cmd?.[0] === 'dropdb')).toBe(
+            true
+        )
+        expect(engine.volumes.remove).toHaveBeenCalled()
+        const sidecars = created
+            .map((options) => options.Env?.[0] ?? '')
+            .filter((env) => env.startsWith('METADATA_JSON='))
+        expect(sidecars.at(-1)).toContain('"status":"failed"')
+    })
+})
+
 describe('off-host destination', () => {
     const ARCHIVE = Buffer.from('abcd')
     const ARCHIVE_SHA = createHash('sha256').update(ARCHIVE).digest('hex')
@@ -527,15 +943,8 @@ describe('off-host destination', () => {
         })
         const { service, created } = makeService(
             {
-                exitCodes: [0, 0, 0, 0, 0, 0],
-                outputs: [
-                    '',
-                    '4',
-                    ARCHIVE_SHA,
-                    '',
-                    ARCHIVE.toString('base64'),
-                    '',
-                ],
+                exitCodes: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+                outputs: [...CREATE_OUTPUTS.slice(0, 7), PLAINTEXT_B64, '', ''],
             },
             destination
         )
@@ -573,8 +982,8 @@ describe('off-host destination', () => {
         }
         const { service } = makeService(
             {
-                exitCodes: [0, 0, 0, 0, 0],
-                outputs: ['', '4', ARCHIVE_SHA, '', ''],
+                exitCodes: [0, 0, 0, 0, 0, 0, 0, 0, 0],
+                outputs: [...CREATE_OUTPUTS.slice(0, 7), '', ''],
             },
             destination
         )
@@ -653,12 +1062,11 @@ describe('off-host destination', () => {
             ),
             download: vi.fn(() => Effect.succeed(new Uint8Array(ARCHIVE))),
         })
-        const { service, created } = makeService(
+        const { service, created, exec } = makeService(
             {
-                exitCodes: [0, 1, 0, 0, 0, 0],
+                exitCodes: [0, 1, 0, 0, 0],
                 outputs: [
                     JSON.stringify(remoteMetadata),
-                    '',
                     '',
                     '4',
                     ARCHIVE_SHA,
@@ -678,8 +1086,10 @@ describe('off-host destination', () => {
 
         expect(result.database).toBe('deployer')
         expect(
-            created.some((options) =>
-                (options.Cmd ?? []).some((part) => part.includes('base64 -d'))
+            exec.capture.mock.calls.some((call) =>
+                ((call[1] as string[] | undefined) ?? []).some((part) =>
+                    part.includes('base64 -d')
+                )
             )
         ).toBe(true)
         expect(created.at(-1)?.Cmd?.[0]).toBe('pg_restore')
@@ -750,8 +1160,8 @@ describe('off-host destination', () => {
 describe('scheduled backup', () => {
     it('does not require a caller role', async () => {
         const { service } = makeService({
-            exitCodes: [0, 0, 0, 0, 0],
-            outputs: ['', '10', SHA, '', ''],
+            exitCodes: [...CREATE_EXIT_CODES],
+            outputs: [...CREATE_OUTPUTS],
         })
         const result = await Effect.runPromise(service.createScheduledBackup())
         expect(result.status).toBe('completed')

@@ -715,6 +715,10 @@ function makeVolumeService(runtime: Record<string, ReturnType<typeof vi.fn>>) {
             serviceId: string,
             backupId: string
         ) => Effect.Effect<{ backup: Record<string, unknown>; message: string }>
+        drillBackup: (
+            serviceId: string,
+            backupId: string
+        ) => Effect.Effect<Record<string, unknown>>
     }
     return service
 }
@@ -737,6 +741,14 @@ const runtimeBackup = {
     sizeBytes: 2048,
     createdAt: '2026-01-02T00:00:00.000Z',
     status: 'completed' as const,
+    encryption: {
+        status: 'unencrypted',
+        algorithm: null,
+        version: null,
+        keyVersion: null,
+        kdfVersion: null,
+    },
+    lastDrill: null,
     source: 'local' as const,
     remote: {
         status: 'not-configured' as const,
@@ -784,6 +796,12 @@ describe('named-volume backups (contract mapping)', () => {
                     prefix: null,
                     reason: null,
                 },
+                encryption: {
+                    configured: false,
+                    misconfigured: false,
+                    algorithm: null,
+                    reason: null,
+                },
             })
         )
         const service = makeVolumeService({ listBackups })
@@ -803,6 +821,12 @@ describe('named-volume backups (contract mapping)', () => {
                 endpoint: null,
                 bucket: null,
                 prefix: null,
+                reason: null,
+            },
+            encryption: {
+                configured: false,
+                misconfigured: false,
+                algorithm: null,
                 reason: null,
             },
         })
@@ -869,5 +893,39 @@ describe('named-volume backups (contract mapping)', () => {
         expect(copyBackup).toHaveBeenCalledWith({
             params: { serviceId: SERVICE_ID, backupId: BACKUP_ID },
         })
+    })
+
+    it('forwards a restore drill and maps its result', async () => {
+        const drill = {
+            status: 'passed' as const,
+            kind: 'volume' as const,
+            startedAt: '2026-01-03T00:00:00.000Z',
+            finishedAt: '2026-01-03T00:00:02.000Z',
+            durationMs: 2000,
+            scratchName: 'deployer-volume-restore-drill-abc',
+            tableCount: null,
+            fileCount: 9,
+            message: 'passed',
+        }
+        const drillBackup = vi.fn(() =>
+            Effect.succeed({
+                backup: { ...runtimeBackup, lastDrill: drill },
+                drill,
+                message: 'passed',
+            })
+        )
+        const service = makeVolumeService({ drillBackup })
+
+        const answer = await Effect.runPromise(
+            service.drillBackup(SERVICE_ID, BACKUP_ID)
+        )
+
+        expect(drillBackup).toHaveBeenCalledWith({
+            params: { serviceId: SERVICE_ID, backupId: BACKUP_ID },
+        })
+        expect(answer.drill).toMatchObject({ status: 'passed', fileCount: 9 })
+        expect((answer.backup as { lastDrill?: unknown }).lastDrill).toEqual(
+            drill
+        )
     })
 })

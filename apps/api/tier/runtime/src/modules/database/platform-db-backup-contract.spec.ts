@@ -21,6 +21,8 @@ describe('platform database backup contract mapping', () => {
                 'POST /backups',
                 'GET /backups/{}/download',
                 'POST /backups/{}/restore',
+                'POST /backups/{}/copy',
+                'POST /backups/{}/drill',
                 'DELETE /backups/{}',
             ].sort()
         )

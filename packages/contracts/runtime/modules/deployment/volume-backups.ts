@@ -6,6 +6,9 @@ import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 
 import {
     backupDestinationStatusSchema,
+    backupDrillResultSchema,
+    backupEncryptionStateSchema,
+    backupEncryptionStatusSchema,
     backupRemoteStateSchema,
 } from '../backup-destination'
 
@@ -60,6 +63,10 @@ export const serviceVolumeBackupSchema = z.object({
     sizeBytes: z.number().int().nonnegative(),
     createdAt: z.string(),
     status: serviceVolumeBackupStatusSchema,
+    /** Encryption-at-rest marker; `unencrypted` is a valid legacy state. */
+    encryption: backupEncryptionStateSchema,
+    /** The most recent manual restore drill, or null before the first one. */
+    lastDrill: backupDrillResultSchema.nullable(),
     /** `remote` rows were discovered in the off-host destination. */
     source: z.enum(['local', 'remote']).default('local'),
     /** The off-host copy; `not-configured` is a valid local-only state. */
@@ -72,6 +79,8 @@ export const serviceVolumeBackupsOutputSchema = z.object({
     backups: z.array(serviceVolumeBackupSchema),
     /** Configured/healthy state of the env-first S3-compatible destination. */
     destination: backupDestinationStatusSchema,
+    /** Whether NEW archives are encrypted; existing rows keep their own state. */
+    encryption: backupEncryptionStatusSchema,
 })
 export type ServiceVolumeBackupsOutput = z.output<
     typeof serviceVolumeBackupsOutputSchema
@@ -128,6 +137,15 @@ export const serviceVolumeCopyBackupResultSchema = z.object({
     backup: serviceVolumeBackupSchema,
     message: z.string(),
 })
+
+export const serviceVolumeBackupDrillResultSchema = z.object({
+    backup: serviceVolumeBackupSchema,
+    drill: backupDrillResultSchema,
+    message: z.string(),
+})
+export type ServiceVolumeBackupDrillResult = z.output<
+    typeof serviceVolumeBackupDrillResultSchema
+>
 
 const serviceId = z.uuid()
 const backupId = z.uuid()
@@ -248,7 +266,6 @@ const deleteBackupOps = standard.zod(
     serviceVolumeDeleteResultSchema,
     'serviceVolumeBackupDelete'
 )
-
 export const serviceVolumeDeleteBackupContract = deleteBackupOps
     .delete({ idFieldName: 'backupId', idSchema: backupId })
     .input((b) =>
@@ -258,6 +275,34 @@ export const serviceVolumeDeleteBackupContract = deleteBackupOps
         )
     )
     .output(serviceVolumeDeleteResultSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+// ─── restore drill ───────────────────────────────────────────────────────────
+
+const drillBackupOps = standard.zod(
+    serviceVolumeBackupDrillResultSchema,
+    'serviceVolumeBackupDrill'
+)
+
+/**
+ * POST /deployments/:serviceId/volumes/backups/:backupId/drill
+ *
+ * Restores the archive into a generated scratch volume, verifies the tar
+ * extraction and removes the scratch volume. It never mounts or writes the
+ * live service volume.
+ */
+export const serviceVolumeDrillBackupContract = drillBackupOps
+    .create()
+    .input((b) =>
+        b
+            .params(
+                (p) =>
+                    p`/${p('serviceId', serviceId)}/volumes/backups/${p('backupId', backupId)}/drill`
+            )
+            .body(z.object({}))
+    )
+    .output(serviceVolumeBackupDrillResultSchema)
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
@@ -276,6 +321,7 @@ export const serviceVolumeContract = oc
         restoreBackup: serviceVolumeRestoreBackupContract,
         deleteBackup: serviceVolumeDeleteBackupContract,
         copyBackup: serviceVolumeCopyBackupContract,
+        drillBackup: serviceVolumeDrillBackupContract,
     })
 
 export type ServiceVolumeContract = typeof serviceVolumeContract

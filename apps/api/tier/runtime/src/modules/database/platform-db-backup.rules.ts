@@ -2,10 +2,16 @@ import z from 'zod/v4'
 
 import type { CreateContainerOptions } from '@deployer/docker'
 import {
+    backupDrillResultSchema,
     backupRemoteStateSchema,
     notConfiguredRemote,
     type BackupRemoteState,
 } from '@deployer/runtime-contracts'
+
+import {
+    backupEncryptionSidecarSchema,
+    unencryptedBackupEncryptionSidecar,
+} from '../../core/backup/backup-encryption.rules'
 
 import type Docker from 'dockerode'
 
@@ -26,12 +32,20 @@ export const PLATFORM_DB_BACKUP_FORMAT = 'custom' as const
 export const DEFAULT_PLATFORM_DB_BACKUP_KEEP = 7
 export const DEFAULT_PLATFORM_DB_BACKUP_NETWORK = 'deployer-platform'
 
+/** A scratch volume is mounted at `/backups` for one dump/restore and then removed. */
+export const PLATFORM_DB_BACKUP_SCRATCH_VOLUME_PREFIX =
+    'deployer-db-backup-scratch-'
+/** The database a drill restores into; it is dropped after the drill. */
+export const PLATFORM_DB_DRILL_DATABASE_PREFIX = 'deployer_restore_drill_'
+
 /** Base64 downloads travel through the JSON procedures; keep one reply bounded. */
 export const MAX_PLATFORM_DB_BACKUP_DOWNLOAD_BYTES = 64 * 1024 * 1024
 
 const BACKUP_ID_PATTERN =
     /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const SHA256_PATTERN = /^[0-9a-f]{64}$/
+const DRILL_TOKEN_PATTERN = /^[a-z0-9]{8,24}$/
+const DRILL_DATABASE_PATTERN = /^deployer_restore_drill_[a-z0-9]{8,24}$/
 
 export function isSafePlatformDbBackupId(id: string): boolean {
     return BACKUP_ID_PATTERN.test(id)
@@ -51,6 +65,32 @@ export function platformDbBackupArchivePath(id: string): string {
 export function platformDbBackupMetadataPath(id: string): string {
     assertSafePlatformDbBackupId(id)
     return `${PLATFORM_DB_BACKUP_MOUNT_PATH}/${id}.json`
+}
+
+/** A generated, operation-scoped scratch volume; never the platform backup volume. */
+export function platformDbBackupScratchVolume(token: string): string {
+    if (!DRILL_TOKEN_PATTERN.test(token)) {
+        throw new Error(`'${token}' is not a valid scratch-volume token`)
+    }
+    return `${PLATFORM_DB_BACKUP_SCRATCH_VOLUME_PREFIX}${token}`
+}
+
+/** A generated scratch database name; only this grammar may reach `createdb`/`dropdb`. */
+export function platformDbRestoreDrillDatabase(token: string): string {
+    if (!DRILL_TOKEN_PATTERN.test(token)) {
+        throw new Error(`'${token}' is not a valid restore-drill token`)
+    }
+    return `${PLATFORM_DB_DRILL_DATABASE_PREFIX}${token}`
+}
+
+export function isSafeDrillDatabase(name: string): boolean {
+    return DRILL_DATABASE_PATTERN.test(name)
+}
+
+export function assertSafeDrillDatabase(name: string): void {
+    if (!isSafeDrillDatabase(name)) {
+        throw new Error(`'${name}' is not a valid restore-drill database name`)
+    }
 }
 
 // ─── Connection ─────────────────────────────────────────────────────────────
@@ -238,6 +278,18 @@ export type PlatformDbBackupStatus = z.output<
     typeof platformDbBackupStatusSchema
 >
 
+/**
+ * The encryption sidecar. The nonce, tag and plaintext checksum are required to
+ * decrypt; the key itself is never stored. A legacy sidecar (no `encryption`
+ * field) parses as `unencrypted`.
+ */
+export const platformDbBackupEncryptionSchema = backupEncryptionSidecarSchema
+export type PlatformDbBackupEncryption = z.output<
+    typeof platformDbBackupEncryptionSchema
+>
+
+export const unencryptedPlatformDbBackup = unencryptedBackupEncryptionSidecar
+
 export const platformDbBackupMetadataSchema = z.object({
     id: z.uuid(),
     createdAt: z.string(),
@@ -247,7 +299,15 @@ export const platformDbBackupMetadataSchema = z.object({
     status: platformDbBackupStatusSchema,
     /** A safe sentence; the password never appears here. */
     error: z.string().nullable(),
+    /** SHA-256 of the archive at rest; ciphertext when encrypted. */
     sha256: z.string().regex(SHA256_PATTERN).nullable(),
+    /** Encryption marker; the API exposes a subset of these fields. */
+    encryption: platformDbBackupEncryptionSchema.default(
+        unencryptedPlatformDbBackup()
+    ),
+    /** The last manual restore drill and a bounded history, newest first. */
+    lastDrill: backupDrillResultSchema.nullable().default(null),
+    drills: z.array(backupDrillResultSchema).default([]),
     /** Where the returned row was read from; remote rows are discovered in S3. */
     source: z.enum(['local', 'remote']).default('local'),
     /** The off-host copy; `not-configured` is a valid local-only state. */
@@ -315,6 +375,21 @@ export function parseSha256(output: string): string | null {
     // the first whitespace-separated token.
     const token = output.trim().split(/\s+/)[0] ?? ''
     return SHA256_PATTERN.test(token) ? token : null
+}
+
+/**
+ * `psql -tAc "SELECT count(*) …"` prints one integer. The last non-empty line
+ * is read so a stray notice on an earlier line does not hide the answer.
+ */
+export function parsePlatformDbDrillTableCount(output: string): number | null {
+    const lines = output
+        .split('\n')
+        .map((line) => line.trim())
+        .filter((line) => line !== '')
+    const last = lines.at(-1)
+    if (last === undefined || !/^\d+$/.test(last)) return null
+    const value = Number(last)
+    return Number.isSafeInteger(value) ? value : null
 }
 
 /**
@@ -416,14 +491,17 @@ export function platformDbConnectionEnvironment(
 }
 
 /**
- * `pg_dump --format=custom` straight to the backup volume.
+ * `pg_dump --format=custom` into the archive volume.
  *
  * Argv only. The password travels in `Env`; a spec asserts it never appears in
- * `Cmd`, the container name or a label.
+ * `Cmd`, the container name or a label. A caller passes a scratch volume when
+ * the archive will be encrypted before it reaches the backup volume; the
+ * default keeps the legacy backup-volume path.
  */
 export function buildPlatformDbDumpContainer(input: {
     readonly backupId: string
     readonly connection: PlatformDbConnection
+    readonly archiveVolume?: string
 }): CreateContainerOptions {
     assertSafePlatformDbBackupId(input.backupId)
     return oneShot({
@@ -448,7 +526,7 @@ export function buildPlatformDbDumpContainer(input: {
         ],
         mounts: [
             mount(
-                PLATFORM_DB_BACKUP_VOLUME,
+                input.archiveVolume ?? PLATFORM_DB_BACKUP_VOLUME,
                 PLATFORM_DB_BACKUP_MOUNT_PATH,
                 false
             ),
@@ -469,6 +547,7 @@ export function buildPlatformDbDumpContainer(input: {
 export function buildPlatformDbRestoreContainer(input: {
     readonly backupId: string
     readonly connection: PlatformDbConnection
+    readonly archiveVolume?: string
 }): CreateContainerOptions {
     assertSafePlatformDbBackupId(input.backupId)
     return oneShot({
@@ -493,7 +572,7 @@ export function buildPlatformDbRestoreContainer(input: {
         ],
         mounts: [
             mount(
-                PLATFORM_DB_BACKUP_VOLUME,
+                input.archiveVolume ?? PLATFORM_DB_BACKUP_VOLUME,
                 PLATFORM_DB_BACKUP_MOUNT_PATH,
                 true
             ),
@@ -504,54 +583,43 @@ export function buildPlatformDbRestoreContainer(input: {
 }
 
 export function buildPlatformDbDownloadContainer(
-    backupId: string
+    backupId: string,
+    archiveVolume: string = PLATFORM_DB_BACKUP_VOLUME
 ): CreateContainerOptions {
     assertSafePlatformDbBackupId(backupId)
     return oneShot({
         operation: 'download',
         backupId,
         command: ['base64', platformDbBackupArchivePath(backupId)],
-        mounts: [
-            mount(
-                PLATFORM_DB_BACKUP_VOLUME,
-                PLATFORM_DB_BACKUP_MOUNT_PATH,
-                true
-            ),
-        ],
+        mounts: [mount(archiveVolume, PLATFORM_DB_BACKUP_MOUNT_PATH, true)],
         network: 'none',
     })
 }
 
 /**
- * Materialise an archive fetched from the off-host destination into the local
- * backup volume before a restore. The base64 payload travels in the environment
- * (never argv) exactly like the dump password; the script and the id are the
- * only command text.
+ * A short-lived writer container. The ciphertext (or staged plaintext) is
+ * streamed to `base64 -d` over `exec` stdin, never through the container
+ * environment: a multi-megabyte archive would exceed the kernel's argv/env
+ * limit. The mount is the backup volume for a ciphertext write or a scratch
+ * volume for a decrypt.
  */
-export function buildPlatformDbWriteArchiveContainer(input: {
+export function buildPlatformDbArchiveWriterContainer(input: {
     readonly backupId: string
-    readonly contentBase64: string
+    readonly archiveVolume?: string
 }): CreateContainerOptions {
     assertSafePlatformDbBackupId(input.backupId)
     return oneShot({
         operation: 'write-archive',
         backupId: input.backupId,
-        command: [
-            'sh',
-            '-c',
-            'printf "%s" "$BACKUP_ARCHIVE_BASE64" | base64 -d > "/backups/$1.dump"',
-            'write-archive',
-            input.backupId,
-        ],
+        command: ['sleep', '3600'],
         mounts: [
             mount(
-                PLATFORM_DB_BACKUP_VOLUME,
+                input.archiveVolume ?? PLATFORM_DB_BACKUP_VOLUME,
                 PLATFORM_DB_BACKUP_MOUNT_PATH,
                 false
             ),
         ],
         network: 'none',
-        environment: [`BACKUP_ARCHIVE_BASE64=${input.contentBase64}`],
     })
 }
 
@@ -631,39 +699,29 @@ export function buildPlatformDbListMetadataContainer(): CreateContainerOptions {
 }
 
 export function buildPlatformDbStatContainer(
-    backupId: string
+    backupId: string,
+    archiveVolume: string = PLATFORM_DB_BACKUP_VOLUME
 ): CreateContainerOptions {
     assertSafePlatformDbBackupId(backupId)
     return oneShot({
         operation: 'stat',
         backupId,
         command: ['stat', '-c', '%s', platformDbBackupArchivePath(backupId)],
-        mounts: [
-            mount(
-                PLATFORM_DB_BACKUP_VOLUME,
-                PLATFORM_DB_BACKUP_MOUNT_PATH,
-                true
-            ),
-        ],
+        mounts: [mount(archiveVolume, PLATFORM_DB_BACKUP_MOUNT_PATH, true)],
         network: 'none',
     })
 }
 
 export function buildPlatformDbSha256Container(
-    backupId: string
+    backupId: string,
+    archiveVolume: string = PLATFORM_DB_BACKUP_VOLUME
 ): CreateContainerOptions {
     assertSafePlatformDbBackupId(backupId)
     return oneShot({
         operation: 'sha256',
         backupId,
         command: ['sha256sum', platformDbBackupArchivePath(backupId)],
-        mounts: [
-            mount(
-                PLATFORM_DB_BACKUP_VOLUME,
-                PLATFORM_DB_BACKUP_MOUNT_PATH,
-                true
-            ),
-        ],
+        mounts: [mount(archiveVolume, PLATFORM_DB_BACKUP_MOUNT_PATH, true)],
         network: 'none',
     })
 }
@@ -697,6 +755,162 @@ export function buildPlatformDbWriteMetadataContainer(input: {
         ],
         network: 'none',
         environment: [`METADATA_JSON=${JSON.stringify(input.metadata)}`],
+    })
+}
+
+/**
+ * libpq environment for drill ADMIN commands (`createdb`/`dropdb`). It points
+ * `PGDATABASE` at the maintenance database `postgres`, never at the live
+ * platform database: a drill must not open the live database at all.
+ */
+export function platformDbDrillAdminEnvironment(
+    connection: PlatformDbConnection
+): string[] {
+    return [
+        `PGHOST=${connection.host}`,
+        `PGPORT=${String(connection.port)}`,
+        `PGUSER=${connection.user}`,
+        ...(connection.hasPassword
+            ? [`PGPASSWORD=${connection.password}`]
+            : []),
+        'PGCONNECT_TIMEOUT=15',
+        'PGDATABASE=postgres',
+    ]
+}
+
+function drillConnection(
+    connection: PlatformDbConnection,
+    drillDatabase: string
+): PlatformDbConnection {
+    assertSafeDrillDatabase(drillDatabase)
+    return { ...connection, database: drillDatabase }
+}
+
+/** `createdb` the generated scratch database. */
+export function buildPlatformDbDrillCreateContainer(input: {
+    readonly connection: PlatformDbConnection
+    readonly drillDatabase: string
+}): CreateContainerOptions {
+    assertSafeDrillDatabase(input.drillDatabase)
+    return oneShot({
+        operation: 'drill-create',
+        backupId: null,
+        command: [
+            'createdb',
+            '--host',
+            input.connection.host,
+            '--port',
+            String(input.connection.port),
+            '--username',
+            input.connection.user,
+            '--maintenance-db',
+            'postgres',
+            input.drillDatabase,
+        ],
+        mounts: [],
+        network: input.connection.network,
+        environment: platformDbDrillAdminEnvironment(input.connection),
+    })
+}
+
+/**
+ * Restore into the scratch database only. `--exit-on-error` makes a partial
+ * restore a failed drill instead of a misleading table count.
+ */
+export function buildPlatformDbDrillRestoreContainer(input: {
+    readonly backupId: string
+    readonly connection: PlatformDbConnection
+    readonly drillDatabase: string
+    readonly archiveVolume: string
+}): CreateContainerOptions {
+    assertSafePlatformDbBackupId(input.backupId)
+    assertSafeDrillDatabase(input.drillDatabase)
+    return oneShot({
+        operation: 'drill-restore',
+        backupId: input.backupId,
+        command: [
+            'pg_restore',
+            '--no-owner',
+            '--no-privileges',
+            '--single-transaction',
+            '--exit-on-error',
+            '--host',
+            input.connection.host,
+            '--port',
+            String(input.connection.port),
+            '--username',
+            input.connection.user,
+            '--dbname',
+            input.drillDatabase,
+            platformDbBackupArchivePath(input.backupId),
+        ],
+        mounts: [
+            mount(input.archiveVolume, PLATFORM_DB_BACKUP_MOUNT_PATH, true),
+        ],
+        network: input.connection.network,
+        environment: platformDbConnectionEnvironment(
+            drillConnection(input.connection, input.drillDatabase)
+        ),
+    })
+}
+
+/** A minimal sanity query: public-schema table count from the scratch database. */
+export function buildPlatformDbDrillVerifyContainer(input: {
+    readonly connection: PlatformDbConnection
+    readonly drillDatabase: string
+}): CreateContainerOptions {
+    assertSafeDrillDatabase(input.drillDatabase)
+    return oneShot({
+        operation: 'drill-verify',
+        backupId: null,
+        command: [
+            'psql',
+            '--host',
+            input.connection.host,
+            '--port',
+            String(input.connection.port),
+            '--username',
+            input.connection.user,
+            '--dbname',
+            input.drillDatabase,
+            '--no-psqlrc',
+            '--tuples-only',
+            '--no-align',
+            '--command',
+            "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public'",
+        ],
+        mounts: [],
+        network: input.connection.network,
+        environment: platformDbConnectionEnvironment(
+            drillConnection(input.connection, input.drillDatabase)
+        ),
+    })
+}
+
+/** Always runs after a drill; a scratch database must not outlive its attempt. */
+export function buildPlatformDbDrillDropContainer(input: {
+    readonly connection: PlatformDbConnection
+    readonly drillDatabase: string
+}): CreateContainerOptions {
+    assertSafeDrillDatabase(input.drillDatabase)
+    return oneShot({
+        operation: 'drill-drop',
+        backupId: null,
+        command: [
+            'dropdb',
+            '--if-exists',
+            '--force',
+            '--host',
+            input.connection.host,
+            '--port',
+            String(input.connection.port),
+            '--username',
+            input.connection.user,
+            input.drillDatabase,
+        ],
+        mounts: [],
+        network: input.connection.network,
+        environment: platformDbDrillAdminEnvironment(input.connection),
     })
 }
 

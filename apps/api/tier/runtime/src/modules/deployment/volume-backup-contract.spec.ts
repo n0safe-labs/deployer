@@ -22,6 +22,8 @@ describe('service volume contract mapping', () => {
                 'GET /deployments/{}/volumes/backups/{}/download',
                 'POST /deployments/{}/volumes/backups',
                 'POST /deployments/{}/volumes/backups/{}/restore',
+                'POST /deployments/{}/volumes/backups/{}/copy',
+                'POST /deployments/{}/volumes/backups/{}/drill',
                 'DELETE /deployments/{}/volumes/backups/{}',
             ].sort()
         )

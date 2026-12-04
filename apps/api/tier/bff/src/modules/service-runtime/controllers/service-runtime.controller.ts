@@ -195,6 +195,20 @@ export class ServiceRuntimeController {
             })
     }
 
+    @Implement(contract.drillBackup)
+    drillBackup() {
+        return procedure(contract.drillBackup)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const runtime = yield* ServiceRuntimeService
+                return yield* runtime.drillBackup(
+                    input.params.serviceId,
+                    input.params.backupId
+                )
+            })
+    }
+
     @Implement(contract.deleteBackup)
     deleteBackup() {
         return procedure(contract.deleteBackup)

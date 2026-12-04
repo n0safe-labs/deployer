@@ -20,6 +20,7 @@ import {
     type ServiceRuntimeVolumeBackup,
     type ServiceRuntimeVolumeBackups,
     type ServiceRuntimeVolumeBackupDownload,
+    type ServiceRuntimeDrillVolumeBackupResult,
     type ServiceRuntimeVolumes,
 } from '@deployer/bff-contracts'
 import {
@@ -47,6 +48,23 @@ import { ServiceRuntimeClientsPort } from '../service-runtime.ports'
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
     typeof value === 'object' && value !== null && !Array.isArray(value)
+
+/** The API-visible subset; the sidecar's nonce/tag stay server-side. */
+function encryptionStateOf(encryption: {
+    readonly status: 'encrypted' | 'unencrypted'
+    readonly algorithm: 'aes-256-gcm' | null
+    readonly version: number | null
+    readonly keyVersion: number | null
+    readonly kdfVersion: number | null
+}) {
+    return {
+        status: encryption.status,
+        algorithm: encryption.algorithm,
+        version: encryption.version,
+        keyVersion: encryption.keyVersion,
+        kdfVersion: encryption.kdfVersion,
+    }
+}
 
 /** A stored sleep window, or null when it is absent or unreadable. */
 function autoSleepSchedule(
@@ -976,11 +994,14 @@ class ServiceRuntimeServiceImpl {
                         sizeBytes: backup.sizeBytes,
                         createdAt: backup.createdAt,
                         status: backup.status,
+                        encryption: encryptionStateOf(backup.encryption),
+                        lastDrill: backup.lastDrill,
                         source: backup.source,
                         remote: backup.remote,
                     })
                 ),
                 destination: result.destination,
+                encryption: result.encryption,
             } satisfies ServiceRuntimeVolumeBackups
         })
     }
@@ -1038,11 +1059,40 @@ class ServiceRuntimeServiceImpl {
                     sizeBytes: result.backup.sizeBytes,
                     createdAt: result.backup.createdAt,
                     status: result.backup.status,
+                    encryption: encryptionStateOf(result.backup.encryption),
+                    lastDrill: result.backup.lastDrill,
                     source: result.backup.source,
                     remote: result.backup.remote,
                 } satisfies ServiceRuntimeVolumeBackup,
                 message: result.message,
             }
+        })
+    }
+
+    drillBackup(serviceId: string, backupId: string) {
+        return Effect.gen({ self: this }, function* () {
+            const clients = yield* ServiceRuntimeClientsPort
+            const volumes = clients.effectFor('runtime', serviceVolumeContract)
+            const result = yield* volumes.drillBackup({
+                params: { serviceId, backupId },
+            })
+            return {
+                backup: {
+                    id: result.backup.id,
+                    volumeName: result.backup.volumeName,
+                    serviceId: result.backup.serviceId,
+                    environment: result.backup.environment,
+                    sizeBytes: result.backup.sizeBytes,
+                    createdAt: result.backup.createdAt,
+                    status: result.backup.status,
+                    encryption: encryptionStateOf(result.backup.encryption),
+                    lastDrill: result.backup.lastDrill,
+                    source: result.backup.source,
+                    remote: result.backup.remote,
+                } satisfies ServiceRuntimeVolumeBackup,
+                drill: result.drill,
+                message: result.message,
+            } satisfies ServiceRuntimeDrillVolumeBackupResult
         })
     }
 

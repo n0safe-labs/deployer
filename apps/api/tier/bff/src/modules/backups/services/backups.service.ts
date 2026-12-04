@@ -2,6 +2,7 @@ import { Context, Effect } from 'effect'
 
 import type {
     BackupsDownload,
+    BackupsDrillResult,
     BackupsItem,
     BackupsList,
     BackupsRestoreResult,
@@ -23,6 +24,14 @@ function toItem(backup: PlatformDbBackup): BackupsItem {
         status: backup.status,
         error: backup.error,
         sha256: backup.sha256,
+        encryption: {
+            status: backup.encryption.status,
+            algorithm: backup.encryption.algorithm,
+            version: backup.encryption.version,
+            keyVersion: backup.encryption.keyVersion,
+            kdfVersion: backup.encryption.kdfVersion,
+        },
+        lastDrill: backup.lastDrill,
         source: backup.source,
         remote: backup.remote,
     }
@@ -63,6 +72,7 @@ class BackupsServiceImpl {
                 ),
                 retentionKeep: result.retentionKeep,
                 destination: result.destination,
+                encryption: result.encryption,
             } satisfies BackupsList
         })
     }
@@ -120,6 +130,24 @@ class BackupsServiceImpl {
                 backup: toItem(result.backup),
                 message: result.message,
             }
+        })
+    }
+
+    drill(backupId: string) {
+        return Effect.gen(function* () {
+            const clients = yield* BackupsClientsPort
+            const runtime = clients.effectFor(
+                'runtime',
+                platformDbBackupContract
+            )
+            const result = yield* runtime.drill({
+                params: { backupId },
+            })
+            return {
+                backup: toItem(result.backup),
+                drill: result.drill,
+                message: result.message,
+            } satisfies BackupsDrillResult
         })
     }
 

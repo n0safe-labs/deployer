@@ -2,11 +2,16 @@ import z from 'zod/v4'
 
 import type { CreateContainerOptions } from '@deployer/docker'
 import {
+    backupDrillResultSchema,
     backupRemoteStateSchema,
     notConfiguredRemote,
     type BackupRemoteState,
 } from '@deployer/runtime-contracts'
 
+import {
+    backupEncryptionSidecarSchema,
+    unencryptedBackupEncryptionSidecar,
+} from '../../../core/backup/backup-encryption.rules'
 import { RuntimeInvalid } from '../../../core/runtime.errors'
 
 import type Docker from 'dockerode'
@@ -31,12 +36,20 @@ export const BACKUP_MOUNT_PATH = '/backups'
 export const SOURCE_MOUNT_PATH = '/source'
 export const RESTORE_TARGET_PATH = '/target'
 
+/** The plaintext staging volume for one create/restore/drill; removed afterwards. */
+export const VOLUME_BACKUP_SCRATCH_VOLUME_PREFIX =
+    'deployer-volume-backup-scratch-'
+/** The scratch target a drill extracts into; removed afterwards. */
+export const VOLUME_RESTORE_DRILL_VOLUME_PREFIX =
+    'deployer-volume-restore-drill-'
+
 /** Base64 downloads travel through the JSON procedures; keep one reply bounded. */
 export const MAX_BACKUP_DOWNLOAD_BYTES = 64 * 1024 * 1024
 
 const VOLUME_NAME_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,254}$/
 const BACKUP_ID_PATTERN =
     /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const DRILL_TOKEN_PATTERN = /^[a-z0-9]{8,24}$/
 
 /** Docker's own volume-name grammar; a path, a flag or an empty string is refused. */
 export function isSafeVolumeName(name: string): boolean {
@@ -74,6 +87,26 @@ export function backupMetadataPath(id: string): string {
     return `${BACKUP_MOUNT_PATH}/${id}.json`
 }
 
+/** A generated scratch volume for plaintext staging; never the platform backup volume. */
+export function volumeBackupScratchVolume(token: string): string {
+    if (!DRILL_TOKEN_PATTERN.test(token)) {
+        throw new RuntimeInvalid({
+            reason: `'${token}' is not a valid scratch-volume token`,
+        })
+    }
+    return `${VOLUME_BACKUP_SCRATCH_VOLUME_PREFIX}${token}`
+}
+
+/** A generated scratch target volume for a drill; the live volume is never mounted. */
+export function volumeRestoreDrillVolume(token: string): string {
+    if (!DRILL_TOKEN_PATTERN.test(token)) {
+        throw new RuntimeInvalid({
+            reason: `'${token}' is not a valid restore-drill token`,
+        })
+    }
+    return `${VOLUME_RESTORE_DRILL_VOLUME_PREFIX}${token}`
+}
+
 export const volumeBackupStatusSchema = z.enum([
     'creating',
     'completed',
@@ -89,6 +122,13 @@ export const volumeBackupMetadataSchema = z.object({
     sizeBytes: z.number().int().nonnegative(),
     createdAt: z.string(),
     status: volumeBackupStatusSchema,
+    /** Encryption marker; the key itself is never in the sidecar. */
+    encryption: backupEncryptionSidecarSchema.default(
+        unencryptedBackupEncryptionSidecar()
+    ),
+    /** The last manual restore drill and a bounded history, newest first. */
+    lastDrill: backupDrillResultSchema.nullable().default(null),
+    drills: z.array(backupDrillResultSchema).default([]),
     /** Where the returned row was read from; remote rows are discovered in S3. */
     source: z.enum(['local', 'remote']).default('local'),
     /** The off-host copy; `not-configured` is a valid local-only state. */
@@ -147,6 +187,18 @@ export function parseSizeBytes(output: string): number | null {
     const trimmed = output.trim()
     if (!/^\d+$/.test(trimmed)) return null
     const value = Number(trimmed)
+    return Number.isSafeInteger(value) ? value : null
+}
+
+/** `find … | wc -l` prints one non-negative integer; the last line is read. */
+export function parseVolumeDrillFileCount(output: string): number | null {
+    const lines = output
+        .split('\n')
+        .map((line) => line.trim())
+        .filter((line) => line !== '')
+    const last = lines.at(-1)
+    if (last === undefined || !/^\d+$/.test(last)) return null
+    const value = Number(last)
     return Number.isSafeInteger(value) ? value : null
 }
 
@@ -358,6 +410,8 @@ function oneShot(
 export function buildBackupContainer(input: {
     readonly volumeName: string
     readonly backupId: string
+    /** A scratch volume keeps plaintext out of the platform backup volume. */
+    readonly archiveVolume?: string
 }): CreateContainerOptions {
     assertSafeVolumeName(input.volumeName)
     assertSafeBackupId(input.backupId)
@@ -374,7 +428,11 @@ export function buildBackupContainer(input: {
         ],
         [
             mount(input.volumeName, SOURCE_MOUNT_PATH, true),
-            mount(BACKUP_VOLUME_NAME, BACKUP_MOUNT_PATH, false),
+            mount(
+                input.archiveVolume ?? BACKUP_VOLUME_NAME,
+                BACKUP_MOUNT_PATH,
+                false
+            ),
         ]
     )
 }
@@ -383,6 +441,10 @@ export function buildBackupContainer(input: {
 export function buildRestoreContainer(input: {
     readonly volumeName: string
     readonly backupId: string
+    /** Defaults to the platform backup volume; a decrypt stages a scratch one. */
+    readonly archiveVolume?: string
+    /** Defaults to the live volume; a drill passes a generated scratch target. */
+    readonly targetVolume?: string
 }): CreateContainerOptions {
     assertSafeVolumeName(input.volumeName)
     assertSafeBackupId(input.backupId)
@@ -397,46 +459,54 @@ export function buildRestoreContainer(input: {
             RESTORE_TARGET_PATH,
         ],
         [
-            mount(BACKUP_VOLUME_NAME, BACKUP_MOUNT_PATH, true),
-            mount(input.volumeName, RESTORE_TARGET_PATH, false),
+            mount(
+                input.archiveVolume ?? BACKUP_VOLUME_NAME,
+                BACKUP_MOUNT_PATH,
+                true
+            ),
+            mount(
+                input.targetVolume ?? input.volumeName,
+                RESTORE_TARGET_PATH,
+                false
+            ),
         ]
     )
 }
 
 export function buildDownloadContainer(
-    backupId: string
+    backupId: string,
+    archiveVolume: string = BACKUP_VOLUME_NAME
 ): CreateContainerOptions {
     assertSafeBackupId(backupId)
     return oneShot(
         'download',
         backupId,
         ['base64', backupArchivePath(backupId)],
-        [mount(BACKUP_VOLUME_NAME, BACKUP_MOUNT_PATH, true)]
+        [mount(archiveVolume, BACKUP_MOUNT_PATH, true)]
     )
 }
 
 /**
- * Materialise a gzip archive fetched from the off-host destination into the
- * local backup volume before a restore. The payload travels in the environment,
- * never argv; only the generated id is command text.
+ * A short-lived writer container. The archive bytes are streamed to
+ * `base64 -d` over `exec` stdin, never through the container environment: a
+ * multi-megabyte tar would exceed the kernel's argv/env limit.
  */
-export function buildWriteArchiveContainer(input: {
+export function buildArchiveWriterContainer(input: {
     readonly backupId: string
-    readonly contentBase64: string
+    readonly archiveVolume?: string
 }): CreateContainerOptions {
     assertSafeBackupId(input.backupId)
     return oneShot(
         'write-archive',
         input.backupId,
+        ['sleep', '3600'],
         [
-            'sh',
-            '-c',
-            'printf "%s" "$BACKUP_ARCHIVE_BASE64" | base64 -d > "/backups/$1.tar.gz"',
-            'write-archive',
-            input.backupId,
-        ],
-        [mount(BACKUP_VOLUME_NAME, BACKUP_MOUNT_PATH, false)],
-        [`BACKUP_ARCHIVE_BASE64=${input.contentBase64}`]
+            mount(
+                input.archiveVolume ?? BACKUP_VOLUME_NAME,
+                BACKUP_MOUNT_PATH,
+                false
+            ),
+        ]
     )
 }
 
@@ -489,13 +559,48 @@ export function buildListMetadataContainer(): CreateContainerOptions {
 
 export function buildStatContainer(input: {
     readonly backupId: string
+    readonly archiveVolume?: string
 }): CreateContainerOptions {
     assertSafeBackupId(input.backupId)
     return oneShot(
         'stat',
         input.backupId,
         ['stat', '-c', '%s', backupArchivePath(input.backupId)],
-        [mount(BACKUP_VOLUME_NAME, BACKUP_MOUNT_PATH, true)]
+        [
+            mount(
+                input.archiveVolume ?? BACKUP_VOLUME_NAME,
+                BACKUP_MOUNT_PATH,
+                true
+            ),
+        ]
+    )
+}
+
+/**
+ * A drill's sanity check: the gzip/tar stream is read end-to-end, then the
+ * extracted scratch target is counted. Both mounts are read-only.
+ */
+export function buildDrillVerifyContainer(input: {
+    readonly backupId: string
+    readonly archiveVolume: string
+    readonly targetVolume: string
+}): CreateContainerOptions {
+    assertSafeBackupId(input.backupId)
+    assertSafeVolumeName(input.targetVolume)
+    return oneShot(
+        'drill-verify',
+        input.backupId,
+        [
+            'sh',
+            '-c',
+            'tar tzf "/backups/$1.tar.gz" > /dev/null && find /target -type f | wc -l',
+            'drill-verify',
+            input.backupId,
+        ],
+        [
+            mount(input.archiveVolume, BACKUP_MOUNT_PATH, true),
+            mount(input.targetVolume, RESTORE_TARGET_PATH, true),
+        ]
     )
 }
 

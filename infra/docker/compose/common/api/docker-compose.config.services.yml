@@ -202,6 +202,12 @@ x-api-service-common: &api-service-common
     BACKUP_S3_SESSION_TOKEN: ${BACKUP_S3_SESSION_TOKEN:-}
     BACKUP_S3_PREFIX: ${BACKUP_S3_PREFIX:-}
     BACKUP_S3_FORCE_PATH_STYLE: ${BACKUP_S3_FORCE_PATH_STYLE:-}
+    # ── BACKUP ENCRYPTION AT REST ─────────────────────────────────────────
+    # Set exactly one: a raw 32-byte key or a >=32-char KDF passphrase. Neither
+    # means "local backups, unencrypted"; a partial/invalid set refuses backups
+    # rather than silently writing plaintext.
+    BACKUP_ENCRYPTION_KEY: ${BACKUP_ENCRYPTION_KEY:-}
+    BACKUP_ENCRYPTION_KDF_SECRET: ${BACKUP_ENCRYPTION_KDF_SECRET:-}
     # Compose owns Traefik in this profile (the `traefik` service below publishes
     # :80). Without this flag the setup flow counts the deployment as
     # NOT-everything-managed, takes the swarm path and provisions a second

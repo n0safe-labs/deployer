@@ -3,6 +3,7 @@ import { Context, Duration, Effect } from 'effect'
 import { DockerEngine } from '@deployer/docker'
 
 import { BackupDestination } from '../../../core/backup/backup-destination.service'
+import { BackupEncryption } from '../../../core/backup/backup-encryption.service'
 import { PlatformDbBackupConfigPort } from '../platform-db-backup.ports'
 
 import { PlatformDbBackupService } from './platform-db-backup.service'
@@ -15,6 +16,7 @@ type PlatformDbBackupSchedulerShape = {
         | PlatformDbBackupConfigPort
         | PlatformDbBackupService
         | BackupDestination
+        | BackupEncryption
     >
 }
 
@@ -37,7 +39,11 @@ export class PlatformDbBackupScheduler extends Context.Service<
         run(): Effect.Effect<
             void,
             unknown,
-            DockerEngine | PlatformDbBackupConfigPort | PlatformDbBackupService | BackupDestination
+            | DockerEngine
+            | PlatformDbBackupConfigPort
+            | PlatformDbBackupService
+            | BackupDestination
+            | BackupEncryption
         > {
             return Effect.gen(function* () {
                 const config = yield* PlatformDbBackupConfigPort

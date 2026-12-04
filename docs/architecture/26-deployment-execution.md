@@ -841,19 +841,31 @@ never a guessed `false`).
 ### Local backup storage
 
 Backups live in the platform Docker volume `deployer-volume-backups`, mounted
-only by one-shot `alpine` containers:
+only by one-shot `alpine` containers. Plaintext is never written there: the tar
+is produced in a generated scratch volume, read by the runtime, encrypted (when
+a key is configured) and materialised back as ciphertext.
 
-| Operation         | Source mount                           | Destination mount                       | Command                     |
-| ----------------- | -------------------------------------- | --------------------------------------- | --------------------------- |
-| create            | service volume at `/source`, read-only | backup volume at `/backups`, read-write | `tar czf`                   |
-| restore           | backup volume at `/backups`, read-only | service volume at `/target`, read-write | `tar xzf`                   |
-| download          | backup volume at `/backups`, read-only | —                                       | `base64`                    |
-| delete / metadata | backup volume at `/backups`            | —                                       | `rm`, `cat`, `find`, `stat` |
+| Operation         | Source mount                               | Destination mount                        | Command                     |
+| ----------------- | ------------------------------------------ | ---------------------------------------- | --------------------------- |
+| create            | service volume at `/source`, read-only     | scratch volume at `/backups`, read-write | `tar czf`                   |
+| encrypt + store   | scratch volume at `/backups`, read-only    | backup volume at `/backups`, read-write  | fixed `base64 -d` script    |
+| restore           | plaintext scratch at `/backups`, read-only | service volume at `/target`, read-write  | `tar xzf`                   |
+| download          | backup volume at `/backups`, read-only     | —                                        | `base64` (then decrypt)     |
+| delete / metadata | backup volume at `/backups`                | —                                        | `rm`, `cat`, `find`, `stat` |
 
-Nothing is written into the source volume, and the source volume is mounted
-read-only for a backup. A per-backup JSON sidecar records id, volume, service,
-environment, size, creation time and status; `listBackups` reads those sidecars,
-so a corrupt sidecar is skipped instead of breaking the whole list.
+The `encrypt + store` step runs in the runtime: AES-256-GCM over the bytes read
+from the scratch volume, then the ciphertext is streamed into a short-lived
+writer container over `exec` stdin (a fixed `base64 -d` redirect). Streaming
+avoids the kernel's argv/environment size limit that a multi-megabyte archive
+would otherwise exceed; the archive is still held in runtime memory for the
+encryption/decryption pass, so size the runtime process above the largest backup
+you expect. The writer and scratch volumes are removed in `ensuring` blocks, so
+a failed create does not leave plaintext behind. Nothing is written into the
+source volume, and the source volume is mounted read-only for a backup. A
+per-backup JSON sidecar records id, volume, service, environment, size,
+creation time, status, encryption state and drill history; `listBackups` reads
+those sidecars, so a corrupt sidecar is skipped instead of breaking the whole
+list.
 
 The backup operates on the engine the runtime process talks to. A volume pinned
 to a different swarm node is not visible there; the runtime then reports it as
@@ -883,9 +895,22 @@ no longer attributed to the service, so a name reused by another service is
 never overwritten.
 
 Downloads travel through the JSON procedures as base64, and are refused above
-64 MiB rather than buffering an unbounded file. When the local archive is gone,
-the runtime fetches the object from the configured off-host destination instead
+64 MiB rather than buffering an unbounded file. An encrypted archive is decrypted
+in the runtime before the reply; a missing or wrong key is a refusal, never a
+ciphertext download presented as a backup. When the local archive is gone, the
+runtime fetches the object from the configured off-host destination instead
 (see "Off-host backup destination" below); it never invents an archive.
+
+### Restore drills
+
+A manual drill restores one archive into a generated scratch volume
+(`deployer-volume-restore-drill-<token>`) through the same decrypt-and-extract
+path, verifies the gzip/tar stream and counts the extracted files, then removes
+the scratch archive and target volumes. The service volume is never mounted, so
+the drill cannot write live data. The result (status, start/finish, duration,
+scratch name, file count and a safe message) is appended to the backup's
+sidecar `drills` array (last 20) and its `lastDrill` field. Drills are manual;
+an interval scheduler is the documented follow-up, not part of this change.
 
 ### Retention
 
@@ -900,11 +925,12 @@ verified archive in the local backup volume first.
 ### API surface
 
 The runtime serves `serviceVolumeContract` (list volumes, list backups, create,
-download, restore, delete, copy to destination); each procedure checks project
-read or write access against the stored service. The BFF exposes the
-screen-shaped procedures `serviceRuntime.volumes`, `backups`, `createBackup`,
-`downloadBackup`, `restoreBackup`, `deleteBackup` and `copyBackup`, forwarding
-the caller's credentials exactly like the existing sleep/scale paths.
+download, restore, delete, copy to destination, restore drill); each procedure
+checks project read or write access against the stored service. The BFF exposes
+the screen-shaped procedures `serviceRuntime.volumes`, `backups`, `createBackup`,
+`downloadBackup`, `restoreBackup`, `deleteBackup`, `copyBackup` and
+`drillBackup`, forwarding the caller's credentials exactly like the existing
+sleep/scale paths.
 
 ## Platform database backup and restore
 
@@ -930,20 +956,31 @@ Snapshots live in the dedicated Docker volume `deployer-db-backups`, mounted at
 `pg_dump --format=custom --compress=9`; the download filename ends in `.dump`.
 Nothing is written into the database's own data volume.
 
+The dump itself is produced in a generated scratch volume
+(`deployer-db-backup-scratch-<token>`), never in the backup volume. The runtime
+reads those bytes, encrypts them with AES-256-GCM when
+`BACKUP_ENCRYPTION_KEY`/`BACKUP_ENCRYPTION_KDF_SECRET` is configured, and writes
+only the ciphertext to `deployer-db-backups`. The scratch volume is removed in an
+`ensuring` block. The recorded `sha256` is the SHA-256 of the bytes at rest —
+ciphertext when encrypted, the dump itself for a legacy unencrypted backup.
+
 Each archive has one JSON sidecar, `<id>.json`:
 
-| Field       | Meaning                                                                               |
-| ----------- | ------------------------------------------------------------------------------------- |
-| `id`        | Generated UUID; the only id the API accepts                                           |
-| `createdAt` | ISO instant the dump started                                                          |
-| `sizeBytes` | Size of the custom-format archive                                                     |
-| `database`  | Database name (never the host or credentials)                                         |
-| `format`    | Always `custom`                                                                       |
-| `status`    | `creating`, `completed` or `failed`                                                   |
-| `error`     | A bounded, password-redacted sentence, or null                                        |
-| `sha256`    | SHA-256 of the archive, lowercase hex                                                 |
-| `source`    | `local` (read from the volume) or `remote` (only S3 has it)                           |
-| `remote`    | Off-host state: `status`, destination, object key, uploadedAt, size, ETag, safe error |
+| Field        | Meaning                                                                                                                       |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------- |
+| `id`         | Generated UUID; the only id the API accepts                                                                                   |
+| `createdAt`  | ISO instant the dump started                                                                                                  |
+| `sizeBytes`  | Size of the archive at rest (ciphertext when encrypted)                                                                       |
+| `database`   | Database name (never the host or credentials)                                                                                 |
+| `format`     | Always `custom`                                                                                                               |
+| `status`     | `creating`, `completed` or `failed`                                                                                           |
+| `error`      | A bounded, password-redacted sentence, or null                                                                                |
+| `sha256`     | SHA-256 of the archive at rest, lowercase hex                                                                                 |
+| `encryption` | `status` (`encrypted`/`unencrypted`), algorithm, version, key/KDF version and the nonce/tag/plaintext checksum when encrypted |
+| `lastDrill`  | The most recent restore-drill result, or null                                                                                 |
+| `drills`     | Bounded drill history (newest first, 20 entries)                                                                              |
+| `source`     | `local` (read from the volume) or `remote` (only S3 has it)                                                                   |
+| `remote`     | Off-host state: `status`, destination, object key, uploadedAt, size, ETag, safe error                                         |
 
 The one-shot container joins `PLATFORM_DB_BACKUP_NETWORK` (default
 `deployer-platform`, compose; use `deployer-platform-overlay` where a standalone
@@ -951,10 +988,11 @@ container may attach to the attachable swarm overlay) so the configured host
 resolves exactly as it does for the platform pool. A database reachable only on
 the host's loopback is not reachable from a container; give the runtime a
 container-reachable host (or a network that carries it) before relying on the
-scheduled path. The archive is NOT encrypted at rest: access to the Docker volume
-is host-level access. A failed dump writes a `failed` sidecar with the safe error
-and removes any partial archive, so the history explains a failure instead of
-hiding it.
+scheduled path. With no encryption key configured, archives stay plaintext and
+are honestly marked `encryption.status: "unencrypted"`; a configured-but-invalid
+key is a named refusal that stops the backup before it writes a plaintext
+archive. A failed dump writes a `failed` sidecar with the safe error and removes
+any partial archive, so the history explains a failure instead of hiding it.
 
 Downloads travel through the JSON procedure as base64 and are refused above
 64 MiB. When the local archive is gone but an off-host copy exists, download
@@ -980,8 +1018,25 @@ Before starting `pg_restore`, the runtime recomputes the archive's SHA-256 and
 refuses a mismatch, a missing archive, or a completed sidecar with no recorded
 checksum. For a remote-only backup it first fetches the object, verifies its
 size and SHA-256 against the sidecar (and the upload metadata), writes it to the
-local backup volume, and only then runs `pg_restore`. The scheduler never calls
-restore; there is no automatic overwrite.
+local backup volume, and only then decrypts/restores. An encrypted archive is
+decrypted in the runtime and staged into a generated scratch volume; the
+`pg_restore` container mounts that scratch read-only, so plaintext never touches
+the backup volume. A sidecar that says `encrypted` with no usable key (absent,
+wrong, or a different KDF/key version) is refused before any restore container
+starts. The scheduler never calls restore; there is no automatic overwrite.
+
+### Restore drills
+
+`POST /backups/:backupId/drill` restores the archive into a generated scratch
+database `deployer_restore_drill_<token>` on the same Postgres server. Admin
+commands (`createdb`, `dropdb`) use the `postgres` maintenance database and the
+restore/verify commands name only the scratch database, so the live platform
+database is never opened. The drill runs `pg_restore --exit-on-error`, reads a
+public-schema table count, and always attempts `dropdb --force --if-exists` plus
+scratch-volume removal. Success and failure both append a result to the sidecar
+(`lastDrill` and `drills`) so the console can show the last outcome. A drill is
+manual and non-destructive; it never requires `confirm`. An optional interval
+scheduler is a documented follow-up, not part of this change.
 
 ### Retention and schedule
 
@@ -1004,11 +1059,26 @@ runs rather than a fixed interval.
 
 ### Environment
 
-| Variable                              | Default             | Purpose                                   |
-| ------------------------------------- | ------------------- | ----------------------------------------- |
-| `PLATFORM_DB_BACKUP_NETWORK`          | `deployer-platform` | Docker network for the one-shot container |
-| `PLATFORM_DB_BACKUP_KEEP`             | `7`                 | Completed backups retained (minimum 1)    |
-| `PLATFORM_DB_BACKUP_INTERVAL_SECONDS` | `0`                 | Automatic cadence; `0` disables it        |
+| Variable                              | Default             | Purpose                                                           |
+| ------------------------------------- | ------------------- | ----------------------------------------------------------------- |
+| `PLATFORM_DB_BACKUP_NETWORK`          | `deployer-platform` | Docker network for the one-shot container                         |
+| `PLATFORM_DB_BACKUP_KEEP`             | `7`                 | Completed backups retained (minimum 1)                            |
+| `PLATFORM_DB_BACKUP_INTERVAL_SECONDS` | `0`                 | Automatic cadence; `0` disables it                                |
+| `BACKUP_ENCRYPTION_KEY`               | unset               | 32-byte key as 64 hex chars or base64; enables AES-256-GCM        |
+| `BACKUP_ENCRYPTION_KDF_SECRET`        | unset               | Passphrase (≥32 chars) derived with HKDF-SHA256 into the same key |
+
+Set at most one of `BACKUP_ENCRYPTION_KEY` and `BACKUP_ENCRYPTION_KDF_SECRET`.
+Neither means "local backups, unencrypted" (every sidecar says so). Some value
+that is present but invalid, or both values set, is a named misconfiguration:
+new backups refuse and existing encrypted backups cannot be read until it is
+fixed. The KDF secret may be an existing platform secret (for example the value
+of `AUTH_SECRET`) copied into `BACKUP_ENCRYPTION_KDF_SECRET`; keep that value
+stable for as long as its archives must be readable. The key is never stored in
+a sidecar, a container environment, an argv or an error sentence. Rotating it
+requires keeping the old key available for old archives: a key ring
+(`BACKUP_ENCRYPTION_KEY_<version>`) is the documented follow-up; today a
+rotation makes older encrypted archives unreadable by this runtime, so
+decrypt/re-encrypt them first.
 
 The database credentials are NOT separate variables: they are the same
 `MANAGED_GLOBAL_DB_*` block (or node `database_url`) the platform already uses.
@@ -1024,9 +1094,10 @@ the role before every operation. A broader capability such as `audit:read` is
 not sufficient: these are destructive platform operations.
 
 The runtime serves `platformDbBackupContract` at `/backups`; the BFF exposes the
-screen-shaped `backups.list/create/download/restore/delete/copy` procedures and
-the `/backups` console page. The scheduler calls the same dump path without a
-caller role.
+screen-shaped `backups.list/create/download/restore/delete/copy/drill`
+procedures and the `/backups` console page. `drill` is the manual,
+non-destructive restore check described above. The scheduler calls the same dump
+path without a caller role.
 
 ## Off-host backup destination (S3-compatible)
 
@@ -1082,17 +1153,38 @@ a local archive created before the destination was configured.
 
 When the local sidecar exists but the archive is gone, download and restore use
 the remote object. A restore verifies the object's size and SHA-256 first (and
-requires a checksum; an unverifiable object is refused), writes it into the
-local backup volume through a one-shot container, then performs the normal
-local checksum check before `pg_restore`/`tar xzf`. Listing merges remote
-sidecars for ids the local volume lost and marks those rows `source: "remote"`;
-it never shows a remote row without a sidecar.
+requires a checksum; an unverifiable object is refused), writes the ciphertext
+into the local backup volume through a one-shot container, decrypts it when the
+sidecar says `encrypted`, then performs the normal local checksum check before
+`pg_restore`/`tar xzf`. Listing merges remote sidecars for ids the local volume
+lost and marks those rows `source: "remote"`; it never shows a remote row
+without a sidecar.
 
-### Encryption at rest (follow-up)
+### Encryption at rest
 
-Objects are uploaded as-is. The destination's server-side encryption (SSE-S3,
-SSE-KMS or the provider's equivalent) is the intended at-rest control; a future
-change may add an explicit `BACKUP_S3_SSE` key. The local Docker volumes are not
-encrypted either — host access is the boundary. Do not treat an unverified
-upload as a disaster-recovery copy; download it through the console (or restore
-it once) and keep another copy outside the node when the data matters.
+Archives are encrypted with AES-256-GCM in the runtime BEFORE they are written
+to the local backup volume or uploaded. The format is version 1; the sidecar
+stores the algorithm, format version, key version (and KDF version when the key
+was derived), a fresh 12-byte nonce, the 16-byte authentication tag and the
+plaintext size/SHA-256. The key itself is never in the sidecar. The S3 object is
+the exact ciphertext stored locally, so `x-amz-meta-sha256` continues to verify
+the bytes the destination holds. Server-side encryption (`SSE-S3`, `SSE-KMS` or
+the provider's equivalent) is still worth enabling as a second layer, but it is
+no longer the only at-rest control.
+
+Three states are honest and distinct:
+
+- **unencrypted** — no key was configured when the archive was created. It stays
+  listable/restorable/downloadable, and its sidecar says so.
+- **encrypted** — the sidecar has the nonce/tag/version. Download and restore
+  decrypt in the runtime (or a bounded scratch volume for `pg_restore`) and never
+  write plaintext into the backup volume.
+- **misconfigured** — key variables are present but invalid, or both key sources
+  are set. New backups refuse before dumping; encrypted archives refuse to
+  restore/download with a safe error naming the variable, never with a guessed
+  plaintext.
+
+Wrong or missing keys fail the GCM authentication and are reported as a refusal.
+Do not treat an unverified upload as a disaster-recovery copy; download it
+through the console (or restore/drill it once) and keep another copy outside the
+node when the data matters.

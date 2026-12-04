@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+    backupEncryptionStatus,
     backupRemoteStatus,
     backupStatus,
+    drillDetail,
+    drillStatus,
+    encryptionKeyStatus,
     lastCompletedBackup,
     shortChecksum,
     sortBackupsNewestFirst,
@@ -27,6 +31,14 @@ const backup = (
     status,
     error: status === 'failed' ? 'boom' : null,
     sha256: status === 'completed' ? SHA : null,
+    encryption: {
+        status: 'unencrypted',
+        algorithm: null,
+        version: null,
+        keyVersion: null,
+        kdfVersion: null,
+    },
+    lastDrill: null,
     source: 'local',
     remote: {
         status: 'not-configured',
@@ -73,5 +85,70 @@ describe('the backups screen model', () => {
         ).toBe(123)
         expect(shortChecksum(SHA)).toBe(SHA.slice(0, 12))
         expect(shortChecksum(null)).toBe('—')
+    })
+
+    it('describes encryption state without pretending unencrypted is encrypted', () => {
+        expect(
+            backupEncryptionStatus({
+                status: 'encrypted',
+                algorithm: 'aes-256-gcm',
+                version: 1,
+                keyVersion: 1,
+                kdfVersion: 1,
+            })
+        ).toEqual({ tone: 'live', word: 'Encrypted (KDF)' })
+        expect(
+            backupEncryptionStatus({
+                status: 'unencrypted',
+                algorithm: null,
+                version: null,
+                keyVersion: null,
+                kdfVersion: null,
+            }).word
+        ).toBe('Unencrypted')
+        expect(
+            encryptionKeyStatus({
+                configured: false,
+                misconfigured: false,
+                algorithm: null,
+                reason: null,
+            })
+        ).toContain('unencrypted')
+        expect(
+            encryptionKeyStatus({
+                configured: false,
+                misconfigured: true,
+                algorithm: null,
+                reason: 'bad key',
+            })
+        ).toContain('bad key')
+    })
+
+    it('describes the last drill and its verified count', () => {
+        expect(drillStatus(null).word).toBe('Never drilled')
+        const drill = {
+            status: 'passed' as const,
+            kind: 'database' as const,
+            startedAt: '2026-01-01T00:00:00.000Z',
+            finishedAt: '2026-01-01T00:00:02.000Z',
+            durationMs: 2000,
+            scratchName: 'deployer_restore_drill_abc',
+            tableCount: 12,
+            fileCount: null,
+            message: 'passed',
+        }
+        expect(drillStatus(drill)).toEqual({
+            tone: 'live',
+            word: 'Drill passed',
+        })
+        expect(drillDetail(drill)).toBe('12 public tables')
+        expect(
+            drillDetail({
+                ...drill,
+                kind: 'volume',
+                tableCount: null,
+                fileCount: 3,
+            })
+        ).toBe('3 files')
     })
 })

@@ -545,6 +545,20 @@ export const apiEnvSchema = zod.object({
     /** Virtual-host addressing is the default; path-style is required by MinIO et al. */
     BACKUP_S3_FORCE_PATH_STYLE: booleanEnv().optional(),
 
+    // ─── Backup encryption at rest ───────────────────────────────────
+    // Explicit AES-256-GCM for every archive before it is written to the local
+    // backup volume or uploaded. Two mutually exclusive ways to supply the key:
+    //
+    //   BACKUP_ENCRYPTION_KEY        a raw 32-byte key, 64 hex chars or base64
+    //   BACKUP_ENCRYPTION_KDF_SECRET a passphrase (>= 32 chars) derived with
+    //                                HKDF-SHA256 into the same 32-byte key
+    //
+    // Neither set is the valid "local backups, unencrypted" state. SOME set but
+    // invalid (short secret, bad key length, both sources) is a named
+    // misconfiguration: backups refuse rather than silently write plaintext.
+    BACKUP_ENCRYPTION_KEY: emptyableString().optional(),
+    BACKUP_ENCRYPTION_KDF_SECRET: emptyableString().optional(),
+
     // The global DB pool size is a per-process CONSTANT (POOL_SIZING in
     // global-database.module.ts): `max` multiplies across the fleet, so it
     // is a capacity budget, not a tunable each process may set for itself.

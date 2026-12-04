@@ -6,6 +6,9 @@ import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 
 import {
     backupDestinationStatusSchema,
+    backupDrillResultSchema,
+    backupEncryptionStateSchema,
+    backupEncryptionStatusSchema,
     backupRemoteStateSchema,
 } from './backup-destination'
 
@@ -38,8 +41,12 @@ export const platformDbBackupSchema = z.object({
     status: platformDbBackupStatusSchema,
     /** A safe sentence; the database password is never part of it. */
     error: z.string().nullable(),
-    /** SHA-256 of the dump file, lowercase hex. Null while creating or after a failure. */
+    /** SHA-256 of the archive at rest (ciphertext when encrypted). */
     sha256: z.string().nullable(),
+    /** Encryption-at-rest marker; `unencrypted` is a valid legacy state. */
+    encryption: backupEncryptionStateSchema,
+    /** The most recent manual restore drill, or null before the first one. */
+    lastDrill: backupDrillResultSchema.nullable(),
     /** `remote` rows were discovered in the off-host destination; local sidecars win. */
     source: z.enum(['local', 'remote']).default('local'),
     /** The off-host copy; `not-configured` is a valid local-only state. */
@@ -53,6 +60,8 @@ export const platformDbBackupsSchema = z.object({
     retentionKeep: z.number().int().positive(),
     /** Configured/healthy state of the env-first S3-compatible destination. */
     destination: backupDestinationStatusSchema,
+    /** Whether NEW archives are encrypted; existing rows keep their own state. */
+    encryption: backupEncryptionStatusSchema,
 })
 export type PlatformDbBackups = z.output<typeof platformDbBackupsSchema>
 
@@ -99,6 +108,15 @@ export const platformDbBackupCopyResultSchema = z.object({
     message: z.string(),
 })
 
+export const platformDbBackupDrillResultSchema = z.object({
+    backup: platformDbBackupSchema,
+    drill: backupDrillResultSchema,
+    message: z.string(),
+})
+export type PlatformDbBackupDrillResult = z.output<
+    typeof platformDbBackupDrillResultSchema
+>
+
 const backupId = z.uuid()
 const backupsOps = standard.zod(platformDbBackupsSchema, 'platformDbBackupList')
 const createBackupOps = standard.zod(
@@ -120,6 +138,10 @@ const deleteBackupOps = standard.zod(
 const copyBackupOps = standard.zod(
     platformDbBackupCopyResultSchema,
     'platformDbBackupCopy'
+)
+const drillBackupOps = standard.zod(
+    platformDbBackupDrillResultSchema,
+    'platformDbBackupDrill'
 )
 
 /** GET /backups — every sidecar in the platform backup volume, newest first. */
@@ -179,6 +201,23 @@ export const platformDbBackupCopyContract = copyBackupOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+/**
+ * POST /backups/:backupId/drill — restore into a scratch database and verify.
+ *
+ * A drill is manual and never touches the live platform database. It creates
+ * `deployer_restore_drill_<id>`, restores the archive there, reads a table
+ * count, and drops the scratch database. It requires no `confirm` because it
+ * does not modify any live data.
+ */
+export const platformDbBackupDrillContract = drillBackupOps
+    .create()
+    .input((b) =>
+        b.params((p) => p`/${p('backupId', backupId)}/drill`).body(z.object({}))
+    )
+    .output(platformDbBackupDrillResultSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 /** DELETE /backups/:backupId — remove the archive and its sidecar. */
 export const platformDbBackupDeleteContract = deleteBackupOps
     .delete({ idFieldName: 'backupId', idSchema: backupId })
@@ -201,6 +240,7 @@ export const platformDbBackupContract = oc
         restore: platformDbBackupRestoreContract,
         delete: platformDbBackupDeleteContract,
         copy: platformDbBackupCopyContract,
+        drill: platformDbBackupDrillContract,
     })
 
 export type PlatformDbBackupContract = typeof platformDbBackupContract

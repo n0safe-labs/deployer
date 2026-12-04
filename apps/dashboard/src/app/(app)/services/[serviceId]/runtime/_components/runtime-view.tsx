@@ -1,6 +1,6 @@
 'use client'
 
-import { Copy, Download, Minus, Plus, Trash2 } from 'lucide-react'
+import { Copy, Download, Minus, Plus, ShieldCheck, Trash2 } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { useState } from 'react'
 
@@ -10,7 +10,13 @@ import {
     UnsavedBar,
     useDraft,
 } from '@/domains/service-config/fields'
-import { backupRemoteStatus } from '@/domains/backups/model'
+import {
+    backupEncryptionStatus,
+    backupRemoteStatus,
+    drillDetail,
+    drillStatus,
+    encryptionKeyStatus,
+} from '@/domains/backups/model'
 import {
     countRuntimeDraftErrors,
     draftFromOverview,
@@ -19,6 +25,7 @@ import {
     useCreateVolumeBackup,
     useDeleteVolumeBackup,
     useDownloadVolumeBackup,
+    useDrillVolumeBackup,
     useCheckImageUpdate,
     useRestartService,
     useRestoreVolumeBackup,
@@ -1648,6 +1655,7 @@ function PersistentVolumesPanel({ serviceId }: { serviceId: string }) {
     const remove = useDeleteVolumeBackup(serviceId)
     const download = useDownloadVolumeBackup(serviceId)
     const copy = useCopyVolumeBackup(serviceId)
+    const drill = useDrillVolumeBackup(serviceId)
     const [restoreTarget, setRestoreTarget] =
         useState<ServiceRuntimeVolumeBackup | null>(null)
     const [deleteTarget, setDeleteTarget] =
@@ -1730,6 +1738,34 @@ function PersistentVolumesPanel({ serviceId }: { serviceId: string }) {
                 )
             },
         },
+        {
+            id: 'encryption',
+            header: 'Encryption',
+            cell: (backup) => {
+                const mark = backupEncryptionStatus(backup.encryption)
+                return <StatusMark tone={mark.tone} word={mark.word} />
+            },
+        },
+        {
+            id: 'drill',
+            header: 'Last drill',
+            hideBelow: 'md',
+            cell: (backup) => {
+                const mark = drillStatus(backup.lastDrill)
+                const detail = drillDetail(backup.lastDrill)
+                return (
+                    <span className="flex flex-col gap-1">
+                        <StatusMark tone={mark.tone} word={mark.word} />
+                        {backup.lastDrill === null ? null : (
+                            <span className="text-muted-foreground text-xs">
+                                {backupTime(backup.lastDrill.finishedAt)}
+                                {detail === null ? null : ` · ${detail}`}
+                            </span>
+                        )}
+                    </span>
+                )
+            },
+        },
     ]
 
     const volumeRows = volumes.data?.volumes ?? []
@@ -1798,6 +1834,19 @@ function PersistentVolumesPanel({ serviceId }: { serviceId: string }) {
                                   ? `Off-host destination is misconfigured: ${destination.reason ?? 'check the BACKUP_S3_* variables'}. Local backups continue.`
                                   : 'Off-host destination: not configured; backups stay on this node.'}
                         </p>
+                        <p className="text-muted-foreground mt-1 max-w-prose text-sm">
+                            Encryption:{' '}
+                            {encryptionKeyStatus(
+                                backups.data?.encryption ?? {
+                                    configured: false,
+                                    misconfigured: false,
+                                    algorithm: null,
+                                    reason: null,
+                                }
+                            )}
+                            . A restore drill extracts into a scratch volume and
+                            removes it; the live volume is never mounted.
+                        </p>
                     </div>
                     {backups.isError ? (
                         <ReadError
@@ -1848,6 +1897,16 @@ function PersistentVolumesPanel({ serviceId }: { serviceId: string }) {
                                               },
                                           ]
                                         : []),
+                                    {
+                                        label: 'Run restore drill',
+                                        icon: <ShieldCheck aria-hidden />,
+                                        onSelect: () => {
+                                            drill.mutate(backup.id)
+                                        },
+                                        disabled:
+                                            backup.status !== 'completed' ||
+                                            drill.pending,
+                                    },
                                     {
                                         label: 'Restore…',
                                         separatorBefore: true,

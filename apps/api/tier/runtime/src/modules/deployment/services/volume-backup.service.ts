@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 
-import { Context, Effect } from 'effect'
+import { Context, Effect, Result } from 'effect'
 
 import type { PlatformRole } from '@deployer/auth'
 import { sha256Hex } from '@deployer/capabilities'
@@ -12,6 +12,8 @@ import {
 import {
     notConfiguredRemote,
     type BackupDestinationStatus,
+    type BackupDrillResult,
+    type BackupEncryptionStatus,
 } from '@deployer/runtime-contracts'
 
 import {
@@ -20,6 +22,8 @@ import {
     volumeBackupObjectKeys,
 } from '../../../core/backup/backup-destination.rules'
 import { BackupDestination } from '../../../core/backup/backup-destination.service'
+import { unencryptedBackupEncryptionSidecar } from '../../../core/backup/backup-encryption.rules'
+import { BackupEncryption } from '../../../core/backup/backup-encryption.service'
 import {
     RuntimeConflict,
     RuntimeInvalid,
@@ -32,22 +36,26 @@ import {
     assertSafeVolumeName,
     BACKUP_VOLUME_NAME,
     backupFilename,
+    buildArchiveWriterContainer,
     buildBackupContainer,
     buildDeleteContainer,
     buildDownloadContainer,
+    buildDrillVerifyContainer,
     buildListMetadataContainer,
     buildReadMetadataContainer,
     buildRestoreContainer,
     buildStatContainer,
-    buildWriteArchiveContainer,
     buildWriteMetadataContainer,
     containersMountingVolume,
     MAX_BACKUP_DOWNLOAD_BYTES,
     parseBackupMetadata,
     parseBackupMetadataLines,
     parseSizeBytes,
+    parseVolumeDrillFileCount,
     runningVolumeMountNames,
     toServiceVolume,
+    volumeBackupScratchVolume,
+    volumeRestoreDrillVolume,
     type ServiceVolume,
     type VolumeBackupMetadata,
 } from './volume-backup.rules'
@@ -68,6 +76,8 @@ export type ListServiceVolumeBackupsResult = {
     readonly backups: VolumeBackupMetadata[]
     /** The off-host destination's configured/healthy state; never a secret. */
     readonly destination: BackupDestinationStatus
+    /** Whether NEW archives are encrypted; existing rows carry their own state. */
+    readonly encryption: BackupEncryptionStatus
 }
 
 export type CreateServiceVolumeBackupInput = VolumeBackupAccessInput & {
@@ -106,6 +116,12 @@ export type CopyServiceVolumeBackupResult = {
     readonly message: string
 }
 
+export type VolumeBackupDrillOutcome = {
+    readonly backup: VolumeBackupMetadata
+    readonly drill: BackupDrillResult
+    readonly message: string
+}
+
 type OneShotResult = {
     readonly exitCode: number
     readonly output: string
@@ -118,7 +134,10 @@ export type VolumeBackupShape = {
     ) => Effect.Effect<
         ListServiceVolumesResult,
         unknown,
-        DockerEngine | ServiceVolumeAccessPort | BackupDestination
+        | DockerEngine
+        | ServiceVolumeAccessPort
+        | BackupDestination
+        | BackupEncryption
     >
     /** Backups recorded for this service, newest first. */
     readonly listBackups: (
@@ -126,7 +145,10 @@ export type VolumeBackupShape = {
     ) => Effect.Effect<
         ListServiceVolumeBackupsResult,
         unknown,
-        DockerEngine | ServiceVolumeAccessPort | BackupDestination
+        | DockerEngine
+        | ServiceVolumeAccessPort
+        | BackupDestination
+        | BackupEncryption
     >
     /** Compress one owned volume into the platform backup volume. */
     readonly createBackup: (
@@ -134,7 +156,10 @@ export type VolumeBackupShape = {
     ) => Effect.Effect<
         VolumeBackupMetadata,
         unknown,
-        DockerEngine | ServiceVolumeAccessPort | BackupDestination
+        | DockerEngine
+        | ServiceVolumeAccessPort
+        | BackupDestination
+        | BackupEncryption
     >
     /** The archive as base64, for the dashboard's download. */
     readonly downloadBackup: (
@@ -142,7 +167,10 @@ export type VolumeBackupShape = {
     ) => Effect.Effect<
         DownloadServiceVolumeBackupResult,
         unknown,
-        DockerEngine | ServiceVolumeAccessPort | BackupDestination
+        | DockerEngine
+        | ServiceVolumeAccessPort
+        | BackupDestination
+        | BackupEncryption
     >
     /** Extract a backup back into its volume; refuses without `confirm: true`. */
     readonly restoreBackup: (
@@ -150,14 +178,20 @@ export type VolumeBackupShape = {
     ) => Effect.Effect<
         RestoreServiceVolumeBackupResult,
         unknown,
-        DockerEngine | ServiceVolumeAccessPort | BackupDestination
+        | DockerEngine
+        | ServiceVolumeAccessPort
+        | BackupDestination
+        | BackupEncryption
     >
     readonly deleteBackup: (
         input: DeleteServiceVolumeBackupInput
     ) => Effect.Effect<
         { readonly success: boolean; readonly message: string },
         unknown,
-        DockerEngine | ServiceVolumeAccessPort | BackupDestination
+        | DockerEngine
+        | ServiceVolumeAccessPort
+        | BackupDestination
+        | BackupEncryption
     >
     /** Copy a local-only archive to the configured destination. */
     readonly copyToDestination: (
@@ -165,7 +199,24 @@ export type VolumeBackupShape = {
     ) => Effect.Effect<
         CopyServiceVolumeBackupResult,
         unknown,
-        DockerEngine | ServiceVolumeAccessPort | BackupDestination
+        | DockerEngine
+        | ServiceVolumeAccessPort
+        | BackupDestination
+        | BackupEncryption
+    >
+    /**
+     * Restore into a generated scratch volume, verify the tar extraction and
+     * remove both scratch volumes. The live volume is never mounted.
+     */
+    readonly drillBackup: (
+        input: DeleteServiceVolumeBackupInput
+    ) => Effect.Effect<
+        VolumeBackupDrillOutcome,
+        unknown,
+        | DockerEngine
+        | ServiceVolumeAccessPort
+        | BackupDestination
+        | BackupEncryption
     >
 }
 
@@ -222,7 +273,9 @@ export class VolumeBackupService extends Context.Service<
                 )
                 const docker = yield* DockerEngine
                 const destination = yield* BackupDestination
+                const encryption = yield* BackupEncryption
                 const destinationStatus = yield* destination.status()
+                const encryptionStatus = yield* encryption.status()
                 // A read must not create the platform volume. No volume means
                 // no local backups; remote-only rows may still exist.
                 const exists = yield* docker.volumes
@@ -251,6 +304,7 @@ export class VolumeBackupService extends Context.Service<
                             Date.parse(left.createdAt)
                     ),
                     destination: destinationStatus,
+                    encryption: encryptionStatus,
                 }
             })
         }
@@ -294,58 +348,151 @@ export class VolumeBackupService extends Context.Service<
 
                 yield* this.ensureBackupVolume(docker)
 
+                const encryption = yield* BackupEncryption
+                const resolution = yield* encryption.resolution()
+                if (resolution.kind === 'misconfigured') {
+                    return yield* new RuntimeInvalid({
+                        reason: `${resolution.reason}; refusing to create an unencrypted backup`,
+                    })
+                }
+
                 const id = randomUUID()
                 const createdAt = new Date().toISOString()
-                const created = yield* this.runOneShot(
-                    docker,
-                    buildBackupContainer({
+                const scratchVolume = volumeBackupScratchVolume(
+                    randomUUID().replaceAll('-', '').slice(0, 16)
+                )
+                return yield* Effect.gen({ self: this }, function* () {
+                    yield* this.ensureScratchVolume(docker, scratchVolume)
+                    const created = yield* this.runOneShot(
+                        docker,
+                        buildBackupContainer({
+                            volumeName: input.volumeName,
+                            backupId: id,
+                            archiveVolume: scratchVolume,
+                        })
+                    )
+                    if (created.exitCode !== 0) {
+                        yield* this.deleteArtifacts(docker, id)
+                        return yield* new RuntimeConflict({
+                            reason: `Backing up volume '${input.volumeName}' failed: ${tail(created.output)}`,
+                        })
+                    }
+
+                    const plaintextSize = yield* this.statArchive(
+                        docker,
+                        id,
+                        scratchVolume
+                    )
+                    if (plaintextSize === null || plaintextSize === 0) {
+                        yield* this.deleteArtifacts(docker, id)
+                        return yield* new RuntimeConflict({
+                            reason: `The archive of volume '${input.volumeName}' was written but its size is zero or unreadable`,
+                        })
+                    }
+
+                    const downloaded = yield* this.runOneShot(
+                        docker,
+                        buildDownloadContainer(id, scratchVolume)
+                    )
+                    if (downloaded.exitCode !== 0) {
+                        yield* this.deleteArtifacts(docker, id)
+                        return yield* new RuntimeConflict({
+                            reason: `The archive of volume '${input.volumeName}' could not be read for encryption: ${tail(downloaded.output)}`,
+                        })
+                    }
+                    const plaintext = Buffer.from(
+                        downloaded.output.replace(/\s+/g, ''),
+                        'base64'
+                    )
+                    if (plaintext.byteLength !== plaintextSize) {
+                        yield* this.deleteArtifacts(docker, id)
+                        return yield* new RuntimeConflict({
+                            reason: `The archive of volume '${input.volumeName}' changed size while it was read; refusing to store it`,
+                        })
+                    }
+
+                    const encrypted =
+                        resolution.kind === 'configured'
+                            ? yield* encryption.encrypt(plaintext).pipe(
+                                  Effect.mapError(
+                                      (error) =>
+                                          new RuntimeConflict({
+                                              reason: error.reason,
+                                          })
+                                  )
+                              )
+                            : null
+                    const ciphertext = encrypted?.ciphertext ?? plaintext
+                    const encryptionSidecar =
+                        encrypted === null
+                            ? unencryptedBackupEncryptionSidecar()
+                            : {
+                                  ...encrypted.state,
+                                  nonceBase64: encrypted.nonceBase64,
+                                  tagBase64: encrypted.tagBase64,
+                                  plaintextSizeBytes:
+                                      encrypted.plaintextSizeBytes,
+                                  plaintextSha256: encrypted.plaintextSha256,
+                              }
+
+                    const written = yield* this.writeArchiveToVolume(docker, {
+                        backupId: id,
+                        contentBase64: ciphertext.toString('base64'),
+                    })
+                    if (written.exitCode !== 0) {
+                        yield* this.deleteArtifacts(docker, id)
+                        return yield* new RuntimeConflict({
+                            reason: `The archive of volume '${input.volumeName}' could not be written to the backup volume: ${tail(written.output)}`,
+                        })
+                    }
+
+                    const sizeBytes = yield* this.statArchive(docker, id)
+                    if (
+                        sizeBytes === null ||
+                        sizeBytes !== ciphertext.byteLength
+                    ) {
+                        yield* this.deleteArtifacts(docker, id)
+                        return yield* new RuntimeConflict({
+                            reason: `The archive of volume '${input.volumeName}' was written but its stored size is wrong`,
+                        })
+                    }
+
+                    const metadata: VolumeBackupMetadata = {
+                        id,
                         volumeName: input.volumeName,
-                        backupId: id,
-                    })
+                        serviceId: input.serviceId,
+                        environment: volume.environment,
+                        sizeBytes,
+                        createdAt,
+                        status: 'completed',
+                        encryption: encryptionSidecar,
+                        lastDrill: null,
+                        drills: [],
+                        source: 'local',
+                        remote: notConfiguredRemote(),
+                    }
+                    const sidecar = yield* this.runOneShot(
+                        docker,
+                        buildWriteMetadataContainer({
+                            backupId: id,
+                            metadata,
+                        })
+                    )
+                    if (sidecar.exitCode !== 0) {
+                        yield* this.deleteArtifacts(docker, id)
+                        return yield* new RuntimeConflict({
+                            reason: `The backup was written but its metadata could not be recorded: ${tail(sidecar.output)}`,
+                        })
+                    }
+
+                    // Best effort: a failed upload records a safe remote failure
+                    // and never turns a successful local backup into a failure.
+                    return yield* this.publishToDestination(docker, metadata)
+                }).pipe(
+                    Effect.ensuring(
+                        docker.volumes.remove(scratchVolume).pipe(Effect.ignore)
+                    )
                 )
-                if (created.exitCode !== 0) {
-                    yield* this.deleteArtifacts(docker, id)
-                    return yield* new RuntimeConflict({
-                        reason: `Backing up volume '${input.volumeName}' failed: ${tail(created.output)}`,
-                    })
-                }
-
-                const sizeBytes = yield* this.statArchive(docker, id)
-                if (sizeBytes === null) {
-                    yield* this.deleteArtifacts(docker, id)
-                    return yield* new RuntimeConflict({
-                        reason: `The archive of volume '${input.volumeName}' was written but its size could not be read`,
-                    })
-                }
-
-                const metadata: VolumeBackupMetadata = {
-                    id,
-                    volumeName: input.volumeName,
-                    serviceId: input.serviceId,
-                    environment: volume.environment,
-                    sizeBytes,
-                    createdAt,
-                    status: 'completed',
-                    source: 'local',
-                    remote: notConfiguredRemote(),
-                }
-                const written = yield* this.runOneShot(
-                    docker,
-                    buildWriteMetadataContainer({
-                        backupId: id,
-                        metadata,
-                    })
-                )
-                if (written.exitCode !== 0) {
-                    yield* this.deleteArtifacts(docker, id)
-                    return yield* new RuntimeConflict({
-                        reason: `The backup was written but its metadata could not be recorded: ${tail(written.output)}`,
-                    })
-                }
-
-                // Best effort: a failed upload records a safe remote failure
-                // and never turns a successful local backup into a failure.
-                return yield* this.publishToDestination(docker, metadata)
             })
         }
 
@@ -373,6 +520,8 @@ export class VolumeBackupService extends Context.Service<
                     })
                 }
 
+                const encryption = yield* BackupEncryption
+                let ciphertext: Buffer
                 const sizeBytes = yield* this.statArchive(
                     docker,
                     input.backupId
@@ -389,33 +538,51 @@ export class VolumeBackupService extends Context.Service<
                             reason: `Backup '${input.backupId}' is ${String(remote.sizeBytes)} bytes; downloads are limited to ${String(MAX_BACKUP_DOWNLOAD_BYTES)} bytes`,
                         })
                     }
-                    return {
-                        backupId: input.backupId,
-                        filename: backupFilename(metadata),
-                        contentType: 'application/gzip' as const,
-                        content: remote.content,
-                        sizeBytes: remote.sizeBytes,
+                    ciphertext = Buffer.from(remote.content, 'base64')
+                } else {
+                    if (sizeBytes > MAX_BACKUP_DOWNLOAD_BYTES) {
+                        return yield* new RuntimeInvalid({
+                            reason: `Backup '${input.backupId}' is ${String(sizeBytes)} bytes; downloads are limited to ${String(MAX_BACKUP_DOWNLOAD_BYTES)} bytes`,
+                        })
                     }
-                }
-                if (sizeBytes > MAX_BACKUP_DOWNLOAD_BYTES) {
-                    return yield* new RuntimeInvalid({
-                        reason: `Backup '${input.backupId}' is ${String(sizeBytes)} bytes; downloads are limited to ${String(MAX_BACKUP_DOWNLOAD_BYTES)} bytes`,
-                    })
+                    const downloaded = yield* this.runOneShot(
+                        docker,
+                        buildDownloadContainer(input.backupId)
+                    )
+                    if (downloaded.exitCode !== 0) {
+                        return yield* new RuntimeConflict({
+                            reason: `Backup '${input.backupId}' could not be read: ${tail(downloaded.output)}`,
+                        })
+                    }
+                    const content = downloaded.output.replace(/\s+/g, '')
+                    if (sizeBytes > 0 && content === '') {
+                        return yield* new RuntimeConflict({
+                            reason: `Backup '${input.backupId}' produced no download content`,
+                        })
+                    }
+                    ciphertext = Buffer.from(content, 'base64')
                 }
 
-                const downloaded = yield* this.runOneShot(
-                    docker,
-                    buildDownloadContainer(input.backupId)
-                )
-                if (downloaded.exitCode !== 0) {
-                    return yield* new RuntimeConflict({
-                        reason: `Backup '${input.backupId}' could not be read: ${tail(downloaded.output)}`,
-                    })
-                }
-                const content = downloaded.output.replace(/\s+/g, '')
-                if (sizeBytes > 0 && content === '') {
-                    return yield* new RuntimeConflict({
-                        reason: `Backup '${input.backupId}' produced no download content`,
+                const plaintext = yield* encryption
+                    .decrypt(
+                        {
+                            state: metadata.encryption,
+                            nonceBase64: metadata.encryption.nonceBase64,
+                            tagBase64: metadata.encryption.tagBase64,
+                            plaintextSha256:
+                                metadata.encryption.plaintextSha256,
+                        },
+                        ciphertext
+                    )
+                    .pipe(
+                        Effect.mapError(
+                            (error) =>
+                                new RuntimeConflict({ reason: error.reason })
+                        )
+                    )
+                if (plaintext.byteLength > MAX_BACKUP_DOWNLOAD_BYTES) {
+                    return yield* new RuntimeInvalid({
+                        reason: `The decrypted backup '${input.backupId}' is ${String(plaintext.byteLength)} bytes; downloads are limited to ${String(MAX_BACKUP_DOWNLOAD_BYTES)} bytes`,
                     })
                 }
 
@@ -423,8 +590,8 @@ export class VolumeBackupService extends Context.Service<
                     backupId: input.backupId,
                     filename: backupFilename(metadata),
                     contentType: 'application/gzip' as const,
-                    content,
-                    sizeBytes,
+                    content: Buffer.from(plaintext).toString('base64'),
+                    sizeBytes: plaintext.byteLength,
                 }
             })
         }
@@ -522,12 +689,12 @@ export class VolumeBackupService extends Context.Service<
                             reason: `The archive for backup '${input.backupId}' is missing locally and at the destination`,
                         })
                     }
-                    const materialised = yield* this.runOneShot(
+                    const materialised = yield* this.writeArchiveToVolume(
                         docker,
-                        buildWriteArchiveContainer({
+                        {
                             backupId: input.backupId,
                             contentBase64: remote.content,
-                        })
+                        }
                     )
                     if (materialised.exitCode !== 0) {
                         return yield* new RuntimeConflict({
@@ -542,25 +709,261 @@ export class VolumeBackupService extends Context.Service<
                     }
                 }
 
-                const restored = yield* this.runOneShot(
-                    docker,
-                    buildRestoreContainer({
-                        volumeName: metadata.volumeName,
+                const encryption = yield* BackupEncryption
+                let archiveVolume = BACKUP_VOLUME_NAME
+                let scratchVolume: string | null = null
+                if (metadata.encryption.status === 'encrypted') {
+                    const downloaded = yield* this.runOneShot(
+                        docker,
+                        buildDownloadContainer(input.backupId)
+                    )
+                    if (downloaded.exitCode !== 0) {
+                        return yield* new RuntimeConflict({
+                            reason: `The encrypted archive for backup '${input.backupId}' could not be read: ${tail(downloaded.output)}`,
+                        })
+                    }
+                    const ciphertext = Buffer.from(
+                        downloaded.output.replace(/\s+/g, ''),
+                        'base64'
+                    )
+                    const plaintext = yield* encryption
+                        .decrypt(
+                            {
+                                state: metadata.encryption,
+                                nonceBase64: metadata.encryption.nonceBase64,
+                                tagBase64: metadata.encryption.tagBase64,
+                                plaintextSha256:
+                                    metadata.encryption.plaintextSha256,
+                            },
+                            ciphertext
+                        )
+                        .pipe(
+                            Effect.mapError(
+                                (error) =>
+                                    new RuntimeConflict({
+                                        reason: error.reason,
+                                    })
+                            )
+                        )
+                    scratchVolume = volumeBackupScratchVolume(
+                        randomUUID().replaceAll('-', '').slice(0, 16)
+                    )
+                    yield* this.ensureScratchVolume(docker, scratchVolume)
+                    const staged = yield* this.writeArchiveToVolume(docker, {
                         backupId: input.backupId,
+                        contentBase64:
+                            Buffer.from(plaintext).toString('base64'),
+                        archiveVolume: scratchVolume,
                     })
+                    const stagedSize = yield* this.statArchive(
+                        docker,
+                        input.backupId,
+                        scratchVolume
+                    )
+                    if (
+                        staged.exitCode !== 0 ||
+                        stagedSize === null ||
+                        stagedSize !== plaintext.byteLength
+                    ) {
+                        yield* docker.volumes
+                            .remove(scratchVolume)
+                            .pipe(Effect.ignore)
+                        return yield* new RuntimeConflict({
+                            reason: `The decrypted archive for backup '${input.backupId}' could not be staged for restore`,
+                        })
+                    }
+                    archiveVolume = scratchVolume
+                }
+
+                return yield* Effect.gen({ self: this }, function* () {
+                    const restored = yield* this.runOneShot(
+                        docker,
+                        buildRestoreContainer({
+                            volumeName: metadata.volumeName,
+                            backupId: input.backupId,
+                            archiveVolume,
+                        })
+                    )
+                    if (restored.exitCode !== 0) {
+                        return yield* new RuntimeConflict({
+                            reason: `Restoring backup '${input.backupId}' failed: ${tail(restored.output)}`,
+                        })
+                    }
+
+                    return {
+                        backupId: input.backupId,
+                        volumeName: metadata.volumeName,
+                        environment: metadata.environment,
+                        restoredAt: new Date().toISOString(),
+                        message: `Restored backup '${input.backupId}' into volume '${metadata.volumeName}'`,
+                    }
+                }).pipe(
+                    Effect.ensuring(
+                        scratchVolume === null
+                            ? Effect.void
+                            : docker.volumes
+                                  .remove(scratchVolume)
+                                  .pipe(Effect.ignore)
+                    )
                 )
-                if (restored.exitCode !== 0) {
+            })
+        }
+
+        /**
+         * Manual restore drill. The archive is decrypted into a generated
+         * scratch archive volume, extracted into a generated scratch target
+         * volume, verified and removed. The live service volume is never
+         * mounted or written.
+         */
+        drillBackup(
+            input: DeleteServiceVolumeBackupInput
+        ): ReturnType<VolumeBackupShape['drillBackup']> {
+            return Effect.gen({ self: this }, function* () {
+                const access = yield* ServiceVolumeAccessPort
+                yield* access.assertServiceWriteAccess(
+                    input.serviceId,
+                    input.requesterId,
+                    input.requesterPlatformRole
+                )
+                yield* this.validateBackupId(input.backupId)
+                const docker = yield* DockerEngine
+                const metadata = yield* this.readAnyMetadata(
+                    docker,
+                    input.serviceId,
+                    input.backupId
+                )
+                if (metadata === null) {
+                    return yield* new RuntimeNotFound({
+                        reason: `Backup '${input.backupId}' was not found for this service`,
+                    })
+                }
+                if (metadata.status !== 'completed') {
                     return yield* new RuntimeConflict({
-                        reason: `Restoring backup '${input.backupId}' failed: ${tail(restored.output)}`,
+                        reason: `Backup '${input.backupId}' is ${metadata.status}; it cannot be drilled`,
                     })
                 }
 
+                const encryption = yield* BackupEncryption
+                const token = randomUUID().replaceAll('-', '').slice(0, 16)
+                const archiveScratch = volumeBackupScratchVolume(token)
+                const targetScratch = volumeRestoreDrillVolume(token)
+                const startedAt = new Date().toISOString()
+                const startedMs = Date.now()
+
+                const attempt = Effect.gen({ self: this }, function* () {
+                    const ciphertext = yield* this.readCiphertext(
+                        docker,
+                        metadata
+                    )
+                    const plaintext = yield* encryption
+                        .decrypt(
+                            {
+                                state: metadata.encryption,
+                                nonceBase64: metadata.encryption.nonceBase64,
+                                tagBase64: metadata.encryption.tagBase64,
+                                plaintextSha256:
+                                    metadata.encryption.plaintextSha256,
+                            },
+                            ciphertext
+                        )
+                        .pipe(
+                            Effect.mapError(
+                                (error) =>
+                                    new RuntimeConflict({
+                                        reason: error.reason,
+                                    })
+                            )
+                        )
+
+                    yield* this.ensureScratchVolume(docker, archiveScratch)
+                    yield* this.ensureScratchVolume(docker, targetScratch)
+                    const staged = yield* this.writeArchiveToVolume(docker, {
+                        backupId: input.backupId,
+                        contentBase64:
+                            Buffer.from(plaintext).toString('base64'),
+                        archiveVolume: archiveScratch,
+                    })
+                    if (staged.exitCode !== 0) {
+                        return yield* new RuntimeConflict({
+                            reason: `The decrypted archive could not be staged for the drill: ${tail(staged.output)}`,
+                        })
+                    }
+
+                    const extracted = yield* this.runOneShot(
+                        docker,
+                        buildRestoreContainer({
+                            volumeName: metadata.volumeName,
+                            backupId: input.backupId,
+                            archiveVolume: archiveScratch,
+                            targetVolume: targetScratch,
+                        })
+                    )
+                    if (extracted.exitCode !== 0) {
+                        return yield* new RuntimeConflict({
+                            reason: `The drill extraction failed: ${tail(extracted.output)}`,
+                        })
+                    }
+
+                    const verified = yield* this.runOneShot(
+                        docker,
+                        buildDrillVerifyContainer({
+                            backupId: input.backupId,
+                            archiveVolume: archiveScratch,
+                            targetVolume: targetScratch,
+                        })
+                    )
+                    const fileCount = parseVolumeDrillFileCount(verified.output)
+                    if (verified.exitCode !== 0 || fileCount === null) {
+                        return yield* new RuntimeConflict({
+                            reason: `The drill verification failed: ${tail(verified.output)}`,
+                        })
+                    }
+                    return fileCount
+                }).pipe(
+                    Effect.ensuring(
+                        Effect.gen({ self: this }, function* () {
+                            yield* docker.volumes
+                                .remove(archiveScratch)
+                                .pipe(Effect.ignore)
+                            yield* docker.volumes
+                                .remove(targetScratch)
+                                .pipe(Effect.ignore)
+                        })
+                    )
+                )
+
+                const outcome = yield* attempt.pipe(Effect.result)
+                const fileCount = Result.isSuccess(outcome)
+                    ? outcome.success
+                    : null
+                const failureReason = Result.isFailure(outcome)
+                    ? safeDrillFailure(outcome.failure)
+                    : null
+                const finishedAt = new Date().toISOString()
+                const drill: BackupDrillResult = {
+                    status: failureReason === null ? 'passed' : 'failed',
+                    kind: 'volume',
+                    startedAt,
+                    finishedAt,
+                    durationMs: Math.max(0, Date.now() - startedMs),
+                    scratchName: targetScratch,
+                    tableCount: null,
+                    fileCount,
+                    message:
+                        failureReason === null
+                            ? `Restore drill passed: extracted into scratch volume '${targetScratch}' (${String(fileCount ?? 0)} files) and removed it. The live volume was not mounted.`
+                            : `Restore drill failed: ${failureReason}`,
+                }
+                const updated = yield* this.recordDrill(docker, metadata, drill)
+                if (failureReason !== null) {
+                    return yield* new RuntimeConflict({
+                        reason: drill.message,
+                    })
+                }
                 return {
-                    backupId: input.backupId,
-                    volumeName: metadata.volumeName,
-                    environment: metadata.environment,
-                    restoredAt: new Date().toISOString(),
-                    message: `Restored backup '${input.backupId}' into volume '${metadata.volumeName}'`,
+                    backup: updated,
+                    drill,
+                    message: drill.message,
                 }
             })
         }
@@ -717,6 +1120,24 @@ export class VolumeBackupService extends Context.Service<
                     (cause) =>
                         new RuntimeConflict({
                             reason: `The backup volume '${BACKUP_VOLUME_NAME}' could not be prepared: ${String(cause)}`,
+                        })
+                )
+            )
+        }
+
+        /** A throwaway volume for plaintext; removed in the caller's `ensuring`. */
+        private ensureScratchVolume(
+            docker: DockerEngineShape,
+            scratchVolume: string
+        ): Effect.Effect<void, RuntimeConflict> {
+            return Effect.gen(function* () {
+                yield* docker.volumes.ensure(scratchVolume)
+                yield* docker.volumes.inspect(scratchVolume)
+            }).pipe(
+                Effect.mapError(
+                    (cause) =>
+                        new RuntimeConflict({
+                            reason: `The backup scratch volume '${scratchVolume}' could not be prepared: ${String(cause)}`,
                         })
                 )
             )
@@ -1111,14 +1532,160 @@ export class VolumeBackupService extends Context.Service<
             })
         }
 
+        /** The stored archive (ciphertext when encrypted) from local or S3. */
+        private readCiphertext(
+            docker: DockerEngineShape,
+            metadata: VolumeBackupMetadata
+        ): Effect.Effect<Buffer, unknown, BackupDestination> {
+            return Effect.gen({ self: this }, function* () {
+                const sizeBytes = yield* this.statArchive(docker, metadata.id)
+                if (sizeBytes === null) {
+                    const remote = yield* this.fetchRemoteArchive(
+                        metadata,
+                        'restore'
+                    )
+                    if (remote === null) {
+                        return yield* new RuntimeNotFound({
+                            reason: `The archive for backup '${metadata.id}' is missing locally and at the destination`,
+                        })
+                    }
+                    return Buffer.from(remote.content, 'base64')
+                }
+                const downloaded = yield* this.runOneShot(
+                    docker,
+                    buildDownloadContainer(metadata.id)
+                )
+                if (downloaded.exitCode !== 0) {
+                    return yield* new RuntimeConflict({
+                        reason: `Backup '${metadata.id}' could not be read: ${tail(downloaded.output)}`,
+                    })
+                }
+                return Buffer.from(
+                    downloaded.output.replace(/\s+/g, ''),
+                    'base64'
+                )
+            })
+        }
+
+        /** Best-effort drill history in the local sidecar and its remote copy. */
+        private recordDrill(
+            docker: DockerEngineShape,
+            metadata: VolumeBackupMetadata,
+            drill: BackupDrillResult
+        ): Effect.Effect<
+            VolumeBackupMetadata,
+            never,
+            DockerEngine | BackupDestination
+        > {
+            return Effect.gen({ self: this }, function* () {
+                const updated: VolumeBackupMetadata = {
+                    ...metadata,
+                    lastDrill: drill,
+                    drills: [drill, ...metadata.drills].slice(0, 20),
+                }
+                if (metadata.source === 'local') {
+                    yield* this.writeMetadata(docker, updated).pipe(
+                        Effect.catch((cause) =>
+                            Effect.logWarning(
+                                `The drill history for backup '${metadata.id}' could not be written locally: ${String(cause)}`
+                            )
+                        )
+                    )
+                }
+
+                const destination = yield* BackupDestination
+                const status = yield* destination.status()
+                if (
+                    status.configured &&
+                    metadata.remote.status !== 'not-configured'
+                ) {
+                    yield* Effect.gen({ self: this }, function* () {
+                        const keys = volumeBackupObjectKeys(
+                            metadata.serviceId,
+                            metadata.id
+                        )
+                        const sidecar = new TextEncoder().encode(
+                            JSON.stringify(updated)
+                        )
+                        const sha = yield* Effect.tryPromise({
+                            try: () => sha256Hex(sidecar),
+                            catch: (cause) =>
+                                new RuntimeConflict({
+                                    reason: `The drill sidecar could not be checksummed: ${safeBackupRemoteError(cause)}`,
+                                }),
+                        })
+                        yield* destination.upload({
+                            key: keys.metadataKey,
+                            body: sidecar,
+                            sha256: sha,
+                            contentType: 'application/json',
+                            metadata: {
+                                'backup-id': metadata.id,
+                                'backup-kind': 'service-volume',
+                                'service-id': metadata.serviceId,
+                            },
+                        })
+                    }).pipe(
+                        Effect.catch((cause) =>
+                            Effect.logWarning(
+                                `The remote drill history for backup '${metadata.id}' could not be written: ${safeBackupRemoteError(cause)}`
+                            )
+                        )
+                    )
+                }
+                return updated
+            }).pipe(
+                Effect.catchCause((cause) =>
+                    Effect.logWarning(
+                        `The drill history for backup '${metadata.id}' could not be recorded: ${String(cause)}`
+                    ).pipe(Effect.as(metadata))
+                )
+            )
+        }
+
+        /** Stream bytes into a volume over `exec` stdin; never a container env. */
+        private writeArchiveToVolume(
+            docker: DockerEngineShape,
+            input: {
+                readonly backupId: string
+                readonly contentBase64: string
+                readonly archiveVolume?: string
+            }
+        ): Effect.Effect<OneShotResult, unknown> {
+            return Effect.gen(function* () {
+                const created = yield* docker.containers.create(
+                    buildArchiveWriterContainer(input)
+                )
+                return yield* Effect.gen(function* () {
+                    yield* docker.containers.start(created.id)
+                    return yield* docker.exec.capture(
+                        created.id,
+                        [
+                            'sh',
+                            '-c',
+                            'base64 -d > "/backups/$1.tar.gz"',
+                            'write-archive',
+                            input.backupId,
+                        ],
+                        input.contentBase64
+                    )
+                }).pipe(
+                    Effect.ensuring(
+                        docker.containers.remove(created.id).pipe(Effect.ignore)
+                    )
+                )
+            })
+        }
+
         private statArchive(
             docker: DockerEngineShape,
-            backupId: string
+            backupId: string,
+            archiveVolume: string = BACKUP_VOLUME_NAME
         ): Effect.Effect<number | null, unknown> {
             return Effect.gen({ self: this }, function* () {
                 const result = yield* this.runOneShot(
                     docker,
-                    buildStatContainer({ backupId })
+                    buildStatContainer({ backupId, archiveVolume })
                 )
                 if (result.exitCode !== 0) return null
                 return parseSizeBytes(result.output)
@@ -1202,4 +1769,23 @@ function tail(output: string): string {
     const trimmed = output.trim()
     if (trimmed === '') return 'the command exited without output'
     return trimmed.length > 800 ? `…${trimmed.slice(-800)}` : trimmed
+}
+
+function reasonOf(cause: unknown): string {
+    if (
+        cause !== null &&
+        typeof cause === 'object' &&
+        'reason' in cause &&
+        typeof (cause as { reason?: unknown }).reason === 'string'
+    ) {
+        return (cause as { reason: string }).reason
+    }
+    return cause instanceof Error ? cause.message : String(cause)
+}
+
+/** A drill failure is already a safe sentence; keep it bounded. */
+function safeDrillFailure(cause: unknown): string {
+    const reason = reasonOf(cause).replace(/\s+/g, ' ').trim()
+    if (reason === '') return 'the drill failed without a message'
+    return reason.length > 600 ? `…${reason.slice(-600)}` : reason
 }

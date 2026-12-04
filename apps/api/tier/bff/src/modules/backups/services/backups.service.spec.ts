@@ -23,6 +23,14 @@ const backup = (
     status: 'completed',
     error: null,
     sha256: SHA,
+    encryption: {
+        status: 'unencrypted',
+        algorithm: null,
+        version: null,
+        keyVersion: null,
+        kdfVersion: null,
+    },
+    lastDrill: null,
     source: 'local',
     remote: {
         status: 'not-configured',
@@ -69,6 +77,12 @@ describe('the backups screen mapping', () => {
                         endpoint: null,
                         bucket: null,
                         prefix: null,
+                        reason: null,
+                    },
+                    encryption: {
+                        configured: false,
+                        misconfigured: false,
+                        algorithm: null,
                         reason: null,
                     },
                 })
@@ -160,6 +174,38 @@ describe('the backups screen mapping', () => {
         expect(result.message).toBe('Copied')
         expect(result.backup.remote.status).toBe('ok')
         expect(runtime.copy).toHaveBeenCalledWith({
+            params: { backupId: BACKUP_ID },
+        })
+    })
+
+    it('forwards a restore drill and maps its result', async () => {
+        const drill = {
+            status: 'passed' as const,
+            kind: 'database' as const,
+            startedAt: '2026-01-01T00:00:00.000Z',
+            finishedAt: '2026-01-01T00:00:02.000Z',
+            durationMs: 2000,
+            scratchName: 'deployer_restore_drill_abc123',
+            tableCount: 12,
+            fileCount: null,
+            message: 'passed',
+        }
+        const runtime = {
+            drill: vi.fn(() =>
+                Effect.succeed({
+                    backup: backup({ lastDrill: drill }),
+                    drill,
+                    message: 'passed',
+                })
+            ),
+        }
+        const { service } = makeService(runtime)
+
+        const result = await Effect.runPromise(service.drill(BACKUP_ID))
+
+        expect(result.drill.status).toBe('passed')
+        expect(result.backup.lastDrill?.tableCount).toBe(12)
+        expect(runtime.drill).toHaveBeenCalledWith({
             params: { backupId: BACKUP_ID },
         })
     })

@@ -1,4 +1,7 @@
 import type {
+    BackupDrillResult,
+    BackupEncryptionState,
+    BackupEncryptionStatus,
     BackupsItem,
     BackupsStatus,
     BackupRemoteStatus,
@@ -64,4 +67,51 @@ export function totalBackupBytes(backups: readonly BackupsItem[]): number {
 /** A short checksum for the table; the full value stays in the detail row. */
 export function shortChecksum(value: string | null): string {
     return value === null ? '—' : value.slice(0, 12)
+}
+
+/** Encryption-at-rest words. `Unencrypted` is a warning, not a failure. */
+export function backupEncryptionStatus(state: BackupEncryptionState): {
+    tone: 'live' | 'motion' | 'fault'
+    word: string
+} {
+    if (state.status !== 'encrypted') {
+        return { tone: 'motion', word: 'Unencrypted' }
+    }
+    return {
+        tone: 'live',
+        word: state.kdfVersion === null ? 'Encrypted' : 'Encrypted (KDF)',
+    }
+}
+
+/** The top-level key state: whether NEW backups will be encrypted. */
+export function encryptionKeyStatus(status: BackupEncryptionStatus): string {
+    if (status.misconfigured) {
+        return `Misconfigured: ${status.reason ?? 'check the BACKUP_ENCRYPTION_* variables'}`
+    }
+    if (!status.configured) {
+        return 'No key configured; new backups are stored unencrypted'
+    }
+    return `Enabled (${status.algorithm ?? 'aes-256-gcm'})`
+}
+
+export function drillStatus(result: BackupDrillResult | null): {
+    tone: 'live' | 'motion' | 'fault'
+    word: string
+} {
+    if (result === null) return { tone: 'motion', word: 'Never drilled' }
+    if (result.status === 'passed')
+        return { tone: 'live', word: 'Drill passed' }
+    return { tone: 'fault', word: 'Drill failed' }
+}
+
+/** `12 tables` / `9 files`, used in the drill detail. */
+export function drillDetail(result: BackupDrillResult | null): string | null {
+    if (result === null) return null
+    if (result.tableCount !== null) {
+        return `${String(result.tableCount)} public ${result.tableCount === 1 ? 'table' : 'tables'}`
+    }
+    if (result.fileCount !== null) {
+        return `${String(result.fileCount)} ${result.fileCount === 1 ? 'file' : 'files'}`
+    }
+    return null
 }

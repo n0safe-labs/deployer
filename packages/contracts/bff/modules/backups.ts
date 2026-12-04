@@ -6,16 +6,25 @@ import { standard, standardDomainErrorContracts } from '@deployer/orpc-utils'
 
 import {
     backupDestinationStatusSchema,
+    backupDrillResultSchema,
+    backupEncryptionStateSchema,
+    backupEncryptionStatusSchema,
     backupRemoteStateSchema,
 } from '@deployer/runtime-contracts'
 
 export {
     backupDestinationStatusSchema,
+    backupDrillResultSchema,
+    backupEncryptionStateSchema,
+    backupEncryptionStatusSchema,
     backupRemoteStateSchema,
     backupRemoteStatusSchema,
 } from '@deployer/runtime-contracts'
 export type {
     BackupDestinationStatus,
+    BackupDrillResult,
+    BackupEncryptionState,
+    BackupEncryptionStatus,
     BackupRemoteState,
     BackupRemoteStatus,
 } from '@deployer/runtime-contracts'
@@ -41,6 +50,10 @@ export const backupsItemSchema = z.object({
     status: backupsStatusSchema,
     error: z.string().nullable(),
     sha256: z.string().nullable(),
+    /** Encryption-at-rest marker; `unencrypted` is a valid legacy state. */
+    encryption: backupEncryptionStateSchema,
+    /** The most recent manual restore drill, or null before the first one. */
+    lastDrill: backupDrillResultSchema.nullable(),
     /** `remote` means the local archive is gone and the row came from S3. */
     source: z.enum(['local', 'remote']).default('local'),
     /** The off-host copy; `not-configured` is a valid local-only state. */
@@ -58,6 +71,8 @@ export const backupsListSchema = z.object({
     retentionKeep: z.number().int().positive(),
     /** Configured/healthy state of the env-first S3-compatible destination. */
     destination: backupDestinationStatusSchema,
+    /** Whether NEW archives are encrypted; existing rows keep their own state. */
+    encryption: backupEncryptionStatusSchema,
 })
 export type BackupsList = z.output<typeof backupsListSchema>
 
@@ -94,6 +109,13 @@ export const backupsCopyResultSchema = z.object({
     message: z.string(),
 })
 
+export const backupsDrillResultSchema = z.object({
+    backup: backupsItemSchema,
+    drill: backupDrillResultSchema,
+    message: z.string(),
+})
+export type BackupsDrillResult = z.output<typeof backupsDrillResultSchema>
+
 const backupId = z.uuid()
 const listOps = standard.zod(backupsListSchema, 'backupsList')
 const createOps = standard.zod(backupsItemSchema, 'backupsCreate')
@@ -101,6 +123,7 @@ const downloadOps = standard.zod(backupsDownloadSchema, 'backupsDownload')
 const restoreOps = standard.zod(backupsRestoreResultSchema, 'backupsRestore')
 const deleteOps = standard.zod(backupsDeleteResultSchema, 'backupsDelete')
 const copyOps = standard.zod(backupsCopyResultSchema, 'backupsCopy')
+const drillOps = standard.zod(backupsDrillResultSchema, 'backupsDrill')
 
 export const backupsListContract = listOps
     .read()
@@ -149,6 +172,16 @@ export const backupsCopyContract = copyOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+/** Non-destructive: restores into a scratch database and drops it again. */
+export const backupsDrillContract = drillOps
+    .create()
+    .input((b) =>
+        b.params((p) => p`/${p('backupId', backupId)}/drill`).body(z.object({}))
+    )
+    .output(backupsDrillResultSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 export const backupsDeleteContract = deleteOps
     .delete({ idFieldName: 'backupId', idSchema: backupId })
     .input((b) => b.params((p) => p`/${p('backupId', backupId)}`))
@@ -165,6 +198,7 @@ export const backupsContract = oc
         restore: backupsRestoreContract,
         delete: backupsDeleteContract,
         copy: backupsCopyContract,
+        drill: backupsDrillContract,
     })
 
 export type BackupsContract = typeof backupsContract

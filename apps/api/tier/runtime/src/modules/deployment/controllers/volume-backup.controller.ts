@@ -113,6 +113,22 @@ export class VolumeBackupController {
             })
     }
 
+    @Implement(serviceVolumeContract.drillBackup)
+    drillBackup() {
+        return procedure(serviceVolumeContract.drillBackup)
+            .use(requireAuth())
+            .use(accessDeferred(WRITE_SCOPE_REASON))
+            .effect(function* ({ input, context }) {
+                const volumes = yield* VolumeBackupService
+                return yield* volumes.drillBackup({
+                    serviceId: input.params.serviceId,
+                    backupId: input.params.backupId,
+                    requesterId: callerId(context),
+                    requesterPlatformRole: platformRoleOf(context),
+                })
+            })
+    }
+
     @Implement(serviceVolumeContract.deleteBackup)
     deleteBackup() {
         return procedure(serviceVolumeContract.deleteBackup)

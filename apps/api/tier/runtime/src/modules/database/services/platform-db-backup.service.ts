@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 
-import { Context, Effect } from 'effect'
+import { Context, Effect, Result } from 'effect'
 
 import type { PlatformRole } from '@deployer/auth'
 import { sha256Hex } from '@deployer/capabilities'
@@ -12,15 +12,18 @@ import {
 import {
     notConfiguredRemote,
     type BackupDestinationStatus,
+    type BackupDrillResult,
+    type BackupEncryptionStatus,
 } from '@deployer/runtime-contracts'
 
 import {
-    backupDestinationLabel,
     platformDbBackupObjectKeys,
     platformDbBackupListPrefix,
     safeBackupRemoteError,
 } from '../../../core/backup/backup-destination.rules'
 import { BackupDestination } from '../../../core/backup/backup-destination.service'
+import { sha256HexOf } from '../../../core/backup/backup-encryption.rules'
+import { BackupEncryption } from '../../../core/backup/backup-encryption.service'
 import {
     RuntimeConflict,
     RuntimeForbidden,
@@ -30,25 +33,33 @@ import {
 import { PlatformDbBackupConfigPort } from '../platform-db-backup.ports'
 import {
     assertSafePlatformDbBackupId,
+    buildPlatformDbArchiveWriterContainer,
     buildPlatformDbDeleteContainer,
     buildPlatformDbDownloadContainer,
+    buildPlatformDbDrillCreateContainer,
+    buildPlatformDbDrillDropContainer,
+    buildPlatformDbDrillRestoreContainer,
+    buildPlatformDbDrillVerifyContainer,
     buildPlatformDbDumpContainer,
     buildPlatformDbListMetadataContainer,
     buildPlatformDbReadMetadataContainer,
     buildPlatformDbRestoreContainer,
     buildPlatformDbSha256Container,
     buildPlatformDbStatContainer,
-    buildPlatformDbWriteArchiveContainer,
     buildPlatformDbWriteMetadataContainer,
     MAX_PLATFORM_DB_BACKUP_DOWNLOAD_BYTES,
     parsePlatformDbBackupMetadata,
     parsePlatformDbBackupMetadataLines,
+    parsePlatformDbDrillTableCount,
     parseSha256,
     parseSizeBytes,
     planPlatformDbBackupRetention,
     platformDbBackupFilename,
+    platformDbBackupScratchVolume,
+    platformDbRestoreDrillDatabase,
     PLATFORM_DB_BACKUP_VOLUME,
     safePlatformDbBackupError,
+    unencryptedPlatformDbBackup,
     type PlatformDbBackupMetadata,
     type PlatformDbConnection,
 } from '../platform-db-backup.rules'
@@ -69,6 +80,8 @@ export type PlatformDbBackupListResult = {
     readonly retentionKeep: number
     /** The off-host destination's configured/healthy state; never contains a secret. */
     readonly destination: BackupDestinationStatus
+    /** Whether NEW archives are encrypted; existing rows carry their own state. */
+    readonly encryption: BackupEncryptionStatus
 }
 
 export type PlatformDbBackupDownloadResult = {
@@ -98,6 +111,12 @@ export type PlatformDbBackupCopyResult = {
     readonly message: string
 }
 
+export type PlatformDbBackupDrillOutcome = {
+    readonly backup: PlatformDbBackupMetadata
+    readonly drill: BackupDrillResult
+    readonly message: string
+}
+
 type OneShotResult = {
     readonly exitCode: number
     readonly output: string
@@ -110,7 +129,10 @@ export type PlatformDbBackupShape = {
     ) => Effect.Effect<
         PlatformDbBackupListResult,
         unknown,
-        DockerEngine | PlatformDbBackupConfigPort | BackupDestination
+        | DockerEngine
+        | PlatformDbBackupConfigPort
+        | BackupDestination
+        | BackupEncryption
     >
     /** Run `pg_dump` against the configured global database. */
     readonly createBackup: (
@@ -118,13 +140,19 @@ export type PlatformDbBackupShape = {
     ) => Effect.Effect<
         PlatformDbBackupMetadata,
         unknown,
-        DockerEngine | PlatformDbBackupConfigPort | BackupDestination
+        | DockerEngine
+        | PlatformDbBackupConfigPort
+        | BackupDestination
+        | BackupEncryption
     >
     /** Same dump without a caller-role check: the scheduler owns the trigger. */
     readonly createScheduledBackup: () => Effect.Effect<
         PlatformDbBackupMetadata,
         unknown,
-        DockerEngine | PlatformDbBackupConfigPort | BackupDestination
+        | DockerEngine
+        | PlatformDbBackupConfigPort
+        | BackupDestination
+        | BackupEncryption
     >
     /** The archive as base64, for the console's download. */
     readonly downloadBackup: (
@@ -132,7 +160,10 @@ export type PlatformDbBackupShape = {
     ) => Effect.Effect<
         PlatformDbBackupDownloadResult,
         unknown,
-        DockerEngine | PlatformDbBackupConfigPort | BackupDestination
+        | DockerEngine
+        | PlatformDbBackupConfigPort
+        | BackupDestination
+        | BackupEncryption
     >
     /** Overwrite the platform database from an archive; refuses without `confirm: true`. */
     readonly restoreBackup: (
@@ -140,14 +171,20 @@ export type PlatformDbBackupShape = {
     ) => Effect.Effect<
         PlatformDbBackupRestoreResult,
         unknown,
-        DockerEngine | PlatformDbBackupConfigPort | BackupDestination
+        | DockerEngine
+        | PlatformDbBackupConfigPort
+        | BackupDestination
+        | BackupEncryption
     >
     readonly deleteBackup: (
         input: PlatformDbBackupAccess & { readonly backupId: string }
     ) => Effect.Effect<
         { readonly success: boolean; readonly message: string },
         unknown,
-        DockerEngine | PlatformDbBackupConfigPort | BackupDestination
+        | DockerEngine
+        | PlatformDbBackupConfigPort
+        | BackupDestination
+        | BackupEncryption
     >
     /** Copy a local-only archive to the configured destination (the later opt-in). */
     readonly copyToDestination: (
@@ -155,7 +192,24 @@ export type PlatformDbBackupShape = {
     ) => Effect.Effect<
         PlatformDbBackupCopyResult,
         unknown,
-        DockerEngine | PlatformDbBackupConfigPort | BackupDestination
+        | DockerEngine
+        | PlatformDbBackupConfigPort
+        | BackupDestination
+        | BackupEncryption
+    >
+    /**
+     * Restore into a generated scratch database, verify a table count and drop
+     * it again. Never opens the live platform database.
+     */
+    readonly drillBackup: (
+        input: PlatformDbBackupAccess & { readonly backupId: string }
+    ) => Effect.Effect<
+        PlatformDbBackupDrillOutcome,
+        unknown,
+        | DockerEngine
+        | PlatformDbBackupConfigPort
+        | BackupDestination
+        | BackupEncryption
     >
 }
 
@@ -195,7 +249,9 @@ export class PlatformDbBackupService extends Context.Service<
                 const config = yield* PlatformDbBackupConfigPort
                 const docker = yield* DockerEngine
                 const destination = yield* BackupDestination
+                const encryption = yield* BackupEncryption
                 const destinationStatus = yield* destination.status()
+                const encryptionStatus = yield* encryption.status()
 
                 // A read must not create the platform volume. No volume means
                 // no local backups; remote-only rows may still exist.
@@ -224,6 +280,7 @@ export class PlatformDbBackupService extends Context.Service<
                     ),
                     retentionKeep: config.retentionKeep(),
                     destination: destinationStatus,
+                    encryption: encryptionStatus,
                 }
             })
         }
@@ -278,6 +335,7 @@ export class PlatformDbBackupService extends Context.Service<
                     })
                 }
 
+                let ciphertext: Buffer | null
                 const sizeBytes = yield* this.statArchive(
                     docker,
                     input.backupId
@@ -298,41 +356,63 @@ export class PlatformDbBackupService extends Context.Service<
                             reason: `Platform database backup '${input.backupId}' is ${String(remote.sizeBytes)} bytes; downloads are limited to ${String(MAX_PLATFORM_DB_BACKUP_DOWNLOAD_BYTES)} bytes`,
                         })
                     }
-                    return {
-                        backupId: input.backupId,
-                        filename: platformDbBackupFilename(metadata),
-                        contentType: 'application/octet-stream' as const,
-                        content: remote.content,
-                        sizeBytes: remote.sizeBytes,
+                    ciphertext = Buffer.from(remote.content, 'base64')
+                } else {
+                    if (sizeBytes > MAX_PLATFORM_DB_BACKUP_DOWNLOAD_BYTES) {
+                        return yield* new RuntimeInvalid({
+                            reason: `Platform database backup '${input.backupId}' is ${String(sizeBytes)} bytes; downloads are limited to ${String(MAX_PLATFORM_DB_BACKUP_DOWNLOAD_BYTES)} bytes`,
+                        })
                     }
+                    const downloaded = yield* this.runOneShot(
+                        docker,
+                        buildPlatformDbDownloadContainer(input.backupId)
+                    )
+                    if (downloaded.exitCode !== 0) {
+                        return yield* new RuntimeConflict({
+                            reason: `Platform database backup '${input.backupId}' could not be read: ${tail(downloaded.output)}`,
+                        })
+                    }
+                    const content = downloaded.output.replace(/\s+/g, '')
+                    if (sizeBytes > 0 && content === '') {
+                        return yield* new RuntimeConflict({
+                            reason: `Platform database backup '${input.backupId}' produced no download content`,
+                        })
+                    }
+                    ciphertext = Buffer.from(content, 'base64')
                 }
-                if (sizeBytes > MAX_PLATFORM_DB_BACKUP_DOWNLOAD_BYTES) {
+
+                const encryption = yield* BackupEncryption
+                const plaintext = yield* encryption
+                    .decrypt(
+                        {
+                            state: metadata.encryption,
+                            nonceBase64: metadata.encryption.nonceBase64,
+                            tagBase64: metadata.encryption.tagBase64,
+                            plaintextSha256:
+                                metadata.encryption.plaintextSha256,
+                        },
+                        ciphertext
+                    )
+                    .pipe(
+                        Effect.mapError(
+                            (error) =>
+                                new RuntimeConflict({ reason: error.reason })
+                        )
+                    )
+                if (
+                    plaintext.byteLength > MAX_PLATFORM_DB_BACKUP_DOWNLOAD_BYTES
+                ) {
                     return yield* new RuntimeInvalid({
-                        reason: `Platform database backup '${input.backupId}' is ${String(sizeBytes)} bytes; downloads are limited to ${String(MAX_PLATFORM_DB_BACKUP_DOWNLOAD_BYTES)} bytes`,
+                        reason: `The decrypted platform database backup '${input.backupId}' is ${String(plaintext.byteLength)} bytes; downloads are limited to ${String(MAX_PLATFORM_DB_BACKUP_DOWNLOAD_BYTES)} bytes`,
                     })
                 }
 
-                const downloaded = yield* this.runOneShot(
-                    docker,
-                    buildPlatformDbDownloadContainer(input.backupId)
-                )
-                if (downloaded.exitCode !== 0) {
-                    return yield* new RuntimeConflict({
-                        reason: `Platform database backup '${input.backupId}' could not be read: ${tail(downloaded.output)}`,
-                    })
-                }
-                const content = downloaded.output.replace(/\s+/g, '')
-                if (sizeBytes > 0 && content === '') {
-                    return yield* new RuntimeConflict({
-                        reason: `Platform database backup '${input.backupId}' produced no download content`,
-                    })
-                }
                 return {
                     backupId: input.backupId,
                     filename: platformDbBackupFilename(metadata),
                     contentType: 'application/octet-stream' as const,
-                    content,
-                    sizeBytes,
+                    content: Buffer.from(plaintext).toString('base64'),
+                    sizeBytes: plaintext.byteLength,
                 }
             })
         }
@@ -385,12 +465,12 @@ export class PlatformDbBackupService extends Context.Service<
                             reason: `The archive for platform database backup '${input.backupId}' is missing locally and at the destination`,
                         })
                     }
-                    const materialised = yield* this.runOneShot(
+                    const materialised = yield* this.writeArchiveToVolume(
                         docker,
-                        buildPlatformDbWriteArchiveContainer({
+                        {
                             backupId: input.backupId,
                             contentBase64: remote.content,
-                        })
+                        }
                     )
                     if (materialised.exitCode !== 0) {
                         return yield* new RuntimeConflict({
@@ -426,24 +506,298 @@ export class PlatformDbBackupService extends Context.Service<
 
                 const config = yield* PlatformDbBackupConfigPort
                 const connection = yield* config.connection()
-                const restored = yield* this.runOneShot(
-                    docker,
-                    buildPlatformDbRestoreContainer({
+                const encryption = yield* BackupEncryption
+
+                let archiveVolume = PLATFORM_DB_BACKUP_VOLUME
+                let scratchVolume: string | null = null
+                if (
+                    metadata.encryption.status === 'encrypted' ||
+                    metadata.encryption.nonceBase64 !== null
+                ) {
+                    const downloaded = yield* this.runOneShot(
+                        docker,
+                        buildPlatformDbDownloadContainer(input.backupId)
+                    )
+                    if (downloaded.exitCode !== 0) {
+                        return yield* new RuntimeConflict({
+                            reason: `The encrypted archive for platform database backup '${input.backupId}' could not be read: ${tail(downloaded.output)}`,
+                        })
+                    }
+                    const ciphertext = Buffer.from(
+                        downloaded.output.replace(/\s+/g, ''),
+                        'base64'
+                    )
+                    const plaintext = yield* encryption
+                        .decrypt(
+                            {
+                                state: metadata.encryption,
+                                nonceBase64: metadata.encryption.nonceBase64,
+                                tagBase64: metadata.encryption.tagBase64,
+                                plaintextSha256:
+                                    metadata.encryption.plaintextSha256,
+                            },
+                            ciphertext
+                        )
+                        .pipe(
+                            Effect.mapError(
+                                (error) =>
+                                    new RuntimeConflict({
+                                        reason: error.reason,
+                                    })
+                            )
+                        )
+                    scratchVolume = platformDbBackupScratchVolume(
+                        randomUUID().replaceAll('-', '').slice(0, 16)
+                    )
+                    yield* this.ensureScratchVolume(docker, scratchVolume)
+                    const materialised = yield* this.writeArchiveToVolume(
+                        docker,
+                        {
+                            backupId: input.backupId,
+                            contentBase64:
+                                Buffer.from(plaintext).toString('base64'),
+                            archiveVolume: scratchVolume,
+                        }
+                    )
+                    if (materialised.exitCode !== 0) {
+                        yield* docker.volumes
+                            .remove(scratchVolume)
+                            .pipe(Effect.ignore)
+                        return yield* new RuntimeConflict({
+                            reason: `The decrypted archive for platform database backup '${input.backupId}' could not be prepared for restore: ${tail(materialised.output)}`,
+                        })
+                    }
+                    const stagedSize = yield* this.statArchive(
+                        docker,
+                        input.backupId,
+                        scratchVolume
+                    )
+                    if (
+                        stagedSize === null ||
+                        stagedSize !== plaintext.byteLength
+                    ) {
+                        yield* docker.volumes
+                            .remove(scratchVolume)
+                            .pipe(Effect.ignore)
+                        return yield* new RuntimeConflict({
+                            reason: `The decrypted archive for platform database backup '${input.backupId}' was staged with the wrong size; refusing to restore`,
+                        })
+                    }
+                    archiveVolume = scratchVolume
+                }
+
+                return yield* Effect.gen({ self: this }, function* () {
+                    const restored = yield* this.runOneShot(
+                        docker,
+                        buildPlatformDbRestoreContainer({
+                            backupId: input.backupId,
+                            connection,
+                            archiveVolume,
+                        })
+                    )
+                    if (restored.exitCode !== 0) {
+                        return yield* new RuntimeConflict({
+                            reason: `Restoring platform database backup '${input.backupId}' failed: ${safePlatformDbBackupError(restored.output, connection.password)}`,
+                        })
+                    }
+
+                    return {
                         backupId: input.backupId,
-                        connection,
-                    })
+                        database: metadata.database,
+                        restoredAt: new Date().toISOString(),
+                        message: `Restored platform database backup '${input.backupId}' into database '${metadata.database}'. The platform database was overwritten; restart services that report a broken connection.`,
+                    }
+                }).pipe(
+                    Effect.ensuring(
+                        scratchVolume === null
+                            ? Effect.void
+                            : docker.volumes
+                                  .remove(scratchVolume)
+                                  .pipe(Effect.ignore)
+                    )
                 )
-                if (restored.exitCode !== 0) {
+            })
+        }
+
+        /**
+         * Manual restore drill. A real archive is restored into a generated
+         * scratch database on the same server; the live database is never
+         * opened (admin commands use the `postgres` maintenance database, and
+         * restore/verify name only the scratch database). The scratch database
+         * and scratch archive volume are dropped/removed in `ensuring`.
+         */
+        drillBackup(
+            input: PlatformDbBackupAccess & { readonly backupId: string }
+        ): ReturnType<PlatformDbBackupShape['drillBackup']> {
+            return Effect.gen({ self: this }, function* () {
+                yield* this.assertPlatformOperator(input.requesterPlatformRole)
+                yield* this.validateBackupId(input.backupId)
+                const docker = yield* DockerEngine
+                const metadata = yield* this.readAnyMetadata(
+                    docker,
+                    input.backupId
+                )
+                if (metadata === null) {
+                    return yield* new RuntimeNotFound({
+                        reason: `Platform database backup '${input.backupId}' was not found`,
+                    })
+                }
+                if (metadata.status !== 'completed') {
                     return yield* new RuntimeConflict({
-                        reason: `Restoring platform database backup '${input.backupId}' failed: ${safePlatformDbBackupError(restored.output, connection.password)}`,
+                        reason: `Platform database backup '${input.backupId}' is ${metadata.status}; it cannot be drilled`,
+                    })
+                }
+                if (metadata.sha256 === null) {
+                    return yield* new RuntimeConflict({
+                        reason: `Platform database backup '${input.backupId}' has no recorded SHA-256; refusing to drill an unverified archive`,
                     })
                 }
 
+                const config = yield* PlatformDbBackupConfigPort
+                const connection = yield* config.connection()
+                const encryption = yield* BackupEncryption
+                const token = randomUUID().replaceAll('-', '').slice(0, 16)
+                const drillDatabase = platformDbRestoreDrillDatabase(token)
+                const scratchVolume = platformDbBackupScratchVolume(token)
+                const startedAt = new Date().toISOString()
+                const startedMs = Date.now()
+
+                const attempt = Effect.gen({ self: this }, function* () {
+                    const ciphertext = yield* this.readCiphertext(
+                        docker,
+                        metadata
+                    )
+                    if (sha256HexOf(ciphertext) !== metadata.sha256) {
+                        return yield* new RuntimeConflict({
+                            reason: `The archive for platform database backup '${input.backupId}' does not match its recorded SHA-256; refusing to drill a corrupt archive`,
+                        })
+                    }
+                    const plaintext = yield* encryption
+                        .decrypt(
+                            {
+                                state: metadata.encryption,
+                                nonceBase64: metadata.encryption.nonceBase64,
+                                tagBase64: metadata.encryption.tagBase64,
+                                plaintextSha256:
+                                    metadata.encryption.plaintextSha256,
+                            },
+                            ciphertext
+                        )
+                        .pipe(
+                            Effect.mapError(
+                                (error) =>
+                                    new RuntimeConflict({
+                                        reason: error.reason,
+                                    })
+                            )
+                        )
+
+                    yield* this.ensureScratchVolume(docker, scratchVolume)
+                    const staged = yield* this.writeArchiveToVolume(docker, {
+                        backupId: input.backupId,
+                        contentBase64:
+                            Buffer.from(plaintext).toString('base64'),
+                        archiveVolume: scratchVolume,
+                    })
+                    if (staged.exitCode !== 0) {
+                        return yield* new RuntimeConflict({
+                            reason: `The decrypted archive could not be staged for the drill: ${tail(staged.output)}`,
+                        })
+                    }
+
+                    const created = yield* this.runOneShot(
+                        docker,
+                        buildPlatformDbDrillCreateContainer({
+                            connection,
+                            drillDatabase,
+                        })
+                    )
+                    if (created.exitCode !== 0) {
+                        return yield* new RuntimeConflict({
+                            reason: `The drill could not create scratch database '${drillDatabase}': ${safePlatformDbBackupError(created.output, connection.password)}`,
+                        })
+                    }
+
+                    const restored = yield* this.runOneShot(
+                        docker,
+                        buildPlatformDbDrillRestoreContainer({
+                            backupId: input.backupId,
+                            connection,
+                            drillDatabase,
+                            archiveVolume: scratchVolume,
+                        })
+                    )
+                    if (restored.exitCode !== 0) {
+                        return yield* new RuntimeConflict({
+                            reason: `The drill restore into '${drillDatabase}' failed: ${safePlatformDbBackupError(restored.output, connection.password)}`,
+                        })
+                    }
+
+                    const verified = yield* this.runOneShot(
+                        docker,
+                        buildPlatformDbDrillVerifyContainer({
+                            connection,
+                            drillDatabase,
+                        })
+                    )
+                    const tableCount = parsePlatformDbDrillTableCount(
+                        verified.output
+                    )
+                    if (verified.exitCode !== 0 || tableCount === null) {
+                        return yield* new RuntimeConflict({
+                            reason: `The drill sanity query failed in '${drillDatabase}': ${safePlatformDbBackupError(verified.output, connection.password)}`,
+                        })
+                    }
+                    return tableCount
+                }).pipe(
+                    Effect.ensuring(
+                        Effect.gen({ self: this }, function* () {
+                            yield* this.runOneShot(
+                                docker,
+                                buildPlatformDbDrillDropContainer({
+                                    connection,
+                                    drillDatabase,
+                                })
+                            ).pipe(Effect.ignore)
+                            yield* docker.volumes
+                                .remove(scratchVolume)
+                                .pipe(Effect.ignore)
+                        })
+                    )
+                )
+
+                const outcome = yield* attempt.pipe(Effect.result)
+                const tableCount = Result.isSuccess(outcome)
+                    ? outcome.success
+                    : null
+                const failureReason = Result.isFailure(outcome)
+                    ? safeDrillFailure(outcome.failure)
+                    : null
+                const finishedAt = new Date().toISOString()
+                const drill: BackupDrillResult = {
+                    status: failureReason === null ? 'passed' : 'failed',
+                    kind: 'database',
+                    startedAt,
+                    finishedAt,
+                    durationMs: Math.max(0, Date.now() - startedMs),
+                    scratchName: drillDatabase,
+                    tableCount,
+                    fileCount: null,
+                    message:
+                        failureReason === null
+                            ? `Restore drill passed: restored into scratch database '${drillDatabase}' (${String(tableCount ?? 0)} public tables) and dropped it again. The live platform database was not touched.`
+                            : `Restore drill failed: ${failureReason}`,
+                }
+                const updated = yield* this.recordDrill(docker, metadata, drill)
+                if (failureReason !== null) {
+                    return yield* new RuntimeConflict({
+                        reason: drill.message,
+                    })
+                }
                 return {
-                    backupId: input.backupId,
-                    database: metadata.database,
-                    restoredAt: new Date().toISOString(),
-                    message: `Restored platform database backup '${input.backupId}' into database '${metadata.database}'. The platform database was overwritten; restart services that report a broken connection.`,
+                    backup: updated,
+                    drill,
+                    message: drill.message,
                 }
             })
         }
@@ -552,115 +906,213 @@ export class PlatformDbBackupService extends Context.Service<
             })
         }
 
-        /** One dump, its size/checksum sidecar, then retention. */
+        /**
+         * One dump, its size/checksum sidecar, then retention.
+         *
+         * The dump goes to a generated SCRATCH volume, never the backup volume.
+         * The runtime reads that plaintext, encrypts it with AES-256-GCM when a
+         * key is configured, and only the ciphertext is written to
+         * `deployer-db-backups`. The scratch volume is removed in `ensuring`.
+         */
         private createWithConnection(
             connection: PlatformDbConnection,
             retentionKeep: number
         ): Effect.Effect<
             PlatformDbBackupMetadata,
             unknown,
-            DockerEngine | BackupDestination
+            DockerEngine | BackupDestination | BackupEncryption
         > {
             return Effect.gen({ self: this }, function* () {
                 const docker = yield* DockerEngine
+                const encryption = yield* BackupEncryption
+                const resolution = yield* encryption.resolution()
+                if (resolution.kind === 'misconfigured') {
+                    // A configured-but-invalid key is not a reason to write
+                    // plaintext: refuse before the dump starts.
+                    return yield* new RuntimeInvalid({
+                        reason: `${resolution.reason}; refusing to create an unencrypted backup`,
+                    })
+                }
+
                 yield* this.ensureBackupVolume(docker)
 
                 const id = randomUUID()
                 const createdAt = new Date().toISOString()
-                const dumped = yield* this.runOneShot(
-                    docker,
-                    buildPlatformDbDumpContainer({
-                        backupId: id,
-                        connection,
-                    })
+                const scratchVolume = platformDbBackupScratchVolume(
+                    randomUUID().replaceAll('-', '').slice(0, 16)
                 )
-                if (dumped.exitCode !== 0) {
-                    const error = safePlatformDbBackupError(
-                        dumped.output,
-                        connection.password
+
+                const fail = (error: string) =>
+                    Effect.gen({ self: this }, function* () {
+                        yield* this.deleteArtifacts(docker, id)
+                        yield* this.writeFailedMetadata(docker, {
+                            id,
+                            createdAt,
+                            database: connection.database,
+                            error,
+                        })
+                        return yield* new RuntimeConflict({ reason: error })
+                    })
+
+                return yield* Effect.gen({ self: this }, function* () {
+                    yield* this.ensureScratchVolume(docker, scratchVolume)
+                    const dumped = yield* this.runOneShot(
+                        docker,
+                        buildPlatformDbDumpContainer({
+                            backupId: id,
+                            connection,
+                            archiveVolume: scratchVolume,
+                        })
                     )
-                    yield* this.deleteArtifacts(docker, id)
-                    yield* this.writeFailedMetadata(docker, {
-                        id,
-                        createdAt,
-                        database: connection.database,
-                        error,
-                    })
-                    return yield* new RuntimeConflict({
-                        reason: `Dumping platform database '${connection.database}' failed: ${error}`,
-                    })
-                }
+                    if (dumped.exitCode !== 0) {
+                        return yield* fail(
+                            `Dumping platform database '${connection.database}' failed: ${safePlatformDbBackupError(dumped.output, connection.password)}`
+                        )
+                    }
 
-                const sizeBytes = yield* this.statArchive(docker, id)
-                if (sizeBytes === null || sizeBytes === 0) {
-                    const error =
-                        'the dump was written but its size was zero or unreadable'
-                    yield* this.deleteArtifacts(docker, id)
-                    yield* this.writeFailedMetadata(docker, {
+                    const plaintextSize = yield* this.statArchive(
+                        docker,
                         id,
-                        createdAt,
-                        database: connection.database,
-                        error,
-                    })
-                    return yield* new RuntimeConflict({
-                        reason: `Dumping platform database '${connection.database}' produced no usable archive`,
-                    })
-                }
-
-                const sha256 = yield* this.sha256Archive(docker, id)
-                if (sha256 === null) {
-                    const error =
-                        'the dump was written but its SHA-256 could not be computed'
-                    yield* this.deleteArtifacts(docker, id)
-                    yield* this.writeFailedMetadata(docker, {
+                        scratchVolume
+                    )
+                    if (plaintextSize === null || plaintextSize === 0) {
+                        return yield* fail(
+                            `Dumping platform database '${connection.database}' produced no usable archive`
+                        )
+                    }
+                    const plaintextSha = yield* this.sha256Archive(
+                        docker,
                         id,
-                        createdAt,
-                        database: connection.database,
-                        error,
-                    })
-                    return yield* new RuntimeConflict({
-                        reason: `Dumping platform database '${connection.database}' produced an archive with no readable checksum`,
-                    })
-                }
+                        scratchVolume
+                    )
+                    if (plaintextSha === null) {
+                        return yield* fail(
+                            `Dumping platform database '${connection.database}' produced an archive with no readable checksum`
+                        )
+                    }
 
-                const metadata: PlatformDbBackupMetadata = {
-                    id,
-                    createdAt,
-                    sizeBytes,
-                    database: connection.database,
-                    format: 'custom',
-                    status: 'completed',
-                    error: null,
-                    sha256,
-                    source: 'local',
-                    remote: notConfiguredRemote(),
-                }
-                const written = yield* this.runOneShot(
-                    docker,
-                    buildPlatformDbWriteMetadataContainer({
+                    const downloaded = yield* this.runOneShot(
+                        docker,
+                        buildPlatformDbDownloadContainer(id, scratchVolume)
+                    )
+                    if (downloaded.exitCode !== 0) {
+                        return yield* fail(
+                            `The platform database dump could not be read for encryption: ${tail(downloaded.output)}`
+                        )
+                    }
+                    const plaintext = Buffer.from(
+                        downloaded.output.replace(/\s+/g, ''),
+                        'base64'
+                    )
+                    if (plaintext.byteLength !== plaintextSize) {
+                        return yield* fail(
+                            'The platform database dump changed size while it was read; refusing to store it'
+                        )
+                    }
+                    if (sha256HexOf(plaintext) !== plaintextSha) {
+                        return yield* fail(
+                            'The platform database dump did not match its computed SHA-256; refusing to store it'
+                        )
+                    }
+
+                    const encrypted =
+                        resolution.kind === 'configured'
+                            ? yield* encryption.encrypt(plaintext).pipe(
+                                  Effect.mapError(
+                                      (error) =>
+                                          new RuntimeConflict({
+                                              reason: error.reason,
+                                          })
+                                  )
+                              )
+                            : null
+                    const ciphertext = encrypted?.ciphertext ?? plaintext
+                    const metadataEncryption =
+                        encrypted === null
+                            ? unencryptedPlatformDbBackup()
+                            : {
+                                  ...encrypted.state,
+                                  nonceBase64: encrypted.nonceBase64,
+                                  tagBase64: encrypted.tagBase64,
+                                  plaintextSizeBytes:
+                                      encrypted.plaintextSizeBytes,
+                                  plaintextSha256: encrypted.plaintextSha256,
+                              }
+                    const sha256 =
+                        encrypted === null
+                            ? plaintextSha
+                            : sha256HexOf(encrypted.ciphertext)
+
+                    const written = yield* this.writeArchiveToVolume(docker, {
                         backupId: id,
-                        metadata,
+                        contentBase64: ciphertext.toString('base64'),
                     })
-                )
-                if (written.exitCode !== 0) {
-                    yield* this.deleteArtifacts(docker, id)
-                    return yield* new RuntimeConflict({
-                        reason: `The platform database dump was written but its metadata could not be recorded: ${tail(written.output)}`,
-                    })
-                }
+                    if (written.exitCode !== 0) {
+                        return yield* fail(
+                            `The platform database dump could not be written to the backup volume: ${tail(written.output)}`
+                        )
+                    }
 
-                // The off-host copy is best effort. A failure records a safe
-                // `remote.status: 'failed'` (or `unverified`, never a false
-                // `ok`) and leaves this successful local backup in place.
-                const finalMetadata = yield* this.publishToDestination(
-                    docker,
-                    metadata
-                )
+                    // Read the stored bytes back: the sidecar must describe
+                    // exactly what is at rest, not what was in memory.
+                    const sizeBytes = yield* this.statArchive(docker, id)
+                    if (
+                        sizeBytes === null ||
+                        sizeBytes !== ciphertext.byteLength
+                    ) {
+                        return yield* fail(
+                            'The platform database archive was written but its stored size is wrong'
+                        )
+                    }
+                    const storedSha = yield* this.sha256Archive(docker, id)
+                    if (storedSha === null || storedSha !== sha256) {
+                        return yield* fail(
+                            'The platform database archive was written but its stored SHA-256 is wrong'
+                        )
+                    }
 
-                // Retention is best effort: a pruning failure must not turn a
-                // successful backup into a failed one.
-                yield* this.prune(docker, retentionKeep).pipe(Effect.ignore)
-                return finalMetadata
+                    const metadata: PlatformDbBackupMetadata = {
+                        id,
+                        createdAt,
+                        sizeBytes,
+                        database: connection.database,
+                        format: 'custom',
+                        status: 'completed',
+                        error: null,
+                        sha256,
+                        encryption: metadataEncryption,
+                        lastDrill: null,
+                        drills: [],
+                        source: 'local',
+                        remote: notConfiguredRemote(),
+                    }
+                    const sidecar = yield* this.runOneShot(
+                        docker,
+                        buildPlatformDbWriteMetadataContainer({
+                            backupId: id,
+                            metadata,
+                        })
+                    )
+                    if (sidecar.exitCode !== 0) {
+                        return yield* fail(
+                            `The platform database dump was written but its metadata could not be recorded: ${tail(sidecar.output)}`
+                        )
+                    }
+
+                    // The off-host copy is best effort. A failure records a
+                    // safe `remote.status: 'failed'` (or `unverified`, never a
+                    // false `ok`) and leaves this successful local backup.
+                    const finalMetadata = yield* this.publishToDestination(
+                        docker,
+                        metadata
+                    )
+                    yield* this.prune(docker, retentionKeep).pipe(Effect.ignore)
+                    return finalMetadata
+                }).pipe(
+                    Effect.ensuring(
+                        docker.volumes.remove(scratchVolume).pipe(Effect.ignore)
+                    )
+                )
             })
         }
 
@@ -688,6 +1140,24 @@ export class PlatformDbBackupService extends Context.Service<
                     (cause) =>
                         new RuntimeConflict({
                             reason: `The platform backup volume '${PLATFORM_DB_BACKUP_VOLUME}' could not be prepared: ${reasonOf(cause)}`,
+                        })
+                )
+            )
+        }
+
+        /** A throwaway volume for plaintext; removed in the caller's `ensuring`. */
+        private ensureScratchVolume(
+            docker: DockerEngineShape,
+            scratchVolume: string
+        ): Effect.Effect<void, RuntimeConflict> {
+            return Effect.gen(function* () {
+                yield* docker.volumes.ensure(scratchVolume)
+                yield* docker.volumes.inspect(scratchVolume)
+            }).pipe(
+                Effect.mapError(
+                    (cause) =>
+                        new RuntimeConflict({
+                            reason: `The backup scratch volume '${scratchVolume}' could not be prepared: ${reasonOf(cause)}`,
                         })
                 )
             )
@@ -1162,14 +1632,166 @@ export class PlatformDbBackupService extends Context.Service<
             })
         }
 
+        /**
+         * The archive exactly as stored (ciphertext when encrypted), read from
+         * the local volume or, when it is gone, the verified remote object.
+         */
+        private readCiphertext(
+            docker: DockerEngineShape,
+            metadata: PlatformDbBackupMetadata
+        ): Effect.Effect<Buffer, unknown, BackupDestination> {
+            return Effect.gen({ self: this }, function* () {
+                const sizeBytes = yield* this.statArchive(docker, metadata.id)
+                if (sizeBytes === null) {
+                    const remote = yield* this.fetchRemoteArchive(metadata)
+                    if (remote === null) {
+                        return yield* new RuntimeNotFound({
+                            reason: `The archive for platform database backup '${metadata.id}' is missing locally and at the destination`,
+                        })
+                    }
+                    return Buffer.from(remote.content, 'base64')
+                }
+                const downloaded = yield* this.runOneShot(
+                    docker,
+                    buildPlatformDbDownloadContainer(metadata.id)
+                )
+                if (downloaded.exitCode !== 0) {
+                    return yield* new RuntimeConflict({
+                        reason: `Platform database backup '${metadata.id}' could not be read: ${tail(downloaded.output)}`,
+                    })
+                }
+                return Buffer.from(
+                    downloaded.output.replace(/\s+/g, ''),
+                    'base64'
+                )
+            })
+        }
+
+        /**
+         * Persist drill history in the local sidecar and, when the backup has a
+         * remote copy, in the destination's sidecar too. A history write must
+         * never turn a completed drill into a failure; it is logged instead.
+         */
+        private recordDrill(
+            docker: DockerEngineShape,
+            metadata: PlatformDbBackupMetadata,
+            drill: BackupDrillResult
+        ): Effect.Effect<
+            PlatformDbBackupMetadata,
+            never,
+            DockerEngine | BackupDestination
+        > {
+            return Effect.gen({ self: this }, function* () {
+                const updated: PlatformDbBackupMetadata = {
+                    ...metadata,
+                    lastDrill: drill,
+                    drills: [drill, ...metadata.drills].slice(0, 20),
+                }
+                if (metadata.source === 'local') {
+                    yield* this.writeMetadata(docker, updated).pipe(
+                        Effect.catch((cause) =>
+                            Effect.logWarning(
+                                `The drill history for platform database backup '${metadata.id}' could not be written locally: ${reasonOf(cause)}`
+                            )
+                        )
+                    )
+                }
+
+                const destination = yield* BackupDestination
+                const status = yield* destination.status()
+                if (
+                    status.configured &&
+                    metadata.remote.status !== 'not-configured'
+                ) {
+                    yield* Effect.gen({ self: this }, function* () {
+                        const sidecar = new TextEncoder().encode(
+                            JSON.stringify(updated)
+                        )
+                        const sha = yield* Effect.tryPromise({
+                            try: () => sha256Hex(sidecar),
+                            catch: (cause) =>
+                                new RuntimeConflict({
+                                    reason: `The drill sidecar could not be checksummed: ${safeBackupRemoteError(cause)}`,
+                                }),
+                        })
+                        yield* destination.upload({
+                            key: platformDbBackupObjectKeys(metadata.id)
+                                .metadataKey,
+                            body: sidecar,
+                            sha256: sha,
+                            contentType: 'application/json',
+                            metadata: {
+                                'backup-id': metadata.id,
+                                'backup-kind': 'platform-db',
+                            },
+                        })
+                    }).pipe(
+                        Effect.catch((cause) =>
+                            Effect.logWarning(
+                                `The remote drill history for platform database backup '${metadata.id}' could not be written: ${safeBackupRemoteError(cause)}`
+                            )
+                        )
+                    )
+                }
+                return updated
+            }).pipe(
+                Effect.catchCause((cause) =>
+                    Effect.logWarning(
+                        `The drill history for platform database backup '${metadata.id}' could not be recorded: ${String(cause)}`
+                    ).pipe(Effect.as(metadata))
+                )
+            )
+        }
+
+        /**
+         * Stream archive bytes into a volume over `exec` stdin.
+         *
+         * The container environment is not used: Docker/execve caps the
+         * combined argv+env size far below a real archive. The writer container
+         * stays alive on `sleep` and is always removed.
+         */
+        private writeArchiveToVolume(
+            docker: DockerEngineShape,
+            input: {
+                readonly backupId: string
+                readonly contentBase64: string
+                readonly archiveVolume?: string
+            }
+        ): Effect.Effect<OneShotResult, unknown> {
+            return Effect.gen(function* () {
+                const created = yield* docker.containers.create(
+                    buildPlatformDbArchiveWriterContainer(input)
+                )
+                return yield* Effect.gen(function* () {
+                    yield* docker.containers.start(created.id)
+                    return yield* docker.exec.capture(
+                        created.id,
+                        [
+                            'sh',
+                            '-c',
+                            'base64 -d > "/backups/$1.dump"',
+                            'write-archive',
+                            input.backupId,
+                        ],
+                        input.contentBase64
+                    )
+                }).pipe(
+                    Effect.ensuring(
+                        docker.containers.remove(created.id).pipe(Effect.ignore)
+                    )
+                )
+            })
+        }
+
         private statArchive(
             docker: DockerEngineShape,
-            backupId: string
+            backupId: string,
+            archiveVolume: string = PLATFORM_DB_BACKUP_VOLUME
         ): Effect.Effect<number | null, unknown> {
             return Effect.gen({ self: this }, function* () {
                 const result = yield* this.runOneShot(
                     docker,
-                    buildPlatformDbStatContainer(backupId)
+                    buildPlatformDbStatContainer(backupId, archiveVolume)
                 )
                 if (result.exitCode !== 0) return null
                 return parseSizeBytes(result.output)
@@ -1178,12 +1800,13 @@ export class PlatformDbBackupService extends Context.Service<
 
         private sha256Archive(
             docker: DockerEngineShape,
-            backupId: string
+            backupId: string,
+            archiveVolume: string = PLATFORM_DB_BACKUP_VOLUME
         ): Effect.Effect<string | null, unknown> {
             return Effect.gen({ self: this }, function* () {
                 const result = yield* this.runOneShot(
                     docker,
-                    buildPlatformDbSha256Container(backupId)
+                    buildPlatformDbSha256Container(backupId, archiveVolume)
                 )
                 if (result.exitCode !== 0) return null
                 return parseSha256(result.output)
@@ -1222,6 +1845,9 @@ export class PlatformDbBackupService extends Context.Service<
                 status: 'failed',
                 error: input.error,
                 sha256: null,
+                encryption: unencryptedPlatformDbBackup(),
+                lastDrill: null,
+                drills: [],
                 source: 'local',
                 remote: notConfiguredRemote(),
             }
@@ -1280,7 +1906,22 @@ export class PlatformDbBackupService extends Context.Service<
 }
 
 function reasonOf(cause: unknown): string {
+    if (
+        cause !== null &&
+        typeof cause === 'object' &&
+        'reason' in cause &&
+        typeof (cause as { reason?: unknown }).reason === 'string'
+    ) {
+        return (cause as { reason: string }).reason
+    }
     return cause instanceof Error ? cause.message : String(cause)
+}
+
+/** A drill failure is already a safe sentence; keep it bounded. */
+function safeDrillFailure(cause: unknown): string {
+    const reason = reasonOf(cause).replace(/\s+/g, ' ').trim()
+    if (reason === '') return 'the drill failed without a message'
+    return reason.length > 600 ? `…${reason.slice(-600)}` : reason
 }
 
 /** A container's log tail, bounded so an error message stays a sentence. */

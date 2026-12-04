@@ -77,6 +77,28 @@ export function useCopyPlatformBackupToDestination() {
     })
 }
 
+/**
+ * A restore drill is non-destructive: the runtime restores into a scratch
+ * database and drops it. No confirmation flag is required or sent.
+ */
+export function useDrillPlatformBackup() {
+    const queryClient = useQueryClient()
+    return useMutationToast({
+        label: 'Run restore drill',
+        success: (result) => result.message,
+        mutationFn: (backupId: string) =>
+            orpcClient.backups.drill({
+                params: { backupId },
+            }),
+        invalidate: [orpc.backups.key()],
+        onSuccess: () => {
+            void queryClient.invalidateQueries({
+                queryKey: orpc.backups.key(),
+            })
+        },
+    })
+}
+
 export function useDeletePlatformBackup() {
     const queryClient = useQueryClient()
     return useMutationToast({

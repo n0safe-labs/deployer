@@ -52,6 +52,7 @@ import { TraefikCoreModule } from '@deployer/shared/core/modules/traefik/traefik
 import { SwarmCluster } from '@deployer/swarm'
 
 import { BackupDestinationModule } from '../../core/backup/backup-destination.module'
+import { BackupEncryptionModule } from '../../core/backup/backup-encryption.module'
 import { RuntimeDb, runtimeDbOver } from '../../core/database/runtime-db'
 import { DockerRepositoriesModule } from '../docker/repositories/docker-repositories.module'
 import { DockerRepository } from '../docker/repositories/facade/docker.repository'
@@ -191,6 +192,7 @@ export class DeploymentDomainModule extends createModuleContext({
         EnvModule,
         DeploymentStorageProvidersModule,
         BackupDestinationModule,
+        BackupEncryptionModule,
         // Effect services are provided by the modules that own them; the runtime discovers them.
         GitModule,
         EventsModule,

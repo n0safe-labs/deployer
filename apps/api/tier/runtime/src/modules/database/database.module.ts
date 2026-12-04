@@ -10,6 +10,7 @@ import { NodeStateModule } from '@deployer/shared/core/modules/node-state/node-s
 import { ProjectCoreModule } from '@deployer/shared/core/modules/project/project-core.module'
 
 import { BackupDestinationModule } from '../../core/backup/backup-destination.module'
+import { BackupEncryptionModule } from '../../core/backup/backup-encryption.module'
 import { RuntimeDb } from '../../core/database/runtime-db'
 
 import { DatabaseController } from './controllers/database.controller'
@@ -41,6 +42,7 @@ export class DatabaseDomainModule extends createModuleContext({
         EnvModule,
         NodeStateModule,
         BackupDestinationModule,
+        BackupEncryptionModule,
     ],
     controllers: [DatabaseController, PlatformDbBackupController],
     providers: [

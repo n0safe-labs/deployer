@@ -119,6 +119,24 @@ export function useCreateVolumeBackup(serviceId: string) {
     })
 }
 
+export function useCopyVolumeBackup(serviceId: string) {
+    const queryClient = useQueryClient()
+    return useMutationToast({
+        label: 'Copy volume backup to destination',
+        success: (result) => result.message,
+        mutationFn: (backupId: string) =>
+            orpcClient.serviceRuntime.copyBackup({
+                params: { serviceId, backupId },
+            }),
+        invalidate: [orpc.serviceRuntime.key()],
+        onSuccess: () => {
+            void queryClient.invalidateQueries({
+                queryKey: runtimeKey(serviceId),
+            })
+        },
+    })
+}
+
 export function useRestoreVolumeBackup(serviceId: string) {
     const queryClient = useQueryClient()
     return useMutationToast({
@@ -145,6 +163,28 @@ export function useDeleteVolumeBackup(serviceId: string) {
         success: (result) => result.message,
         mutationFn: (backupId: string) =>
             orpcClient.serviceRuntime.deleteBackup({
+                params: { serviceId, backupId },
+            }),
+        invalidate: [orpc.serviceRuntime.key()],
+        onSuccess: () => {
+            void queryClient.invalidateQueries({
+                queryKey: runtimeKey(serviceId),
+            })
+        },
+    })
+}
+
+/**
+ * A restore drill is non-destructive: the runtime extracts into a generated
+ * scratch volume and removes it. No confirmation flag is required.
+ */
+export function useDrillVolumeBackup(serviceId: string) {
+    const queryClient = useQueryClient()
+    return useMutationToast({
+        label: 'Run volume restore drill',
+        success: (result) => result.message,
+        mutationFn: (backupId: string) =>
+            orpcClient.serviceRuntime.drillBackup({
                 params: { serviceId, backupId },
             }),
         invalidate: [orpc.serviceRuntime.key()],

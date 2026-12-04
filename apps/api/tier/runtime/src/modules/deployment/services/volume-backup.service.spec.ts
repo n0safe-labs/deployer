@@ -14,6 +14,11 @@ import {
     BackupDestinationError,
 } from '../../../core/backup/backup-destination.service'
 import {
+    encryptBackupArchive,
+    resolveBackupEncryption,
+} from '../../../core/backup/backup-encryption.rules'
+import { BackupEncryption } from '../../../core/backup/backup-encryption.service'
+import {
     RuntimeConflict,
     RuntimeInvalid,
     RuntimeNotFound,
@@ -29,6 +34,51 @@ const SERVICE_ID = '11111111-1111-4111-8111-111111111111'
 const OTHER_SERVICE_ID = '22222222-2222-4222-8222-222222222222'
 const VOLUME = `deployer-storage-${SERVICE_ID.slice(0, 12)}-production`
 const BACKUP_ID = '33333333-3333-4333-8333-333333333333'
+const ARCHIVE = Buffer.from('gzip-bytes')
+const ARCHIVE_SHA = createHash('sha256').update(ARCHIVE).digest('hex')
+const ARCHIVE_SIZE = String(ARCHIVE.byteLength)
+const ARCHIVE_B64 = ARCHIVE.toString('base64')
+
+/**
+ * Unencrypted volume create: tar scratch -> stat -> download -> write backup ->
+ * stat backup -> sidecar. No key is configured, so the bytes are unchanged.
+ */
+const CREATE_EXIT_CODES = [0, 0, 0, 0, 0] as const
+const CREATE_OUTPUTS = [
+    '',
+    ARCHIVE_SIZE,
+    ARCHIVE_B64,
+    '@written-size',
+    '',
+] as const
+const TEST_KEY =
+    '00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff'
+const KEY_ENV = { BACKUP_ENCRYPTION_KEY: TEST_KEY }
+
+function encryptedArchive() {
+    const resolution = resolveBackupEncryption(KEY_ENV)
+    if (resolution.kind !== 'configured') {
+        throw new Error('test key must configure encryption')
+    }
+    return encryptBackupArchive({ plaintext: ARCHIVE, resolution })
+}
+
+function encryptedFixture() {
+    const encrypted = encryptedArchive()
+    return {
+        encrypted,
+        meta: metadataOf({
+            sizeBytes: encrypted.ciphertext.byteLength,
+            encryption: {
+                ...encrypted.state,
+                nonceBase64: encrypted.nonceBase64,
+                tagBase64: encrypted.tagBase64,
+                plaintextSizeBytes: encrypted.plaintextSizeBytes,
+                plaintextSha256: encrypted.plaintextSha256,
+            },
+        }),
+    }
+}
 
 type FakeDockerInput = {
     readonly volumes?: readonly Record<string, unknown>[]
@@ -43,10 +93,28 @@ function fakeDocker(input: FakeDockerInput = {}) {
     const exitCodes = [...(input.exitCodes ?? [])]
     const outputs = [...(input.outputs ?? [])]
 
+    const writtenInputs: string[] = []
+    const writtenArchiveBase64 = () => writtenInputs.at(-1) ?? ''
+    const outputOf = (value: string): string => {
+        if (value === '@written-archive') return writtenArchiveBase64()
+        if (value === '@written-size') {
+            return String(
+                Buffer.from(writtenArchiveBase64(), 'base64').byteLength
+            )
+        }
+        if (value === '@written-sha') {
+            return createHash('sha256')
+                .update(Buffer.from(writtenArchiveBase64(), 'base64'))
+                .digest('hex')
+        }
+        return value
+    }
+
     const engine = {
         volumes: {
             list: vi.fn(() => Effect.succeed([...(input.volumes ?? [])])),
             ensure: vi.fn(() => Effect.void),
+            remove: vi.fn(() => Effect.void),
             inspect: vi.fn((name: string) =>
                 input.missingVolume === name
                     ? Effect.fail(
@@ -67,12 +135,18 @@ function fakeDocker(input: FakeDockerInput = {}) {
             wait: vi.fn(() => Effect.succeed(exitCodes.shift() ?? 0)),
             remove: vi.fn(() => Effect.void),
         },
+        exec: {
+            capture: vi.fn((_id: string, _cmd: string[], input?: string) => {
+                if (input !== undefined) writtenInputs.push(input)
+                return Effect.succeed({ exitCode: 0, output: '' })
+            }),
+        },
         logs: {
-            read: vi.fn(() => Effect.succeed(outputs.shift() ?? '')),
+            read: vi.fn(() => Effect.succeed(outputOf(outputs.shift() ?? ''))),
         },
     }
 
-    return { engine, created, exitCodes, outputs }
+    return { engine, created, exitCodes, outputs, exec: engine.exec }
 }
 
 const DISABLED_DESTINATION = {
@@ -100,7 +174,8 @@ function fakeDestination() {
 
 function makeService(
     docker: FakeDockerInput = {},
-    destination: Record<string, ReturnType<typeof vi.fn>> = fakeDestination()
+    destination: Record<string, ReturnType<typeof vi.fn>> = fakeDestination(),
+    encryptionEnv: Record<string, string | undefined> = {}
 ) {
     const fake = fakeDocker(docker)
     const access = {
@@ -111,7 +186,13 @@ function makeService(
         effect.pipe(
             Effect.provideService(DockerEngine, fake.engine as never),
             Effect.provideService(ServiceVolumeAccessPort, access as never),
-            Effect.provideService(BackupDestination, destination as never)
+            Effect.provideService(BackupDestination, destination as never),
+            Effect.provideService(
+                BackupEncryption,
+                new BackupEncryption.live({
+                    get: (key: string) => encryptionEnv[key],
+                }) as never
+            )
         )
     )
     return { service, access, destination, ...fake }
@@ -151,6 +232,19 @@ const metadataOf = (
     sizeBytes: 2048,
     createdAt: '2026-01-01T00:00:00.000Z',
     status: 'completed',
+    encryption: {
+        status: 'unencrypted',
+        algorithm: null,
+        version: null,
+        keyVersion: null,
+        kdfVersion: null,
+        nonceBase64: null,
+        tagBase64: null,
+        plaintextSizeBytes: null,
+        plaintextSha256: null,
+    },
+    lastDrill: null,
+    drills: [],
     source: 'local',
     remote: {
         status: 'not-configured',
@@ -164,10 +258,194 @@ const metadataOf = (
     ...overrides,
 })
 
-describe('off-host destination', () => {
-    const ARCHIVE = Buffer.from('gzip-bytes')
-    const ARCHIVE_SHA = createHash('sha256').update(ARCHIVE).digest('hex')
+describe('volume backup encryption and drills', () => {
+    it('encrypts the tar before it reaches the backup volume', async () => {
+        const { service, created, exec } = makeService(
+            {
+                volumes: [{ Name: VOLUME }],
+                exitCodes: [...CREATE_EXIT_CODES],
+                outputs: [...CREATE_OUTPUTS],
+            },
+            undefined,
+            KEY_ENV
+        )
 
+        const result = await Effect.runPromise(
+            service.createBackup({ ...access, volumeName: VOLUME })
+        )
+
+        expect(result.encryption).toMatchObject({
+            status: 'encrypted',
+            algorithm: 'aes-256-gcm',
+        })
+        expect(created[0]?.HostConfig?.Mounts?.[1]?.Source).toMatch(
+            /^deployer-volume-backup-scratch-/
+        )
+        const writeArchive = created[3]
+        expect(writeArchive?.Cmd?.[0]).toBe('sleep')
+        const stored = Buffer.from(
+            exec.capture.mock.calls[0]?.[2] ?? '',
+            'base64'
+        )
+        expect(stored.equals(ARCHIVE)).toBe(false)
+        expect(result.sizeBytes).toBe(stored.byteLength)
+        expect(created[5]?.Env?.[0]).not.toContain(TEST_KEY)
+    })
+
+    it('uploads the ciphertext, not the plaintext, for a volume backup', async () => {
+        const upload = vi.fn(
+            (_input: { body: Uint8Array; sha256: string; key: string }) =>
+                Effect.succeed({
+                    destination: 's3://backups/deployer-backups',
+                    objectKey: `deployer-backups/volumes/${SERVICE_ID}/${BACKUP_ID}.tar.gz`,
+                    sizeBytes: 0,
+                    etag: 'etag',
+                    uploadedAt: '2026-01-01T00:00:00.000Z',
+                    verification: { status: 'ok' as const, reason: null },
+                })
+        )
+        const destination = {
+            ...fakeDestination(),
+            status: vi.fn(() =>
+                Effect.succeed({
+                    configured: true,
+                    misconfigured: false,
+                    healthy: true,
+                    endpoint: 'https://s3.example.com',
+                    bucket: 'backups',
+                    prefix: 'deployer-backups',
+                    reason: null,
+                })
+            ),
+            upload,
+        }
+        const { service, exec } = makeService(
+            {
+                volumes: [{ Name: VOLUME }],
+                exitCodes: [0, 0, 0, 0, 0, 0, 0],
+                outputs: [
+                    '',
+                    ARCHIVE_SIZE,
+                    ARCHIVE_B64,
+                    '@written-size',
+                    '',
+                    '@written-archive',
+                    '',
+                ],
+            },
+            destination,
+            KEY_ENV
+        )
+
+        const result = await Effect.runPromise(
+            service.createBackup({ ...access, volumeName: VOLUME })
+        )
+
+        expect(result.remote.status).toBe('ok')
+        const stored = Buffer.from(
+            exec.capture.mock.calls[0]?.[2] ?? '',
+            'base64'
+        )
+        const archived = upload.mock.calls[0]?.[0]
+        if (archived === undefined) throw new Error('expected an upload')
+        expect(Buffer.from(archived.body).equals(stored)).toBe(true)
+        expect(Buffer.from(archived.body).equals(ARCHIVE)).toBe(false)
+        expect(archived.sha256).toBe(
+            createHash('sha256').update(stored).digest('hex')
+        )
+    })
+
+    it('extracts into scratch volumes and removes them after a passed drill', async () => {
+        const { meta, encrypted } = encryptedFixture()
+        const { service, created, engine } = makeService(
+            {
+                volumes: [{ Name: VOLUME }],
+                exitCodes: [0, 0, 0, 0, 0, 0],
+                outputs: [
+                    JSON.stringify(meta),
+                    String(encrypted.ciphertext.byteLength),
+                    encrypted.ciphertext.toString('base64'),
+                    '',
+                    '7\n',
+                    '',
+                ],
+            },
+            undefined,
+            KEY_ENV
+        )
+
+        const result = await Effect.runPromise(
+            service.drillBackup({ ...access, backupId: BACKUP_ID })
+        )
+
+        expect(result.drill).toMatchObject({
+            status: 'passed',
+            kind: 'volume',
+            fileCount: 7,
+        })
+        expect(result.backup.lastDrill?.status).toBe('passed')
+        // The live volume is never mounted during a drill.
+        for (const options of created) {
+            for (const mount of options.HostConfig?.Mounts ?? []) {
+                expect(mount.Source).not.toBe(VOLUME)
+            }
+        }
+        expect(engine.volumes.remove).toHaveBeenCalledTimes(2)
+    })
+
+    it('removes both scratch volumes and records a failed drill', async () => {
+        const { meta, encrypted } = encryptedFixture()
+        const { service, created, engine } = makeService(
+            {
+                volumes: [{ Name: VOLUME }],
+                exitCodes: [0, 0, 0, 1, 0],
+                outputs: [
+                    JSON.stringify(meta),
+                    String(encrypted.ciphertext.byteLength),
+                    encrypted.ciphertext.toString('base64'),
+                    'tar: unexpected EOF',
+                    '',
+                ],
+            },
+            undefined,
+            KEY_ENV
+        )
+
+        const error = await Effect.runPromise(
+            Effect.flip(service.drillBackup({ ...access, backupId: BACKUP_ID }))
+        )
+        expect(error).toBeInstanceOf(RuntimeConflict)
+        expect(engine.volumes.remove).toHaveBeenCalledTimes(2)
+        const sidecars = created
+            .map((options) => options.Env?.[0] ?? '')
+            .filter((env) => env.startsWith('METADATA_JSON='))
+        expect(sidecars.at(-1)).toContain('"status":"failed"')
+    })
+
+    it('refuses to download an encrypted backup when the key is missing', async () => {
+        const { meta, encrypted } = encryptedFixture()
+        const { service } = makeService({
+            exitCodes: [0, 0, 0],
+            outputs: [
+                JSON.stringify(meta),
+                String(encrypted.ciphertext.byteLength),
+                encrypted.ciphertext.toString('base64'),
+            ],
+        })
+
+        const error = await Effect.runPromise(
+            Effect.flip(
+                service.downloadBackup({ ...access, backupId: BACKUP_ID })
+            )
+        )
+        expect(error).toBeInstanceOf(RuntimeConflict)
+        expect((error as RuntimeConflict).reason).toContain(
+            'BACKUP_ENCRYPTION_KEY'
+        )
+    })
+})
+
+describe('off-host destination', () => {
     it('keeps the local backup successful when the upload fails', async () => {
         const destination = configuredDestination({
             upload: vi.fn(() =>
@@ -177,8 +455,8 @@ describe('off-host destination', () => {
         const { service, created } = makeService(
             {
                 volumes: [{ Name: VOLUME }],
-                exitCodes: [0, 0, 0, 0, 0],
-                outputs: ['', '4', '', ARCHIVE.toString('base64'), ''],
+                exitCodes: [0, 0, 0, 0, 0, 0, 0],
+                outputs: [...CREATE_OUTPUTS, ARCHIVE_B64, ''],
             },
             destination
         )
@@ -211,11 +489,16 @@ describe('off-host destination', () => {
             ),
             download: vi.fn(() => Effect.succeed(new Uint8Array(ARCHIVE))),
         })
-        const { service, created } = makeService(
+        const { service, created, exec } = makeService(
             {
                 volumes: [{ Name: VOLUME }],
-                exitCodes: [0, 1, 0, 0, 0],
-                outputs: [JSON.stringify(remote), '', '', '10', ''],
+                exitCodes: [0, 1, 0, 0],
+                outputs: [
+                    JSON.stringify(remote),
+                    '',
+                    String(ARCHIVE.byteLength),
+                    '',
+                ],
             },
             destination
         )
@@ -230,8 +513,10 @@ describe('off-host destination', () => {
 
         expect(result.volumeName).toBe(VOLUME)
         expect(
-            created.some((options) =>
-                (options.Cmd ?? []).some((part) => part.includes('base64 -d'))
+            exec.capture.mock.calls.some((call) =>
+                ((call[1] as string[] | undefined) ?? []).some((part) =>
+                    part.includes('base64 -d')
+                )
             )
         ).toBe(true)
         expect(created.at(-1)?.Cmd?.[0]).toBe('tar')
@@ -379,8 +664,8 @@ describe('create backup', () => {
             access: accessCalls,
         } = makeService({
             volumes: [{ Name: VOLUME }],
-            exitCodes: [0, 0, 0],
-            outputs: ['', '1024', ''],
+            exitCodes: [...CREATE_EXIT_CODES],
+            outputs: [...CREATE_OUTPUTS],
         })
 
         const result = await Effect.runPromise(
@@ -389,10 +674,11 @@ describe('create backup', () => {
 
         expect(result.volumeName).toBe(VOLUME)
         expect(result.environment).toBe('production')
-        expect(result.sizeBytes).toBe(1024)
+        expect(result.sizeBytes).toBe(ARCHIVE.byteLength)
         expect(result.status).toBe('completed')
+        expect(result.encryption.status).toBe('unencrypted')
 
-        expect(created).toHaveLength(3)
+        expect(created).toHaveLength(6)
         expect(created[0]?.Cmd).toEqual([
             'tar',
             'czf',
@@ -401,28 +687,29 @@ describe('create backup', () => {
             '/source',
             '.',
         ])
-        expect(created[0]?.HostConfig?.Mounts).toEqual([
-            {
-                Type: 'volume',
-                Source: VOLUME,
-                Target: '/source',
-                ReadOnly: true,
-            },
-            {
-                Type: 'volume',
-                Source: 'deployer-volume-backups',
-                Target: '/backups',
-                ReadOnly: false,
-            },
-        ])
+        expect(created[0]?.HostConfig?.Mounts?.[0]).toEqual({
+            Type: 'volume',
+            Source: VOLUME,
+            Target: '/source',
+            ReadOnly: true,
+        })
+        // The tar wrote to a generated scratch volume, never the backup volume.
+        expect(created[0]?.HostConfig?.Mounts?.[1]).toMatchObject({
+            Target: '/backups',
+            ReadOnly: false,
+        })
+        expect(created[0]?.HostConfig?.Mounts?.[1]?.Source).toMatch(
+            /^deployer-volume-backup-scratch-/
+        )
         expect(created[1]?.Cmd).toEqual([
             'stat',
             '-c',
             '%s',
             `/backups/${result.id}.tar.gz`,
         ])
-        expect(created[2]?.Cmd?.slice(0, 2)).toEqual(['sh', '-c'])
-        expect(created[2]?.Env?.[0]).toContain(result.id)
+        expect(created[2]?.Cmd?.[0]).toBe('base64')
+        expect(created[5]?.Cmd?.slice(0, 2)).toEqual(['sh', '-c'])
+        expect(created[5]?.Env?.[0]).toContain(result.id)
         expect(accessCalls.assertServiceWriteAccess).toHaveBeenCalledWith(
             SERVICE_ID,
             'user-1',
