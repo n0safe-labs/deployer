@@ -1,4 +1,5 @@
 import {
+    Activity,
     Archive,
     Bell,
     Boxes,
@@ -105,6 +106,13 @@ export const ADMIN: readonly NavItem[] = [
         label: 'Audit',
         icon: FileClock,
         description: 'The tamper-evident log of privileged platform changes',
+    },
+    {
+        href: '/metrics',
+        label: 'Metrics',
+        icon: Activity,
+        key: 'o',
+        description: 'Operational counts and alert signals',
     },
     {
         href: '/backups',

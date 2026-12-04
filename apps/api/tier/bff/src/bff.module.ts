@@ -38,6 +38,7 @@ import { AccessModule } from './modules/access/access.module'
 import { BackupsModule } from './modules/backups/backups.module'
 import { PlatformAuditInterceptor } from './modules/platform-audit/interceptors/platform-audit.interceptor'
 import { PlatformAuditModule } from './modules/platform-audit/platform-audit.module'
+import { PlatformMetricsModule } from './modules/platform-metrics/platform-metrics.module'
 import { SettingsModule } from './modules/settings/settings.module'
 import { UsageModule } from './modules/usage/usage.module'
 import { RegistriesModule } from './modules/registries/registries.module'
@@ -173,6 +174,7 @@ export class BffModule extends createModuleContext({
         IngressModule,
         AccessModule,
         PlatformAuditModule,
+        PlatformMetricsModule,
         SettingsModule,
         UsageModule,
         RegistriesModule,
