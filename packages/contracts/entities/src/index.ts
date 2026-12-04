@@ -79,6 +79,15 @@ export {
     manualProviderConfigSchema,
     providerConfigSchemaById,
     serviceProviderConfigUnionSchema,
+    IMAGE_AUTO_UPDATE_DEFAULT_INTERVAL_SECONDS,
+    IMAGE_AUTO_UPDATE_MAX_INTERVAL_SECONDS,
+    IMAGE_AUTO_UPDATE_MIN_INTERVAL_SECONDS,
+    PREBUILT_IMAGE_PROVIDER_IDS,
+    imageAutoUpdateActionSchema,
+    imageAutoUpdatePolicySchema,
+    imageAutoUpdateStatusSchema,
+    normalizeImageAutoUpdatePolicy,
+    prebuiltImageOf,
     kubernetesRunnerConfigSchema,
     manualRunnerConfigSchema,
     orchestratorRunnerConfigSchema,
@@ -147,6 +156,9 @@ export type {
     ServiceRunnerExecution,
     BuildConfigField,
     BuildConfigFieldKind,
+    ImageAutoUpdateAction,
+    ImageAutoUpdatePolicy,
+    ImageAutoUpdateStatus,
 } from './entities/service.schema'
 export * from './entities/deployment/index'
 export * from './entities/provider/index'

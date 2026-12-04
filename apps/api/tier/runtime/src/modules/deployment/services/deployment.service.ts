@@ -125,7 +125,10 @@ import {
     resolveBuiltinVariables,
     UnresolvedBuiltinVariable,
 } from './environment-url-references'
-import { evaluateDeploymentTriggerPolicy } from './deployment-trigger.policy'
+import {
+    evaluateDeploymentTriggerPolicy,
+    type DeploymentOrigin,
+} from './deployment-trigger.policy'
 import {
     APPROVAL_JOB_HOLD_AVAILABLE_AT,
     approvalExpiryFrom,
@@ -924,16 +927,43 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
         return queueTriggeredDeployment(input, null, normalized)
     }
 
+    /**
+     * FEAT-069: queue an image auto-update through the NORMAL deployment path.
+     *
+     * The update is not a rollback/replay: a replay would skip the build phase
+     * and therefore the image scan gate. A fresh attempt resolves the saved
+     * image source again (the same tag the updater checked), executes the
+     * `external` builder without a build, and is scanned like every release.
+     *
+     * The origin is `auto-update`: it respects the environment's automatic-
+     * deployment switch but not the git webhook/auto-sync toggles, which do
+     * not describe a registry image.
+     */
+    async function triggerDeploymentForAutoUpdate(
+        input: DeploymentTriggerInput
+    ) {
+        return queueTriggeredDeployment(
+            input,
+            null,
+            'system:image-auto-update',
+            undefined,
+            'auto-update'
+        )
+    }
+
     async function queueTriggeredDeployment(
         input: DeploymentTriggerInput,
         triggeredBy: string | null,
         systemActor: string | null = null,
-        environment?: ResolvedEnvironment
+        environment?: ResolvedEnvironment,
+        policyOrigin?: DeploymentOrigin
     ) {
         const { deployment, enqueue } = await resolveDeploymentAttempt(
             input,
             { triggeredBy, systemActor },
-            environment
+            environment,
+            false,
+            policyOrigin
         )
         await enqueueApprovalAware(enqueue)
         return deployment
@@ -1357,7 +1387,9 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
         },
         resolvedEnvironment?: ResolvedEnvironment,
         /** DEPLOY-106: the PR head is a fork; the preview-run relay knows it, a saved source may too. */
-        pullRequestIsFork = false
+        pullRequestIsFork = false,
+        /** FEAT-069: an auto-update is automatic but not a provider event. */
+        policyOrigin?: DeploymentOrigin
     ): Promise<{
         deployment: Awaited<ReturnType<typeof deploymentRepository.create>>
         enqueue: DeploymentQueueEnqueueInput
@@ -1454,7 +1486,7 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
                 environment.id
             )
         const triggerDecision = evaluateDeploymentTriggerPolicy({
-            origin: systemActor === null ? 'manual' : 'event',
+            origin: policyOrigin ?? (systemActor === null ? 'manual' : 'event'),
             environmentName: environment.name,
             environment: enforcement.environment,
             link: enforcement.link,
@@ -3149,7 +3181,7 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
     async function rollbackDeployment(
         fromDeploymentId: string,
         targetDeploymentId: string,
-        userId: string,
+        userId: string | null,
         reason?: string,
         actorPlatformRole: PlatformRole | null = null
     ) {
@@ -3160,7 +3192,10 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
 
         await assertDeploymentServiceAccess(
             fromDeployment.serviceId,
-            userId,
+            // A public wake has no session. The signed wake token is its
+            // authorization; the access check still runs as a platform actor so
+            // the replay is attributed to no user (`triggeredBy: null`).
+            userId ?? 'system:preview-wake',
             ['owner', 'maintainer', 'deployer'],
             actorPlatformRole
         )
@@ -6147,6 +6182,7 @@ export function makeDeploymentService(ports: DeploymentServicePorts) {
             promoteServicePreview,
             triggerDeployment,
             triggerDeploymentAsSystem,
+            triggerDeploymentForAutoUpdate,
             deployCascade,
             deployPreviewRun,
             teardownRun,

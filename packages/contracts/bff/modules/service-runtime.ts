@@ -3,6 +3,9 @@ import z from 'zod/v4'
 
 import {
     autoSleepScheduleSchema,
+    imageAutoUpdateActionSchema,
+    imageAutoUpdatePolicySchema,
+    imageAutoUpdateStatusSchema,
     securityScanSeveritySchema,
     serviceProcessSchema,
 } from '@deployer/contracts-entities'
@@ -211,6 +214,34 @@ export type ServiceRuntimeSecurityScan = z.output<
     typeof serviceRuntimeSecurityScanSchema
 >
 
+/**
+ * FEAT-069: per-service auto-update for a prebuilt container image.
+ *
+ * `policy` is the stored `builderConfig.autoUpdate` object; `status` is the
+ * last check the runtime recorded. `supported` is false for a service whose
+ * source is not a prebuilt image — the panel then shows the limitation rather
+ * than offering a control that would never deploy.
+ */
+export const serviceRuntimeImageAutoUpdateStatusSchema =
+    imageAutoUpdateStatusSchema
+export type ServiceRuntimeImageAutoUpdateStatus = z.output<
+    typeof serviceRuntimeImageAutoUpdateStatusSchema
+>
+
+export const serviceRuntimeImageAutoUpdateSchema = z.object({
+    policy: imageAutoUpdatePolicySchema,
+    status: serviceRuntimeImageAutoUpdateStatusSchema,
+    supported: z.boolean(),
+    /** The configured image tag, or null when the source is not an image. */
+    sourceImage: z.string().nullable(),
+})
+export type ServiceRuntimeImageAutoUpdate = z.output<
+    typeof serviceRuntimeImageAutoUpdateSchema
+>
+
+export const serviceRuntimeImageAutoUpdateActionSchema =
+    imageAutoUpdateActionSchema
+
 export const serviceRuntimeHealthCheckSchema = z.object({
     path: z.string().nullable(),
     intervalSeconds: z.number().int().nullable(),
@@ -325,6 +356,8 @@ export const serviceRuntimeOverviewSchema = z.object({
     autoscaling: serviceRuntimeAutoscalingSchema,
     /** The image-scan gate the next release applies after its build. */
     securityScan: serviceRuntimeSecurityScanSchema,
+    /** FEAT-069: the prebuilt-image auto-update policy and last check. */
+    imageAutoUpdate: serviceRuntimeImageAutoUpdateSchema,
     process: serviceRuntimeProcessSchema,
     healthCheck: serviceRuntimeHealthCheckSchema,
     /** Null when no retention policy is stored. */
@@ -467,6 +500,8 @@ export const serviceRuntimeSaveBodySchema = z.object({
             autoscaling: serviceRuntimeAutoscalingSchema.optional(),
             /** FEAT-067: the image-scan gate. Omit to keep the stored policy. */
             securityScan: serviceRuntimeSecurityScanSchema.optional(),
+            /** FEAT-069: the prebuilt-image auto-update policy. */
+            imageAutoUpdate: imageAutoUpdatePolicySchema.optional(),
         })
         .optional(),
 })
@@ -625,6 +660,43 @@ export const serviceRuntimeRestartContract = serviceRuntimeRestartOps
         ...standardDomainErrorContracts(e),
     ])
     .build()
+
+// ─── Image auto-update ──────────────────────────────────────────────────────
+
+export const serviceRuntimeCheckImageUpdateResultSchema = z.object({
+    serviceId: z.string(),
+    status: serviceRuntimeImageAutoUpdateStatusSchema,
+    message: z.string(),
+})
+export type ServiceRuntimeCheckImageUpdateResult = z.output<
+    typeof serviceRuntimeCheckImageUpdateResultSchema
+>
+
+const serviceRuntimeCheckImageUpdateOps = standard.zod(
+    serviceRuntimeCheckImageUpdateResultSchema,
+    'serviceRuntimeCheckImageUpdate'
+)
+
+/**
+ * Resolve the configured image tag NOW and record the outcome. A changed tag
+ * queues a normal deployment (scanned like any other release); an unchanged one
+ * records `unchanged`. The policy itself is not bypassed: an unsupported
+ * source or a failed registry read is recorded as such, never as an update.
+ */
+export const serviceRuntimeCheckImageUpdateContract =
+    serviceRuntimeCheckImageUpdateOps
+        .create()
+        .input((b) =>
+            b
+                .params(
+                    (p) =>
+                        p`/services/${p('serviceId', serviceIdSchema)}/runtime/image-auto-update/check`
+                )
+                .body(z.object({}))
+        )
+        .output(serviceRuntimeCheckImageUpdateResultSchema)
+        .errors((e) => [...standardDomainErrorContracts(e)])
+        .build()
 
 // ─── Persistent volumes and their backups ───────────────────────────────────
 
@@ -842,6 +914,7 @@ export const serviceRuntimeContract = oc.router({
     wakePreview: serviceRuntimeWakeContract,
     scale: serviceRuntimeScaleContract,
     restart: serviceRuntimeRestartContract,
+    checkImageUpdate: serviceRuntimeCheckImageUpdateContract,
     volumes: serviceRuntimeVolumesContract,
     backups: serviceRuntimeVolumeBackupsContract,
     createBackup: serviceRuntimeCreateVolumeBackupContract,

@@ -105,6 +105,17 @@ export class ServiceRuntimeController {
             })
     }
 
+    @Implement(contract.checkImageUpdate)
+    checkImageUpdate() {
+        return procedure(contract.checkImageUpdate)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const runtime = yield* ServiceRuntimeService
+                return yield* runtime.checkImageUpdate(input.params.serviceId)
+            })
+    }
+
     @Implement(contract.volumes)
     volumes() {
         return procedure(contract.volumes)

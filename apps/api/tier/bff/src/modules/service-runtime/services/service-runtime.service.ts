@@ -5,6 +5,9 @@ import {
     type ServiceRuntimeAutoscaling,
     type ServiceRuntimeAutoSleepOverride,
     type ServiceRuntimeAutoSleepSchedule,
+    type ServiceRuntimeCheckImageUpdateResult,
+    type ServiceRuntimeImageAutoUpdate,
+    type ServiceRuntimeImageAutoUpdateStatus,
     type ServiceRuntimeOverview,
     type ServiceRuntimePlacement,
     type ServiceRuntimePlacementNode,
@@ -19,7 +22,12 @@ import {
     type ServiceRuntimeVolumeBackupDownload,
     type ServiceRuntimeVolumes,
 } from '@deployer/bff-contracts'
-import { securityScanSeveritySchema } from '@deployer/contracts-entities'
+import {
+    imageAutoUpdateActionSchema,
+    normalizeImageAutoUpdatePolicy,
+    prebuiltImageOf,
+    securityScanSeveritySchema,
+} from '@deployer/contracts-entities'
 import { clusterContract } from '@deployer/fleet-contracts'
 import {
     deploymentContract,
@@ -169,6 +177,60 @@ function securityScanPolicy(value: unknown): ServiceRuntimeSecurityScan {
             typeof value.failOnScannerError === 'boolean'
                 ? value.failOnScannerError
                 : true,
+    }
+}
+
+function imageAutoUpdatePolicy(value: unknown): {
+    enabled: boolean
+    intervalSeconds: number
+} {
+    return normalizeImageAutoUpdatePolicy(value)
+}
+
+function imageAutoUpdateStatus(
+    value: unknown
+): ServiceRuntimeImageAutoUpdateStatus {
+    if (!isRecord(value)) {
+        return {
+            lastCheckedAt: null,
+            lastDigest: null,
+            lastAction: null,
+            reason: null,
+        }
+    }
+    const action = imageAutoUpdateActionSchema.safeParse(value.lastAction)
+    return {
+        lastCheckedAt:
+            typeof value.lastCheckedAt === 'string'
+                ? value.lastCheckedAt
+                : null,
+        lastDigest:
+            typeof value.lastDigest === 'string' ? value.lastDigest : null,
+        lastAction: action.success ? action.data : null,
+        reason: typeof value.reason === 'string' ? value.reason : null,
+    }
+}
+
+function imageAutoUpdateOf(service: {
+    readonly providerId?: string | null
+    readonly providerConfig?: unknown
+    readonly builderConfig?: unknown
+    readonly metadata?: unknown
+}): ServiceRuntimeImageAutoUpdate {
+    const runner = isRecord(service.builderConfig) ? service.builderConfig : {}
+    const providerConfig = isRecord(service.providerConfig)
+        ? service.providerConfig
+        : null
+    const image = prebuiltImageOf({
+        providerId: service.providerId ?? null,
+        providerConfig,
+    })
+    const metadata = isRecord(service.metadata) ? service.metadata : null
+    return {
+        policy: imageAutoUpdatePolicy(runner.autoUpdate),
+        status: imageAutoUpdateStatus(metadata?.autoUpdate),
+        supported: image !== null,
+        sourceImage: image,
     }
 }
 
@@ -499,6 +561,16 @@ function toServicePatch(body: ServiceRuntimeSaveBody): ServicePatch {
                                   .failOnScannerError,
                       },
                   }),
+            ...(body.builderConfig.imageAutoUpdate === undefined
+                ? {}
+                : {
+                      imageAutoUpdate: {
+                          enabled: body.builderConfig.imageAutoUpdate.enabled,
+                          intervalSeconds:
+                              body.builderConfig.imageAutoUpdate
+                                  .intervalSeconds,
+                      },
+                  }),
         }
     }
     return patch
@@ -588,6 +660,12 @@ class ServiceRuntimeServiceImpl {
                 },
                 autoscaling: autoscalingPolicy(runner.autoscaling),
                 securityScan: securityScanPolicy(runner.securityScan),
+                imageAutoUpdate: imageAutoUpdateOf({
+                    providerId: service.providerId,
+                    providerConfig: service.providerConfig,
+                    builderConfig: service.builderConfig,
+                    metadata: service.metadata,
+                }),
                 deploymentStrategy: {
                     mode: strategyMode,
                     options: {
@@ -1013,6 +1091,22 @@ class ServiceRuntimeServiceImpl {
                 status: started?.status ?? 'queued',
                 message: `Redeployed the last successful release (${source.id}); no build ran.`,
             } satisfies ServiceRuntimeRestartResult
+        })
+    }
+
+    /**
+     * FEAT-069: ask the runtime to resolve the configured image tag now. The
+     * runtime performs the write-access check, the registry read and the normal
+     * deployment trigger; the screen only renders the returned status.
+     */
+    checkImageUpdate(serviceId: string) {
+        return Effect.gen(function* () {
+            const clients = yield* ServiceRuntimeClientsPort
+            const deployments = clients.effectFor('runtime', deploymentContract)
+            const result = yield* deployments.checkImageAutoUpdate({
+                params: { serviceId },
+            })
+            return result satisfies ServiceRuntimeCheckImageUpdateResult
         })
     }
 }

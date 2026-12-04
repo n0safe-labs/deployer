@@ -8,6 +8,7 @@ import {
     serviceRunnerStrategySchema,
 } from '@deployer/contracts-common'
 import { serviceVolumeSchema } from '../configuration/service-volume.schema'
+import { imageAutoUpdatePolicySchema } from './image-auto-update.schema'
 import { securityScanPolicySchema } from '../security-scan.schema'
 import { mockServiceConfigSchema } from './mock-config.schema'
 
@@ -38,6 +39,12 @@ export const composeStackRunnerConfigSchema = z
         environmentStrategies: perEnvironmentStrategySchema.optional(),
         /** FEAT-067: gate the built image on its vulnerabilities before it runs. */
         securityScan: securityScanPolicySchema.optional(),
+        /**
+         * FEAT-069: per-service image auto-update. Stored for every runner so a
+         * hand edit is never a validation failure; the runtime only acts on a
+         * prebuilt image source and reports anything else `unsupported`.
+         */
+        autoUpdate: imageAutoUpdatePolicySchema.optional(),
         networkMode: runnerNetworkModeSchema,
         gracefulShutdownSeconds: z.int().min(0),
         /**
@@ -175,6 +182,12 @@ const executionShape = {
      * Disabled by default; the resolver applies the defaults for an absent or partial row.
      */
     securityScan: securityScanPolicySchema.optional(),
+    /**
+     * FEAT-069: per-service image auto-update. Stored for every runner so an
+     * image service is not refused by its saved runner; anything that is not a
+     * prebuilt image source is reported `unsupported`, never deployed.
+     */
+    autoUpdate: imageAutoUpdatePolicySchema.optional(),
 } as const
 
 export const kubernetesRunnerConfigSchema = z
@@ -292,6 +305,8 @@ export const orchestratorRunnerConfigSchema = z
         autoscaling: autoscalingPolicySchema.optional(),
         /** FEAT-067: gate the built image on its vulnerabilities before it runs. */
         securityScan: securityScanPolicySchema.optional(),
+        /** FEAT-069: per-service prebuilt-image auto-update. */
+        autoUpdate: imageAutoUpdatePolicySchema.optional(),
         composeFile: z.string().min(1).optional(),
         composeProjectName: z.string().optional(),
         profiles: z.array(z.string().min(1)).default([]),
@@ -368,6 +383,8 @@ export const staticRunnerConfigSchema = z
         autoscaling: autoscalingPolicySchema.optional(),
         /** FEAT-067: gate the built image on its vulnerabilities before it runs. */
         securityScan: securityScanPolicySchema.optional(),
+        /** FEAT-069: per-service prebuilt-image auto-update. */
+        autoUpdate: imageAutoUpdatePolicySchema.optional(),
         outputDir: z.string().min(1).optional(),
         /** Directory index document. Defaults to `index.html`. */
         indexFile: z.string().min(1).optional(),

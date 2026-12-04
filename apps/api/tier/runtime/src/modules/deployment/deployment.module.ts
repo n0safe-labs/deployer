@@ -87,6 +87,7 @@ import {
     DeploymentProbePort,
     DeploymentRepositoryPort,
     DeploymentStreamsPort,
+    ImageAutoUpdateDeploymentsPort,
     OrphanedDeploymentsPort,
     ProjectorOutboxPort,
     QueueDeploymentsPort,
@@ -123,6 +124,8 @@ import { DeploymentPreviewService } from './services/deployment-preview.service'
 import { PreviewGatewayService } from './services/preview-gateway.service'
 import { PreviewIdleSweeper } from './services/preview-idle-sweeper.service'
 import { DeploymentAutoscaler } from './services/deployment-autoscaler.service'
+import { DeploymentImageAutoUpdate } from './services/deployment-image-auto-update.service'
+import { RegistryImageDigest } from './services/registry-image-digest.service'
 import { DeploymentScaleService } from './services/deployment-scale.service'
 import { DeploymentRedeployStatusService } from './services/deployment-redeploy-status.service'
 import { PreviewTeardownService } from './services/preview-teardown.service'
@@ -232,6 +235,21 @@ export class DeploymentDomainModule extends createModuleContext({
             provide: DeploymentRepositoryPort,
             useExisting: DeploymentRepository,
         },
+        // FEAT-069: the image auto-updater queues through the normal deployment
+        // trigger path and proves write access for a manual check.
+        {
+            provide: ImageAutoUpdateDeploymentsPort,
+            useExisting: DeploymentService,
+        },
+        {
+            provide: RegistryImageDigest,
+            useClass: RegistryImageDigest.live,
+        },
+        {
+            provide: DeploymentImageAutoUpdate,
+            useClass: DeploymentImageAutoUpdate.live,
+        },
+        serviceLifecycle(DeploymentImageAutoUpdate),
         // FEAT-067: the workflow's image-scan port. It is bound to the Docker facade (which owns the
         // scanner, engine and persisted scan cache) instead of the Effect workflow importing Nest.
         {

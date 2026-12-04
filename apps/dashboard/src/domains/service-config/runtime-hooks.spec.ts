@@ -68,6 +68,17 @@ function overview(): ServiceRuntimeOverview {
             severityThreshold: 'high',
             failOnScannerError: true,
         },
+        imageAutoUpdate: {
+            policy: { enabled: false, intervalSeconds: 3600 },
+            status: {
+                lastCheckedAt: null,
+                lastDigest: null,
+                lastAction: null,
+                reason: null,
+            },
+            supported: true,
+            sourceImage: 'ghcr.io/acme/app:latest',
+        },
         process: { startCommand: null, gracefulShutdownSeconds: null },
         healthCheck: {
             path: null,
@@ -308,6 +319,39 @@ describe('image security scan draft (FEAT-067)', () => {
             enabled: true,
             severityThreshold: 'critical',
             failOnScannerError: true,
+        })
+    })
+})
+
+describe('image auto-update draft (FEAT-069)', () => {
+    it('seeds the editor from the saved policy', () => {
+        const saved = overview()
+        saved.imageAutoUpdate.policy = {
+            enabled: true,
+            intervalSeconds: 900,
+        }
+
+        const draft = draftFromOverview(saved)
+
+        expect(draft.imageAutoUpdateEnabled).toBe(true)
+        expect(draft.imageAutoUpdateIntervalSeconds).toBe(900)
+    })
+
+    it('refuses an interval below the runtime minimum', () => {
+        const draft = draftFromOverview(overview())
+        draft.imageAutoUpdateIntervalSeconds = 60
+
+        expect(validateRuntimeDraft(draft).imageAutoUpdate).toContain('300')
+    })
+
+    it('round-trips the policy on save', () => {
+        const draft = draftFromOverview(overview())
+        draft.imageAutoUpdateEnabled = true
+        draft.imageAutoUpdateIntervalSeconds = 1800
+
+        expect(draftToSaveBody(draft).builderConfig?.imageAutoUpdate).toEqual({
+            enabled: true,
+            intervalSeconds: 1800,
         })
     })
 })

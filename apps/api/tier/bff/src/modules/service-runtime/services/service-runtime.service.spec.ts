@@ -199,6 +199,17 @@ function makeRuntimeService(options: {
                 severityThreshold: string
                 failOnScannerError: boolean
             }
+            imageAutoUpdate: {
+                policy: { enabled: boolean; intervalSeconds: number }
+                status: {
+                    lastCheckedAt: string | null
+                    lastDigest: string | null
+                    lastAction: string | null
+                    reason: string | null
+                }
+                supported: boolean
+                sourceImage: string | null
+            }
         }>
         save: (
             serviceId: string,
@@ -509,6 +520,157 @@ describe('image security scan policy (FEAT-067)', () => {
             severityThreshold: 'high',
             failOnScannerError: true,
         })
+    })
+})
+
+describe('image auto-update policy (FEAT-069)', () => {
+    it('reads the policy and the last recorded status for an image service', async () => {
+        const saved = await Effect.runPromise(
+            makeRuntimeService({
+                service: {
+                    id: SERVICE_ID,
+                    name: 'api',
+                    type: 'application',
+                    port: 3000,
+                    replicas: 1,
+                    providerId: 'container-registry',
+                    providerConfig: { image: 'ghcr.io/acme/app:latest' },
+                    builderConfig: {
+                        autoUpdate: {
+                            enabled: true,
+                            intervalSeconds: 900,
+                        },
+                    },
+                    metadata: {
+                        autoUpdate: {
+                            lastCheckedAt: '2026-01-05T12:00:00.000Z',
+                            lastDigest: `sha256:${'a'.repeat(64)}`,
+                            lastAction: 'unchanged',
+                            reason: 'still the same digest',
+                            failureCount: 0,
+                        },
+                    },
+                },
+            }).service.overview(SERVICE_ID)
+        )
+
+        expect(saved.imageAutoUpdate).toEqual({
+            policy: { enabled: true, intervalSeconds: 900 },
+            status: {
+                lastCheckedAt: '2026-01-05T12:00:00.000Z',
+                lastDigest: `sha256:${'a'.repeat(64)}`,
+                lastAction: 'unchanged',
+                reason: 'still the same digest',
+            },
+            supported: true,
+            sourceImage: 'ghcr.io/acme/app:latest',
+        })
+    })
+
+    it('uses the disabled defaults and reports a repository source unsupported', async () => {
+        const saved = await Effect.runPromise(
+            makeRuntimeService({
+                service: {
+                    id: SERVICE_ID,
+                    name: 'api',
+                    type: 'application',
+                    port: 3000,
+                    replicas: 1,
+                    providerId: 'github',
+                    providerConfig: {
+                        sourceUrl: 'https://github.com/acme/app',
+                        branch: 'main',
+                    },
+                    builderConfig: {
+                        autoUpdate: {
+                            enabled: true,
+                            intervalSeconds: 60,
+                        },
+                    },
+                },
+            }).service.overview(SERVICE_ID)
+        )
+
+        expect(saved.imageAutoUpdate).toEqual({
+            policy: { enabled: true, intervalSeconds: 300 },
+            status: {
+                lastCheckedAt: null,
+                lastDigest: null,
+                lastAction: null,
+                reason: null,
+            },
+            supported: false,
+            sourceImage: null,
+        })
+    })
+
+    it('round-trips the policy on save', async () => {
+        const { service, updateService } = makeRuntimeService({})
+
+        await Effect.runPromise(
+            service.save(SERVICE_ID, {
+                builderConfig: {
+                    imageAutoUpdate: {
+                        enabled: true,
+                        intervalSeconds: 3600,
+                    },
+                },
+            })
+        )
+
+        expect(updateService).toHaveBeenLastCalledWith(SERVICE_ID, {
+            builderConfig: {
+                imageAutoUpdate: {
+                    enabled: true,
+                    intervalSeconds: 3600,
+                },
+            },
+        })
+    })
+})
+
+function makeCheckService(checkImageAutoUpdate: ReturnType<typeof vi.fn>) {
+    const service = provideTo(new ServiceRuntimeService.live(), (effect) =>
+        effect.pipe(
+            Effect.provideService(ServiceRuntimeClientsPort, {
+                effectFor: () => ({ checkImageAutoUpdate }),
+            } as unknown as ServiceRuntimeClientsPort['Service'])
+        )
+    ) as unknown as {
+        checkImageUpdate: (serviceId: string) => Effect.Effect<{
+            serviceId: string
+            status: Record<string, unknown>
+            message: string
+        }>
+    }
+    return { service, checkImageAutoUpdate }
+}
+
+describe('image auto-update manual check (FEAT-069)', () => {
+    it('forwards the service id to the runtime and returns its status', async () => {
+        const checkImageAutoUpdate = vi.fn(() =>
+            Effect.succeed({
+                serviceId: SERVICE_ID,
+                status: {
+                    lastCheckedAt: '2026-01-05T12:00:00.000Z',
+                    lastDigest: `sha256:${'a'.repeat(64)}`,
+                    lastAction: 'updated' as const,
+                    reason: 'queued deployment 2',
+                },
+                message: 'queued deployment 2',
+            })
+        )
+        const { service } = makeCheckService(checkImageAutoUpdate)
+
+        const answer = await Effect.runPromise(
+            service.checkImageUpdate(SERVICE_ID)
+        )
+
+        expect(checkImageAutoUpdate).toHaveBeenCalledWith({
+            params: { serviceId: SERVICE_ID },
+        })
+        expect(answer.status.lastAction).toBe('updated')
+        expect(answer.message).toBe('queued deployment 2')
     })
 })
 

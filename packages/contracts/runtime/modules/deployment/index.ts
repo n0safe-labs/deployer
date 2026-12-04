@@ -33,6 +33,7 @@ import {
     deploymentScaleContract,
 } from './crud'
 import { deploymentDeployHookContract } from './deploy-hook'
+import { deploymentCheckImageAutoUpdateContract } from './image-auto-update'
 import {
     deploymentPreviewSleepContract,
     deploymentPreviewWakeContract,
@@ -126,6 +127,7 @@ export const deploymentContract = oc
         reconcileOrphans: deploymentReconcileOrphansContract,
         scale: deploymentScaleContract,
         deployHook: deploymentDeployHookContract,
+        checkImageAutoUpdate: deploymentCheckImageAutoUpdateContract,
         trigger: deploymentTriggerContract,
         triggerFromEvent: deploymentTriggerFromEventContract,
         uploadBundle: deploymentUploadBundleContract,
@@ -190,6 +192,7 @@ export type DeploymentContract = typeof deploymentContract
 
 export * from './list'
 export * from './redeploy'
+export * from './image-auto-update'
 export * from './approval'
 export * from './crud'
 export * from './settings-impact'
@@ -205,3 +208,4 @@ export * from './execution'
 export * from './lifecycle-events'
 export * from './state-machine'
 export * from './deploy-hook'
+export * from './volume-backups'

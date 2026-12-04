@@ -23,6 +23,7 @@ import {
 } from '@deployer/shared/core/modules/auth/orpc/middlewares'
 
 import { DeploymentStreamOrchestratorService } from '../mesh/services/deployment-stream-orchestrator.service'
+import { DeploymentImageAutoUpdate } from '../services/deployment-image-auto-update.service'
 import { DeploymentRedeployStatusService } from '../services/deployment-redeploy-status.service'
 import { DeploymentSettingsImpact } from '../services/deployment-settings-impact.service'
 import { DeploymentProbeService } from '../services/deployment-probe.service'
@@ -451,6 +452,26 @@ export class DeploymentController {
                     status: result.deploymentStatus,
                     message: 'Deployment queued by deploy hook',
                 }
+            })
+    }
+
+    /**
+     * FEAT-069: run one image auto-update check now. The service proves deploy
+     * access itself and persists the outcome; an unsupported source or a failed
+     * registry read is returned as a status, not as a silent success.
+     */
+    @Implement(deploymentContract.checkImageAutoUpdate)
+    checkImageAutoUpdate() {
+        return procedure(deploymentContract.checkImageAutoUpdate)
+            .use(requireAuth())
+            .use(accessDeferred(WRITE_SCOPE_REASON))
+            .effect(function* ({ input, context }) {
+                const updates = yield* DeploymentImageAutoUpdate
+                return yield* updates.checkNow(
+                    input.params.serviceId,
+                    callerId(context),
+                    DeploymentController.resolvePlatformRole(context)
+                )
             })
     }
 

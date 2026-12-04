@@ -313,6 +313,16 @@ export type DeploymentPreviewSleepState = {
     readonly port: number | null
 }
 
+/** FEAT-069: one service the image auto-updater may check, with its release in force. */
+export type ImageAutoUpdateCandidate = {
+    readonly serviceId: string
+    readonly providerId: string
+    readonly providerConfig: Record<string, unknown> | null
+    readonly builderConfig: Record<string, unknown> | null
+    readonly metadata: Record<string, unknown> | null
+    readonly deployment: ReturnType<typeof toDto> | null
+}
+
 export class DeploymentRepository {
     constructor(private readonly databaseService: GlobalDatabaseServiceShape) {}
 
@@ -756,6 +766,120 @@ export class DeploymentRepository {
                 ? row.builderConfig
                 : null,
         }))
+    }
+
+    /**
+     * FEAT-069: every service whose saved policy enables image auto-update,
+     * with its newest successful NON-preview deployment (if one exists).
+     *
+     * `DISTINCT ON (services.id)` keeps the sweep to one query: the policy is
+     * service-level, so a service contributes at most one candidate, and the
+     * comparison targets the release that actually owns the stable workload.
+     * A service with no successful release is still returned (`deployment:
+     * null`) so the sweep can record an honest `unsupported` status instead of
+     * leaving the screen blank.
+     */
+    async listImageAutoUpdateCandidates(): Promise<ImageAutoUpdateCandidate[]> {
+        const db = this.databaseService.db
+        const rows = await db
+            .selectDistinctOn([services.id], {
+                serviceId: services.id,
+                providerId: services.providerId,
+                providerConfig: services.providerConfig,
+                builderConfig: services.builderConfig,
+                metadata: services.metadata,
+                deployment: deployments,
+            })
+            .from(services)
+            .leftJoin(
+                deployments,
+                and(
+                    eq(deployments.serviceId, services.id),
+                    eq(deployments.status, 'success'),
+                    ne(deployments.environment, 'preview')
+                )
+            )
+            .where(
+                sql`${services.builderConfig} -> 'autoUpdate' ->> 'enabled' = 'true'`
+            )
+            .orderBy(services.id, desc(deployments.createdAt))
+        return rows.map((row) => ({
+            serviceId: row.serviceId,
+            providerId: row.providerId,
+            providerConfig: isRecord(row.providerConfig)
+                ? row.providerConfig
+                : null,
+            builderConfig: isRecord(row.builderConfig)
+                ? row.builderConfig
+                : null,
+            metadata: isRecord(row.metadata) ? row.metadata : null,
+            deployment: row.deployment === null ? null : toDto(row.deployment),
+        }))
+    }
+
+    /** One service, shaped exactly like a sweep candidate (manual "Check now"). */
+    async findImageAutoUpdateCandidate(
+        serviceId: string
+    ): Promise<ImageAutoUpdateCandidate | null> {
+        const db = this.databaseService.db
+        const rows = await db
+            .selectDistinctOn([services.id], {
+                serviceId: services.id,
+                providerId: services.providerId,
+                providerConfig: services.providerConfig,
+                builderConfig: services.builderConfig,
+                metadata: services.metadata,
+                deployment: deployments,
+            })
+            .from(services)
+            .leftJoin(
+                deployments,
+                and(
+                    eq(deployments.serviceId, services.id),
+                    eq(deployments.status, 'success'),
+                    ne(deployments.environment, 'preview')
+                )
+            )
+            .where(eq(services.id, serviceId))
+            .orderBy(services.id, desc(deployments.createdAt))
+            .limit(1)
+        const row = rows[0]
+        if (row === undefined) return null
+        return {
+            serviceId: row.serviceId,
+            providerId: row.providerId,
+            providerConfig: isRecord(row.providerConfig)
+                ? row.providerConfig
+                : null,
+            builderConfig: isRecord(row.builderConfig)
+                ? row.builderConfig
+                : null,
+            metadata: isRecord(row.metadata) ? row.metadata : null,
+            deployment: row.deployment === null ? null : toDto(row.deployment),
+        }
+    }
+
+    /**
+     * Merge one patch into a service's metadata atomically.
+     *
+     * The image auto-updater records its last check here, so an unrelated
+     * service edit cannot drop the status and a status write cannot drop the
+     * service's own metadata keys.
+     */
+    async mergeServiceMetadata(
+        serviceId: string,
+        patch: Record<string, unknown>
+    ): Promise<boolean> {
+        const db = this.databaseService.db
+        const rows = await db
+            .update(services)
+            .set({
+                metadata: sql`coalesce(${services.metadata}, '{}'::jsonb) || ${JSON.stringify(patch)}::jsonb`,
+                updatedAt: new Date(),
+            })
+            .where(eq(services.id, serviceId))
+            .returning({ id: services.id })
+        return rows.length > 0
     }
 
     /** Active previews with their deployment, for the idle sweeper and the gateway. */

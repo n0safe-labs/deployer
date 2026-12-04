@@ -246,6 +246,33 @@ export function useRestartService(
 }
 
 /**
+ * Resolve the configured image tag NOW and record the outcome. A changed tag queues a normal
+ * deployment through the runtime; an unchanged or unsupported one records that status.
+ */
+export function useCheckImageUpdate(serviceId: string) {
+    const queryClient = useQueryClient()
+    return useMutationToast({
+        label: 'Check image update',
+        success: (data) => data.message,
+        mutationFn: () =>
+            orpcClient.serviceRuntime.checkImageUpdate({
+                params: { serviceId },
+            }),
+        invalidate: [
+            orpc.serviceRuntime.key(),
+            orpc.services.key(),
+            orpc.releases.key(),
+            orpc.board.key(),
+        ],
+        onSuccess: () => {
+            void queryClient.invalidateQueries({
+                queryKey: runtimeKey(serviceId),
+            })
+        },
+    })
+}
+
+/**
  * Scale the latest successful release to zero (preview lifecycle). The image and
  * manifest are kept; waking replays them without a build.
  */
@@ -403,6 +430,10 @@ export interface RuntimeDraft {
     securityScanThreshold: ServiceRuntimeOverview['securityScan']['severityThreshold']
     /** Block the release when a vulnerability scanner cannot complete. */
     securityScanFailOnScannerError: boolean
+    /** FEAT-069: check a prebuilt image's tag digest and redeploy when it moves. */
+    imageAutoUpdateEnabled: boolean
+    /** Seconds between registry checks; the runtime refuses less than 300. */
+    imageAutoUpdateIntervalSeconds: number
     /** Empty keeps the image's single implicit process. */
     processes: RuntimeProcessDraft[]
 }
@@ -421,6 +452,7 @@ export interface RuntimeDraftErrors {
     autoSleep?: string
     autoSleepSchedule?: string
     autoscaling?: string
+    imageAutoUpdate?: string
     processes?: string
 }
 
@@ -640,6 +672,9 @@ export function draftFromOverview(
         securityScanThreshold: overview.securityScan.severityThreshold,
         securityScanFailOnScannerError:
             overview.securityScan.failOnScannerError,
+        imageAutoUpdateEnabled: overview.imageAutoUpdate.policy.enabled,
+        imageAutoUpdateIntervalSeconds:
+            overview.imageAutoUpdate.policy.intervalSeconds,
         processes: overview.processes.map((process, index) => ({
             id: `process-${String(index)}-${process.name}`,
             name: process.name,
@@ -757,6 +792,13 @@ export function validateRuntimeDraft(draft: RuntimeDraft): RuntimeDraftErrors {
         draft.autoscalingCooldownSeconds > 86_400
     ) {
         errors.autoscaling = 'Enter a cooldown between 0 and 86400 seconds'
+    }
+    if (
+        draft.imageAutoUpdateIntervalSeconds < 300 ||
+        draft.imageAutoUpdateIntervalSeconds > 86_400
+    ) {
+        errors.imageAutoUpdate =
+            'Enter an interval between 300 and 86400 seconds (at least 5 minutes)'
     }
     const processes = validateRuntimeProcesses(draft.processes)
     if (processes !== undefined) errors.processes = processes
@@ -909,6 +951,10 @@ export function draftToSaveBody(draft: RuntimeDraft): ServiceRuntimeSaveBody {
                 enabled: draft.securityScanEnabled,
                 severityThreshold: draft.securityScanThreshold,
                 failOnScannerError: draft.securityScanFailOnScannerError,
+            },
+            imageAutoUpdate: {
+                enabled: draft.imageAutoUpdateEnabled,
+                intervalSeconds: draft.imageAutoUpdateIntervalSeconds,
             },
         },
     }

@@ -17,6 +17,7 @@ import {
     useCreateVolumeBackup,
     useDeleteVolumeBackup,
     useDownloadVolumeBackup,
+    useCheckImageUpdate,
     useRestartService,
     useRestoreVolumeBackup,
     useRuntimeOverview,
@@ -56,6 +57,7 @@ import {
     StatusMark,
     Textarea,
     TextInput,
+    Time,
     useFormState,
     type DataTableColumn,
 } from '@deployer/ui/dashboard'
@@ -921,6 +923,17 @@ function RuntimeEditor({
                 </p>
             </Panel>
 
+            <ImageAutoUpdatePanel
+                serviceId={serviceId}
+                autoUpdate={saved.imageAutoUpdate}
+                enabled={runtime.imageAutoUpdateEnabled}
+                intervalSeconds={runtime.imageAutoUpdateIntervalSeconds}
+                error={errors.imageAutoUpdate}
+                onChange={(patch) => {
+                    update((current) => ({ ...current, ...patch }))
+                }}
+            />
+
             <HealthCheckPanel health={saved.healthCheck} />
             <RetentionPanel retention={saved.retention} />
             <ProcessesPanel
@@ -1457,6 +1470,153 @@ function RetentionPanel({
             ) : (
                 <KeyValueList items={items} />
             )}
+        </Panel>
+    )
+}
+
+// ── image auto-update ──────────────────────────────────────────────────────
+
+function imageUpdateResult(action: string | null) {
+    switch (action) {
+        case 'updated':
+            return <StatusMark tone="live" word="Updated" />
+        case 'unchanged':
+            return <StatusMark tone="idle" word="Unchanged" />
+        case 'failed':
+            return <StatusMark tone="fault" word="Failed" />
+        case 'unsupported':
+            return <StatusMark tone="idle" word="Unsupported" />
+        default:
+            return <span className="text-muted-foreground">Never checked</span>
+    }
+}
+
+function ImageAutoUpdatePanel({
+    serviceId,
+    autoUpdate,
+    enabled,
+    intervalSeconds,
+    error,
+    onChange,
+}: {
+    serviceId: string
+    autoUpdate: ServiceRuntimeOverview['imageAutoUpdate']
+    enabled: boolean
+    intervalSeconds: number
+    error: string | undefined
+    onChange: (
+        patch: Partial<
+            Pick<
+                RuntimeDraft,
+                'imageAutoUpdateEnabled' | 'imageAutoUpdateIntervalSeconds'
+            >
+        >
+    ) => void
+}) {
+    const check = useCheckImageUpdate(serviceId)
+    const { status, supported, sourceImage } = autoUpdate
+
+    return (
+        <Panel
+            title="Image auto-update"
+            description="Check the configured prebuilt image tag and redeploy the service when it points at a new digest."
+            padded
+        >
+            {supported ? (
+                <>
+                    <Checkbox
+                        checked={enabled}
+                        onCheckedChange={(checked) => {
+                            onChange({ imageAutoUpdateEnabled: checked })
+                        }}
+                        label="Update this service when its image tag moves"
+                        description="The runtime resolves the tag's current digest with the registry credential already stored for it. A new digest queues a normal release without rebuilding; that release is scanned by the image security gate like any other deploy. The tag and repository never change silently."
+                    />
+                    <div className="mt-6 grid gap-4 sm:grid-cols-2">
+                        <Field
+                            label="Check interval (seconds)"
+                            hint="At least 300 seconds. A failure backs off exponentially, and a deployment already in progress is never replaced."
+                            error={error}
+                        >
+                            <NumberField
+                                integer
+                                value={intervalSeconds}
+                                onValueChange={(next) => {
+                                    onChange({
+                                        imageAutoUpdateIntervalSeconds: next,
+                                    })
+                                }}
+                            />
+                        </Field>
+                        <Field
+                            label="Configured image"
+                            hint="Only this tag is checked. A different tag is never deployed."
+                        >
+                            <TextInput
+                                readOnly
+                                mono
+                                value={sourceImage ?? ''}
+                                autoComplete="off"
+                            />
+                        </Field>
+                    </div>
+                </>
+            ) : (
+                <InlineAlert
+                    tone="info"
+                    title="Only a prebuilt container image can auto-update"
+                >
+                    This service deploys from a repository. The runtime records
+                    the policy as unsupported and never deploys a different
+                    source in its place. Image auto-update applies to services
+                    whose source is a container registry image.
+                </InlineAlert>
+            )}
+
+            <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
+                <p className="text-muted-foreground max-w-prose text-sm">
+                    {enabled
+                        ? 'Checks are scheduled by the runtime and recorded on the service and the release they compared against.'
+                        : 'The policy is off; no automatic check runs. Check now records what the tag currently resolves to without changing the policy.'}
+                </p>
+                <Button
+                    size="sm"
+                    variant="secondary"
+                    loading={check.pending}
+                    disabled={!supported}
+                    onClick={() => {
+                        check.mutate()
+                    }}
+                >
+                    Check now
+                </Button>
+            </div>
+
+            <KeyValueList
+                className="mt-4"
+                items={[
+                    {
+                        label: 'Last check',
+                        value:
+                            status.lastCheckedAt === null ? null : (
+                                <Time value={status.lastCheckedAt} />
+                            ),
+                    },
+                    {
+                        label: 'Result',
+                        value: imageUpdateResult(status.lastAction),
+                    },
+                    {
+                        label: 'Last digest',
+                        value: status.lastDigest,
+                        mono: true,
+                    },
+                    {
+                        label: 'Reason',
+                        value: status.reason,
+                    },
+                ]}
+            />
         </Panel>
     )
 }

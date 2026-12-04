@@ -10,6 +10,24 @@ export {
 } from './provider-config.schema'
 
 export {
+    IMAGE_AUTO_UPDATE_DEFAULT_INTERVAL_SECONDS,
+    IMAGE_AUTO_UPDATE_MAX_INTERVAL_SECONDS,
+    IMAGE_AUTO_UPDATE_MIN_INTERVAL_SECONDS,
+    PREBUILT_IMAGE_PROVIDER_IDS,
+    imageAutoUpdateActionSchema,
+    imageAutoUpdatePolicySchema,
+    imageAutoUpdateStatusSchema,
+    normalizeImageAutoUpdatePolicy,
+    prebuiltImageOf,
+} from './image-auto-update.schema'
+
+export type {
+    ImageAutoUpdateAction,
+    ImageAutoUpdatePolicy,
+    ImageAutoUpdateStatus,
+} from './image-auto-update.schema'
+
+export {
     kubernetesRunnerConfigSchema,
     manualRunnerConfigSchema,
     orchestratorRunnerConfigSchema,

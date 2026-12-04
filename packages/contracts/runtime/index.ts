@@ -7,12 +7,14 @@
 export * from './modules/deployment'
 export * from './modules/docker'
 export * from './modules/database'
+export * from './modules/backups'
 export * from './modules/observability'
 export * from './modules/schedule'
 export * from './modules/preview'
 
 import { oc } from '@orpc/contract'
 
+import { platformDbBackupContract } from './modules/backups'
 import {
     deploymentContract,
     deploymentSettingsImpactContract,
@@ -40,12 +42,14 @@ import { scheduleContract } from './modules/schedule'
 export const runtimeContract: {
     deployment: typeof deploymentContract
     serviceVolumes: typeof serviceVolumeContract
+    backups: typeof platformDbBackupContract
     docker: typeof dockerContract
     observability: typeof observabilityContract
     schedules: typeof scheduleContract
 } = oc.router({
     deployment: deploymentContract,
     serviceVolumes: serviceVolumeContract,
+    backups: platformDbBackupContract,
     docker: dockerContract,
     observability: observabilityContract,
     schedules: scheduleContract,

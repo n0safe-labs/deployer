@@ -566,6 +566,105 @@ threshold and scanner names; it does not dump the CVE list. The service Runtime
 tab edits the policy through the same `overview`/`save` procedures that read and
 write the service row.
 
+## Image auto-update (FEAT-069)
+
+A service whose source is a **prebuilt container image** (`providerId:
+'container-registry'` or its `'artifact-bundle'` alias, or `manual` with a saved
+`providerConfig.image`) can update itself when the image tag it deploys moves to
+a new digest. The policy is service-level and stored in
+`builderConfig.autoUpdate`:
+
+```ts
+{
+    enabled: boolean // false by default
+    intervalSeconds: number // 300…86400, default 3600
+}
+```
+
+A stored interval below 300 seconds is clamped by the runtime and refused by the
+screen's validation; the service is disabled by default, so adding the field
+never changes an existing deployment. Saving the policy on a repository-backed
+service is harmless: the runtime records `unsupported` and never deploys a
+different source.
+
+### What one check does
+
+The runtime loop (`DeploymentImageAutoUpdate`) runs one sweep per minute
+(`IMAGE_AUTO_UPDATE_SWEEP_INTERVAL_SECONDS`, default 60). For each service whose
+saved policy is enabled and whose next check is due:
+
+1. It resolves `providerConfig.image` against its registry using the **same
+   registry credentials** the engine pulls with (`RegistryCredentials`). A
+   digest-pinned reference answers itself without a network call; a mutable tag
+   is resolved through the Docker Registry HTTP API v2
+   (`Docker-Content-Digest`, or the sha256 of the manifest body when the
+   registry omits the header). Nothing is pulled.
+2. It compares that digest with the digest of the newest successful
+   **non-preview** deployment, preferring `deployments.image_digest`, then
+   `releaseManifest.artifact.digest`, then a digest-pinned `containerImage`.
+3. When they match, it records `unchanged`. When they differ, it queues a new
+   deployment for the same environment through the normal trigger path
+   (`external` builder, no build) and records `updated` with the queued release
+   id. The configured tag is the only image it ever passes; the update never
+   swaps the tag/repository.
+
+The queued release is an ordinary deployment: it resolves the saved service,
+runs the sealed plan and **passes through the image security scan gate**. A
+rollback/replay is deliberately not used, because a replay skips the build phase
+and therefore the scan.
+
+### Status
+
+The outcome is written to `services.metadata.autoUpdate` and mirrored onto the
+deployment it checked or queued:
+
+```ts
+{
+    lastCheckedAt: string | null
+    lastDigest: string | null // the digest the tag resolved to at that check
+    lastAction: 'updated' | 'unchanged' | 'failed' | 'unsupported' | null
+    reason: string | null
+}
+```
+
+The internal state also keeps a failure count, the next due time and the
+pending auto-update release id; those keys are not part of the screen contract.
+The status is a fact, not a green light: a registry that cannot return a digest
+records `failed` with the registry's reason, and a non-image source or a
+service with no successful release records `unsupported`. Neither is ever
+presented as `unchanged`.
+
+### Failure, backoff and safety
+
+- A failed registry read or a refused trigger records `failed` and backs off:
+  the next attempt is the normal interval, then doubles per consecutive failure,
+  capped at six hours. Success resets the count.
+- The sweep never queues a second release while any deployment for the service
+  is still `pending`, `queued`, `building` or `deploying`.
+- The saved image is re-read immediately before queueing. If the operator saved
+  a different tag while the check ran, the update is refused and recorded
+  `failed`; the runtime never silently deploys an image it did not compare.
+- When the release queued by auto-update later fails or is cancelled, the next
+  pass records `failed` and backs off before trying again, so a broken image
+  cannot tight-loop.
+- Previews are not auto-updated; the comparison uses the newest successful
+  stable release.
+- Only a prebuilt image source is eligible. A repository service, a missing
+  deployment or an unusable registry credential is reported explicitly, not
+  silently skipped.
+
+### API and screen
+
+The runtime serves `deployment.checkImageAutoUpdate` (`POST
+/deployments/{serviceId}/image-auto-update/check`); it checks write access and
+runs the same single-service check immediately, ignoring the schedule but not
+the policy or the safety rules. The BFF exposes it as
+`serviceRuntime.checkImageUpdate`, and `serviceRuntime.overview`/`save` carry
+`imageAutoUpdate` (`policy`, `status`, `supported`, `sourceImage`). The service
+Runtime tab shows the enable switch, the interval, the configured image, the
+last check, the result and the reason, with **Check now**; the panel is shown
+disabled with an explanation for a repository-backed service.
+
 ## Failure diagnosis (FEAT-097)
 
 `releases.diagnose` (`GET /releases/run/:id/diagnosis`) explains a **failed**
@@ -722,3 +821,124 @@ against the stored service. The BFF exposes the screen-shaped procedures
 `serviceRuntime.volumes`, `backups`, `createBackup`, `downloadBackup`,
 `restoreBackup` and `deleteBackup`, forwarding the caller's credentials exactly
 like the existing sleep/scale paths.
+
+## Platform database backup and restore
+
+The platform can back up its OWN global Postgres — not a tenant's managed
+database. The Backup page (`/backups`) lists, creates, downloads, restores and
+deletes snapshots of the database the runtime itself connects to. The runtime
+resolves the target with the same precedence as `GlobalDatabaseModule`:
+
+1. `MANAGED_GLOBAL_DB_URL` when the deployment owns the database, else the
+   `MANAGED_GLOBAL_DB_HOST` / `PORT` / `USER` / `PASSWORD` / `NAME` parts;
+2. otherwise the node config's persisted `database_url`.
+
+If neither source names a database, the operation refuses with that gap. It
+never falls back to `localhost` or to an unrelated service's URL. The database
+password is passed to the one-shot container as `PGPASSWORD` in its environment;
+it is never part of the command line, container name, labels, sidecar or error
+message.
+
+### Storage and format
+
+Snapshots live in the dedicated Docker volume `deployer-db-backups`, mounted at
+`/backups` in a one-shot `postgres:16-alpine` container. The archive is
+`pg_dump --format=custom --compress=9`; the download filename ends in `.dump`.
+Nothing is written into the database's own data volume.
+
+Each archive has one JSON sidecar, `<id>.json`:
+
+| Field       | Meaning                                        |
+| ----------- | ---------------------------------------------- |
+| `id`        | Generated UUID; the only id the API accepts    |
+| `createdAt` | ISO instant the dump started                   |
+| `sizeBytes` | Size of the custom-format archive              |
+| `database`  | Database name (never the host or credentials)  |
+| `format`    | Always `custom`                                |
+| `status`    | `creating`, `completed` or `failed`            |
+| `error`     | A bounded, password-redacted sentence, or null |
+| `sha256`    | SHA-256 of the archive, lowercase hex          |
+
+The one-shot container joins `PLATFORM_DB_BACKUP_NETWORK` (default
+`deployer-platform`, compose; use `deployer-platform-overlay` where a standalone
+container may attach to the attachable swarm overlay) so the configured host
+resolves exactly as it does for the platform pool. A database reachable only on
+the host's loopback is not reachable from a container; give the runtime a
+container-reachable host (or a network that carries it) before relying on the
+scheduled path. The archive is NOT encrypted at rest: access to the Docker volume
+is host-level access. A failed dump writes a `failed` sidecar with the safe error
+and removes any partial archive, so the history explains a failure instead of
+hiding it.
+
+Downloads travel through the JSON procedure as base64 and are refused above
+64 MiB. Streamed downloads and off-host copies are the S3 follow-up below.
+
+### Restore
+
+A restore is destructive. It runs:
+
+```text
+pg_restore --clean --if-exists --single-transaction --no-owner --no-privileges \
+  --host <host> --port <port> --username <user> --dbname <database> /backups/<id>.dump
+```
+
+`--clean --if-exists` drops the objects present in the archive before recreating
+them; `--single-transaction` rolls the whole restore back if any statement
+fails instead of leaving a half-overwritten platform. The procedure requires
+`confirm: true` in the body and refuses before resolving a connection or
+starting a container without it. The refusal names the database that would be
+overwritten and says the platform may be unusable until the restore finishes.
+Before starting `pg_restore`, the runtime recomputes the archive's SHA-256 and
+refuses a mismatch, a missing archive, or a completed sidecar with no recorded
+checksum. The scheduler never calls restore; there is no automatic overwrite.
+
+### Retention and schedule
+
+After every successful dump the runtime keeps the newest
+`PLATFORM_DB_BACKUP_KEEP` completed backups (default 7, minimum 1). The newest
+completed backup is never pruned, even if the configured count is lower. Failed
+sidecars are removed by retention; an in-flight `creating` sidecar is left
+alone. A retention failure is logged and never turns a successful backup into a
+failure.
+
+`PLATFORM_DB_BACKUP_INTERVAL_SECONDS` (default 0, disabled) runs the same dump on
+an interval. A failed tick is logged and the next interval still runs; the
+platform never blocks on a backup. Manual create/list/delete and the optional
+interval are sufficient for now; a cron expression (for example a nightly
+02:00 dump) is the documented follow-up when operators ask for calendar-aligned
+runs rather than a fixed interval.
+
+### Environment
+
+| Variable                              | Default             | Purpose                                   |
+| ------------------------------------- | ------------------- | ----------------------------------------- |
+| `PLATFORM_DB_BACKUP_NETWORK`          | `deployer-platform` | Docker network for the one-shot container |
+| `PLATFORM_DB_BACKUP_KEEP`             | `7`                 | Completed backups retained (minimum 1)    |
+| `PLATFORM_DB_BACKUP_INTERVAL_SECONDS` | `0`                 | Automatic cadence; `0` disables it        |
+
+The database credentials are NOT separate variables: they are the same
+`MANAGED_GLOBAL_DB_*` block (or node `database_url`) the platform already uses.
+If the platform has no safe way to identify that connection, a backup is
+refused rather than run against a guessed target.
+
+### Access and API surface
+
+Creating, listing, downloading, restoring and deleting are platform
+administrator/operator operations (`superAdmin`, `admin` or `operator`). The BFF
+requires a session and the existing platform-role gate; the runtime re-checks
+the role before every operation. A broader capability such as `audit:read` is
+not sufficient: these are destructive platform operations.
+
+The runtime serves `platformDbBackupContract` at `/backups`; the BFF exposes the
+screen-shaped `backups.list/create/download/restore/delete` procedures and the
+`/backups` console page. The scheduler calls the same dump path without a caller
+role.
+
+### Off-host follow-up
+
+The archive volume is on the node that holds the platform database. It is not an
+off-host backup: a lost node loses the snapshots too. The follow-up is to copy
+completed archives to S3-compatible object storage after the sidecar is written
+(and to restore downloads from there), which also removes the 64 MiB base64
+ceiling. Until then, download a completed archive through the console and keep it
+outside this node when the data matters.
