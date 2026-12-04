@@ -16,6 +16,7 @@ import { oc } from '@orpc/contract'
 import {
     deploymentContract,
     deploymentSettingsImpactContract,
+    serviceVolumeContract,
 } from './modules/deployment'
 import { dockerContract } from './modules/docker'
 import { observabilityContract } from './modules/observability'
@@ -38,11 +39,13 @@ import { scheduleContract } from './modules/schedule'
 // inference.
 export const runtimeContract: {
     deployment: typeof deploymentContract
+    serviceVolumes: typeof serviceVolumeContract
     docker: typeof dockerContract
     observability: typeof observabilityContract
     schedules: typeof scheduleContract
 } = oc.router({
     deployment: deploymentContract,
+    serviceVolumes: serviceVolumeContract,
     docker: dockerContract,
     observability: observabilityContract,
     schedules: scheduleContract,

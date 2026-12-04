@@ -1,5 +1,4 @@
 import { Controller } from '@nestjs/common'
-import { ORPCError } from '@orpc/client'
 import { Implement } from '@orpc/nest'
 import { Effect } from 'effect'
 
@@ -35,6 +34,8 @@ import { PreviewTeardownService } from '../services/preview-teardown.service'
 import { OrphanReconciliationService } from '../services/orphan-reconciliation.service'
 import { DeploymentEventTriggerService } from '../triggers/deployment-event-trigger.service'
 
+import { callerId, platformRoleOf } from './requester'
+
 /**
  * Project membership is resolved beside the data, in `DeploymentService`: this process cannot see the project tier's
  * collaborator rows, so the controller declares that the decision is made there (`SEC-010`, `AUTHZ-012`). A read names a
@@ -68,23 +69,8 @@ const NO_DEPLOY_HOOK_QUERY: DeploymentDeployHookInput = {}
 
 @Controller()
 export class DeploymentController {
-    private static readonly DEPLOYMENT_CONTROL_PLATFORM_ROLES: readonly PlatformRole[] =
-        ['superAdmin', 'admin', 'operator']
-
     private static resolvePlatformRole(context: unknown): PlatformRole | null {
-        const authContext =
-            context && typeof context === 'object' && 'auth' in context
-                ? (context as { auth?: { user?: { role?: unknown } | null } })
-                      .auth
-                : undefined
-
-        const role = authContext?.user?.role
-        return typeof role === 'string' &&
-            DeploymentController.DEPLOYMENT_CONTROL_PLATFORM_ROLES.includes(
-                role as PlatformRole
-            )
-            ? (role as PlatformRole)
-            : null
+        return platformRoleOf(context)
     }
 
     /**
@@ -1392,20 +1378,4 @@ function listReadScope(input: { filter?: object } | undefined) {
         serviceIds: serviceIds(),
         deploymentId: eq('deploymentId'),
     }
-}
-
-/**
- * The authenticated caller of a Promise handler.
- *
- * `requireAuth()` has already refused a caller without a session; this restates it for the type system, because the
- * `procedure()` wrapper does not carry that middleware's narrowing the way `implement()` did.
- */
-function callerId(context: {
-    readonly auth: { readonly user: { readonly id: string } | null }
-}): string {
-    if (context.auth.user === null)
-        throw new ORPCError('UNAUTHORIZED', {
-            message: 'Authentication required',
-        })
-    return context.auth.user.id
 }

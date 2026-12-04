@@ -80,6 +80,7 @@ import { StaticSiteBuilderStrategy } from './builders/strategies/static-site-bui
 import { NIXPACKS, PACK, RAILPACK } from './builders/strategies/toolchain'
 import { DeploymentController } from './controllers/deployment.controller'
 import { PreviewGatewayController } from './controllers/preview-gateway.controller'
+import { VolumeBackupController } from './controllers/volume-backup.controller'
 import {
     DeploymentImageScanPort,
     DeploymentLogsPort,
@@ -89,6 +90,7 @@ import {
     OrphanedDeploymentsPort,
     ProjectorOutboxPort,
     QueueDeploymentsPort,
+    ServiceVolumeAccessPort,
 } from './deployment.ports'
 import { DeploymentEventService } from './events/deployment-event.service'
 import { DeploymentReadModelProjectorService } from './events/deployment-read-model-projector.service'
@@ -125,6 +127,7 @@ import { DeploymentScaleService } from './services/deployment-scale.service'
 import { DeploymentRedeployStatusService } from './services/deployment-redeploy-status.service'
 import { PreviewTeardownService } from './services/preview-teardown.service'
 import { ServiceTeardownService } from './services/service-teardown.service'
+import { VolumeBackupService } from './services/volume-backup.service'
 import {
     ORPHAN_RECONCILIATION,
     OrphanReconciliationService,
@@ -194,7 +197,11 @@ export class DeploymentDomainModule extends createModuleContext({
         // this module's typed worker (DeploymentQueueWorker), driven by the
         // lifecycle's `jobQueued` Stream. No Redis/queue IO to configure.
     ],
-    controllers: [DeploymentController, PreviewGatewayController],
+    controllers: [
+        DeploymentController,
+        PreviewGatewayController,
+        VolumeBackupController,
+    ],
     providers: [
         {
             provide: DeploymentSettingsImpact,
@@ -599,6 +606,17 @@ export class DeploymentDomainModule extends createModuleContext({
         {
             provide: ServiceTeardownService,
             useClass: ServiceTeardownService.live,
+        },
+        // Local named-volume backups. The access port is bound to the deployment
+        // service so the backup service can prove project membership without
+        // widening its requirement channel to the whole deployment core.
+        {
+            provide: ServiceVolumeAccessPort,
+            useExisting: DeploymentService,
+        },
+        {
+            provide: VolumeBackupService,
+            useClass: VolumeBackupService.live,
         },
         {
             provide: SERVICE_DELETION_CONSUMER,

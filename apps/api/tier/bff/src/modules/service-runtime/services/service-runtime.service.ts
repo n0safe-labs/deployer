@@ -13,12 +13,18 @@ import {
     type ServiceRuntimeSaveBody,
     type ServiceRuntimeScaleResult,
     type ServiceRuntimeSecurityScan,
+    type ServiceRuntimeVolume,
+    type ServiceRuntimeVolumeBackup,
+    type ServiceRuntimeVolumeBackups,
+    type ServiceRuntimeVolumeBackupDownload,
+    type ServiceRuntimeVolumes,
 } from '@deployer/bff-contracts'
 import { securityScanSeveritySchema } from '@deployer/contracts-entities'
 import { clusterContract } from '@deployer/fleet-contracts'
 import {
     deploymentContract,
     deploymentPeerContract,
+    serviceVolumeContract,
 } from '@deployer/runtime-contracts'
 
 import { ProjectServiceNotFoundError } from '../../projects/projects.errors'
@@ -500,14 +506,15 @@ function toServicePatch(body: ServiceRuntimeSaveBody): ServicePatch {
 
 /**
  * The service Runtime tab: desired runtime config read from the service row, live
- * placement read from the fleet, and the three writes the contracts actually serve
- * (save, scale and restart).
+ * placement read from the fleet, the writes the contracts serve (save, scale and
+ * restart), and the named-volume backup procedures.
  *
- * ── WHY THERE IS NO VOLUMES READ ────────────────────────────────────────────
- * Neither the project nor the runtime contract has a per-service volume
- * procedure. Listing the fleet's engine volumes would answer a different
- * question (which Docker volumes exist on this node), so the screen says
- * "not served" instead.
+ * ── WHY VOLUMES COME FROM THE RUNTIME ───────────────────────────────────────
+ * The runtime owns the naming rules that attribute a Docker volume to a service
+ * (`deployer-storage-<serviceId12>-<environment>` and the explicit
+ * `deployer.service_id` label). The fleet's engine volume list is node-wide and
+ * cannot answer "which volumes belong to this service", so these methods forward
+ * the runtime's attribution instead of listing the node.
  */
 class ServiceRuntimeServiceImpl {
     overview(serviceId: string) {
@@ -846,6 +853,102 @@ class ServiceRuntimeServiceImpl {
                 body: { replicas },
             })
             return result satisfies ServiceRuntimeScaleResult
+        })
+    }
+
+    /**
+     * The named Docker volumes the runtime attributes to this service. An empty
+     * list is the honest answer for a service that mounts none; the fleet's
+     * node-wide volume list is never substituted for it.
+     */
+    volumes(serviceId: string) {
+        return Effect.gen(function* () {
+            const clients = yield* ServiceRuntimeClientsPort
+            const volumes = clients.effectFor('runtime', serviceVolumeContract)
+            const result = yield* volumes.listVolumes({
+                params: { serviceId },
+            })
+            return {
+                serviceId: result.serviceId,
+                volumes: result.volumes.map((volume): ServiceRuntimeVolume => ({
+                    name: volume.name,
+                    driver: volume.driver,
+                    createdAt: volume.createdAt,
+                    sizeBytes: volume.sizeBytes,
+                    environment: volume.environment,
+                    ownership: volume.ownership,
+                    inUse: volume.inUse,
+                })),
+            } satisfies ServiceRuntimeVolumes
+        })
+    }
+
+    /** Backups recorded for this service, newest first. */
+    backups(serviceId: string) {
+        return Effect.gen(function* () {
+            const clients = yield* ServiceRuntimeClientsPort
+            const volumes = clients.effectFor('runtime', serviceVolumeContract)
+            const result = yield* volumes.listBackups({
+                params: { serviceId },
+            })
+            return {
+                serviceId: result.serviceId,
+                backups: result.backups.map(
+                    (backup): ServiceRuntimeVolumeBackup => ({
+                        id: backup.id,
+                        volumeName: backup.volumeName,
+                        serviceId: backup.serviceId,
+                        environment: backup.environment,
+                        sizeBytes: backup.sizeBytes,
+                        createdAt: backup.createdAt,
+                        status: backup.status,
+                    })
+                ),
+            } satisfies ServiceRuntimeVolumeBackups
+        })
+    }
+
+    createBackup(serviceId: string, body: { volumeName: string }) {
+        return Effect.gen(function* () {
+            const clients = yield* ServiceRuntimeClientsPort
+            const volumes = clients.effectFor('runtime', serviceVolumeContract)
+            const created = yield* volumes.createBackup({
+                params: { serviceId },
+                body: { volumeName: body.volumeName },
+            })
+            return created satisfies ServiceRuntimeVolumeBackup
+        })
+    }
+
+    downloadBackup(serviceId: string, backupId: string) {
+        return Effect.gen(function* () {
+            const clients = yield* ServiceRuntimeClientsPort
+            const volumes = clients.effectFor('runtime', serviceVolumeContract)
+            const file = yield* volumes.downloadBackup({
+                params: { serviceId, backupId },
+            })
+            return file satisfies ServiceRuntimeVolumeBackupDownload
+        })
+    }
+
+    restoreBackup(serviceId: string, backupId: string, confirm: boolean) {
+        return Effect.gen(function* () {
+            const clients = yield* ServiceRuntimeClientsPort
+            const volumes = clients.effectFor('runtime', serviceVolumeContract)
+            return yield* volumes.restoreBackup({
+                params: { serviceId, backupId },
+                body: { confirm },
+            })
+        })
+    }
+
+    deleteBackup(serviceId: string, backupId: string) {
+        return Effect.gen(function* () {
+            const clients = yield* ServiceRuntimeClientsPort
+            const volumes = clients.effectFor('runtime', serviceVolumeContract)
+            return yield* volumes.deleteBackup({
+                params: { serviceId, backupId },
+            })
         })
     }
 

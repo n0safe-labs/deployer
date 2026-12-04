@@ -45,6 +45,21 @@ export class DeploymentStreamsPort extends Context.Service<
     Pick<DeploymentServiceShape, 'streamDeploymentEvents'>
 >()('runtime/DeploymentStreamsPort') {}
 
+/**
+ * The project-access decisions a service-volume operation needs.
+ *
+ * Narrow on purpose: a backup lists or mutates a service volume, so it may prove
+ * read or write membership on that service, and nothing else the deployment
+ * service can do hundreds of other things with.
+ */
+export class ServiceVolumeAccessPort extends Context.Service<
+    ServiceVolumeAccessPort,
+    Pick<
+        DeploymentServiceShape,
+        'assertReadAccess' | 'assertServiceWriteAccess'
+    >
+>()('runtime/ServiceVolumeAccessPort') {}
+
 /** The local event outbox the read-model projector reads. */
 export class ProjectorOutboxPort extends Context.Service<
     ProjectorOutboxPort,

@@ -14,6 +14,7 @@ import {
     dockerContract,
     observabilityContract,
     scheduleContract,
+    serviceVolumeContract,
 } from '@deployer/runtime-contracts'
 import {
     collectControllerRoutes,
@@ -34,6 +35,7 @@ const contract = oc.router({
     observability: observabilityContract,
     schedules: scheduleContract,
     deploymentPeer: deploymentPeerContract,
+    serviceVolumes: serviceVolumeContract,
     previewGatewayState: previewGatewayStateContract,
     previewGatewayWake: previewGatewayWakeContract,
     settingsImpact: runtimeImpactContract,

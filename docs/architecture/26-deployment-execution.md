@@ -699,7 +699,9 @@ the archive. The runtime requires `confirm: true` for that overwrite. It also
 lists the running containers that mount the volume; the refusal without the flag
 names them, and the explicit confirmation is what allows the overwrite while
 they run. Operators should still stop the workload first so nothing writes
-during the extraction.
+during the extraction. A restore also refuses when the sidecar's volume name is
+no longer attributed to the service, so a name reused by another service is
+never overwritten.
 
 Downloads travel through the JSON procedures as base64 (there is no object
 store in this change). The runtime refuses an archive over 64 MiB rather than

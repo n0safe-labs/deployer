@@ -1,6 +1,6 @@
 'use client'
 
-import { Minus, Plus, Trash2 } from 'lucide-react'
+import { Download, Minus, Plus, Trash2 } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { useState } from 'react'
 
@@ -14,9 +14,15 @@ import {
     countRuntimeDraftErrors,
     draftFromOverview,
     draftToSaveBody,
+    useCreateVolumeBackup,
+    useDeleteVolumeBackup,
+    useDownloadVolumeBackup,
     useRestartService,
+    useRestoreVolumeBackup,
     useRuntimeOverview,
     useRuntimePlacement,
+    useRuntimeVolumeBackups,
+    useRuntimeVolumes,
     useSaveRuntime,
     useScaleRuntime,
     useSleepPreview,
@@ -38,13 +44,13 @@ import {
     EmptyState,
     errorMessage,
     Field,
+    formatBytes,
     FormSheet,
     IconButton,
     InlineAlert,
     KeyValueList,
     Panel,
     ReadError,
-    rules,
     Select,
     SkeletonCard,
     StatusMark,
@@ -59,6 +65,8 @@ import type {
     ServiceRuntimeOverview,
     ServiceRuntimePlacement,
     ServiceRuntimePlacementNode,
+    ServiceRuntimeVolume,
+    ServiceRuntimeVolumeBackup,
 } from '@deployer/bff-contracts'
 
 const STRATEGY_OPTIONS = [
@@ -1072,14 +1080,7 @@ function RuntimeEditor({
 
             <PlacementPanel placement={placement} replicas={runtime.replicas} />
 
-            <Panel title="Persistent volumes" padded>
-                <p className="text-muted-foreground max-w-prose text-sm">
-                    No procedure here lists or writes the volumes attached to a
-                    service. The fleet lists the volumes that exist on this
-                    node, which is a different question, so this tab reports
-                    none rather than showing a sample set.
-                </p>
-            </Panel>
+            <PersistentVolumesPanel serviceId={serviceId} />
 
             <Panel title="Pause or delete" padded>
                 <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1456,6 +1457,255 @@ function RetentionPanel({
             ) : (
                 <KeyValueList items={items} />
             )}
+        </Panel>
+    )
+}
+
+// ── persistent volumes ──────────────────────────────────────────────────────
+
+function backupTime(value: string): string {
+    const date = new Date(value)
+    return Number.isNaN(date.getTime()) ? value : date.toLocaleString()
+}
+
+function backupStatus(status: ServiceRuntimeVolumeBackup['status']) {
+    if (status === 'completed') {
+        return <StatusMark tone="live" word="Completed" />
+    }
+    if (status === 'failed') {
+        return <StatusMark tone="fault" word="Failed" />
+    }
+    return <StatusMark tone="motion" word="Creating" />
+}
+
+function PersistentVolumesPanel({ serviceId }: { serviceId: string }) {
+    const volumes = useRuntimeVolumes(serviceId)
+    const backups = useRuntimeVolumeBackups(serviceId)
+    const create = useCreateVolumeBackup(serviceId)
+    const restore = useRestoreVolumeBackup(serviceId)
+    const remove = useDeleteVolumeBackup(serviceId)
+    const download = useDownloadVolumeBackup(serviceId)
+    const [restoreTarget, setRestoreTarget] =
+        useState<ServiceRuntimeVolumeBackup | null>(null)
+    const [deleteTarget, setDeleteTarget] =
+        useState<ServiceRuntimeVolumeBackup | null>(null)
+
+    const volumeColumns: DataTableColumn<ServiceRuntimeVolume>[] = [
+        {
+            id: 'name',
+            header: 'Volume',
+            primary: true,
+            cell: (volume) => (
+                <span className="font-mono text-sm">{volume.name}</span>
+            ),
+        },
+        {
+            id: 'environment',
+            header: 'Environment',
+            cell: (volume) => volume.environment ?? '—',
+        },
+        {
+            id: 'size',
+            header: 'Size',
+            align: 'end',
+            cell: (volume) =>
+                volume.sizeBytes === null ? '—' : formatBytes(volume.sizeBytes),
+        },
+        {
+            id: 'inUse',
+            header: 'In use',
+            cell: (volume) =>
+                volume.inUse === null ? (
+                    <StatusMark tone="idle" word="Unknown" />
+                ) : volume.inUse ? (
+                    <StatusMark tone="motion" word="Mounted" />
+                ) : (
+                    <StatusMark tone="idle" word="Idle" />
+                ),
+        },
+    ]
+
+    const backupColumns: DataTableColumn<ServiceRuntimeVolumeBackup>[] = [
+        {
+            id: 'createdAt',
+            header: 'Created',
+            primary: true,
+            cell: (backup) => backupTime(backup.createdAt),
+        },
+        {
+            id: 'volume',
+            header: 'Volume',
+            cell: (backup) => (
+                <span className="font-mono text-sm">{backup.volumeName}</span>
+            ),
+        },
+        {
+            id: 'size',
+            header: 'Size',
+            align: 'end',
+            cell: (backup) => formatBytes(backup.sizeBytes),
+        },
+        {
+            id: 'status',
+            header: 'Status',
+            cell: (backup) => backupStatus(backup.status),
+        },
+    ]
+
+    const volumeRows = volumes.data?.volumes ?? []
+    const backupRows = backups.data?.backups ?? []
+
+    return (
+        <Panel
+            title="Persistent volumes"
+            description="Named Docker volumes this service owns, and gzip backups stored in the platform's local backup volume."
+            meta={
+                volumes.data
+                    ? `${String(volumeRows.length)} ${volumeRows.length === 1 ? 'volume' : 'volumes'}`
+                    : undefined
+            }
+        >
+            {volumes.isError ? (
+                <ReadError
+                    what="the service's volumes"
+                    onRetry={() => {
+                        void volumes.refetch()
+                    }}
+                />
+            ) : (
+                <>
+                    <DataTable
+                        caption="Named volumes owned by this service"
+                        rows={volumeRows}
+                        getRowId={(volume) => volume.name}
+                        columns={volumeColumns}
+                        loading={volumes.isLoading}
+                        maxHeight="none"
+                        empty={
+                            <EmptyState
+                                title="No persistent volumes"
+                                hint="This service has no named volume to back up. A volume appears here when the service deploys with volume storage or a named volume binding."
+                            />
+                        }
+                        rowActions={(volume) => [
+                            {
+                                label: 'Create backup',
+                                onSelect: () => {
+                                    create.mutate(volume.name)
+                                },
+                                disabled: create.pending,
+                            },
+                        ]}
+                        rowActionsLabel={(volume) =>
+                            `Actions for ${volume.name}`
+                        }
+                    />
+                    <div className="border-border border-t p-4">
+                        <h3 className="font-display text-lg font-semibold">
+                            Backups
+                        </h3>
+                        <p className="text-muted-foreground mt-1 max-w-prose text-sm">
+                            Each backup is a compressed copy of one volume.
+                            Restoring overwrites that volume and asks for
+                            confirmation first. Backups are kept until you
+                            delete them; there is no automatic retention yet.
+                        </p>
+                    </div>
+                    {backups.isError ? (
+                        <ReadError
+                            what="the volume backups"
+                            onRetry={() => {
+                                void backups.refetch()
+                            }}
+                        />
+                    ) : (
+                        <DataTable
+                            caption="Backups of this service's volumes"
+                            rows={backupRows}
+                            getRowId={(backup) => backup.id}
+                            columns={backupColumns}
+                            loading={backups.isLoading}
+                            maxHeight="none"
+                            empty={
+                                <EmptyState
+                                    title="No backups yet"
+                                    hint="Create a backup from the volume list above. The archive lives in the platform backup volume, never inside the service volume."
+                                />
+                            }
+                            rowActions={(backup) => [
+                                {
+                                    label: 'Download',
+                                    icon: <Download aria-hidden />,
+                                    onSelect: () => {
+                                        download.mutate(backup.id)
+                                    },
+                                    disabled: download.pending,
+                                },
+                                {
+                                    label: 'Restore…',
+                                    separatorBefore: true,
+                                    onSelect: () => {
+                                        setRestoreTarget(backup)
+                                    },
+                                },
+                                {
+                                    label: 'Delete…',
+                                    tone: 'danger',
+                                    separatorBefore: true,
+                                    onSelect: () => {
+                                        setDeleteTarget(backup)
+                                    },
+                                },
+                            ]}
+                            rowActionsLabel={(backup) =>
+                                `Actions for the backup of ${backup.volumeName}`
+                            }
+                        />
+                    )}
+                </>
+            )}
+
+            <ConfirmDialog
+                open={restoreTarget !== null}
+                onOpenChange={(open) => {
+                    if (!open) setRestoreTarget(null)
+                }}
+                title={
+                    restoreTarget === null
+                        ? 'Restore backup?'
+                        : `Restore backup into ${restoreTarget.volumeName}?`
+                }
+                consequence="The backup's files are written over the volume's current contents. Files created after the backup that are not in it remain. This cannot be undone. If a running container has this volume mounted, stop it first so nothing writes during the restore."
+                confirmLabel="Restore backup"
+                pending={restore.pending}
+                onConfirm={async () => {
+                    if (restoreTarget === null) return
+                    await restore.mutateAsync({
+                        backupId: restoreTarget.id,
+                        confirm: true,
+                    })
+                    setRestoreTarget(null)
+                }}
+            />
+            <ConfirmDialog
+                open={deleteTarget !== null}
+                onOpenChange={(open) => {
+                    if (!open) setDeleteTarget(null)
+                }}
+                title={
+                    deleteTarget === null
+                        ? 'Delete backup?'
+                        : `Delete the backup of ${deleteTarget.volumeName}?`
+                }
+                consequence="The archive and its metadata are removed from the platform backup volume. The source volume is not changed."
+                confirmLabel="Delete backup"
+                pending={remove.pending}
+                onConfirm={async () => {
+                    if (deleteTarget === null) return
+                    await remove.mutateAsync(deleteTarget.id)
+                    setDeleteTarget(null)
+                }}
+            />
         </Panel>
     )
 }

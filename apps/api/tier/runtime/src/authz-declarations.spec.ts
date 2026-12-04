@@ -4,6 +4,7 @@ import { auditController } from '@deployer/nest-effect'
 
 import { DatabaseController } from './modules/database/controllers/database.controller'
 import { DeploymentController } from './modules/deployment/controllers/deployment.controller'
+import { VolumeBackupController } from './modules/deployment/controllers/volume-backup.controller'
 import { DockerSwarmDataController } from './modules/docker/controllers/docker-swarm-data.controller'
 import { DockerController } from './modules/docker/controllers/docker.controller'
 
@@ -17,6 +18,10 @@ import { DockerController } from './modules/docker/controllers/docker.controller
 const audited = new Map<string, ReturnType<typeof auditController>>([
     ['database', auditController(new DatabaseController(), 'database')],
     ['deployment', auditController(new DeploymentController(), 'deployment')],
+    [
+        'volumeBackup',
+        auditController(new VolumeBackupController(), 'volumeBackup'),
+    ],
     ['docker', auditController(new DockerController(), 'docker')],
     [
         'dockerSwarmData',
@@ -36,8 +41,9 @@ describe('runtime authz declarations', () => {
             [...audited].map(([name, audit]) => [name, audit.declared.length])
         ).toEqual([
             ['database', 13],
-            ['deployment', 62],
-            ['docker', 35],
+            ['deployment', 68],
+            ['volumeBackup', 6],
+            ['docker', 36],
             ['dockerSwarmData', 6],
         ])
     })

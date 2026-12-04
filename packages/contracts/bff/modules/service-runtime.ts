@@ -22,12 +22,13 @@ import { serviceIdSchema } from './services'
  * `overview` reads those from the project service; nothing here is synthesised.
  *
  * ── WHAT IS DELIBERATELY ABSENT ─────────────────────────────────────────────
- * The project contract stores no placement constraints, and neither it nor the
- * runtime contract has a per-service volume procedure. This module therefore has no
- * `volumes` procedure, and `placement` returns the real fleet nodes with
- * `constraints: []` and `constraintsServed: false` rather than pretending a filter
- * exists. The update strategy IS stored (`builderConfig.strategy`,
- * `strategyOptions`, `environmentStrategies`) and is exposed by `overview`/`save`.
+ * The project contract stores no placement constraints, so `placement` returns the
+ * real fleet nodes with `constraints: []` and `constraintsServed: false` rather than
+ * pretending a filter exists. The update strategy IS stored
+ * (`builderConfig.strategy`, `strategyOptions`, `environmentStrategies`) and is
+ * exposed by `overview`/`save`. Persistent volumes are the runtime's business: the
+ * `volumes`/`backups` procedures below forward the runtime's named-volume store,
+ * never the fleet's node-wide volume list.
  *
  * ── SCALE IS FORWARDED, RESTART IS COMPOSED ─────────────────────────────────
  * The runtime contract has `deployment.scale` (service id + replica count), so that
@@ -625,6 +626,214 @@ export const serviceRuntimeRestartContract = serviceRuntimeRestartOps
     ])
     .build()
 
+// ─── Persistent volumes and their backups ───────────────────────────────────
+
+/**
+ * One named Docker volume the runtime attributes to this service. The runtime
+ * owns the naming rules (`deployer-storage-<serviceId12>-<environment>` and the
+ * `deployer.service_id` label), so the BFF forwards its answer unchanged instead
+ * of listing the fleet's node-wide volumes.
+ */
+export const serviceRuntimeVolumeSchema = z.object({
+    name: z.string(),
+    driver: z.string().nullable(),
+    createdAt: z.string().nullable(),
+    /** The engine's own volume size when it reports one. */
+    sizeBytes: z.number().int().nonnegative().nullable(),
+    environment: z.string().nullable(),
+    /** How the runtime attributed the volume: platform name or explicit label. */
+    ownership: z.enum(['name', 'label']),
+    /** Null when the runtime could not list running containers. */
+    inUse: z.boolean().nullable(),
+})
+export type ServiceRuntimeVolume = z.output<typeof serviceRuntimeVolumeSchema>
+
+export const serviceRuntimeVolumesSchema = z.object({
+    serviceId: z.string(),
+    volumes: z.array(serviceRuntimeVolumeSchema),
+})
+export type ServiceRuntimeVolumes = z.output<typeof serviceRuntimeVolumesSchema>
+
+export const serviceRuntimeVolumeBackupSchema = z.object({
+    id: z.string(),
+    volumeName: z.string(),
+    serviceId: z.string(),
+    environment: z.string().nullable(),
+    sizeBytes: z.number().int().nonnegative(),
+    createdAt: z.string(),
+    status: z.enum(['creating', 'completed', 'failed']),
+})
+export type ServiceRuntimeVolumeBackup = z.output<
+    typeof serviceRuntimeVolumeBackupSchema
+>
+
+export const serviceRuntimeVolumeBackupsSchema = z.object({
+    serviceId: z.string(),
+    backups: z.array(serviceRuntimeVolumeBackupSchema),
+})
+export type ServiceRuntimeVolumeBackups = z.output<
+    typeof serviceRuntimeVolumeBackupsSchema
+>
+
+const serviceRuntimeVolumesOps = standard.zod(
+    serviceRuntimeVolumesSchema,
+    'serviceRuntimeVolumes'
+)
+
+export const serviceRuntimeVolumesContract = serviceRuntimeVolumesOps
+    .read({ idFieldName: 'serviceId', idSchema: serviceIdSchema })
+    .input((b) =>
+        b.params(
+            (p) =>
+                p`/services/${p('serviceId', serviceIdSchema)}/runtime/volumes`
+        )
+    )
+    .output(serviceRuntimeVolumesSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
+const serviceRuntimeVolumeBackupsOps = standard.zod(
+    serviceRuntimeVolumeBackupsSchema,
+    'serviceRuntimeVolumeBackups'
+)
+
+export const serviceRuntimeVolumeBackupsContract =
+    serviceRuntimeVolumeBackupsOps
+        .read({ idFieldName: 'serviceId', idSchema: serviceIdSchema })
+        .input((b) =>
+            b.params(
+                (p) =>
+                    p`/services/${p('serviceId', serviceIdSchema)}/runtime/volumes/backups`
+            )
+        )
+        .output(serviceRuntimeVolumeBackupsSchema)
+        .errors((e) => [...standardDomainErrorContracts(e)])
+        .build()
+
+export const serviceRuntimeCreateVolumeBackupBodySchema = z.object({
+    /** One of the volumes `serviceRuntime.volumes` lists for this service. */
+    volumeName: z.string().min(1).max(255),
+})
+export type ServiceRuntimeCreateVolumeBackupBody = z.input<
+    typeof serviceRuntimeCreateVolumeBackupBodySchema
+>
+
+const serviceRuntimeCreateVolumeBackupOps = standard.zod(
+    serviceRuntimeVolumeBackupSchema,
+    'serviceRuntimeCreateVolumeBackup'
+)
+
+export const serviceRuntimeCreateVolumeBackupContract =
+    serviceRuntimeCreateVolumeBackupOps
+        .create()
+        .input((b) =>
+            b
+                .params(
+                    (p) =>
+                        p`/services/${p('serviceId', serviceIdSchema)}/runtime/volumes/backups`
+                )
+                .body(serviceRuntimeCreateVolumeBackupBodySchema)
+        )
+        .output(serviceRuntimeVolumeBackupSchema)
+        .errors((e) => [...standardDomainErrorContracts(e)])
+        .build()
+
+export const serviceRuntimeVolumeBackupDownloadSchema = z.object({
+    backupId: z.string(),
+    filename: z.string(),
+    contentType: z.literal('application/gzip'),
+    /** Base64-encoded gzip archive; the runtime refuses files over its size cap. */
+    content: z.string(),
+    sizeBytes: z.number().int().nonnegative(),
+})
+export type ServiceRuntimeVolumeBackupDownload = z.output<
+    typeof serviceRuntimeVolumeBackupDownloadSchema
+>
+
+const serviceRuntimeDownloadVolumeBackupOps = standard.zod(
+    serviceRuntimeVolumeBackupDownloadSchema,
+    'serviceRuntimeDownloadVolumeBackup'
+)
+
+export const serviceRuntimeDownloadVolumeBackupContract =
+    serviceRuntimeDownloadVolumeBackupOps
+        .read({ idFieldName: 'serviceId', idSchema: serviceIdSchema })
+        .input((b) =>
+            b.params(
+                (p) =>
+                    p`/services/${p('serviceId', serviceIdSchema)}/runtime/volumes/backups/${p('backupId', z.uuid())}/download`
+            )
+        )
+        .output(serviceRuntimeVolumeBackupDownloadSchema)
+        .errors((e) => [...standardDomainErrorContracts(e)])
+        .build()
+
+export const serviceRuntimeRestoreVolumeBackupBodySchema = z.object({
+    /** Restoring overwrites the volume; an explicit `true` is required. */
+    confirm: z.boolean(),
+})
+export type ServiceRuntimeRestoreVolumeBackupBody = z.input<
+    typeof serviceRuntimeRestoreVolumeBackupBodySchema
+>
+
+export const serviceRuntimeRestoreVolumeBackupResultSchema = z.object({
+    backupId: z.string(),
+    volumeName: z.string(),
+    environment: z.string().nullable(),
+    restoredAt: z.string(),
+    message: z.string(),
+})
+export type ServiceRuntimeRestoreVolumeBackupResult = z.output<
+    typeof serviceRuntimeRestoreVolumeBackupResultSchema
+>
+
+const serviceRuntimeRestoreVolumeBackupOps = standard.zod(
+    serviceRuntimeRestoreVolumeBackupResultSchema,
+    'serviceRuntimeRestoreVolumeBackup'
+)
+
+export const serviceRuntimeRestoreVolumeBackupContract =
+    serviceRuntimeRestoreVolumeBackupOps
+        .create()
+        .input((b) =>
+            b
+                .params(
+                    (p) =>
+                        p`/services/${p('serviceId', serviceIdSchema)}/runtime/volumes/backups/${p('backupId', z.uuid())}/restore`
+                )
+                .body(serviceRuntimeRestoreVolumeBackupBodySchema)
+        )
+        .output(serviceRuntimeRestoreVolumeBackupResultSchema)
+        .errors((e) => [
+            // 404 unknown backup; 400 missing confirmation; 409 the runtime
+            // could not verify the volume's running mount state.
+            ...standardDomainErrorContracts(e),
+        ])
+        .build()
+
+export const serviceRuntimeDeleteVolumeBackupResultSchema = z.object({
+    success: z.boolean(),
+    message: z.string(),
+})
+
+const serviceRuntimeDeleteVolumeBackupOps = standard.zod(
+    serviceRuntimeDeleteVolumeBackupResultSchema,
+    'serviceRuntimeDeleteVolumeBackup'
+)
+
+export const serviceRuntimeDeleteVolumeBackupContract =
+    serviceRuntimeDeleteVolumeBackupOps
+        .delete({ idFieldName: 'backupId', idSchema: z.uuid() })
+        .input((b) =>
+            b.params(
+                (p) =>
+                    p`/services/${p('serviceId', serviceIdSchema)}/runtime/volumes/backups/${p('backupId', z.uuid())}`
+            )
+        )
+        .output(serviceRuntimeDeleteVolumeBackupResultSchema)
+        .errors((e) => [...standardDomainErrorContracts(e)])
+        .build()
+
 export const serviceRuntimeContract = oc.router({
     overview: serviceRuntimeOverviewContract,
     placement: serviceRuntimePlacementContract,
@@ -633,4 +842,10 @@ export const serviceRuntimeContract = oc.router({
     wakePreview: serviceRuntimeWakeContract,
     scale: serviceRuntimeScaleContract,
     restart: serviceRuntimeRestartContract,
+    volumes: serviceRuntimeVolumesContract,
+    backups: serviceRuntimeVolumeBackupsContract,
+    createBackup: serviceRuntimeCreateVolumeBackupContract,
+    downloadBackup: serviceRuntimeDownloadVolumeBackupContract,
+    restoreBackup: serviceRuntimeRestoreVolumeBackupContract,
+    deleteBackup: serviceRuntimeDeleteVolumeBackupContract,
 })

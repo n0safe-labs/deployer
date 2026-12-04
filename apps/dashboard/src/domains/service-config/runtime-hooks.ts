@@ -9,9 +9,10 @@
  * new release from the service's last successful one instead of rebuilding it.
  *
  * The update strategy is served through the same overview/save procedures
- * (`deploymentStrategy` + `builderConfig.strategy*`). There is still no per-service-volume
- * procedure, so that panel says "not served" instead of running on samples. Placement
- * constraints are not stored either, which is why `eligible` is null in the payload.
+ * (`deploymentStrategy` + `builderConfig.strategy*`). Persistent volumes and their
+ * backups come from the runtime's per-service volume procedures (never the fleet's
+ * node-wide volume list). Placement constraints are not stored, which is why
+ * `eligible` is null in the payload.
  */
 
 import {
@@ -31,6 +32,7 @@ import {
     type ServiceRuntimeOverview,
     type ServiceRuntimePlacement,
     type ServiceRuntimeSaveBody,
+    type ServiceRuntimeVolumeBackupDownload,
 } from '@deployer/bff-contracts'
 
 const runtimeKey = (serviceId: string) =>
@@ -74,6 +76,124 @@ export function useSaveRuntime(serviceId: string) {
             })
         },
     })
+}
+
+// ── persistent volumes ──────────────────────────────────────────────────────
+
+export function useRuntimeVolumes(serviceId: string) {
+    return useQuery({
+        ...orpc.serviceRuntime.volumes.queryOptions({
+            input: { params: { serviceId } },
+        }),
+        placeholderData: keepPreviousData,
+        enabled: serviceId !== '',
+    })
+}
+
+export function useRuntimeVolumeBackups(serviceId: string) {
+    return useQuery({
+        ...orpc.serviceRuntime.backups.queryOptions({
+            input: { params: { serviceId } },
+        }),
+        placeholderData: keepPreviousData,
+        enabled: serviceId !== '',
+    })
+}
+
+export function useCreateVolumeBackup(serviceId: string) {
+    const queryClient = useQueryClient()
+    return useMutationToast({
+        label: 'Back up volume',
+        success: (backup) => `Backup of ${backup.volumeName} created`,
+        mutationFn: (volumeName: string) =>
+            orpcClient.serviceRuntime.createBackup({
+                params: { serviceId },
+                body: { volumeName },
+            }),
+        invalidate: [orpc.serviceRuntime.key()],
+        onSuccess: () => {
+            void queryClient.invalidateQueries({
+                queryKey: runtimeKey(serviceId),
+            })
+        },
+    })
+}
+
+export function useRestoreVolumeBackup(serviceId: string) {
+    const queryClient = useQueryClient()
+    return useMutationToast({
+        label: 'Restore volume backup',
+        success: (result) => result.message,
+        mutationFn: (input: { backupId: string; confirm: boolean }) =>
+            orpcClient.serviceRuntime.restoreBackup({
+                params: { serviceId, backupId: input.backupId },
+                body: { confirm: input.confirm },
+            }),
+        invalidate: [orpc.serviceRuntime.key()],
+        onSuccess: () => {
+            void queryClient.invalidateQueries({
+                queryKey: runtimeKey(serviceId),
+            })
+        },
+    })
+}
+
+export function useDeleteVolumeBackup(serviceId: string) {
+    const queryClient = useQueryClient()
+    return useMutationToast({
+        label: 'Delete volume backup',
+        success: (result) => result.message,
+        mutationFn: (backupId: string) =>
+            orpcClient.serviceRuntime.deleteBackup({
+                params: { serviceId, backupId },
+            }),
+        invalidate: [orpc.serviceRuntime.key()],
+        onSuccess: () => {
+            void queryClient.invalidateQueries({
+                queryKey: runtimeKey(serviceId),
+            })
+        },
+    })
+}
+
+/**
+ * Download the archive as a file. The runtime returns base64 inside its JSON
+ * procedure (there is no object store yet), so the browser turns it back into
+ * the gzip bytes before saving it.
+ */
+export function useDownloadVolumeBackup(serviceId: string) {
+    return useMutationToast({
+        label: 'Download volume backup',
+        success: (file) => `Downloaded ${file.filename}`,
+        mutationFn: async (backupId: string) => {
+            const file = await orpcClient.serviceRuntime.downloadBackup({
+                params: { serviceId, backupId },
+            })
+            saveBackupFile(file)
+            return file
+        },
+    })
+}
+
+function saveBackupFile(file: ServiceRuntimeVolumeBackupDownload) {
+    const binary = atob(file.content)
+    const bytes = new Uint8Array(binary.length)
+    for (let index = 0; index < binary.length; index += 1) {
+        bytes[index] = binary.charCodeAt(index)
+    }
+    const url = URL.createObjectURL(
+        new Blob([bytes], { type: file.contentType })
+    )
+    const link = document.createElement('a')
+    link.href = url
+    link.download = file.filename
+    link.rel = 'noopener'
+    document.body.append(link)
+    link.click()
+    link.remove()
+    setTimeout(() => {
+        URL.revokeObjectURL(url)
+    }, 1000)
 }
 
 export function useScaleRuntime(serviceId: string) {

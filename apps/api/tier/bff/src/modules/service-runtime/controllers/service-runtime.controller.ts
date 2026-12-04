@@ -104,4 +104,83 @@ export class ServiceRuntimeController {
                 return yield* runtime.restart(input.params.serviceId)
             })
     }
+
+    @Implement(contract.volumes)
+    volumes() {
+        return procedure(contract.volumes)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const runtime = yield* ServiceRuntimeService
+                return yield* runtime.volumes(input.params.serviceId)
+            })
+    }
+
+    @Implement(contract.backups)
+    backups() {
+        return procedure(contract.backups)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const runtime = yield* ServiceRuntimeService
+                return yield* runtime.backups(input.params.serviceId)
+            })
+    }
+
+    @Implement(contract.createBackup)
+    createBackup() {
+        return procedure(contract.createBackup)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const runtime = yield* ServiceRuntimeService
+                return yield* runtime.createBackup(
+                    input.params.serviceId,
+                    input.body
+                )
+            })
+    }
+
+    @Implement(contract.downloadBackup)
+    downloadBackup() {
+        return procedure(contract.downloadBackup)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const runtime = yield* ServiceRuntimeService
+                return yield* runtime.downloadBackup(
+                    input.params.serviceId,
+                    input.params.backupId
+                )
+            })
+    }
+
+    @Implement(contract.restoreBackup)
+    restoreBackup() {
+        return procedure(contract.restoreBackup)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const runtime = yield* ServiceRuntimeService
+                return yield* runtime.restoreBackup(
+                    input.params.serviceId,
+                    input.params.backupId,
+                    input.body.confirm
+                )
+            })
+    }
+
+    @Implement(contract.deleteBackup)
+    deleteBackup() {
+        return procedure(contract.deleteBackup)
+            .use(requireAuth())
+            .use(accessDelegated(DELEGATED))
+            .effect(function* ({ input }) {
+                const runtime = yield* ServiceRuntimeService
+                return yield* runtime.deleteBackup(
+                    input.params.serviceId,
+                    input.params.backupId
+                )
+            })
+    }
 }

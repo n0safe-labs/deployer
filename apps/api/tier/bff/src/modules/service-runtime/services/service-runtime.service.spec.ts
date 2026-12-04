@@ -511,3 +511,161 @@ describe('image security scan policy (FEAT-067)', () => {
         })
     })
 })
+
+// ─── Named-volume backups ───────────────────────────────────────────────────
+
+const BACKUP_ID = '33333333-3333-4333-8333-333333333333'
+
+function makeVolumeService(runtime: Record<string, ReturnType<typeof vi.fn>>) {
+    const service = provideTo(new ServiceRuntimeService.live(), (effect) =>
+        effect.pipe(
+            Effect.provideService(ServiceRuntimeClientsPort, {
+                effectFor: () => runtime,
+            } as unknown as ServiceRuntimeClientsPort['Service'])
+        )
+    ) as unknown as {
+        volumes: (serviceId: string) => Effect.Effect<{
+            serviceId: string
+            volumes: Record<string, unknown>[]
+        }>
+        backups: (serviceId: string) => Effect.Effect<{
+            serviceId: string
+            backups: Record<string, unknown>[]
+        }>
+        createBackup: (
+            serviceId: string,
+            body: { volumeName: string }
+        ) => Effect.Effect<Record<string, unknown>>
+        downloadBackup: (
+            serviceId: string,
+            backupId: string
+        ) => Effect.Effect<Record<string, unknown>>
+        restoreBackup: (
+            serviceId: string,
+            backupId: string,
+            confirm: boolean
+        ) => Effect.Effect<Record<string, unknown>>
+        deleteBackup: (
+            serviceId: string,
+            backupId: string
+        ) => Effect.Effect<Record<string, unknown>>
+    }
+    return service
+}
+
+const runtimeVolume = {
+    name: 'deployer-storage-111111111111-production',
+    driver: 'local',
+    createdAt: '2026-01-01T00:00:00.000Z',
+    sizeBytes: 4096,
+    environment: 'production',
+    ownership: 'name' as const,
+    inUse: true,
+}
+
+const runtimeBackup = {
+    id: BACKUP_ID,
+    volumeName: runtimeVolume.name,
+    serviceId: SERVICE_ID,
+    environment: 'production',
+    sizeBytes: 2048,
+    createdAt: '2026-01-02T00:00:00.000Z',
+    status: 'completed' as const,
+}
+
+describe('named-volume backups (contract mapping)', () => {
+    it('maps the runtime volume list and forwards the service id', async () => {
+        const listVolumes = vi.fn(() =>
+            Effect.succeed({
+                serviceId: SERVICE_ID,
+                volumes: [runtimeVolume],
+            })
+        )
+        const service = makeVolumeService({ listVolumes })
+
+        const answer = await Effect.runPromise(service.volumes(SERVICE_ID))
+
+        expect(listVolumes).toHaveBeenCalledWith({
+            params: { serviceId: SERVICE_ID },
+        })
+        expect(answer).toEqual({
+            serviceId: SERVICE_ID,
+            volumes: [runtimeVolume],
+        })
+    })
+
+    it('maps the backup list', async () => {
+        const listBackups = vi.fn(() =>
+            Effect.succeed({
+                serviceId: SERVICE_ID,
+                backups: [runtimeBackup],
+            })
+        )
+        const service = makeVolumeService({ listBackups })
+
+        const answer = await Effect.runPromise(service.backups(SERVICE_ID))
+
+        expect(listBackups).toHaveBeenCalledWith({
+            params: { serviceId: SERVICE_ID },
+        })
+        expect(answer).toEqual({
+            serviceId: SERVICE_ID,
+            backups: [runtimeBackup],
+        })
+    })
+
+    it('forwards create, download, restore and delete with safe ids', async () => {
+        const createBackup = vi.fn(() => Effect.succeed(runtimeBackup))
+        const downloadBackup = vi.fn(() =>
+            Effect.succeed({
+                backupId: BACKUP_ID,
+                filename: 'volume.tar.gz',
+                contentType: 'application/gzip' as const,
+                content: 'H4sI',
+                sizeBytes: 2048,
+            })
+        )
+        const restoreBackup = vi.fn(() =>
+            Effect.succeed({
+                backupId: BACKUP_ID,
+                volumeName: runtimeVolume.name,
+                environment: 'production',
+                restoredAt: '2026-01-03T00:00:00.000Z',
+                message: 'Restored',
+            })
+        )
+        const deleteBackup = vi.fn(() =>
+            Effect.succeed({ success: true, message: 'Deleted' })
+        )
+        const service = makeVolumeService({
+            createBackup,
+            downloadBackup,
+            restoreBackup,
+            deleteBackup,
+        })
+
+        await Effect.runPromise(
+            service.createBackup(SERVICE_ID, { volumeName: runtimeVolume.name })
+        )
+        await Effect.runPromise(service.downloadBackup(SERVICE_ID, BACKUP_ID))
+        await Effect.runPromise(
+            service.restoreBackup(SERVICE_ID, BACKUP_ID, true)
+        )
+        await Effect.runPromise(service.deleteBackup(SERVICE_ID, BACKUP_ID))
+
+        expect(createBackup).toHaveBeenCalledWith({
+            params: { serviceId: SERVICE_ID },
+            body: { volumeName: runtimeVolume.name },
+        })
+        expect(downloadBackup).toHaveBeenCalledWith({
+            params: { serviceId: SERVICE_ID, backupId: BACKUP_ID },
+        })
+        expect(restoreBackup).toHaveBeenCalledWith({
+            params: { serviceId: SERVICE_ID, backupId: BACKUP_ID },
+            body: { confirm: true },
+        })
+        expect(deleteBackup).toHaveBeenCalledWith({
+            params: { serviceId: SERVICE_ID, backupId: BACKUP_ID },
+        })
+    })
+})
