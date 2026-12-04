@@ -6,6 +6,7 @@ import { useMemo, useState } from 'react'
 import {
     useApproveRelease,
     useCancelRelease,
+    useDiagnoseRelease,
     useDownloadReleaseLogs,
     useProbeRelease,
     useRejectRelease,
@@ -18,6 +19,9 @@ import {
 } from '@/domains/releases/hooks'
 import { PromoteRelease } from '@/domains/insights/components/promote-release'
 import {
+    diagnosisCount,
+    diagnosisEvidenceSource,
+    DIAGNOSIS_SEVERITY,
     releaseTitle,
     shortCommit,
     sourceLabel,
@@ -49,6 +53,7 @@ import {
     Select,
     SkeletonCard,
     SkeletonRows,
+    StatusBadge,
     StatusMark,
     Textarea,
     Time,
@@ -61,6 +66,8 @@ import {
 import type {
     ReleaseComparison,
     ReleaseDetail,
+    ReleaseDiagnosis,
+    ReleaseDiagnosisFinding,
     ReleasePhase,
     ReleaseSecurityScan,
 } from '@deployer/bff-contracts'
@@ -178,6 +185,7 @@ function ReleaseView({
     const approve = useApproveRelease({ onDone: () => setApproveOpen(false) })
     const reject = useRejectRelease({ onDone: () => setRejectOpen(false) })
     const probe = useProbeRelease()
+    const diagnose = useDiagnoseRelease()
 
     const rejectForm = useFormState({
         initial: { reason: '' },
@@ -318,6 +326,19 @@ function ReleaseView({
                 }
                 actions={
                     <>
+                        {release.status === 'failed' ? (
+                            <Button
+                                variant="secondary"
+                                loading={diagnose.isPending}
+                                onClick={() =>
+                                    diagnose.mutate({
+                                        params: { id: release.id },
+                                    })
+                                }
+                            >
+                                Diagnose failure
+                            </Button>
+                        ) : null}
                         {release.canRetry ? (
                             <Button
                                 variant="primary"
@@ -376,6 +397,17 @@ function ReleaseView({
                 <InlineAlert tone="danger" title="This release failed">
                     {release.errorMessage}
                 </InlineAlert>
+            ) : null}
+
+            {release.status === 'failed' ? (
+                <DiagnosisPanel
+                    diagnosis={diagnose.data}
+                    pending={diagnose.isPending}
+                    error={diagnose.error}
+                    onDiagnose={() =>
+                        diagnose.mutate({ params: { id: release.id } })
+                    }
+                />
             ) : null}
 
             <SecurityScanPanel scan={release.securityScan} />
@@ -1079,6 +1111,117 @@ function LogsPanel({
                 />
             )}
         </Panel>
+    )
+}
+
+/**
+ * The failure diagnosis: deterministic advice from the release's own error, a
+ * bounded window of its log and its recorded metadata. It never starts a retry
+ * or a rollback; the only controls are the ones elsewhere on the page.
+ */
+function DiagnosisPanel({
+    diagnosis,
+    pending,
+    error,
+    onDiagnose,
+}: {
+    diagnosis: ReleaseDiagnosis | undefined
+    pending: boolean
+    error: Error | null
+    onDiagnose: () => void
+}) {
+    // Before the person asks, there is no panel: the header button is the action.
+    if (diagnosis === undefined && !pending && error === null) return null
+
+    return (
+        <Panel
+            title="Failure diagnosis"
+            description="Advice from the recorded error, a bounded window of the log and the release metadata. Nothing here retries or rolls back the release."
+            meta={
+                diagnosis === undefined
+                    ? undefined
+                    : diagnosisCount(diagnosis.findings)
+            }
+            padded
+        >
+            {pending ? (
+                <SkeletonRows rows={4} />
+            ) : error !== null ? (
+                <ReadError what="the failure diagnosis" onRetry={onDiagnose} />
+            ) : diagnosis === undefined ? null : (
+                <div className="space-y-4">
+                    {diagnosis.findings.length === 0 ? (
+                        <InlineAlert
+                            tone="info"
+                            title="No specific pattern matched"
+                        >
+                            {diagnosis.note ??
+                                'The recorded evidence does not support a specific cause.'}
+                        </InlineAlert>
+                    ) : (
+                        <ol className="divide-border divide-y">
+                            {diagnosis.findings.map((finding) => (
+                                <DiagnosisFinding
+                                    key={finding.code}
+                                    finding={finding}
+                                />
+                            ))}
+                        </ol>
+                    )}
+                    <p className="text-muted-foreground max-w-prose text-sm">
+                        Inspected {diagnosis.scannedLines} recent log{' '}
+                        {diagnosis.scannedLines === 1 ? 'line' : 'lines'}
+                        {diagnosis.logsTruncated
+                            ? '; this is the newest window and the release has more log'
+                            : ''}
+                        . Diagnosis is advice: no retry or rollback was started.
+                    </p>
+                </div>
+            )}
+        </Panel>
+    )
+}
+
+function DiagnosisFinding({ finding }: { finding: ReleaseDiagnosisFinding }) {
+    const severity = DIAGNOSIS_SEVERITY[finding.severity]
+    return (
+        <li className="space-y-3 py-4 first:pt-0 last:pb-0">
+            <div className="flex flex-wrap items-center gap-3">
+                <StatusBadge tone={severity.tone} word={severity.word} />
+                <h3 className="font-medium">{finding.title}</h3>
+            </div>
+            <p className="max-w-prose text-sm">{finding.cause}</p>
+            <div className="space-y-1">
+                <p className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
+                    Evidence
+                </p>
+                <ul className="space-y-1">
+                    {finding.evidence.map((evidence, index) => (
+                        <li
+                            key={`${finding.code}-${String(index)}`}
+                            className="border-border rounded-lg border border-dashed px-3 py-2"
+                        >
+                            <p className="text-muted-foreground text-xs">
+                                {diagnosisEvidenceSource(evidence)}
+                            </p>
+                            <p className="mt-1 font-mono text-xs break-words">
+                                {evidence.text}
+                            </p>
+                        </li>
+                    ))}
+                </ul>
+            </div>
+            <div className="space-y-1">
+                <p className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
+                    Next actions
+                </p>
+                <ol className="list-decimal space-y-1 pl-5 text-sm">
+                    {finding.nextActions.map((action) => (
+                        <li key={action}>{action}</li>
+                    ))}
+                </ol>
+            </div>
+        </li>
     )
 }
 

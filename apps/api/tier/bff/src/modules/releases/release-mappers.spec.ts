@@ -10,6 +10,8 @@ import {
     canCancel,
     canRetry,
     failedSources,
+    readContainerLifecycle,
+    readHealthGate,
     readSecurityScan,
     readVerification,
     spanMs,
@@ -375,5 +377,63 @@ describe('toQueueProjects', () => {
                 blocked: 1,
             },
         ])
+    })
+})
+
+describe('readHealthGate', () => {
+    it('reads the recorded readiness gate', () => {
+        const gate = readHealthGate({
+            healthGate: {
+                passed: false,
+                mode: 'http',
+                healthCheckUrl: 'http://127.0.0.1:3000/health',
+                healthCheckPath: '/health',
+                verifiedAt: '2026-11-17T10:02:00.000Z',
+            },
+        })
+        expect(gate).toEqual({
+            passed: false,
+            mode: 'http',
+            healthCheckUrl: 'http://127.0.0.1:3000/health',
+            healthCheckPath: '/health',
+            verifiedAt: '2026-11-17T10:02:00.000Z',
+        })
+    })
+
+    it('returns null for a missing or malformed gate', () => {
+        expect(readHealthGate(null)).toBeNull()
+        expect(readHealthGate({ healthGate: { passed: 'yes' } })).toBeNull()
+    })
+})
+
+describe('readContainerLifecycle', () => {
+    it('reads the recorded container state and its failure', () => {
+        const lifecycle = readContainerLifecycle({
+            containerLifecycle: {
+                status: 'failed',
+                error: 'connect: connection refused',
+                containerId: null,
+                containerName: 'api-1',
+                containerImage: 'ghcr.io/acme/api:1',
+                startedAt: '2026-11-17T10:01:10.000Z',
+                failedAt: '2026-11-17T10:02:00.000Z',
+            },
+        })
+        expect(lifecycle).toEqual({
+            status: 'failed',
+            error: 'connect: connection refused',
+            containerId: null,
+            containerName: 'api-1',
+            containerImage: 'ghcr.io/acme/api:1',
+            startedAt: '2026-11-17T10:01:10.000Z',
+            failedAt: '2026-11-17T10:02:00.000Z',
+        })
+    })
+
+    it('returns null when no lifecycle was recorded', () => {
+        expect(readContainerLifecycle(null)).toBeNull()
+        expect(
+            readContainerLifecycle({ containerLifecycle: 'started' })
+        ).toBeNull()
     })
 })

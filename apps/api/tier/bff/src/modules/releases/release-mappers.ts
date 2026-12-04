@@ -239,6 +239,65 @@ export function readVerification(
 const isRecord = (value: unknown): value is Record<string, unknown> =>
     typeof value === 'object' && value !== null && !Array.isArray(value)
 
+/** The readiness gate the runtime recorded (`metadata.healthGate`), or `null` when absent/malformed. */
+export type ReleaseHealthGate = {
+    passed: boolean
+    mode: string
+    healthCheckUrl: string | null
+    healthCheckPath: string | null
+    verifiedAt: string | null
+}
+
+export function readHealthGate(
+    metadata: Deployment['metadata']
+): ReleaseHealthGate | null {
+    const raw = metadata?.healthGate
+    if (!isRecord(raw)) return null
+    const passed = raw.passed
+    const mode = raw.mode
+    if (typeof passed !== 'boolean' || typeof mode !== 'string') return null
+    return {
+        passed,
+        mode,
+        healthCheckUrl:
+            typeof raw.healthCheckUrl === 'string' ? raw.healthCheckUrl : null,
+        healthCheckPath:
+            typeof raw.healthCheckPath === 'string'
+                ? raw.healthCheckPath
+                : null,
+        verifiedAt: typeof raw.verifiedAt === 'string' ? raw.verifiedAt : null,
+    }
+}
+
+/** The container start/failure record (`metadata.containerLifecycle`), or `null`. */
+export type ReleaseContainerLifecycle = {
+    status: string | null
+    error: string | null
+    containerId: string | null
+    containerName: string | null
+    containerImage: string | null
+    startedAt: string | null
+    failedAt: string | null
+}
+
+export function readContainerLifecycle(
+    metadata: Deployment['metadata']
+): ReleaseContainerLifecycle | null {
+    const raw = metadata?.containerLifecycle
+    if (!isRecord(raw)) return null
+    const stringOrNull = (value: unknown): string | null =>
+        typeof value === 'string' ? value : null
+    return {
+        status: stringOrNull(raw.status),
+        error: stringOrNull(raw.error),
+        containerId: stringOrNull(raw.containerId),
+        containerName: stringOrNull(raw.containerName),
+        containerImage: stringOrNull(raw.containerImage),
+        startedAt: stringOrNull(raw.startedAt),
+        failedAt: stringOrNull(raw.failedAt),
+    }
+}
+
 /**
  * FEAT-067: the image-scan verdict the runtime recorded (`metadata.securityScan`).
  * A missing or malformed block is `null`, never a guessed "passed".

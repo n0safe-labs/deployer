@@ -566,6 +566,62 @@ threshold and scanner names; it does not dump the CVE list. The service Runtime
 tab edits the policy through the same `overview`/`save` procedures that read and
 write the service row.
 
+## Failure diagnosis (FEAT-097)
+
+`releases.diagnose` (`GET /releases/run/:id/diagnosis`) explains a **failed**
+release from evidence the runtime already recorded. It is deterministic: no
+model, no network call and no clock-dependent rule decides a cause. The BFF
+reads the release row, its phases, its `metadata` (`healthGate`,
+`autoRollback`, `containerLifecycle`, `securityScan`, `healthProbe`) and the
+newest **200** log lines, then runs the pure rules in
+`apps/api/tier/bff/src/modules/releases/release-diagnosis.ts`.
+
+The procedure is read-only and uses the same delegated runtime read as
+`releases.get` and `releases.logs`; it never starts a retry, rollback or
+mutation. The release page offers a **Diagnose failure** button only when the
+release status is `failed`, and renders the findings as advice. A release that
+did not fail (or a cancelled one) gets an honest empty answer, not a guessed
+cause.
+
+The rules are a closed set; each one reports only when at least one recorded
+error/log/metadata snippet matches it:
+
+| Code                      | Evidence it needs                                                  | Severity |
+| ------------------------- | ------------------------------------------------------------------ | -------- |
+| `scanner_blocked`         | `metadata.securityScan.status === 'blocked'` or a blocked scan log | blocker  |
+| `pre_deploy_failed`       | pre-deploy/migration log or error (non-zero exit, timeout)         | blocker  |
+| `auto_rollback_failed`    | `metadata.autoRollback.status === 'failed'`                        | blocker  |
+| `env_missing`             | missing env var / secret reference in the error or log             | blocker  |
+| `image_pull_failed`       | pull denied, unknown manifest, registry auth failure               | blocker  |
+| `build_failed`            | Dockerfile/build-command failure in a build step                   | blocker  |
+| `permission_denied`       | `permission denied` / `EACCES` / `EPERM`                           | blocker  |
+| `disk_full`               | `ENOSPC` / `no space left on device`                               | blocker  |
+| `oom_killed`              | OOM kill, exit 137 or `OutOfMemoryError`                           | blocker  |
+| `health_check_failed`     | failed readiness gate, non-2xx health answer or probe timeout      | blocker  |
+| `port_mismatch`           | connection refused or an address/port already in use               | warning  |
+| `route_failed`            | Traefik/ingress 502/504, bad gateway or no available server        | warning  |
+| `auto_rollback_completed` | `metadata.autoRollback.status === 'completed'`                     | info     |
+
+Ordering is by severity (blocker, warning, info), then by rule specificity.
+At most 6 findings are returned, each with at most 3 evidence snippets. A
+connection refusal is a warning rather than a claimed root cause because the
+refused dependency may not be the release itself; the evidence still says what
+was refused. When nothing matches, `findings` is empty and `note` says so
+(including whether only the newest log window was inspected) — the absence of a
+match is never presented as a cause.
+
+Evidence is sanitized in the BFF **before** it leaves the procedure: URL
+credentials, bearer/basic tokens, token-shaped strings, cookies, request
+bodies, secret-key assignments and every `ALL_CAPS` environment assignment lose
+their values. The key may remain (`DATABASE_URL=<redacted>`) because it names
+what is missing; the value never does. Snippets are whitespace-collapsed and
+truncated to 280 characters, and each finding carries the source
+(`error`/`log`/`metadata`/`health`), phase/step and timestamp it came from.
+A log row's structured `errorMessage`/`error`/`reason` is folded into its
+bounded evidence line (the generic queue-exhausted line would otherwise hide
+the real builder error); the rest of the metadata object is not copied. Image
+layers and vulnerability descriptions are never copied into evidence.
+
 ## Buildpack toolchains
 
 The runtime image ships static `nixpacks` 1.41.0, `railpack` 0.44.0 and the CNB
@@ -583,3 +639,84 @@ A local storage binding with a RELATIVE `rootPath` (the default
 `deployer-storage-<service>-<environment>`, because a relative path lives inside
 the runtime process and a containerized engine cannot bind it. An explicit
 absolute path stays a host bind.
+
+## Volume backup and restore
+
+The service Runtime tab lists the named Docker volumes the runtime attributes to
+one service and can create, download, restore and delete compressed backups.
+Attribution is deliberately narrow:
+
+- the swarm runner's stable volume `deployer-storage-<serviceId>`;
+- the containerized local provider's `deployer-storage-<serviceId12>-<environment>`;
+- any volume explicitly labelled `deployer.service_id=<serviceId>`.
+
+A volume name that matches none of these is not listed, and a name that is not
+in the list is refused at backup time. This includes a `volume` storage binding
+that names an arbitrary Docker volume without the label: its name is not proof
+of ownership, so the panel honestly shows no volumes rather than backing up
+someone else's data. An explicit label for a DIFFERENT service wins over a
+coincidentally matching name. The list also reports whether a running container
+currently mounts the volume (`null` when the engine could not list containers,
+never a guessed `false`).
+
+### Local backup storage
+
+Backups live in the platform Docker volume `deployer-volume-backups`, mounted
+only by one-shot `alpine` containers:
+
+| Operation         | Source mount                           | Destination mount                       | Command                     |
+| ----------------- | -------------------------------------- | --------------------------------------- | --------------------------- |
+| create            | service volume at `/source`, read-only | backup volume at `/backups`, read-write | `tar czf`                   |
+| restore           | backup volume at `/backups`, read-only | service volume at `/target`, read-write | `tar xzf`                   |
+| download          | backup volume at `/backups`, read-only | —                                       | `base64`                    |
+| delete / metadata | backup volume at `/backups`            | —                                       | `rm`, `cat`, `find`, `stat` |
+
+Nothing is written into the source volume, and the source volume is mounted
+read-only for a backup. A per-backup JSON sidecar records id, volume, service,
+environment, size, creation time and status; `listBackups` reads those sidecars,
+so a corrupt sidecar is skipped instead of breaking the whole list.
+
+The backup operates on the engine the runtime process talks to. A volume pinned
+to a different swarm node is not visible there; the runtime then reports it as
+not owned instead of backing up a same-named volume from the wrong node.
+
+Backing up a volume while a container is writing to it is crash-consistent at
+best (the tar reads live files). Stop the workload first when the application
+needs a transactional snapshot; the runtime does not pause containers for a
+backup.
+
+User input never becomes shell text. A volume name and a backup id are validated
+against Docker/UUID grammars, and the container commands receive them as argv
+(the one exception is a constant redirect script that writes the JSON sidecar;
+the values it expands are generated here, never copied from a client). Backup
+ids are generated UUIDs — the API never accepts a path.
+
+### Confirmation, restore and download
+
+Restoring writes the archive's files over the volume (`tar xzf`), so it replaces
+files present in both and leaves files created after the backup that are not in
+the archive. The runtime requires `confirm: true` for that overwrite. It also
+lists the running containers that mount the volume; the refusal without the flag
+names them, and the explicit confirmation is what allows the overwrite while
+they run. Operators should still stop the workload first so nothing writes
+during the extraction.
+
+Downloads travel through the JSON procedures as base64 (there is no object
+store in this change). The runtime refuses an archive over 64 MiB rather than
+buffering an unbounded file. S3/object storage and streamed downloads are the
+follow-up; this feature has no S3 dependency.
+
+### Retention
+
+Retention is manual: a backup stays in `deployer-volume-backups` until the
+operator deletes it through the Runtime tab (or the `deleteBackup` procedure).
+There is no scheduled pruning, no count/age policy and no off-node copy yet.
+
+### API surface
+
+The runtime serves `serviceVolumeContract` (list volumes, list backups, create,
+download, restore, delete); each procedure checks project read or write access
+against the stored service. The BFF exposes the screen-shaped procedures
+`serviceRuntime.volumes`, `backups`, `createBackup`, `downloadBackup`,
+`restoreBackup` and `deleteBackup`, forwarding the caller's credentials exactly
+like the existing sleep/scale paths.

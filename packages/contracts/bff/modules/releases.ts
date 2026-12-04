@@ -412,6 +412,112 @@ export const releaseLogsDownloadContract = releaseLogsFileOps
     .errors((e) => [...standardDomainErrorContracts(e)])
     .build()
 
+// ── Failure diagnosis (FEAT-097) ────────────────────────────────────────────
+
+/**
+ * The deterministic patterns the BFF can name from a failed release.
+ *
+ * ── WHY THIS IS A CLOSED VOCABULARY ────────────────────────────────────────
+ * Diagnosis is advice, not automation: every code below is a pattern that was
+ * actually matched in the release's own error, logs or recorded metadata. The
+ * BFF never infers a cause from the status alone, and a failure that matches
+ * nothing returns an empty list with `note` saying so. Adding a code here is a
+ * deliberate decision about what evidence can support.
+ */
+export const releaseDiagnosisCodeSchema = z.enum([
+    'env_missing',
+    'image_pull_failed',
+    'build_failed',
+    'port_mismatch',
+    'health_check_failed',
+    'oom_killed',
+    'permission_denied',
+    'disk_full',
+    'pre_deploy_failed',
+    'route_failed',
+    'scanner_blocked',
+    'auto_rollback_completed',
+    'auto_rollback_failed',
+])
+export type ReleaseDiagnosisCode = z.output<typeof releaseDiagnosisCodeSchema>
+
+/** A blocker stops the release; a warning is a probable cause with weaker evidence; info is context. */
+export const releaseDiagnosisSeveritySchema = z.enum([
+    'blocker',
+    'warning',
+    'info',
+])
+export type ReleaseDiagnosisSeverity = z.output<
+    typeof releaseDiagnosisSeveritySchema
+>
+
+/**
+ * One matched snippet. `text` is sanitized and truncated before it leaves the
+ * BFF: credentials, environment values and request bodies are removed, never
+ * merely hidden in the UI.
+ */
+export const releaseDiagnosisEvidenceSchema = z.object({
+    /** Which recorded source the snippet came from. */
+    source: z.enum(['error', 'log', 'metadata', 'health']),
+    level: releaseLogLevelSchema.nullable(),
+    phase: z.string().nullable(),
+    step: z.string().nullable(),
+    stage: z.string().nullable(),
+    text: z.string(),
+    at: z.string().nullable(),
+})
+export type ReleaseDiagnosisEvidence = z.output<
+    typeof releaseDiagnosisEvidenceSchema
+>
+
+export const releaseDiagnosisFindingSchema = z.object({
+    code: releaseDiagnosisCodeSchema,
+    title: z.string(),
+    severity: releaseDiagnosisSeveritySchema,
+    /** One sentence: what the matched evidence supports, never more. */
+    cause: z.string(),
+    /** The snippets that matched this rule. A finding with no evidence is never emitted. */
+    evidence: z.array(releaseDiagnosisEvidenceSchema).min(1).max(3),
+    /** Concrete things a person can do next; the release is not retried automatically. */
+    nextActions: z.array(z.string()).min(2).max(4),
+})
+export type ReleaseDiagnosisFinding = z.output<
+    typeof releaseDiagnosisFindingSchema
+>
+
+export const releaseDiagnosisSchema = z.object({
+    releaseId: z.string(),
+    status: releaseStatusSchema,
+    /** Ordered most severe first, then by how specific the pattern is. */
+    findings: z.array(releaseDiagnosisFindingSchema).max(6),
+    /** `null` when a pattern matched; an honest sentence when none did. */
+    note: z.string().nullable(),
+    /** How many of the newest log lines were inspected. */
+    scannedLines: z.number().int().min(0),
+    /** True when the release has more log lines than the diagnosis inspected. */
+    logsTruncated: z.boolean(),
+    generatedAt: z.string(),
+})
+export type ReleaseDiagnosis = z.output<typeof releaseDiagnosisSchema>
+
+const releaseDiagnoseOps = standard.zod(
+    releaseDiagnosisSchema,
+    'releaseDiagnose'
+)
+
+/**
+ * Read-only: diagnose why a release failed from its error, recent logs and
+ * recorded metadata. It never retries, rolls back or changes the release.
+ */
+export const releaseDiagnoseContract = releaseDiagnoseOps
+    .read({ idFieldName: 'id', idSchema: z.uuid() })
+    .input((b) =>
+        b.params((p) => p`/releases/run/${p('id', z.uuid())}/diagnosis`)
+    )
+    .output(releaseDiagnosisSchema)
+    .errors((e) => [...standardDomainErrorContracts(e)])
+    .build()
+
 // ── Start ───────────────────────────────────────────────────────────────────
 
 export const releaseTriggerInputSchema = z.object({
@@ -1083,6 +1189,7 @@ export const releasesContract = oc.router({
     logs: releaseLogsContract,
     logStream: releaseLogStreamContract,
     logsDownload: releaseLogsDownloadContract,
+    diagnose: releaseDiagnoseContract,
     trigger: releaseTriggerContract,
     cancel: releaseCancelContract,
     retry: releaseRetryContract,

@@ -94,6 +94,17 @@ export class ReleasesController {
             })
     }
 
+    @Implement(bffContract.releases.diagnose)
+    diagnose() {
+        return procedure(bffContract.releases.diagnose)
+            .use(requireAuth())
+            .use(accessDelegated(RUNTIME_REASON))
+            .effect(function* ({ input }) {
+                const releases = yield* ReleasesService
+                return yield* releases.diagnose(input.params.id)
+            })
+    }
+
     @Implement(bffContract.releases.trigger)
     trigger() {
         return procedure(bffContract.releases.trigger)

@@ -1,6 +1,6 @@
 'use client'
 
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 
 import { orpc, orpcClient } from '@/lib/orpc'
@@ -52,13 +52,29 @@ export function useReleaseLogs(
                 params: { id },
                 query: {
                     limit: 300,
-                    ...(filter.level === undefined ? {} : { level: filter.level }),
-                    ...(filter.phase === undefined ? {} : { phase: filter.phase }),
+                    ...(filter.level === undefined
+                        ? {}
+                        : { level: filter.level }),
+                    ...(filter.phase === undefined
+                        ? {}
+                        : { phase: filter.phase }),
                 },
             },
         }),
         refetchInterval: live ? 2_000 : false,
         placeholderData: keepPreviousData,
+    })
+}
+
+/**
+ * Diagnose a failed release from its recorded error, recent logs and metadata.
+ *
+ * On demand, not polled: the answer is deterministic advice, and the button is
+ * the only trigger. It is read-only — no retry or rollback is started here.
+ */
+export function useDiagnoseRelease() {
+    return useMutation({
+        ...orpc.releases.diagnose.mutationOptions(),
     })
 }
 
@@ -106,7 +122,9 @@ export function useReleaseInsights(range: '1d' | '3d' | '7d' | '30d' | '90d') {
 // ── Actions ─────────────────────────────────────────────────────────────────
 
 /** Start a release of one service; `onStarted` gets the new release's id to open it. */
-export function useTriggerRelease(options: { onStarted?: (id: string) => void } = {}) {
+export function useTriggerRelease(
+    options: { onStarted?: (id: string) => void } = {}
+) {
     return useMutationToast({
         label: 'Start release',
         success: 'Release started',
@@ -128,14 +146,17 @@ export function useCancelRelease(options: { onDone?: () => void } = {}) {
         mutationFn: (input: { id: string; reason?: string }) =>
             orpcClient.releases.cancel({
                 params: { id: input.id },
-                body: input.reason === undefined ? {} : { reason: input.reason },
+                body:
+                    input.reason === undefined ? {} : { reason: input.reason },
             }),
         invalidate: ALL,
         onSuccess: () => options.onDone?.(),
     })
 }
 
-export function useRetryRelease(options: { onStarted?: (id: string) => void } = {}) {
+export function useRetryRelease(
+    options: { onStarted?: (id: string) => void } = {}
+) {
     return useMutationToast({
         label: 'Retry release',
         success: 'Release retried',
@@ -146,16 +167,24 @@ export function useRetryRelease(options: { onStarted?: (id: string) => void } = 
     })
 }
 
-export function useRollbackRelease(options: { onStarted?: (id: string) => void } = {}) {
+export function useRollbackRelease(
+    options: { onStarted?: (id: string) => void } = {}
+) {
     return useMutationToast({
         label: 'Roll back release',
         success: 'Rolled back',
-        mutationFn: (input: { id: string; targetId: string; reason?: string }) =>
+        mutationFn: (input: {
+            id: string
+            targetId: string
+            reason?: string
+        }) =>
             orpcClient.releases.rollback({
                 params: { id: input.id },
                 body: {
                     targetId: input.targetId,
-                    ...(input.reason === undefined ? {} : { reason: input.reason }),
+                    ...(input.reason === undefined
+                        ? {}
+                        : { reason: input.reason }),
                 },
             }),
         invalidate: ALL,
@@ -170,7 +199,10 @@ export function useApproveRelease(options: { onDone?: () => void } = {}) {
         mutationFn: (input: { id: string; comment?: string }) =>
             orpcClient.releases.approve({
                 params: { id: input.id },
-                body: input.comment === undefined ? {} : { comment: input.comment },
+                body:
+                    input.comment === undefined
+                        ? {}
+                        : { comment: input.comment },
             }),
         invalidate: ALL,
         onSuccess: () => options.onDone?.(),
@@ -194,7 +226,8 @@ export function useRejectRelease(options: { onDone?: () => void } = {}) {
 export function useProbeRelease() {
     return useMutationToast({
         label: 'Check health',
-        success: (probe) => (probe.ok ? 'Health check passed' : 'Health check failed'),
+        success: (probe) =>
+            probe.ok ? 'Health check passed' : 'Health check failed',
         mutationFn: (input: { id: string }) =>
             orpcClient.releases.probe({ params: { id: input.id } }),
         invalidate: ALL,
@@ -206,7 +239,9 @@ export function useDownloadReleaseLogs() {
     return useMutationToast({
         label: 'Download logs',
         success: (file) =>
-            file.truncated ? 'Log downloaded, cut at the limit' : 'Log downloaded',
+            file.truncated
+                ? 'Log downloaded, cut at the limit'
+                : 'Log downloaded',
         mutationFn: async (input: { id: string }) => {
             const file = await orpcClient.releases.logsDownload({
                 params: { id: input.id },
@@ -251,7 +286,6 @@ export function useDestroyPreview() {
         invalidate: ALL,
     })
 }
-
 
 /**
  * One release's log as it is written (SSE).
@@ -346,12 +380,18 @@ export function useReleaseLogStream(
  * A container's live usage (CPU, memory) while a release is being rolled out.
  * One stream, no poll; the latest sample is what the panel shows.
  */
-export function useLiveUsage(containerId: string | null, enabled: boolean): {
+export function useLiveUsage(
+    containerId: string | null,
+    enabled: boolean
+): {
     cpu: number | null
     memory: number | null
     streaming: boolean
 } {
-    const [sample, setSample] = useState<{ cpu: number; memory: number } | null>(null)
+    const [sample, setSample] = useState<{
+        cpu: number
+        memory: number
+    } | null>(null)
     const [streaming, setStreaming] = useState(false)
 
     useEffect(() => {
@@ -390,5 +430,9 @@ export function useLiveUsage(containerId: string | null, enabled: boolean): {
         }
     }, [containerId, enabled])
 
-    return { cpu: sample?.cpu ?? null, memory: sample?.memory ?? null, streaming }
+    return {
+        cpu: sample?.cpu ?? null,
+        memory: sample?.memory ?? null,
+        streaming,
+    }
 }

@@ -5,6 +5,7 @@ import type {
     ReleaseApprovals,
     ReleaseDecisionResult,
     ReleaseDetail,
+    ReleaseDiagnosis,
     ReleaseList,
     ReleaseListQuery,
     ReleaseLogs,
@@ -32,17 +33,24 @@ import {
     ScreenReadService,
     type Section,
 } from '../../shared/services/screen-read.service'
-import { resolveEach } from '../release-names'
+import { compareReleases } from '../release-comparison'
+import { diagnoseRelease, DIAGNOSIS_MAX_LOG_LINES } from '../release-diagnosis'
 import {
+    buildPhases,
     failedSources,
     isBlockedJob,
+    readAutoRollback,
+    readContainerLifecycle,
+    readHealthGate,
+    readSecurityScan,
+    readVerification,
     toDetailFields,
     toQueueJob,
     toQueueProjects,
     toReleaseRow,
     type ReleaseNames,
 } from '../release-mappers'
-import { compareReleases } from '../release-comparison'
+import { resolveEach } from '../release-names'
 import {
     ReleaseNotFoundError,
     ReleaseServiceNotFoundError,
@@ -86,6 +94,21 @@ const isForbidden = (error: unknown): boolean => {
 
 /** The runtime's log row as the screen reads it. */
 type ReleaseLogLine = ReleaseLogs['lines'][number]
+
+/**
+ * The error a runtime log row carries in `metadata`.
+ *
+ * The queue-exhausted line is deliberately generic ("Deployment execution failed"); the
+ * actual builder/runner error is in `metadata.errorMessage` (or `error`/`reason`). The
+ * diagnosis reads it as part of the same bounded line, never the whole metadata object.
+ */
+function diagnosisLogDetail(
+    metadata: Record<string, unknown> | null
+): string | null {
+    const value =
+        metadata?.errorMessage ?? metadata?.error ?? metadata?.reason ?? null
+    return typeof value === 'string' && value.trim() !== '' ? value : null
+}
 
 function toLogLine(log: {
     id: string
@@ -158,40 +181,110 @@ class ReleasesServiceImpl {
                 serviceFilter = { operator: 'in', value: nameMatches }
             }
 
-            const page = yield* optional(
-                sections,
-                'releases',
-                reads.listDeployments({
-                    limit: query.limit,
-                    offset: query.offset,
-                    sortBy: query.sortBy,
-                    sortDirection: query.sortDirection,
-                    filter: {
-                        ...(serviceFilter === null
-                            ? {}
-                            : { serviceId: serviceFilter }),
-                        ...(query.status === undefined
-                            ? {}
-                            : {
-                                  status: {
-                                      operator: 'eq' as const,
-                                      value: query.status,
-                                  },
-                              }),
-                        ...(query.environment === undefined
-                            ? {}
-                            : {
-                                  environment: {
-                                      operator: 'eq' as const,
-                                      value: query.environment,
-                                  },
-                              }),
-                    },
-                })
-            )
-            if (page === null) return empty(['releases'])
+            const statuses =
+                query.statuses ??
+                (query.status === undefined ? [] : [query.status])
+            const onlyStatus = statuses.length === 1 ? statuses[0] : undefined
 
-            const runs = page.data
+            const sharedFilter = {
+                ...(serviceFilter === null ? {} : { serviceId: serviceFilter }),
+                ...(query.projectId === undefined
+                    ? {}
+                    : {
+                          projectId: {
+                              operator: 'eq' as const,
+                              value: query.projectId,
+                          },
+                      }),
+                ...(query.environment === undefined
+                    ? {}
+                    : {
+                          environment: {
+                              operator: 'eq' as const,
+                              value: query.environment,
+                          },
+                      }),
+            }
+
+            let runs: Parameters<typeof toReleaseRow>[0][]
+            let total: number
+            if (statuses.length > 1) {
+                // The runtime's list filter is single-value; a multi-state window is
+                // several reads joined here, then sorted and paged as one answer.
+                const pages = yield* Effect.all(
+                    statuses.map((status) =>
+                        optional(
+                            sections,
+                            'releases',
+                            reads.listDeployments({
+                                // The runtime caps a page at 100; asking for more
+                                // would be rejected before the join could slice it.
+                                limit: Math.min(
+                                    query.offset + query.limit,
+                                    100
+                                ),
+                                offset: 0,
+                                sortBy: query.sortBy,
+                                sortDirection: query.sortDirection,
+                                filter: {
+                                    ...sharedFilter,
+                                    status: {
+                                        operator: 'eq' as const,
+                                        value: status,
+                                    },
+                                },
+                            })
+                        )
+                    ),
+                    { concurrency: 'unbounded' }
+                )
+                if (pages.some((page) => page === null)) {
+                    return empty(['releases'])
+                }
+                const answered = pages.filter(
+                    (page): page is NonNullable<typeof page> => page !== null
+                )
+                const merged = answered
+                    .flatMap((page) => page.data)
+                    .sort((left, right) => {
+                        const order =
+                            query.sortBy === 'status'
+                                ? left.status.localeCompare(right.status)
+                                : new Date(left.createdAt).getTime() -
+                                  new Date(right.createdAt).getTime()
+                        const normalized = Math.sign(order)
+                        return query.sortDirection === 'asc'
+                            ? normalized
+                            : -normalized
+                    })
+                runs = merged.slice(query.offset, query.offset + query.limit)
+                total = answered.reduce((sum, page) => sum + page.meta.total, 0)
+            } else {
+                const page = yield* optional(
+                    sections,
+                    'releases',
+                    reads.listDeployments({
+                        limit: query.limit,
+                        offset: query.offset,
+                        sortBy: query.sortBy,
+                        sortDirection: query.sortDirection,
+                        filter: {
+                            ...sharedFilter,
+                            ...(onlyStatus === undefined
+                                ? {}
+                                : {
+                                      status: {
+                                          operator: 'eq' as const,
+                                          value: onlyStatus,
+                                      },
+                                  }),
+                        },
+                    })
+                )
+                if (page === null) return empty(['releases'])
+                runs = page.data
+                total = page.meta.total
+            }
             const serviceIds = runs.map((run) => run.serviceId)
             if (query.serviceId !== undefined) serviceIds.push(query.serviceId)
             const services = yield* resolveEach(serviceIds, (id) =>
@@ -219,7 +312,7 @@ class ReleasesServiceImpl {
                 items: runs.map((run) =>
                     toReleaseRow(run, nameOf(run.serviceId))
                 ),
-                total: page.meta.total,
+                total,
                 service:
                     query.serviceId === undefined
                         ? null
@@ -449,6 +542,67 @@ class ReleasesServiceImpl {
                 total: page.total,
                 hasOlder: page.total > lines.length,
                 phases,
+                generatedAt: new Date().toISOString(),
+            }
+            return result
+        })
+    }
+
+    /**
+     * FEAT-097: explain a failed release from its own error, recent logs and metadata.
+     *
+     * Read-only and deterministic. It reads the release and its log the same way the
+     * detail and log screens do, so the runtime's read rule decides who may see it,
+     * and it never retries, rolls back or writes anything. The rules are in
+     * `release-diagnosis.ts`; this method only gathers their bounded input.
+     */
+    diagnose(id: string) {
+        return Effect.gen(function* () {
+            const clients = yield* ReleasesClientsPort
+            const deployments = clients.effectFor('runtime', deploymentContract)
+
+            const run = yield* deployments.findById({ params: { id } })
+            if (run === null) {
+                return yield* new ReleaseNotFoundError({ releaseId: id })
+            }
+
+            // The newest window, not the first page: a failure is at the end of its log.
+            const page = yield* deployments.getLogs({
+                params: { id },
+                query: {
+                    limit: DIAGNOSIS_MAX_LOG_LINES,
+                    offset: 0,
+                    tail: true,
+                    includeRetrySummary: false,
+                },
+            })
+
+            const diagnosis = diagnoseRelease({
+                releaseId: run.id,
+                status: run.status,
+                errorMessage: run.errorMessage,
+                phases: buildPhases(run),
+                metadata: {
+                    healthGate: readHealthGate(run.metadata),
+                    autoRollback: readAutoRollback(run.metadata),
+                    containerLifecycle: readContainerLifecycle(run.metadata),
+                    securityScan: readSecurityScan(run.metadata),
+                    verification: readVerification(run.metadata),
+                },
+                logs: page.logs.map((log) => ({
+                    text: log.message,
+                    level: log.level,
+                    phase: log.phase,
+                    step: log.step,
+                    stage: log.stage,
+                    at: iso(log.timestamp),
+                    detail: diagnosisLogDetail(log.metadata),
+                })),
+                logsTruncated: page.total > page.logs.length,
+            })
+
+            const result: ReleaseDiagnosis = {
+                ...diagnosis,
                 generatedAt: new Date().toISOString(),
             }
             return result

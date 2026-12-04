@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest'
 
 import {
     changeSentence,
+    diagnosisCount,
+    diagnosisEvidenceSource,
+    DIAGNOSIS_SEVERITY,
     ledgerInput,
     percentLabel,
     rangeWords,
@@ -67,19 +70,33 @@ describe('labels', () => {
 
     it('titles a release by its service when it is known', () => {
         expect(
-            releaseTitle({ serviceName: 'api', name: 'run 1', environment: 'staging' })
+            releaseTitle({
+                serviceName: 'api',
+                name: 'run 1',
+                environment: 'staging',
+            })
         ).toBe('api in staging')
         expect(
-            releaseTitle({ serviceName: null, name: 'run 1', environment: 'staging' })
+            releaseTitle({
+                serviceName: null,
+                name: 'run 1',
+                environment: 'staging',
+            })
         ).toBe('run 1 in staging')
     })
 })
 
 describe('insights wording', () => {
     it('says "no earlier data" instead of comparing with an unread window', () => {
-        expect(changeSentence(5, null, '7d')).toBe('No earlier data to compare with')
-        expect(changeSentence(5, 3, '7d')).toBe('2 more than the previous 7 days')
-        expect(changeSentence(1, 3, '1d')).toBe('2 fewer than the previous 24 hours')
+        expect(changeSentence(5, null, '7d')).toBe(
+            'No earlier data to compare with'
+        )
+        expect(changeSentence(5, 3, '7d')).toBe(
+            '2 more than the previous 7 days'
+        )
+        expect(changeSentence(1, 3, '1d')).toBe(
+            '2 fewer than the previous 24 hours'
+        )
         expect(changeSentence(3, 3, '30d')).toBe('Same as the previous 30 days')
     })
 
@@ -157,17 +174,79 @@ describe('what a release row shows', () => {
 
     it('only names a host for a live release', () => {
         expect(
-            releaseWhere({ status: 'success', domainUrl: 'https://agent.example.com/x' })
+            releaseWhere({
+                status: 'success',
+                domainUrl: 'https://agent.example.com/x',
+            })
         ).toBe('agent.example.com')
         expect(
-            releaseWhere({ status: 'failed', domainUrl: 'https://agent.example.com' })
+            releaseWhere({
+                status: 'failed',
+                domainUrl: 'https://agent.example.com',
+            })
         ).toBeNull()
         expect(releaseWhere({ status: 'success', domainUrl: null })).toBeNull()
     })
 
     it('surfaces the reason only for a release that did not succeed', () => {
-        expect(releaseFailure({ status: 'failed', summary: 'boom' })).toBe('boom')
+        expect(releaseFailure({ status: 'failed', summary: 'boom' })).toBe(
+            'boom'
+        )
         expect(releaseFailure({ status: 'cancelled', summary: ' ' })).toBeNull()
-        expect(releaseFailure({ status: 'success', summary: 'boom' })).toBeNull()
+        expect(
+            releaseFailure({ status: 'success', summary: 'boom' })
+        ).toBeNull()
+    })
+})
+
+describe('diagnosis labels', () => {
+    it('reads severity as a word and a tone, not colour alone', () => {
+        expect(DIAGNOSIS_SEVERITY.blocker).toEqual({
+            tone: 'fault',
+            word: 'Blocker',
+        })
+        expect(DIAGNOSIS_SEVERITY.warning.word).toBe('Warning')
+        expect(DIAGNOSIS_SEVERITY.info.word).toBe('Info')
+    })
+
+    it('names where an evidence snippet came from', () => {
+        expect(
+            diagnosisEvidenceSource({
+                source: 'error',
+                phase: null,
+                step: null,
+                level: 'error',
+            })
+        ).toBe('Release error')
+        expect(
+            diagnosisEvidenceSource({
+                source: 'log',
+                phase: 'deploying',
+                step: 'readiness_gate',
+                level: 'error',
+            })
+        ).toBe('Log · deploying · readiness_gate')
+        expect(
+            diagnosisEvidenceSource({
+                source: 'health',
+                phase: null,
+                step: 'health_probe',
+                level: null,
+            })
+        ).toBe('Health record · health_probe')
+        expect(
+            diagnosisEvidenceSource({
+                source: 'metadata',
+                phase: null,
+                step: null,
+                level: null,
+            })
+        ).toBe('Recorded metadata')
+    })
+
+    it('does not present no-match as a cause count', () => {
+        expect(diagnosisCount([])).toBe('No specific pattern')
+        expect(diagnosisCount([{}])).toBe('1 finding')
+        expect(diagnosisCount([{}, {}])).toBe('2 findings')
     })
 })

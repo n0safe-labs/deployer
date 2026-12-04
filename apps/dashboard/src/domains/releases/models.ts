@@ -1,5 +1,9 @@
 import type { SortState } from '@deployer/ui/dashboard'
-import type { ReleaseListInput } from '@deployer/bff-contracts'
+import type {
+    ReleaseDiagnosisEvidence,
+    ReleaseDiagnosisSeverity,
+    ReleaseListInput,
+} from '@deployer/bff-contracts'
 
 /** Every status the ledger can filter by, with the operator's word for it. */
 export const STATUS_OPTIONS = [
@@ -68,7 +72,10 @@ export function shortCommit(commit: string | null): string | null {
 }
 
 /** "main at 3fa2c1d", "main", "3fa2c1d" or null: what a person would say about the source. */
-export function sourceLabel(branch: string | null, commit: string | null): string | null {
+export function sourceLabel(
+    branch: string | null,
+    commit: string | null
+): string | null {
     const short = shortCommit(commit)
     if (branch !== null && short !== null) return `${branch} at ${short}`
     return branch ?? short
@@ -102,7 +109,11 @@ export function releaseSourceFacts(row: {
     imageDigest: string | null
 }): ReleaseSourceFacts {
     const short = shortCommit(row.commit)
-    if (row.source === 'github' || row.source === 'gitlab' || row.source === 'git') {
+    if (
+        row.source === 'github' ||
+        row.source === 'gitlab' ||
+        row.source === 'git'
+    ) {
         const badge =
             row.source === 'github'
                 ? 'GitHub'
@@ -110,7 +121,9 @@ export function releaseSourceFacts(row: {
                   ? 'GitLab'
                   : 'Git'
         const details = [
-            row.pullRequestNumber === null ? null : `#${String(row.pullRequestNumber)}`,
+            row.pullRequestNumber === null
+                ? null
+                : `#${String(row.pullRequestNumber)}`,
             short,
         ].filter((part): part is string => part !== null)
         return {
@@ -128,7 +141,7 @@ export function releaseSourceFacts(row: {
     }
     // `custom` is how an image-sourced service is stored.
     const image = row.image ?? null
-    const tag = image === null ? null : image.split('/').pop() ?? image
+    const tag = image === null ? null : (image.split('/').pop() ?? image)
     const digest =
         row.imageDigest === null
             ? null
@@ -169,6 +182,50 @@ export function releaseFailure(row: {
     if (row.status !== 'failed' && row.status !== 'cancelled') return null
     const summary = row.summary?.trim() ?? ''
     return summary === '' ? null : summary
+}
+
+/**
+ * How a diagnosis finding's severity reads. A blocker is the failed release; a
+ * warning is a probable cause the evidence cannot fully prove; info is context
+ * (a completed automatic rollback, for instance). Colour never carries it alone.
+ */
+export const DIAGNOSIS_SEVERITY: Record<
+    ReleaseDiagnosisSeverity,
+    { tone: 'fault' | 'idle'; word: string }
+> = {
+    blocker: { tone: 'fault', word: 'Blocker' },
+    warning: { tone: 'idle', word: 'Warning' },
+    info: { tone: 'idle', word: 'Info' },
+}
+
+/** Where one evidence snippet came from, in the words of the release record. */
+export function diagnosisEvidenceSource(
+    evidence: Pick<
+        ReleaseDiagnosisEvidence,
+        'source' | 'phase' | 'step' | 'level'
+    >
+): string {
+    if (evidence.source === 'error') return 'Release error'
+    if (evidence.source === 'health') {
+        return evidence.step === null
+            ? 'Health record'
+            : `Health record · ${evidence.step}`
+    }
+    if (evidence.source === 'metadata') {
+        return evidence.step === null
+            ? 'Recorded metadata'
+            : `Recorded metadata · ${evidence.step}`
+    }
+    const phase = evidence.phase === null ? 'unknown phase' : evidence.phase
+    const step = evidence.step === null ? '' : ` · ${evidence.step}`
+    return `Log · ${phase}${step}`
+}
+
+/** A one-line count for the panel header: never "0 causes" when the log was simply unremarkable. */
+export function diagnosisCount(findings: readonly unknown[]): string {
+    return findings.length === 0
+        ? 'No specific pattern'
+        : `${String(findings.length)} finding${findings.length === 1 ? '' : 's'}`
 }
 
 /** The label of a release in a sentence: its service when known, else its own name. */
